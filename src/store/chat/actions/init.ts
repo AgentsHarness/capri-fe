@@ -10,7 +10,6 @@ import {
 } from '../globals'
 import {
   applyToolDensityFromCache,
-  applyModeFlags,
   ensureDefaultModeFlags,
   loadGlobalModeFlags,
   loadPlanModes,
@@ -18,7 +17,8 @@ import {
   PLAN_FLAGS_KEY,
   saveModeFlags,
   savePlanMode,
-} from '../modeFlags'
+} from '../modePersist'
+import { applyModeFlags } from '../modeApply'
 import { isPlanPermissionSignal, permissionOf } from '../modeView'
 import { onUiSettingsChange, onUiSettingsReady } from '../../settings'
 import {
@@ -27,10 +27,8 @@ import {
   PARENT_TURN_ACTIVITY_TYPES,
   SUBAGENT_VIEW_ACTIVITY_TYPES,
   TURN_TERMINAL_TYPES,
-} from '../turn'
-import {
-  applySubagentViewEvent,
-} from '../subagent'
+} from '../turnLifecycle'
+import { applySubagentViewEvent } from '../subagentView'
 import { handleResyncRebuild } from '../resync'
 import { dropsForeignEvent } from '../events/attribution'
 import { notifSessionId, type WireEvent } from '../events/wire'

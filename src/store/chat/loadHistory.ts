@@ -11,24 +11,22 @@ import {
   runtime,
 } from './globals'
 import { partitionPendingRequests } from './pending'
-import { restorePlanMode } from './modeFlags'
+import { restorePlanMode } from './modePersist'
 import { formatTurnDuration } from './format'
 import { clearSuppressedTools } from './tools'
 import { clearStreamBuf, flushLiveStream, sealThought } from './stream'
-import { settleTurnEntries } from './turn'
+import { settleTurnEntries } from './turnLifecycle'
 import { hasLiveRunningWork } from './topTasks'
 import { spliceBtwEntries } from './btwReplay'
 import {
   INITIAL_TURN_LIMIT,
   INITIAL_TURNS,
-  applyEntryLiteStats,
-  applyEntryMsgSeq,
   applyThoughtHoist,
   findMsgSeqGap,
   historyHasMorePage,
-  replayUpdates,
   sortEntriesByMsgSeq,
-} from './history'
+} from './historyPage'
+import { applyEntryLiteStats, applyEntryMsgSeq, replayUpdates } from './envelopeReplay'
 import {
   historyDetailParam,
   noteHistoryProjection,

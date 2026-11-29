@@ -10,7 +10,7 @@ import {
   noteLiveStreamSeen,
   runtime,
 } from './globals'
-import { flushPendingRunningAdoption, TURN_TERMINAL_TYPES } from './turn'
+import { flushPendingRunningAdoption, TURN_TERMINAL_TYPES } from './turnLifecycle'
 import { pushToast } from '../toast'
 import { flushStreamBufBeforeEvent } from './stream'
 import { handleConnEvent } from './events/conn'

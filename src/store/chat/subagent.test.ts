@@ -2,12 +2,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   SUBAGENT_VIEW_PAGE_SIZE,
-  sealSubagentStreaming,
   subagentFinishStatus,
-  subagentViewPush,
   resolveSubagentModelAndEffort,
   handleSubagentEvent,
-} from './subagent'
+} from './subagentEvent'
+import { sealSubagentStreaming, subagentViewPush } from './subagentView'
 import type { ModelOption, ScrollEntry } from '../../api/types'
 import type { ChatState, SetState } from './types'
 

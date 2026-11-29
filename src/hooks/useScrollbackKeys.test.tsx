@@ -3,7 +3,7 @@ import { renderHook, act } from '@testing-library/react'
 import type { ScrollEntry } from '../api/types'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
-import { selectableRowIds } from '../store/chat/turn'
+import { selectableRowIds } from '../store/chat/turnStatus'
 import { clearEscArm, escArmTimestamp, useScrollbackKeys } from './useScrollbackKeys'
 
 /**

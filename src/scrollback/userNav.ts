@@ -1,7 +1,7 @@
 import type { ScrollEntry } from '../api/types'
 import type { UserMessageNavItem } from '../components/session/UserMessageNav'
 import { userMessagePreview } from '../format'
-import { classifyUserPrompt } from '../store/chat/envelope'
+import { classifyUserPrompt } from '../store/chat/envelopeParse'
 
 /**
  * 用户消息目录条目：全量（已加载 + 未加载）合并。

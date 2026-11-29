@@ -9,7 +9,7 @@ import {
   settleUntrackedTask,
   TASK_KILL_STATUS_TEXT,
 } from '../tasks'
-import { INITIAL_TURNS } from '../history'
+import { INITIAL_TURNS } from '../historyPage'
 import { formatTurnDuration } from '../format'
 import { memoryFlushOutcome } from '../../../lib/memory'
 import { noteHistoryProjection } from '../historyFill'

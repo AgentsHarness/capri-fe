@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
-import { selectableRowIds } from '../store/chat/turn'
+import { selectableRowIds } from '../store/chat/turnStatus'
 import { PIN_RELEASE_EVENT } from '../scrollback/pinReserve'
 
 const NAV_KEYS = new Set([

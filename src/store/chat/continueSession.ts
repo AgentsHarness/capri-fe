@@ -11,10 +11,8 @@ import {
 } from './globals'
 import { syncPendingForSession } from './pending'
 import { replayHistoryWindowBuffer } from './loadHistory'
-import {
-  restorePlanMode,
-  sessionModesPatch,
-} from './modeFlags'
+import { restorePlanMode } from './modePersist'
+import { sessionModesPatch } from './modeApply'
 import { applySessionModelState, parseConfigOptions } from './model'
 import { buildSessionRowIndex } from './sessionRows'
 export async function continueSession(

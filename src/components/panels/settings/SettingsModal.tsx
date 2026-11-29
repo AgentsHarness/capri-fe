@@ -21,7 +21,7 @@ import {
   persistConfirmedPermission,
   syncDefaultModeFlagsFromUi,
   type PermissionModeLabel,
-} from '../../../store/chat/modeFlags'
+} from '../../../store/chat/modePersist'
 import { applyUiSettings, applyToolsetSettings } from '../../../store/settings'
 import { pushToast } from '../../../store/toast'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'

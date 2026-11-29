@@ -7,7 +7,7 @@ import {
 } from '../pending'
 import { appendEntry } from '../entries'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
-import { markPlanExitApproved } from '../modeFlags'
+import { markPlanExitApproved } from '../modePersist'
 import { isPlanPermissionSignal } from '../modeView'
 export function handleSessionCtrlEvent(
   set: SetState,

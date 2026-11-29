@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleExtMiscEvent } from './extMisc'
 import type { AcpEvent, ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
-import { restorePlanMode } from '../modeFlags'
-import { markPlanExitApproved, resetPlanExitApprovedForTest } from '../modePersist'
+import { markPlanExitApproved, resetPlanExitApprovedForTest, restorePlanMode } from '../modePersist'
 
 function makeStore(initial: Partial<ChatState> = {}) {
   let state = { entries: [], sessionId: 's1', ...initial } as ChatState

@@ -13,17 +13,19 @@ import {
   adoptLiveTurnStart,
   cancellationContextText,
   cancelTriggerOf,
-  completedTurnStamp,
-  finalizeTurn,
   promptIdMismatch,
-  settleTurnEntries,
-  tailAlreadyTurnEnded,
   tailHasCancellationDetail,
   turnEndMarkerText,
-  turnFailureMarkerSuppressed,
   turnIsLive,
   wireElapsedMs,
-} from '../turn'
+} from '../turnStatus'
+import {
+  completedTurnStamp,
+  finalizeTurn,
+  settleTurnEntries,
+  tailAlreadyTurnEnded,
+  turnFailureMarkerSuppressed,
+} from '../turnLifecycle'
 import { appendEntry } from '../entries'
 import { appendTurnMarker } from './notifHooks'
 import { historyReplayActive } from '../globals'

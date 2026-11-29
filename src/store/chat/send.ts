@@ -10,7 +10,8 @@ import {
   sealAssistantStream,
   sealThought,
 } from './stream'
-import { armTurnBlipWatchdog, turnIsLive } from './turn'
+import { armTurnBlipWatchdog } from './turnLifecycle'
+import { turnIsLive } from './turnStatus'
 import { pushToast } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'

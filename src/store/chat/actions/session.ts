@@ -10,7 +10,7 @@ import {
   isAsyncScopeCurrent,
   runtime,
 } from '../globals'
-import { permissionSeedMeta } from '../modeFlags'
+import { permissionSeedMeta } from '../modePersist'
 import { clearSuppressedTools } from '../tools'
 import { resetSessionState } from '../reset'
 import { clearStreamBuf } from '../stream'

@@ -7,16 +7,14 @@ import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import {
   MAX_AUTO_FETCH_ENTRIES,
   adaptivePageSize,
-  applyEntryLiteStats,
-  applyEntryMsgSeq,
   applyThoughtHoist,
   countUserMessages,
   mergeEntriesByMsgSeq,
   previousTurnWindow,
   remapTurnIdx,
-  replayUpdates,
   sortEntriesByMsgSeq,
-} from './history'
+} from './historyPage'
+import { applyEntryLiteStats, applyEntryMsgSeq, replayUpdates } from './envelopeReplay'
 import {
   historyDetailParam,
   noteHistoryProjection,

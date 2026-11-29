@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initChat } from './init'
 import type { ChatState, SetState } from '../types'
 import type { StoreApi } from 'zustand'
-import { MODE_FLAGS_KEY, PLAN_FLAGS_KEY } from '../modeFlags'
+import { MODE_FLAGS_KEY, PLAN_FLAGS_KEY } from '../modePersist'
 import { saveJSON } from '../../../lib/storage'
 
 let eventHandler: ((ev: unknown) => void) | undefined

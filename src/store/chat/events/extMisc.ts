@@ -3,18 +3,17 @@ import type { FileSearchMatch } from '../typesPublic'
 import { applyQueueChanged } from '../../promptQueue'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
-import { extractModeFlags, savePlanMode, sessionModesPatch } from '../modeFlags'
+import { extractModeFlags, sessionModesPatch } from '../modeApply'
+import { savePlanMode } from '../modePersist'
+import { adoptTurn, finalizeTurn, turnFailureMarkerSuppressed } from '../turnLifecycle'
 import {
-  adoptTurn,
-  finalizeTurn,
   promptIdMismatch,
   turnIsLive,
   turnEndMarkerText,
-  turnFailureMarkerSuppressed,
   cancellationContextText,
   cancelTriggerOf,
   tailHasCancellationDetail,
-} from '../turn'
+} from '../turnStatus'
 import { applySessionModelState, parseConfigOptions } from '../model'
 import { appendEntry } from '../entries'
 import { flushLiveStream, sealThought } from '../stream'

@@ -1,7 +1,7 @@
 import type { AcpEvent, ScrollEntry, ToolCall } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { nid } from '../ids'
-import { collapsedEditBlocks } from '../modeFlags'
+import { collapsedEditBlocks } from '../modePersist'
 import { toolCallDensity } from '../../settings'
 import { toolDefaultDisplay } from '../../../scrollback/toolDefault'
 import { isEditToolKind } from '../../../theme/toolFamily'
@@ -22,9 +22,7 @@ import {
   sealAssistantStream,
   sealThought,
 } from '../stream'
-import {
-  busyPlausibleForView,
-} from '../turn'
+import { busyPlausibleForView } from '../turnStatus'
 import { liteAfterLiveBody } from '../historyFill'
 import { historyReplayActive } from '../globals'
 

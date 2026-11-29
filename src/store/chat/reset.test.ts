@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetSessionState } from './reset'
 import { runtime, clearHistoryWindowBuffer } from './globals'
 
-vi.mock('./turn', () => ({
+vi.mock('./turnLifecycle', () => ({
   clearSubagentSettleTimer: vi.fn(),
   clearTurnBlipTimer: vi.fn(),
 }))
@@ -20,7 +20,7 @@ vi.mock('../../api/client', () => ({
   },
 }))
 
-import { clearSubagentSettleTimer, clearTurnBlipTimer } from './turn'
+import { clearSubagentSettleTimer, clearTurnBlipTimer } from './turnLifecycle'
 import { useChatStore } from '../chat'
 
 describe('resetSessionState', () => {

@@ -3,15 +3,17 @@ import type { ChatState, SetState } from '../types'
 import {
   bumpReseedGen,
   currentReseedGen,
-  drainPendingForYolo,
-  ENABLE_ALWAYS_APPROVE_OPTION_ID,
   markPlanExitApproved,
   persistConfirmedPermission,
+  savePlanMode,
+} from '../modePersist'
+import {
+  drainPendingForYolo,
+  ENABLE_ALWAYS_APPROVE_OPTION_ID,
   turnOnAlwaysApprove,
-} from '../modeFlags'
+} from '../modeApply'
 import { appendEntry } from '../entries'
 import { pushToast } from '../../toast'
-import { savePlanMode } from '../modePersist'
 import { blockGuestWrite } from '../guestMode'
 import {
   inAlwaysApprove,

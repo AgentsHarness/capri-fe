@@ -1,14 +1,14 @@
 /**
  * Chat store public API.
  *
- * Implementation lives in `src/store/chat/` (domain modules + barrels):
+ * Implementation lives in `src/store/chat/` (domain modules):
  *   store.ts / actions/*     zustand create + action slices
  *   events.ts / events/*     live SSE handlers by event family
  *   loadHistory.ts etc.      session load / continue / paginate
  *   types.ts / typesPublic   ChatState + exported UI types
- *   history.ts / envelope*   replay + pagination
- *   turn.ts / turn*          finalize / adopt / settle
- *   modeFlags.ts / mode*     permission / plan persistence
+ *   envelope* / historyPage  replay + pagination
+ *   turnStatus.ts / turnLifecycle.ts  status / finalize / adopt / settle
+ *   modePersist.ts / modeView.ts / modeApply.ts  permission / plan
  *
  * Existing imports (`from './store/chat'`) stay stable.
  */

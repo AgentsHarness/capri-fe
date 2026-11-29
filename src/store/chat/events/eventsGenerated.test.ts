@@ -7,6 +7,7 @@ import { SILENT_HOST_EVENT_TYPES } from './kinds'
  * events.generated.ts 来自 acp-hub/wire/events/events.json；kinds.ts 的
  * SILENT_HOST_EVENT_TYPES 保留逐条 DEV 理由。两边必须一致：generated 里
  * 标成 ignored 的每一条都要有理由，标成其它 render 的都不能混进静默表。
+ * 该生成文件是跨仓库契约，目前仅由本文件消费做一致性校验。
  */
 describe('events.generated 与静默清单一致', () => {
   it('每个生成期静默类型都有登记理由', () => {

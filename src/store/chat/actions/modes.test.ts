@@ -15,13 +15,17 @@ vi.mock('../../toast', () => ({
   pushToast: vi.fn(),
 }))
 
-vi.mock('../modeFlags', () => ({
+vi.mock('../modePersist', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../modePersist')>()),
   bumpReseedGen: vi.fn(() => 1),
   currentReseedGen: vi.fn(() => 1),
-  drainPendingForYolo: vi.fn().mockResolvedValue(undefined),
-  ENABLE_ALWAYS_APPROVE_OPTION_ID: '__always_approve__',
   markPlanExitApproved: vi.fn(),
   persistConfirmedPermission: vi.fn(),
+}))
+
+vi.mock('../modeApply', () => ({
+  drainPendingForYolo: vi.fn().mockResolvedValue(undefined),
+  ENABLE_ALWAYS_APPROVE_OPTION_ID: '__always_approve__',
   turnOnAlwaysApprove: vi.fn().mockResolvedValue(true),
 }))
 

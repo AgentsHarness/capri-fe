@@ -12,11 +12,9 @@ import {
   permissionModeFromSnapshot,
   resolveDisplayModeFlags,
   restorePlanMode,
-  sessionModesPatch,
-} from '../modeFlags'
-import {
-  busyPlausibleForView,
-} from '../turn'
+} from '../modePersist'
+import { sessionModesPatch } from '../modeApply'
+import { busyPlausibleForView } from '../turnStatus'
 import { tailAlreadyTurnEnded } from '../turnLifecycle'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
 import { applySessionModelState, parseConfigOptions } from '../model'

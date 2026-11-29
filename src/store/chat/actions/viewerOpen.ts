@@ -1,14 +1,10 @@
 import type { ScrollEntry, ToolCall } from '../../../api/types'
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
-import { envelopeToEvents } from '../history'
-import { envelopeMsgSeq } from '../envelopeParse'
+import { envelopeMsgSeq, envelopeToEvents } from '../envelopeParse'
 import { fillEntryRange, historyDetailParam, noteHistoryProjection } from '../historyFill'
-import {
-  SUBAGENT_VIEW_PAGE_SIZE,
-  subagentToolItem,
-  subagentViewAppend,
-} from '../subagent'
+import { SUBAGENT_VIEW_PAGE_SIZE } from '../subagentEvent'
+import { subagentToolItem, subagentViewAppend } from '../subagentView'
 
 /**
  * 本页最老信封在宿主 msgSeq 空间里的行号；整页都不带 msgSeq（旧 host /

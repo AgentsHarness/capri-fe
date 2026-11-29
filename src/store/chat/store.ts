@@ -6,11 +6,9 @@ import { useUiStore } from '../ui'
 import type { ChatState, SetState } from './types'
 import { CANCEL_SUBAGENTS_PREF_KEY, loadCancelSubagentsPref } from './cancelPref'
 import { handleChatEvent } from './events'
-import {
-  continueSession as loadContinueSession,
-  loadHistory as loadSessionHistory,
-  loadMoreHistory as loadOlderHistory,
-} from './sessionLoad'
+import { continueSession as loadContinueSession } from './continueSession'
+import { loadHistory as loadSessionHistory } from './loadHistory'
+import { loadMoreHistory as loadOlderHistory } from './loadMoreHistory'
 import { jumpToPrompt as doJumpToPrompt } from './jumpToPrompt'
 import { sendPrompt } from './send'
 import {

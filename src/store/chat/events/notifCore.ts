@@ -1,15 +1,12 @@
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
-import {
-  applyModeFlags,
-  sessionModesPatch,
-} from '../modeFlags'
+import { applyModeFlags, sessionModesPatch } from '../modeApply'
 import { fmtTok } from '../../../format'
 import {
   sealThought,
 } from '../stream'
 import { appendEntry } from '../entries'
-import { handleSubagentEvent } from '../subagent'
+import { handleSubagentEvent } from '../subagentEvent'
 import {
   handleTaskBackgrounded,
   handleTaskCompleted,

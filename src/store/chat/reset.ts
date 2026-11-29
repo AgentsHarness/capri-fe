@@ -1,6 +1,6 @@
 import type { ChatState } from './types'
 import { useUiStore } from '../ui'
-import { clearSubagentSettleTimer, clearTurnBlipTimer } from './turn'
+import { clearSubagentSettleTimer, clearTurnBlipTimer } from './turnLifecycle'
 import { runtime, clearHistoryWindowBuffer } from './globals'
 
 /**

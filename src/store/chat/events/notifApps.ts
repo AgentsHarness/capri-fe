@@ -2,11 +2,8 @@ import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
 import { useUiStore } from '../../ui'
 import { formatTurnDuration } from '../format'
-import {
-  busyPlausibleForView,
-  turnFailureMarkerSuppressed,
-  wireElapsedMs,
-} from '../turn'
+import { busyPlausibleForView, wireElapsedMs } from '../turnStatus'
+import { turnFailureMarkerSuppressed } from '../turnLifecycle'
 import { modelLabel } from '../model'
 import { appendEntry } from '../entries'
 import { applyFollowUps } from '../followUps'

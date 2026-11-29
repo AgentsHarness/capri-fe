@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useChatStore } from '../../store/chat'
-import { replayUpdates, applyEntryMsgSeq, sortEntriesByMsgSeq } from '../../store/chat/history'
+import { replayUpdates, applyEntryMsgSeq } from './envelopeReplay'
+import { sortEntriesByMsgSeq } from './historyPage'
 import { settleTurnEntries } from '../../store/chat/turnLifecycle'
 import { extractToolDetail } from '../../scrollback/toolDetail'
 import type { AcpEvent, ScrollEntry } from '../../api/types'

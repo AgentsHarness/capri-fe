@@ -11,14 +11,12 @@ import {
   sealThought,
   sealThoughtVisual,
 } from '../stream'
-import {
-  adoptLiveTurnStart,
-} from '../turn'
+import { adoptLiveTurnStart } from '../turnStatus'
 import {
   classifyUserPrompt,
   findOptimisticUserAbsorbIndex,
   userPromptTextsMatch,
-} from '../history'
+} from '../envelopeParse'
 
 function finiteStreamStart(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined

@@ -15,11 +15,7 @@ import {
 } from '../../../scrollback/entryState'
 import { fillEntryRange } from '../historyFill'
 import type { ChatState, SetState } from '../types'
-import {
-  currentPreviewIds,
-  resolveSelectableIndex,
-  selectableRowIds,
-} from '../turn'
+import { currentPreviewIds, resolveSelectableIndex, selectableRowIds } from '../turnStatus'
 
 export function viewerNavActions(set: SetState, get: () => ChatState) {
   /**
