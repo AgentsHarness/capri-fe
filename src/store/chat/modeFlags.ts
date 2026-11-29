@@ -16,6 +16,10 @@ export {
   permissionLabelFromFlags,
   effectivePermissionLabelFromUi,
   type PermissionModeLabel,
+  type LegacyModeFlags,
+  ASK_FLAGS,
+  YOLO_FLAGS,
+  AUTO_FLAGS,
   cachedDefaultModeFlags,
   cachedDefaultFlagsPromise,
   ensureDefaultModeFlags,
@@ -40,6 +44,21 @@ export {
   currentReseedGen,
   markPlanExitApproved,
 } from './modePersist'
+export {
+  normalizePermissionMode,
+  isKnownPermissionMode,
+  isPlanPermissionSignal,
+  permissionOf,
+  inPlan,
+  inAlwaysApprove,
+  inAuto,
+  permissionModeId,
+  permissionModeFromId,
+  type PermissionMode,
+  type PermissionModeId,
+  type ModeView,
+  type LegacyModeView,
+} from './modeView'
 export {
   ENABLE_ALWAYS_APPROVE_OPTION_ID,
   ALLOW_ONCE_KIND_RE,

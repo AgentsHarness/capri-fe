@@ -13,6 +13,14 @@ import { appendEntry } from '../entries'
 import { pushToast } from '../../toast'
 import { savePlanMode } from '../modePersist'
 import { blockGuestWrite } from '../guestMode'
+import {
+  inAlwaysApprove,
+  inAuto,
+  inPlan,
+  isPlanPermissionSignal,
+  permissionModeId,
+  permissionOf,
+} from '../modeView'
 
 export function modeActions(set: SetState, get: () => ChatState) {
   const actions = {
@@ -26,18 +34,11 @@ export function modeActions(set: SetState, get: () => ChatState) {
     const prev = {
       planMode: s.planMode,
       permissionMode: s.permissionMode,
-      yoloMode: s.yoloMode,
-      autoMode: s.autoMode,
       statusText: s.statusText,
     }
-    const inPlan = s.planMode === true || s.permissionMode === 'plan'
-    const perm = (s.permissionMode || '').toLowerCase()
-    const inAlways =
-      s.yoloMode === true ||
-      perm === 'always-approve' ||
-      perm === 'always_approve' ||
-      perm === 'yolo'
-    const inAuto = s.autoMode === true || perm === 'auto'
+    const planOn = inPlan(s)
+    const autoOn = inAuto(s)
+    const alwaysOn = inAlwaysApprove(s)
     const paint = (banner: string, patch: typeof prev) => {
       get().showModeBanner(banner)
       set(patch)
@@ -49,12 +50,9 @@ export function modeActions(set: SetState, get: () => ChatState) {
       try {
         await run()
         if (write === 'ask') persistConfirmedPermission({})
-        else if (write === 'auto') persistConfirmedPermission({ autoMode: true })
+        else if (write === 'auto') persistConfirmedPermission({ permissionMode: 'auto' })
         else if (write === 'always-approve') {
-          persistConfirmedPermission({
-            yoloMode: true,
-            permissionMode: 'always-approve',
-          })
+          persistConfirmedPermission({ permissionMode: 'always-approve' })
         }
       } catch (e) {
         if (cycle !== currentReseedGen()) return
@@ -65,7 +63,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
         })
       }
     }
-    if (!inPlan && !inAuto && !inAlways) {
+    if (!planOn && !autoOn && !alwaysOn) {
       // normal → plan
       paint('Switched to mode: Plan', {
         ...prev,
@@ -74,38 +72,32 @@ export function modeActions(set: SetState, get: () => ChatState) {
         statusText: '已切换到 plan 模式',
       })
       await persist(() => transport.setMode('plan', sid))
-    } else if (inPlan && !inAuto && !inAlways) {
+    } else if (planOn && !autoOn && !alwaysOn) {
       // plan → auto (leave plan)
       paint('Switched to mode: Auto', {
         planMode: false,
-        autoMode: true,
-        yoloMode: false,
-        permissionMode: undefined,
+        permissionMode: 'auto',
         statusText: '已切换到 auto 模式',
       })
       await persist(async () => {
         await transport.setMode('default', sid)
         await transport.setMode('auto', sid)
       }, 'auto')
-    } else if (inPlan && inAuto) {
+    } else if (planOn && autoOn) {
       // plan·auto → always (leave plan)
       paint('Switched to mode: Always-Approve', {
         planMode: false,
-        yoloMode: true,
-        autoMode: false,
-        permissionMode: undefined,
+        permissionMode: 'always-approve',
         statusText: '已切换到 always-approve 模式',
       })
       await persist(async () => {
         await transport.setMode('default', sid)
         await transport.setMode('always-approve', sid)
       }, 'always-approve')
-    } else if (inPlan) {
+    } else if (planOn) {
       // plan·always → normal (leave plan)
       paint('Switched to mode: Normal', {
         planMode: false,
-        autoMode: false,
-        yoloMode: false,
         permissionMode: undefined,
         statusText: '已切换到 normal 模式',
       })
@@ -113,13 +105,11 @@ export function modeActions(set: SetState, get: () => ChatState) {
         await transport.setMode('default', sid)
         await transport.setMode('normal', sid)
       }, 'ask')
-    } else if (inAuto) {
+    } else if (autoOn) {
       // auto → always
       paint('Switched to mode: Always-Approve', {
         ...prev,
-        yoloMode: true,
-        autoMode: false,
-        permissionMode: undefined,
+        permissionMode: 'always-approve',
         statusText: '已切换到 always-approve 模式',
       })
       await persist(() => transport.setMode('always-approve', sid), 'always-approve')
@@ -127,8 +117,6 @@ export function modeActions(set: SetState, get: () => ChatState) {
       // always → normal
       paint('Switched to mode: Normal', {
         ...prev,
-        autoMode: false,
-        yoloMode: false,
         permissionMode: undefined,
         statusText: '已切换到 normal 模式',
       })
@@ -140,14 +128,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
     if (blockGuestWrite(get())) return
     const s = get()
     const sid = s.sessionId
-    const inPlan = s.planMode === true || s.permissionMode === 'plan'
-    const perm = (s.permissionMode || '').toLowerCase()
-    const inAlways =
-      s.yoloMode === true ||
-      perm === 'always-approve' ||
-      perm === 'always_approve' ||
-      perm === 'yolo'
-    const inAuto = s.autoMode === true || perm === 'auto'
+    const planOn = inPlan(s)
 
     if (target === 'plan') {
       // Plan 作为独立开关：点选 plan 即 toggle 开关（若已开则关闭，若关则开启）
@@ -155,14 +136,12 @@ export function modeActions(set: SetState, get: () => ChatState) {
       return
     }
 
-    const currentPerm = inAlways ? 'always-approve' : inAuto ? 'auto' : 'normal'
-    if (currentPerm === target && !inPlan) return
+    const currentPerm = permissionModeId(permissionOf(s))
+    if (currentPerm === target && !planOn) return
 
     const prev = {
       planMode: s.planMode,
       permissionMode: s.permissionMode,
-      yoloMode: s.yoloMode,
-      autoMode: s.autoMode,
       statusText: s.statusText,
     }
 
@@ -170,14 +149,12 @@ export function modeActions(set: SetState, get: () => ChatState) {
       get().showModeBanner('Switched to mode: Normal')
       set({
         planMode: false,
-        autoMode: false,
-        yoloMode: false,
         permissionMode: undefined,
         statusText: '已切换到 normal 模式',
       })
       if (sid) savePlanMode(sid, false)
       try {
-        if (inPlan) {
+        if (planOn) {
           await transport.togglePlanMode(sid).catch(() => {})
         }
         await transport.setMode('normal', sid)
@@ -193,14 +170,12 @@ export function modeActions(set: SetState, get: () => ChatState) {
     } else if (target === 'auto') {
       get().showModeBanner('Switched to mode: Auto')
       set({
-        autoMode: true,
-        yoloMode: false,
-        permissionMode: undefined,
-        statusText: inPlan ? '已切换到 plan·auto 模式' : '已切换到 auto 模式',
+        permissionMode: 'auto',
+        statusText: planOn ? '已切换到 plan·auto 模式' : '已切换到 auto 模式',
       })
       try {
         await transport.setMode('auto', sid)
-        persistConfirmedPermission({ autoMode: true, permissionMode: 'auto' })
+        persistConfirmedPermission({ permissionMode: 'auto' })
       } catch (e) {
         set(prev)
         appendEntry(set, {
@@ -211,13 +186,11 @@ export function modeActions(set: SetState, get: () => ChatState) {
     } else if (target === 'always-approve') {
       get().showModeBanner('Switched to mode: Always-Approve')
       set({
-        autoMode: false,
-        yoloMode: true,
-        permissionMode: undefined,
-        statusText: inPlan ? '已切换到 plan·always-approve 模式' : '已切换到 always-approve 模式',
+        permissionMode: 'always-approve',
+        statusText: planOn ? '已切换到 plan·always-approve 模式' : '已切换到 always-approve 模式',
       })
       try {
-        const ok = await turnOnAlwaysApprove(set, inPlan, sid)
+        const ok = await turnOnAlwaysApprove(set, planOn, sid)
         if (!ok) throw new Error('host 暂不支持切换 always-approve')
       } catch (e) {
         set(prev)
@@ -233,8 +206,8 @@ export function modeActions(set: SetState, get: () => ChatState) {
     if (blockGuestWrite(get())) return
     const s = get()
     const sid = s.sessionId
-    const inPlan = s.planMode === true || s.permissionMode === 'plan'
-    const targetPlan = !inPlan
+    const planOn = inPlan(s)
+    const targetPlan = !planOn
     const prev = {
       planMode: s.planMode,
       permissionMode: s.permissionMode,
@@ -243,7 +216,9 @@ export function modeActions(set: SetState, get: () => ChatState) {
 
     set({
       planMode: targetPlan,
-      ...(targetPlan ? {} : s.permissionMode === 'plan' ? { permissionMode: undefined } : {}),
+      ...(targetPlan || !isPlanPermissionSignal(s.permissionMode)
+        ? {}
+        : { permissionMode: undefined }),
       statusText: targetPlan ? '已开启 plan 模式' : '已退出 plan 模式',
     })
     get().showModeBanner(targetPlan ? 'Switched to mode: Plan' : 'Exited mode: Plan')
@@ -281,33 +256,26 @@ export function modeActions(set: SetState, get: () => ChatState) {
   setAutoMode: async () => {
     if (blockGuestWrite(get())) return
     const s = get()
-    const inPlan = s.planMode === true || s.permissionMode === 'plan'
-    const perm = (s.permissionMode || '').toLowerCase()
-    const inAuto = s.autoMode === true || perm === 'auto'
+    const planOn = inPlan(s)
+    const autoOn = inAuto(s)
     const prev = {
-      autoMode: s.autoMode,
-      yoloMode: s.yoloMode,
       permissionMode: s.permissionMode,
     }
     try {
-      if (inAuto) {
+      if (autoOn) {
         set({
-          autoMode: false,
-          yoloMode: false,
           permissionMode: undefined,
-          statusText: inPlan ? '已退出 auto（plan 保持）' : '已切换到 normal 模式',
+          statusText: planOn ? '已退出 auto（plan 保持）' : '已切换到 normal 模式',
         })
         await transport.setMode('normal', s.sessionId)
         persistConfirmedPermission({})
       } else {
         set({
-          autoMode: true,
-          yoloMode: false,
-          permissionMode: undefined,
-          statusText: inPlan ? '已切换到 plan·auto 模式' : '已切换到 auto 模式',
+          permissionMode: 'auto',
+          statusText: planOn ? '已切换到 plan·auto 模式' : '已切换到 auto 模式',
         })
         await transport.setMode('auto', s.sessionId)
-        persistConfirmedPermission({ autoMode: true, permissionMode: 'auto' })
+        persistConfirmedPermission({ permissionMode: 'auto' })
       }
     } catch (e) {
       set(prev)
@@ -326,31 +294,22 @@ export function modeActions(set: SetState, get: () => ChatState) {
   setAlwaysApproveMode: async () => {
     if (blockGuestWrite(get())) return
     const s = get()
-    const inPlan = s.planMode === true || s.permissionMode === 'plan'
-    const perm = (s.permissionMode || '').toLowerCase()
-    const inAlways =
-      s.yoloMode === true ||
-      perm === 'always-approve' ||
-      perm === 'always_approve' ||
-      perm === 'yolo'
+    const planOn = inPlan(s)
+    const alwaysOn = inAlwaysApprove(s)
     const prev = {
-      yoloMode: s.yoloMode,
-      autoMode: s.autoMode,
       permissionMode: s.permissionMode,
     }
     try {
-      if (inAlways) {
+      if (alwaysOn) {
         set({
-          yoloMode: false,
-          autoMode: false,
           permissionMode: undefined,
-          statusText: inPlan ? '已退出 always-approve（plan 保持）' : '已切换到 normal 模式',
+          statusText: planOn ? '已退出 always-approve（plan 保持）' : '已切换到 normal 模式',
         })
         await transport.setMode('normal', s.sessionId)
         persistConfirmedPermission({})
         return
       }
-      const ok = await turnOnAlwaysApprove(set, inPlan, s.sessionId)
+      const ok = await turnOnAlwaysApprove(set, planOn, s.sessionId)
       if (!ok) {
         set(prev)
         appendEntry(set, {
@@ -408,15 +367,14 @@ export function modeActions(set: SetState, get: () => ChatState) {
     // flip the badge stays off and the agent keeps prompting.
     if (optionId === ENABLE_ALWAYS_APPROVE_OPTION_ID && !cancelled) {
       const s = get()
-      if (s.yoloMode === true) {
+      if (inAlwaysApprove(s)) {
         // Defensive (TUI is_yolo guard): the agent is already in
         // always-approve — no flip needed. Still drain: a stale queued
         // request can outlive the flag (multi-tab), and AllowOnce is what
         // the agent would do anyway.
         await drainPendingForYolo(set, get)
       } else {
-        const inPlan = s.planMode === true || s.permissionMode === 'plan'
-        const ok = await turnOnAlwaysApprove(set, inPlan)
+        const ok = await turnOnAlwaysApprove(set, inPlan(s))
         if (ok) {
           await drainPendingForYolo(set, get)
         } else {
@@ -455,9 +413,9 @@ export function modeActions(set: SetState, get: () => ChatState) {
     // x.ai/exit_plan_mode with an approving/abandoning outcome leaves
     // plan mode. Clear the local plan flag immediately — the agent does
     // not reliably broadcast yolo_mode_changed afterwards, so the
-    // composer's `plan` flag (planMode || permissionMode==='plan') would
-    // otherwise stay stuck. outcome 'cancelled' (request changes / 稍后
-    // 再说) keeps plan mode.
+    // composer's `plan` flag (planMode || legacy permissionMode==='plan')
+    // would otherwise stay stuck. outcome 'cancelled' (request changes /
+    // 稍后再说) keeps plan mode.
     if (
       !error &&
       req?.method === 'x.ai/exit_plan_mode' &&
@@ -466,7 +424,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
       const s = get()
       set({
         planMode: false,
-        ...(s.permissionMode === 'plan' ? { permissionMode: undefined } : {}),
+        ...(isPlanPermissionSignal(s.permissionMode) ? { permissionMode: undefined } : {}),
       })
       // Arm the grace window: a 'plan' broadcast queued before the
       // approval can still land after it (SSE and this HTTP response are

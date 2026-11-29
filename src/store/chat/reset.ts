@@ -7,7 +7,7 @@ import { runtime, clearHistoryWindowBuffer } from './globals'
  * 清空当前会话的全部本地状态，落到"无会话"空状态（sessionId 置空，
  * 直到宿主 ready(newSessionId) 到达前，session 级事件一律丢弃，防止
  * 跨会话串扰）。newSession 与"删除当前会话落到空状态"共用同一份 reset。
- * 权限模式（yolo/auto/permissionMode）是进程级全局状态，跟随 agent
+ * 权限模式（permissionMode：ask/auto/always-approve）是进程级全局状态，跟随 agent
  * 广播，**不随会话复位**；planMode 是会话态，随复位清空（由下次
  * replay/load 恢复）。
  */

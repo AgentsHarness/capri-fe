@@ -69,8 +69,6 @@ describe('initChat 多会话与双 FE 全局模式同步', () => {
       historyLoading: false,
       historyLoadingMore: false,
       subagentChildIndex: {},
-      yoloMode: true,
-      autoMode: false,
       permissionMode: 'always-approve',
       handleEvent: vi.fn(),
       stopTopTaskPolling: vi.fn(),
@@ -189,8 +187,8 @@ describe('initChat 多会话与双 FE 全局模式同步', () => {
   it('同源多 Tab 同步：监听 storage 事件可在另一 Tab 切换模式后即时同步', () => {
     const cleanup = initChat(set, get, api)
 
-    // 初始状态是 yoloMode: true
-    expect(state.yoloMode).toBe(true)
+    // 初始状态是 always-approve
+    expect(state.permissionMode).toBe('always-approve')
 
     // 模拟另一个 Tab 切换为 normal 模式并写入 localStorage
     saveJSON(MODE_FLAGS_KEY, { confirmedAsk: true })
@@ -202,15 +200,10 @@ describe('initChat 多会话与双 FE 全局模式同步', () => {
     )
 
     // 本 Tab 应立即更新为 normal 模式
-    expect(set).toHaveBeenCalledWith({
-      yoloMode: false,
-      autoMode: false,
-      permissionMode: undefined,
-    })
-    expect(state.yoloMode).toBe(false)
+    expect(set).toHaveBeenCalledWith({ permissionMode: undefined })
     expect(state.permissionMode).toBeUndefined()
 
-    // 模拟另一个 Tab 切换为 always-approve
+    // 模拟另一个 Tab 切换为 always-approve（旧记录仍可读，含 yoloMode）
     saveJSON(MODE_FLAGS_KEY, { yoloMode: true, permissionMode: 'always-approve' })
     window.dispatchEvent(
       new StorageEvent('storage', {
@@ -219,7 +212,6 @@ describe('initChat 多会话与双 FE 全局模式同步', () => {
       }),
     )
 
-    expect(state.yoloMode).toBe(true)
     expect(state.permissionMode).toBe('always-approve')
 
     cleanup()

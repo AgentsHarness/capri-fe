@@ -19,6 +19,7 @@ import {
   saveModeFlags,
   savePlanMode,
 } from '../modeFlags'
+import { isPlanPermissionSignal, permissionOf } from '../modeView'
 import { onUiSettingsChange, onUiSettingsReady } from '../../settings'
 import {
   armSubagentTurnSettleFallback,
@@ -191,7 +192,7 @@ export function initChat(
       }
       s.handleEvent(ev)
     })
-    // Persist mode flags. Permission mode (yolo/auto/always-approve) is
+    // Persist mode flags. Permission mode (ask/auto/always-approve) is
     // process-global on the agent side (client-scoped yolo_mode_changed
     // broadcast), so its copy is ONE global record shared by every
     // session — a hint for maybeReseed, not the live badge source.
@@ -199,21 +200,13 @@ export function initChat(
     // so a mid-replay persist cannot clobber live-known flags.
     const unsubMode = api.subscribe((s, prev) => {
       if (s.historyLoading || s.historyLoadingMore) return
-      if (
-        s.permissionMode !== prev.permissionMode ||
-        s.yoloMode !== prev.yoloMode ||
-        s.autoMode !== prev.autoMode
-      ) {
-        // Only persist a confirmed non-ask. Hello-ask paints
-        // yoloMode/autoMode false — writing that used to shadow
-        // config.toml on maybeReseed. Explicit ask writes go through
-        // persistConfirmedPermission (setMode / settings).
-        if (s.yoloMode === true || s.autoMode === true) {
-          saveModeFlags({
-            permissionMode: s.permissionMode,
-            yoloMode: s.yoloMode,
-            autoMode: s.autoMode,
-          })
+      if (s.permissionMode !== prev.permissionMode) {
+        // Only persist a confirmed non-ask. Hello-ask paints ask —
+        // writing that used to shadow config.toml on maybeReseed.
+        // Explicit ask writes go through persistConfirmedPermission
+        // (setMode / settings).
+        if (permissionOf(s) !== 'ask') {
+          saveModeFlags({ permissionMode: s.permissionMode })
         }
       }
       if (s.sessionId && s.planMode !== prev.planMode) {
@@ -265,18 +258,14 @@ export function initChat(
       void usePins.getState().syncPrefsFromHub()
     }, 0)
     // 多 Tab 同步：监听 storage 事件，当另一标签页（同源）切换了全局权限模式
-    // （yoloMode / autoMode / normal）或当前会话的 planMode 时，本标签页立即同步。
+    // （ask / auto / always-approve）或当前会话的 planMode 时，本标签页立即同步。
     const onStorage = (e: StorageEvent) => {
       if (e.key === MODE_FLAGS_KEY) {
         const flags = loadGlobalModeFlags()
-        if (flags.yoloMode === true || flags.autoMode === true) {
-          applyModeFlags(set, flags as Record<string, unknown>)
+        if (flags.permissionMode !== undefined) {
+          applyModeFlags(set, { permissionMode: flags.permissionMode })
         } else {
-          set({
-            yoloMode: false,
-            autoMode: false,
-            permissionMode: undefined,
-          })
+          set({ permissionMode: undefined })
         }
       } else if (e.key === PLAN_FLAGS_KEY) {
         const curSid = get().sessionId
@@ -286,7 +275,9 @@ export function initChat(
           if (typeof shouldBePlan === 'boolean' && shouldBePlan !== get().planMode) {
             set({
               planMode: shouldBePlan,
-              ...(shouldBePlan ? {} : get().permissionMode === 'plan' ? { permissionMode: undefined } : {}),
+              ...(shouldBePlan || !isPlanPermissionSignal(get().permissionMode)
+                ? {}
+                : { permissionMode: undefined }),
             })
           }
         }

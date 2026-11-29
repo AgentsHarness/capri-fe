@@ -36,6 +36,7 @@ function makeState(patch: Partial<ChatState> = {}): ChatState {
     pending: [],
     entries: [],
     planMode: false,
+    permissionMode: undefined,
     ...patch,
   } as unknown as ChatState
 }
@@ -155,17 +156,57 @@ describe('togglePlanMode & selectMode', () => {
     expect(state.planMode).toBe(true)
   })
 
-  it('selectMode: 权限模式切换（auto / always-approve / normal）', async () => {
-    const state = makeState({ planMode: false, autoMode: false, showModeBanner: vi.fn() })
+  it('selectMode: 权限模式切换收敛为 permissionMode（normal / auto / always）', async () => {
+    const state = makeState({ planMode: false, showModeBanner: vi.fn() })
 
-    // 切换到 auto
     await bind(state).selectMode('auto')
-    expect(state.autoMode).toBe(true)
+    expect(state.permissionMode).toBe('auto')
     expect(transport.setMode).toHaveBeenCalledWith('auto', 's1')
 
-    // 切换到 normal
+    await bind(state).selectMode('always-approve')
+    expect(state.permissionMode).toBe('always-approve')
+    expect(state.statusText).toBe('已切换到 always-approve 模式')
+
     await bind(state).selectMode('normal')
-    expect(state.autoMode).toBe(false)
+    expect(state.permissionMode).toBeUndefined()
     expect(transport.setMode).toHaveBeenCalledWith('normal', 's1')
+  })
+
+  it('selectMode: plan 与权限叠加，切权限不动 plan', async () => {
+    const state = makeState({ planMode: true, showModeBanner: vi.fn() })
+
+    await bind(state).selectMode('auto')
+    expect(state.planMode).toBe(true)
+    expect(state.permissionMode).toBe('auto')
+    expect(state.statusText).toBe('已切换到 plan·auto 模式')
+
+    await bind(state).selectMode('always-approve')
+    expect(state.planMode).toBe(true)
+    expect(state.permissionMode).toBe('always-approve')
+    expect(state.statusText).toBe('已切换到 plan·always-approve 模式')
+  })
+
+  it('togglePlanMode: 退出 plan 保留叠加的权限模式', async () => {
+    const state = makeState({
+      planMode: true,
+      permissionMode: 'always-approve',
+      showModeBanner: vi.fn(),
+    })
+    await bind(state).togglePlanMode()
+    expect(state.planMode).toBe(false)
+    expect(state.permissionMode).toBe('always-approve')
+  })
+
+  it('cycleMode: plan·auto → always-approve（离开 plan，权限升到 always）', async () => {
+    const state = makeState({
+      planMode: true,
+      permissionMode: 'auto',
+      showModeBanner: vi.fn(),
+    })
+    await bind(state).cycleMode()
+    expect(state.planMode).toBe(false)
+    expect(state.permissionMode).toBe('always-approve')
+    expect(transport.setMode).toHaveBeenNthCalledWith(1, 'default', 's1')
+    expect(transport.setMode).toHaveBeenNthCalledWith(2, 'always-approve', 's1')
   })
 })

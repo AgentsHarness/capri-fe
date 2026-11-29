@@ -52,7 +52,7 @@ export const KEY = {
   sidebarWidth: 'capri-fe.sidebarWidth',
 
   // ── 会话/权限状态 ────────────────────────────────────────────
-  /** 全局权限模式（yolo/auto/permissionMode/confirmedAsk）。 */
+  /** 全局权限模式（permissionMode / confirmedAsk；旧记录含 yolo/auto）。 */
   modeFlags: 'capri-fe.modeFlags',
   /** sessionId → plan 模式副本。 */
   planModes: 'capri-fe.planModes',

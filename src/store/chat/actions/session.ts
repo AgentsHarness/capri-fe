@@ -394,8 +394,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // is per-session on the agent side and always starts fresh.
     const cur = get()
     const inheritMeta = permissionSeedMeta({
-      yoloMode: cur.yoloMode,
-      autoMode: cur.autoMode,
+      permissionMode: cur.permissionMode,
     })
     // 权限模式是进程级全局状态：复位不清（删除场景同样保留），store
     // 现值即继承值，无需经 flags 回灌。

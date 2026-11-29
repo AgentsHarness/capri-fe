@@ -673,15 +673,8 @@ async function applyLivePermission(mode: PermissionModeLabel): Promise<void> {
       }
     }
     if (!ok) throw new Error('默认已写入，但当前会话未能切到 always-approve')
-    useChatStore.setState({
-      yoloMode: true,
-      autoMode: false,
-      permissionMode: 'always-approve',
-    })
-    persistConfirmedPermission({
-      yoloMode: true,
-      permissionMode: 'always-approve',
-    })
+    useChatStore.setState({ permissionMode: 'always-approve' })
+    persistConfirmedPermission({ permissionMode: 'always-approve' })
     markReseeded(currentAgentStamp())
     return
   }
@@ -695,13 +688,9 @@ async function applyLivePermission(mode: PermissionModeLabel): Promise<void> {
     )
   }
   useChatStore.setState({
-    yoloMode: false,
-    autoMode: mode === 'auto',
     permissionMode: mode === 'auto' ? 'auto' : undefined,
   })
-  persistConfirmedPermission(
-    mode === 'auto' ? { autoMode: true, permissionMode: 'auto' } : {},
-  )
+  persistConfirmedPermission({ permissionMode: mode })
   markReseeded(currentAgentStamp())
 }
 

@@ -1,8 +1,14 @@
 import { useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
+import {
+  inPlan,
+  permissionModeId,
+  permissionOf,
+  type PermissionModeId,
+} from '../../store/chat/modeView'
 
-export type PermId = 'normal' | 'auto' | 'always-approve'
+export type PermId = PermissionModeId
 
 /**
  * 底栏模式标签的两种写法：TUI 全名（'always-approve'）与窄屏短名（'always'）。
@@ -57,8 +63,6 @@ export const PERMISSION_OPTIONS: PermOption[] = [
 export function useModeMenu() {
   const planMode = useChatStore((s) => s.planMode)
   const permissionMode = useChatStore((s) => s.permissionMode)
-  const yoloMode = useChatStore((s) => s.yoloMode)
-  const autoMode = useChatStore((s) => s.autoMode)
   const selectMode = useChatStore((s) => s.selectMode)
   const togglePlanMode = useChatStore((s) => s.togglePlanMode)
 
@@ -66,26 +70,15 @@ export function useModeMenu() {
   const modeRef = useRef<HTMLSpanElement>(null)
   const modeBtnRef = useRef<HTMLButtonElement>(null)
 
-  const inPlan = planMode === true || permissionMode === 'plan'
-  const perm = (permissionMode || '').toLowerCase()
-  const inAlways =
-    yoloMode === true ||
-    perm === 'always-approve' ||
-    perm === 'always_approve' ||
-    perm === 'yolo'
-  const inAuto = autoMode === true || perm === 'auto'
-
-  const currentPermId: PermId = inAlways
-    ? 'always-approve'
-    : inAuto
-      ? 'auto'
-      : 'normal'
+  const mode = { planMode, permissionMode }
+  const planOn = inPlan(mode)
+  const currentPermId = permissionModeId(permissionOf(mode))
 
   const currentPermLabel = PERM_LABEL[currentPermId].short
 
-  const currentModeLabel = modeLabel(currentPermId, inPlan, 'full')
+  const currentModeLabel = modeLabel(currentPermId, planOn, 'full')
 
-  const currentModeShortLabel = modeLabel(currentPermId, inPlan, 'short')
+  const currentModeShortLabel = modeLabel(currentPermId, planOn, 'short')
 
   const modeMenuPos = useAnchoredMenu({
     open: modeOpen,
@@ -114,7 +107,7 @@ export function useModeMenu() {
     modeRef,
     modeBtnRef,
     modeMenuPos,
-    inPlan,
+    inPlan: planOn,
     currentModeLabel,
     currentModeShortLabel,
     currentPermId,

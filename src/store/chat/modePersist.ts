@@ -19,37 +19,35 @@ import { toolDefaultDisplay } from '../../scrollback/toolDefault'
 import { isBashModeTool } from './tools'
 import type { ChatState, ModeFlags, SetState } from './types'
 import { KEY } from '../../lib/keys'
+import {
+  normalizePermissionMode,
+  permissionOf,
+  type PermissionMode,
+} from './modeView'
 
 /** Global permission-mode flags (single object, all sessions share it). */
 export const MODE_FLAGS_KEY = KEY.modeFlags
 /** Per-session plan-mode copies (replay/current_mode_update is the authority). */
 export const PLAN_FLAGS_KEY = KEY.planModes
 
+/** 旧记录 / 旧调用方还会带 yoloMode、autoMode；读入时归一到 permissionMode。 */
+export type LegacyModeFlags = ModeFlags & {
+  yoloMode?: boolean
+  autoMode?: boolean
+}
+
 /**
  * Normalize mode flags for persistence: only a confirmed non-ask write
- * (yolo/auto true) or an explicit ask write (`confirmedAsk`) is a record.
- * Hello-ask echos land as `{ yoloMode: false, autoMode: false }` — those
- * are the agent's default, not a client write, and must not shadow
- * config.toml on maybeReseed. Applied on read so old false-only records
- * clean up to {}.
+ * (permissionMode auto / always-approve) or an explicit ask write
+ * (`confirmedAsk`) is a record. Hello-ask echos land as ask — those are
+ * the agent's default, not a client write, and must not shadow
+ * config.toml on maybeReseed. Old four-field records ({yoloMode, autoMode,
+ * permissionMode}) migrate here.
  */
-export function normalizeModeFlags(flags: ModeFlags): ModeFlags {
-  const out: ModeFlags = {}
-  if (flags.yoloMode === true) out.yoloMode = true
-  if (flags.autoMode === true) out.autoMode = true
-  if (
-    typeof flags.permissionMode === 'string' &&
-    flags.permissionMode &&
-    flags.permissionMode !== 'ask' &&
-    flags.permissionMode !== 'default' &&
-    flags.permissionMode !== 'normal'
-  ) {
-    out.permissionMode = flags.permissionMode
-  }
-  if (!out.yoloMode && !out.autoMode && flags.confirmedAsk === true) {
-    out.confirmedAsk = true
-  }
-  return out
+export function normalizeModeFlags(flags: LegacyModeFlags): ModeFlags {
+  const permission = permissionOf(flags)
+  if (permission !== 'ask') return { permissionMode: permission }
+  return flags.confirmedAsk === true ? { confirmedAsk: true } : {}
 }
 
 export function loadGlobalModeFlags(): ModeFlags {
@@ -67,11 +65,11 @@ export function loadGlobalModeFlags(): ModeFlags {
 }
 
 /** Persist the GLOBAL permission-mode flags (shared by every session). */
-export function saveModeFlags(flags: ModeFlags): void {
+export function saveModeFlags(flags: LegacyModeFlags): void {
   const n = normalizeModeFlags(flags)
-  if (n.yoloMode !== true && n.autoMode !== true && n.confirmedAsk !== true) {
+  if (n.permissionMode === undefined && n.confirmedAsk !== true) {
     // Empty / hello-ask: drop the key so sessionModeFlags falls through
-    // to config.toml instead of treating false booleans as a write.
+    // to config.toml instead of treating ask as a write.
     removeKey(MODE_FLAGS_KEY)
     return
   }
@@ -80,16 +78,13 @@ export function saveModeFlags(flags: ModeFlags): void {
 
 /**
  * Persist a client-confirmed permission write (setMode / settings /
- * yolo_mode_changed echo). Non-ask → yolo/auto flags; ask/normal →
+ * yolo_mode_changed echo). Non-ask → permissionMode; ask/normal →
  * `confirmedAsk` so a later maybeReseed does not re-push config.toml.
  */
-export function persistConfirmedPermission(flags: ModeFlags): void {
-  if (flags.yoloMode === true || flags.autoMode === true) {
-    saveModeFlags({
-      yoloMode: flags.yoloMode,
-      autoMode: flags.autoMode,
-      permissionMode: flags.permissionMode,
-    })
+export function persistConfirmedPermission(flags: LegacyModeFlags): void {
+  const n = normalizeModeFlags(flags)
+  if (n.permissionMode !== undefined) {
+    saveModeFlags(n)
     return
   }
   saveModeFlags({ confirmedAsk: true })
@@ -158,17 +153,11 @@ export function planOnWithinGrace(): boolean {
 
 const UI_PERMISSION_MODE_KEYS = ['permission_mode', 'approval_mode', 'yolo'] as const
 
-const ASK_FLAGS: ModeFlags = { yoloMode: false, autoMode: false }
-const YOLO_FLAGS: ModeFlags = {
-  yoloMode: true,
-  autoMode: false,
-  permissionMode: 'always-approve',
-}
-const AUTO_FLAGS: ModeFlags = {
-  yoloMode: false,
-  autoMode: true,
-  permissionMode: 'auto',
-}
+export const ASK_FLAGS: ModeFlags = { permissionMode: 'ask' }
+/** 兼容常量：always-approve 的规范形态，不再含 yolo/auto 布尔。 */
+export const YOLO_FLAGS: ModeFlags = { permissionMode: 'always-approve' }
+/** 兼容常量：auto 的规范形态，不再含 yolo/auto 布尔。 */
+export const AUTO_FLAGS: ModeFlags = { permissionMode: 'auto' }
 
 function uiHas(ui: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(ui, key)
@@ -180,14 +169,17 @@ export function permissionFlagsFromUi(ui?: Record<string, unknown>): ModeFlags {
   if (!UI_PERMISSION_MODE_KEYS.some((k) => uiHas(ui, k))) return {}
 
   if (typeof ui.permission_mode === 'string') {
-    if (ui.permission_mode === 'always-approve') return { ...YOLO_FLAGS }
-    if (ui.permission_mode === 'auto') return { ...AUTO_FLAGS }
+    const mode = normalizePermissionMode(ui.permission_mode)
+    if (mode === 'always-approve') return { ...YOLO_FLAGS }
+    if (mode === 'auto') return { ...AUTO_FLAGS }
     return { ...ASK_FLAGS }
   }
 
   if (typeof ui.approval_mode === 'string') {
-    // TUI legacy: only "always-approve" is AlwaysApprove; everything else Ask.
-    return ui.approval_mode === 'always-approve' ? { ...YOLO_FLAGS } : { ...ASK_FLAGS }
+    // TUI legacy: "always-approve" is AlwaysApprove; everything else Ask.
+    return normalizePermissionMode(ui.approval_mode) === 'always-approve'
+      ? { ...YOLO_FLAGS }
+      : { ...ASK_FLAGS }
   }
 
   if (ui.yolo === true) return { ...YOLO_FLAGS }
@@ -196,13 +188,11 @@ export function permissionFlagsFromUi(ui?: Record<string, unknown>): ModeFlags {
   return { ...ASK_FLAGS }
 }
 
-export type PermissionModeLabel = 'ask' | 'auto' | 'always-approve'
+export type PermissionModeLabel = PermissionMode
 
 /** Canonical label for flags — same function the settings row and `_meta` share. */
-export function permissionLabelFromFlags(flags: ModeFlags): PermissionModeLabel {
-  if (flags.yoloMode === true) return 'always-approve'
-  if (flags.autoMode === true) return 'auto'
-  return 'ask'
+export function permissionLabelFromFlags(flags: LegacyModeFlags): PermissionModeLabel {
+  return permissionOf(flags)
 }
 
 /** Effective default the next seed will use (no key → agent Ask). */
@@ -256,37 +246,41 @@ export function refreshDefaultModeFlags(): Promise<void> {
 
 /**
  * hello 快照的权威权限模式（host 记录，canonical ask/auto/always-approve）
- * → store flags。无条件映射：ask 也显式给出（清掉 stale 的 yolo/auto），
+ * → store flags。无条件映射：ask 也显式给出（清掉 stale 的权限值），
  * 因为 host 的记录就是 agent 的真实状态——agent 内存态、经 host 每次
  * 变更与回显更新、随 agent 重启复位为 ask。缺字段（老 host / hub 直连）
  * 返回 {} 不干预。
  */
 export function permissionModeFromSnapshot(mode: unknown): ModeFlags {
-  if (mode === 'always-approve') {
-    return { yoloMode: true, autoMode: false, permissionMode: 'always-approve' }
-  }
-  if (mode === 'auto') {
-    return { yoloMode: false, autoMode: true, permissionMode: 'auto' }
-  }
-  if (typeof mode === 'string') {
-    return { yoloMode: false, autoMode: false, permissionMode: undefined }
-  }
-  return {}
+  if (typeof mode !== 'string') return {}
+  return { permissionMode: normalizePermissionMode(mode) }
+}
+
+function hasModeSignal(flags: LegacyModeFlags): boolean {
+  return (
+    flags.permissionMode !== undefined ||
+    typeof flags.yoloMode === 'boolean' ||
+    typeof flags.autoMode === 'boolean'
+  )
 }
 
 /**
  * Seed source for maybeReseed: last-known *write* to this client, else
  * the config.toml default. Not used to paint the badge.
  *
- * `yoloMode: false` / `autoMode: false` is NOT a write — that is the
- * hello-ask echo (agent default). Treating it as last-known used to
- * shadow a config.toml `always-approve` / `auto` and skip reseed, so
- * the composer badge never appeared.
+ * An ask-only record is NOT a write — that is the hello-ask echo (agent
+ * default). Treating it as last-known used to shadow a config.toml
+ * `always-approve` / `auto` and skip reseed, so the composer badge never
+ * appeared.
  */
-export function sessionModeFlags(saved: ModeFlags, defaults: ModeFlags): ModeFlags {
-  if (saved.yoloMode === true || saved.autoMode === true) return saved
-  if (saved.confirmedAsk === true) return ASK_FLAGS
-  return defaults
+export function sessionModeFlags(
+  saved: LegacyModeFlags,
+  defaults: LegacyModeFlags,
+): ModeFlags {
+  const savedFlags = normalizeModeFlags(saved)
+  if (savedFlags.permissionMode !== undefined) return savedFlags
+  if (savedFlags.confirmedAsk === true) return { ...ASK_FLAGS }
+  return normalizeModeFlags(defaults)
 }
 
 /**
@@ -297,16 +291,21 @@ export function sessionModeFlags(saved: ModeFlags, defaults: ModeFlags): ModeFla
  * Never paints config.toml. A failed / in-flight seed stays ask.
  */
 export function resolveDisplayModeFlags(
-  saved: ModeFlags,
-  snap: ModeFlags,
+  saved: LegacyModeFlags,
+  snap: LegacyModeFlags,
   opts?: { confirmedWrite?: boolean },
 ): ModeFlags {
-  if (snap.yoloMode === true || snap.autoMode === true) return snap
+  const snapshot = permissionOf(snap)
+  if (snapshot !== 'ask') return { permissionMode: snapshot }
   if (opts?.confirmedWrite) {
-    if (saved.yoloMode === true) return { ...YOLO_FLAGS }
-    if (saved.autoMode === true) return { ...AUTO_FLAGS }
+    const savedFlags = normalizeModeFlags(saved)
+    if (savedFlags.permissionMode !== undefined) {
+      return savedFlags
+    }
   }
-  return snap
+  // An explicit ask snapshot clears; an absent snapshot leaves the
+  // current live permission untouched.
+  return hasModeSignal(snap) ? { permissionMode: 'ask' } : {}
 }
 
 /**
@@ -414,13 +413,12 @@ export function applyToolDensityFromCache(set: SetState): void {
  * silently switching an always-approve-configured agent to auto.
  */
 export function permissionSeedMeta(
-  flags: ModeFlags,
+  flags: LegacyModeFlags,
 ): { yoloMode: boolean; autoMode: boolean } | undefined {
-  if (flags.yoloMode !== true && flags.autoMode !== true) return undefined
-  return {
-    yoloMode: flags.yoloMode === true,
-    autoMode: flags.autoMode === true && flags.yoloMode !== true,
-  }
+  const permission = permissionOf(flags)
+  if (permission === 'always-approve') return { yoloMode: true, autoMode: false }
+  if (permission === 'auto') return { yoloMode: false, autoMode: true }
+  return undefined
 }
 
 // ── agent-restart follow ────────────────────────────────────────────
@@ -483,7 +481,7 @@ export async function maybeReseedPermissionMode(
   const defaults = await ensureDefaultModeFlags()
   if (gen !== reseedGen) return
   const snap = permissionModeFromSnapshot(opts.snapshotMode)
-  if (snap.yoloMode === true || snap.autoMode === true) {
+  if (permissionOf(snap) !== 'ask') {
     markReseeded(currentAgentStamp())
     return
   }

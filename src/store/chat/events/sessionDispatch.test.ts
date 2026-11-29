@@ -107,7 +107,7 @@ describe('归属守卫（分发层统一）', () => {
       get,
       generic('yolo_mode_changed', { yolo_mode: true }, 'other'),
     )
-    expect(state().yoloMode).toBe(true)
+    expect(state().permissionMode).toBe('always-approve')
   })
 
   it('recap 例外：外来会话的 recap 仍按会话缓存', () => {
@@ -233,8 +233,9 @@ describe('归一入口（handleChatEvent 全链路）', () => {
       type: 'yolo_mode_changed',
       params: { yolo_mode: true, permission_mode: 'auto' },
     } as AcpEvent)
-    expect(get().yoloMode).toBe(true)
-    expect(get().permissionMode).toBe('auto')
+    // yolo_mode:true 优先于 permission_mode:'auto'，入口归一成单个
+    // always-approve（旧模型里 yolo 布尔同样让 badge 显示 always）。
+    expect(get().permissionMode).toBe('always-approve')
   })
 
   it('宿主归一过的顶层载荷（scheduled_task_deleted）走同一消费点', () => {    const task = { taskId: 'task-123', prompt: 'p', interval: '1h', status: 'active' as const }

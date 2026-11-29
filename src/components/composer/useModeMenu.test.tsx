@@ -7,8 +7,6 @@ beforeEach(() => {
   useChatStore.setState({
     planMode: false,
     permissionMode: undefined,
-    yoloMode: false,
-    autoMode: false,
   })
 })
 
@@ -25,20 +23,24 @@ describe('useModeMenu 模式标签', () => {
     return `${currentModeLabel}|${currentModeShortLabel}`
   }
 
-  it('always-approve（permissionMode 声明）', () => {
+  it('always-approve（规范值）', () => {
     useChatStore.setState({ permissionMode: 'always-approve' })
     expect(labels()).toBe('always-approve|always')
   })
 
-  it('always-approve（仅 yoloMode 置位）同样给两种写法', () => {
-    useChatStore.setState({ yoloMode: true })
+  it('always-approve 的 wire 别名同样归一', () => {
+    useChatStore.setState({ permissionMode: 'always_approve' })
+    expect(labels()).toBe('always-approve|always')
+    useChatStore.setState({ permissionMode: 'yolo' })
     expect(labels()).toBe('always-approve|always')
   })
 
   it('auto / normal 两种写法相同，不会被缩写', () => {
     useChatStore.setState({ permissionMode: 'auto' })
     expect(labels()).toBe('auto|auto')
-    useChatStore.setState({ permissionMode: undefined, autoMode: false })
+    useChatStore.setState({ permissionMode: undefined })
+    expect(labels()).toBe('normal|normal')
+    useChatStore.setState({ permissionMode: 'ask' })
     expect(labels()).toBe('normal|normal')
   })
 

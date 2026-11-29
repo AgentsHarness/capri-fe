@@ -432,14 +432,15 @@ export interface SessionStatusSnapshot {
   totalDurationMs?: number
 }
 
-/** 权限与模式：待审批请求、yolo/auto/plan 模式、取消回合面板与偏好。 */
+/** 权限与模式：待审批请求、permissionMode/plan 模式、取消回合面板与偏好。 */
 export interface ChatModeState {
   pending: PendingReq[]
   modes?: unknown
-  /** Permission mode from x.ai/yolo_mode_changed (TUI permission banner). */
+  /**
+   * 规范权限模式：'ask' | 'auto' | 'always-approve'；undefined = 未知（按 ask）。
+   * 来源 x.ai/yolo_mode_changed / hello 快照 / 本地 setMode。
+   */
   permissionMode?: string
-  yoloMode?: boolean
-  autoMode?: boolean
   /**
    * Local plan-mode flag (Shift+Tab cycle / /plan). Driven by the host's
    * toggle-plan-mode result when available; otherwise kept local and
@@ -1175,9 +1176,7 @@ export type SetState = (
     | ((s: ChatState) => Partial<ChatState>),
 ) => void
 
-export type ModeFlags = Partial<
-  Pick<ChatState, 'permissionMode' | 'yoloMode' | 'autoMode'>
-> & {
+export type ModeFlags = Pick<ChatState, 'permissionMode'> & {
   /**
    * Last-known write was an explicit ask/normal (Shift+Tab / /auto off /
    * settings). Distinct from a hello-ask echo, which must not be persisted

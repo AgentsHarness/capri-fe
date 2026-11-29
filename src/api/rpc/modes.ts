@@ -1,7 +1,7 @@
 import type { TransportCore } from '../transport'
 import { newIdempotencyKey } from '../idempotency'
 
-/** 权限/模式控制：yolo/auto 模式切换、plan 模式、权限规则重置。 */
+/** 权限/模式控制：ask/auto/always-approve 切换、plan 模式、权限规则重置。 */
 export const modesRpc = {
   async setMode(this: TransportCore, modeId: string, sessionId?: string, idempotencyKey?: string) {
     const res = await this.fetch(this.url('/api/set-mode'), {

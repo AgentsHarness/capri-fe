@@ -8,6 +8,7 @@ import {
 import { appendEntry } from '../entries'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
 import { markPlanExitApproved } from '../modeFlags'
+import { isPlanPermissionSignal } from '../modeView'
 export function handleSessionCtrlEvent(
   set: SetState,
   get: () => ChatState,
@@ -126,7 +127,9 @@ export function handleSessionCtrlEvent(
           ...(leavePlan
             ? {
                 planMode: false,
-                ...(s.permissionMode === 'plan' ? { permissionMode: undefined } : {}),
+                ...(isPlanPermissionSignal(s.permissionMode)
+                  ? { permissionMode: undefined }
+                  : {}),
               }
             : {}),
         })

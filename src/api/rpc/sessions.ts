@@ -134,7 +134,7 @@ export const sessionsRpc = {
     cwd?: string
     additionalDirectories?: string[]
     mcpServers?: unknown[]
-    /** Permission-mode seeds (TUI's yoloMode/autoMode) → session/new `_meta`. */
+    /** Permission-mode seeds (wire yoloMode/autoMode) → session/new `_meta`. */
     meta?: Record<string, unknown>
     /**
      * 幂等键。空状态发送时用 `promptId + ":session"`：同一次用户发送的

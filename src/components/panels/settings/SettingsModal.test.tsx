@@ -6,6 +6,7 @@ import { useUiStore } from '../../../store/ui'
 import { usePins } from '../../../store/historyPins'
 import { useToastStore } from '../../../store/toast'
 import { loadDefaultSelectedPermission } from '../../../lib/defaultSelectedPermission'
+import { permissionOf } from '../../../store/chat/modeView'
 
 const settingsMock = vi.hoisted(() => ({
   settings: vi.fn(),
@@ -54,8 +55,6 @@ async function openAt(name: string) {
 beforeEach(() => {
   useChatStore.setState({
     sessionId: 'sess-1',
-    yoloMode: false,
-    autoMode: false,
     permissionMode: undefined,
   })
   useUiStore.setState({ overlay: null })
@@ -276,11 +275,10 @@ describe('SettingsModal', () => {
     })
     // applyLivePermission：setMode('auto') + store 切 auto
     expect(transport.setMode).toHaveBeenCalledWith('auto', 'sess-1')
-    expect(useChatStore.getState().autoMode).toBe(true)
-    expect(useChatStore.getState().yoloMode).toBe(false)
+    expect(useChatStore.getState().permissionMode).toBe('auto')
   })
 
-  it('always-approve：依次尝试三个 mode id，成功置 yolo', async () => {
+  it('always-approve：依次尝试三个 mode id，成功置 permissionMode', async () => {
     vi.mocked(transport.setMode)
       .mockRejectedValueOnce(new Error('no'))
       .mockResolvedValueOnce(undefined)
@@ -289,11 +287,10 @@ describe('SettingsModal', () => {
     await waitFor(() => expect(screen.getByText('始终允许')).not.toBeNull())
     fireEvent.click(screen.getByText('始终允许'))
     await waitFor(() => {
-      expect(useChatStore.getState().yoloMode).toBe(true)
+      expect(useChatStore.getState().permissionMode).toBe('always-approve')
     })
     expect(transport.setMode).toHaveBeenNthCalledWith(1, 'always-approve', 'sess-1')
     expect(transport.setMode).toHaveBeenNthCalledWith(2, 'always_approve', 'sess-1')
-    expect(useChatStore.getState().permissionMode).toBe('always-approve')
   })
 
   it('always-approve 全部失败 → 错误 toast', async () => {
@@ -306,7 +303,7 @@ describe('SettingsModal', () => {
       expect(useToastStore.getState().toasts.length).toBe(1)
     })
     expect(useToastStore.getState().toasts[0].text).toContain('未能切到 always-approve')
-    expect(useChatStore.getState().yoloMode).toBe(false)
+    expect(permissionOf(useChatStore.getState())).toBe('ask')
   })
 
   it('bool 行切换 patch 并写入 settings 缓存', async () => {
