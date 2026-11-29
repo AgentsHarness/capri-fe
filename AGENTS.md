@@ -20,7 +20,7 @@ src/
 - 组件分组之间：`scrollback/` 不 import `shell/`；`ui/` 不 import 任何其它组件分组（`composer/`、`shell/`、`scrollback/`、`session/`、`panels/`、`approvals/`）。
 - 用完整相对路径，不建 barrel：`from '../ui/IconGlyph'`，不要为了缩短而加 `index.ts` 再导出。`src/api/types.ts` 与 `src/store/chat.ts` 是历史入口，新增模块直接引具体文件。
 - 传输层按职责拆在 `src/api/local/`：`guest`（访客身份与令牌槽）、`auth`（门禁与近路钥匙）、`routes`（近路发现与验证）、`mode`（连接模式判定）、`net`（HTTP / 鉴权头 / abort 分桶）、`live`（WS / SSE / 事件扇出）。各模块导出 mixin 对象，由 `localTransport.ts` 在模块尾部 `Object.assign` 挂到 `LocalTransportImpl.prototype`。
-- mixin 方法一律写成 `method(this: TransportCtx, …)`，`TransportCtx`（`src/api/local/ctx.ts`）是实例的编译期契约。**字段声明在 `LocalTransportImpl`，契约写在 `TransportCtx`，新增 public 方法还要补进 `TransportApi`**——三处齐全才不会在 `tsc` 阶段掉队。
+- mixin 方法一律写成 `method(this: TransportCtx, …)`，`TransportCtx`（`src/api/local/ctx.ts`）是实例的编译期契约。字段声明在 `LocalTransportImpl`；公开方法由 `ctx.ts` 的映射类型从各 mixin 对象自动汇总成 `TransportApi`（`MixinApi` 去掉 `this`），**新增 public 方法不用再手写签名**。只有跨 mixin 的内部辅助方法要写进 `TransportInternals`，否则会被当成公开方法出现在 `Transport` 上；新增 mixin 则要同时登记到 `ctx.ts` 的 `LocalMixins` 和 `localTransport.ts` 的 `Object.assign`。
 
 ## 界面改动不做浏览器自动化验证
 

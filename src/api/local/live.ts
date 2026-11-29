@@ -27,7 +27,14 @@ export function reconnectDelayMs(attempt: number): number {
   return Math.max(0, Math.round(base + jitter))
 }
 
-export const liveMixin = {
+/**
+ * 泛型包一层只为类型推断：27 个方法的对象字面量直接与 `TransportApi`
+ * 互相引用会触发 TS7022（变量在自身初始化器里被间接引用）。经泛型参数
+ * 转手后按实例化结果取类型，运行时原样返回同一个对象。
+ */
+const defineMixin = <T>(mixin: T): T => mixin
+
+export const liveMixin = defineMixin({
 
   /** Select the target host for API calls + event filtering (null = none). */
 
@@ -651,4 +658,4 @@ export const liveMixin = {
     this.es?.close()
     this.es = null
   },
-}
+})
