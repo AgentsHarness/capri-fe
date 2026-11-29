@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import type { ScrollEntry } from '../../api/types'
 import { PlanViewerModal } from './PlanViewerModal'
 
@@ -37,8 +38,6 @@ function toolEntryWithPlan(content: string): ScrollEntry {
 
 beforeEach(() => {
   useChatStore.setState({
-    planViewerOpen: true,
-    closePlanViewer: vi.fn(),
     sessionId: 's1',
     cwd: '/ws',
     todos: undefined,
@@ -46,13 +45,14 @@ beforeEach(() => {
     entries: [],
     xaiRequests: [],
   })
+  useUiStore.setState({ overlay: { kind: 'plan-viewer' } })
   planMock.mockReset()
   planMock.mockResolvedValue('')
 })
 
 describe('PlanViewerModal', () => {
   it('未打开 → 不渲染', () => {
-    useChatStore.setState({ planViewerOpen: false })
+    useUiStore.setState({ overlay: null })
     const { container } = render(<PlanViewerModal />)
     expect(container.firstChild).toBeNull()
   })
@@ -140,6 +140,6 @@ describe('PlanViewerModal', () => {
   it('Esc 关闭', () => {
     render(<PlanViewerModal />)
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useChatStore.getState().closePlanViewer).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 })

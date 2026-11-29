@@ -5,6 +5,7 @@ import { Markdown } from '../../ui/Markdown'
 import { hasOpenLightbox } from '../../../lib/lightboxState'
 import { Spinner } from '../../ui/Spinner'
 import { useChatStore } from '../../../store/chat'
+import { useUiStore } from '../../../store/ui'
 import type { MemoryFileInfo } from '../../../lib/memory'
 import {
   MEMORY_FORGET_MAX_FILE_BYTES,
@@ -21,7 +22,6 @@ import {
   memoryFileLabel,
   memorySizeText,
 } from '../../../lib/memory'
-
 /**
  * /memory — the web counterpart of the TUI memory modal
  * (xai-grok-pager/views/memory_modal.rs).
@@ -57,12 +57,12 @@ type Preview = {
 const NO_FILES: MemoryFileInfo[] = []
 
 export function MemoryModal() {
-  const open = useChatStore((s) => s.memoryOpen)
+  const open = useUiStore((s) => s.overlay?.kind === 'memory')
   const listing = useChatStore((s) => s.memoryListing)
   const status = useChatStore((s) => s.memoryStatus)
   const loadError = useChatStore((s) => s.memoryError)
   const notice = useChatStore((s) => s.memoryNotice)
-  const closeMemory = useChatStore((s) => s.closeMemory)
+  const close = useUiStore((s) => s.closeOverlay)
   const refreshMemory = useChatStore((s) => s.refreshMemory)
   const memoryToggle = useChatStore((s) => s.memoryToggle)
   const forgetMemoryNote = useChatStore((s) => s.forgetMemoryNote)
@@ -223,7 +223,7 @@ export function MemoryModal() {
         if (confirming) setConfirming(undefined)
         else if (detailOnly) setDetailOnly(false)
         else if (query) setQuery('')
-        else closeMemory()
+        else close()
         return
       }
       if (document.activeElement === searchRef.current) return
@@ -273,7 +273,7 @@ export function MemoryModal() {
     confirming,
     detailOnly,
     query,
-    closeMemory,
+    close,
     shown,
     activePath,
     canToggle,
@@ -304,7 +304,7 @@ export function MemoryModal() {
       aria-modal="true"
       aria-label="memory"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) closeMemory()
+        if (e.target === e.currentTarget) close()
       }}
     >
       <div
@@ -355,7 +355,7 @@ export function MemoryModal() {
           </button>
           <button
             type="button"
-            onClick={closeMemory}
+            onClick={() => close()}
             className="rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭弹窗"
             title="关闭 (Esc)"
@@ -537,7 +537,7 @@ export function MemoryModal() {
           </button>
           <button
             type="button"
-            onClick={closeMemory}
+            onClick={() => close()}
             className="min-h-8 rounded border border-gn-prompt-border px-3.5 py-1 text-[12px] text-gn-fg hover:bg-gn-bg-highlight transition-colors"
           >
             关闭

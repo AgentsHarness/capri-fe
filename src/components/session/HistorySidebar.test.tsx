@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { SIDEBAR_DEFAULT_WIDTH } from '../../lib/sidebarWidth'
 import { HistorySidebar } from './HistorySidebar'
 
@@ -9,8 +10,8 @@ beforeEach(() => {
   useChatStore.setState({
     refreshSessionLists: vi.fn(),
     resetToEmpty: vi.fn(),
-    sidebarCollapsed: false,
   })
+  useUiStore.setState({ sidebarCollapsed: false })
 })
 
 describe('HistorySidebar', () => {
@@ -32,7 +33,7 @@ describe('HistorySidebar', () => {
   })
 
   it('collapsed → 宽度归零且不渲染拖拽手柄', () => {
-    useChatStore.setState({ sidebarCollapsed: true })
+    useUiStore.setState({ sidebarCollapsed: true })
     const { container } = render(<HistorySidebar />)
     expect(container.querySelector('aside')?.style.width).toBe('0px')
     expect(screen.queryByRole('separator')).toBeNull()

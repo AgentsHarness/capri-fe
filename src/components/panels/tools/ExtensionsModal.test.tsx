@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { useChatStore } from '../../../store/chat'
+import { useUiStore } from '../../../store/ui'
 
 // transport 直连 host：单测里全部换成可控 mock。
 const { transportMock } = vi.hoisted(() => ({
@@ -66,15 +67,12 @@ const payload = {
 
 function setup(overrides: Record<string, unknown> = {}) {
   useChatStore.setState({
-    extensionsOpen: true,
-    extensionsTab: 'hooks',
-    closeExtensions: useChatStore.getState().closeExtensions,
-    openExtensions: useChatStore.getState().openExtensions,
     hooksVersion: 0,
     cwd: '/repo',
     statusText: '',
     ...overrides,
   })
+  useUiStore.setState({ overlay: { kind: 'extensions', tab: 'hooks' } })
 }
 
 function clickText(text: string) {
@@ -98,7 +96,7 @@ describe('ExtensionsModal', () => {
   })
 
   it('未打开 → null', () => {
-    setup({ extensionsOpen: false })
+    useUiStore.setState({ overlay: null })
     const { container } = render(<ExtensionsModal />)
     expect(container.firstChild).toBeNull()
   })
@@ -328,13 +326,13 @@ describe('ExtensionsModal', () => {
     const first = render(<ExtensionsModal />)
     await screen.findByText('on:pre_tool_use /spawn_subagent|send_subagent_message')
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useChatStore.getState().extensionsOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
     first.unmount()
     setup()
     render(<ExtensionsModal />)
     await screen.findByText('on:pre_tool_use /spawn_subagent|send_subagent_message')
     const overlay = screen.getByRole('dialog', { name: 'extensions' })
     fireEvent.mouseDown(overlay)
-    expect(useChatStore.getState().extensionsOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 })

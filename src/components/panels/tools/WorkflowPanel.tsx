@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Circle, Play, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
+import { useUiStore } from '../../../store/ui'
 import type { WorkflowRun } from '../../../store/chat'
 import { fmtElapsedCompact, fmtTok } from '../../../format'
 import { ProgressBar } from '../../ui/ProgressBar'
@@ -67,8 +68,8 @@ function canStop(status: string): boolean {
 }
 
 export function WorkflowPanel() {
-  const open = useChatStore((s) => s.workflowPanelOpen)
-  const setOpen = useChatStore((s) => s.setWorkflowPanelOpen)
+  const open = useUiStore((s) => s.overlay?.kind === 'workflow-panel')
+  const close = useUiStore((s) => s.closeOverlay)
   const runs = useChatStore((s) => s.workflowRuns)
   const selectedWorkflowRunId = useChatStore((s) => s.selectedWorkflowRunId)
   const setSelectedWorkflowRunId = useChatStore((s) => s.setSelectedWorkflowRunId)
@@ -112,7 +113,7 @@ export function WorkflowPanel() {
       if (e.key === 'Escape') {
         prevent()
         if (detailRun) setSelectedWorkflowRunId(undefined)
-        else setOpen(false)
+        else close()
         return
       }
       if (e.key === 'ArrowDown') {
@@ -147,7 +148,7 @@ export function WorkflowPanel() {
     activeRun,
     workflowControl,
     saveWorkflowScript,
-    setOpen,
+    close,
     setSelectedWorkflowRunId,
   ])
 
@@ -168,7 +169,7 @@ export function WorkflowPanel() {
       aria-modal="true"
       aria-label="workflows"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) setOpen(false)
+        if (e.target === e.currentTarget) close()
       }}
     >
       <div
@@ -196,7 +197,7 @@ export function WorkflowPanel() {
           )}
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={() => close()}
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭"
             title="关闭 (Esc)"

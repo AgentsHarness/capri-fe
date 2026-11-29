@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { transport } from '../../api/client'
 import type { SessionInfoExt } from '../../api/types'
 import { fmtTok, fmtTokBig } from '../../format'
@@ -22,8 +23,8 @@ import { InfoModalFrame, InfoModalState } from './InfoModalShell'
  * the context chip and /session-info.
  */
 export function ContextModal() {
-  const open = useChatStore((s) => s.contextOpen)
-  const close = useChatStore((s) => s.closeContext)
+  const open = useUiStore((s) => s.overlay?.kind === 'context')
+  const close = useUiStore((s) => s.closeOverlay)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
   const [data, setData] = useState<SessionInfoExt>()

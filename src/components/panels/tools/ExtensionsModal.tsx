@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
+import { useUiStore } from '../../../store/ui'
 import {
   transport,
   type ExtensionsPayload,
@@ -13,7 +14,6 @@ import { setCachedWorkflows } from '../../../commands/workflows'
 import { Glyphs } from '../../../theme/glyphs'
 import { IconGlyph } from '../../ui/IconGlyph'
 import { Spinner } from '../../ui/Spinner'
-
 const TABS = [
   { id: 'hooks', label: 'hooks' },
   { id: 'plugins', label: 'plugins' },
@@ -235,9 +235,9 @@ function GroupHeader({
  * (managed-policy pinned hooks are refused by the agent).
  */
 export function ExtensionsModal() {
-  const open = useChatStore((s) => s.extensionsOpen)
-  const tab = useChatStore((s) => s.extensionsTab)
-  const close = useChatStore((s) => s.closeExtensions)
+  const open = useUiStore((s) => s.overlay?.kind === 'extensions')
+  const tab = useUiStore((s) => (s.overlay?.kind === 'extensions' ? s.overlay.tab : 'hooks'))
+  const close = useUiStore((s) => s.closeOverlay)
   const hooksVersion = useChatStore((s) => s.hooksVersion)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -460,7 +460,7 @@ export function ExtensionsModal() {
           <span className="text-[13px] font-bold text-gn-fg">extensions</span>
           <button
             type="button"
-            onClick={close}
+            onClick={() => close()}
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭"
             title="关闭 (Esc)"
@@ -476,7 +476,7 @@ export function ExtensionsModal() {
               key={t.id}
               type="button"
               onClick={() => {
-                useChatStore.getState().openExtensions(t.id)
+                useUiStore.getState().openOverlay({ kind: 'extensions', tab: t.id })
                 setHookToggleError(undefined)
               }}
               className={`shrink-0 whitespace-nowrap rounded px-3 py-1.5 text-[12px] ${

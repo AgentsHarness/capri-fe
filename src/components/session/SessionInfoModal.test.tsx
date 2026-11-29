@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { SessionInfoModal } from './SessionInfoModal'
 
 vi.mock('../../api/client', () => ({
@@ -28,12 +29,9 @@ const HOST = {
 
 beforeEach(() => {
   useChatStore.setState({
-    sessionInfoOpen: true,
-    closeSessionInfo: vi.fn(),
     sessionId: 'sess-42',
-    contextOpen: false,
-    sessionUsageOpen: false,
   })
+  useUiStore.setState({ overlay: { kind: 'session-info' } })
   hostMock.mockReset().mockResolvedValue({ ...HOST })
   extMock.mockReset().mockResolvedValue({})
   statusMock.mockReset().mockResolvedValue({})
@@ -41,7 +39,7 @@ beforeEach(() => {
 
 describe('SessionInfoModal', () => {
   it('未打开 → 不渲染', () => {
-    useChatStore.setState({ sessionInfoOpen: false })
+    useUiStore.setState({ overlay: null })
     const { container } = render(<SessionInfoModal />)
     expect(container.firstChild).toBeNull()
   })
@@ -101,9 +99,7 @@ describe('SessionInfoModal', () => {
     render(<SessionInfoModal />)
     await screen.findByText('My session')
     fireEvent.click(screen.getByRole('tab', { name: 'Context usage' }))
-    expect(useChatStore.getState().contextOpen).toBe(true)
-    expect(useChatStore.getState().sessionInfoOpen).toBe(false)
-    expect(useChatStore.getState().sessionUsageOpen).toBe(false)
+    expect(useUiStore.getState().overlay?.kind).toBe('context')
   })
 
   it('Model 行：catalog name 优先于 resolved', async () => {

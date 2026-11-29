@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { transport } from '../../../api/client'
 import { useChatStore } from '../../../store/chat'
+import { useUiStore } from '../../../store/ui'
 import { memoryContentHash, type MemoryListing } from '../../../lib/memory'
 import { MemoryModal } from './MemoryModal'
 
@@ -57,17 +58,17 @@ beforeEach(() => {
   }))
   useChatStore.setState({
     sessionId: 'sess-1',
-    memoryOpen: true,
     memoryListing: undefined,
     memoryStatus: undefined,
     memoryError: undefined,
     memoryNotice: undefined,
   })
+  useUiStore.setState({ overlay: { kind: 'memory' } })
 })
 
 describe('MemoryModal', () => {
   it('未打开 → 不渲染', () => {
-    useChatStore.setState({ memoryOpen: false })
+    useUiStore.setState({ overlay: null })
     const { container } = render(<MemoryModal />)
     expect(container.firstChild).toBeNull()
   })
@@ -222,12 +223,12 @@ describe('MemoryModal', () => {
     expect(screen.getByRole('button', { name: '确认删除' })).toBeInTheDocument()
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(screen.queryByRole('button', { name: '确认删除' })).toBeNull()
-    expect(useChatStore.getState().memoryOpen).toBe(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('memory')
     // 第二次退出窄屏详情、第三次才关闭（TUI 的 Esc 逐层退出）
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useChatStore.getState().memoryOpen).toBe(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('memory')
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useChatStore.getState().memoryOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 
   it('y 复制选中笔记的路径（TUI memory modal `y`）', async () => {

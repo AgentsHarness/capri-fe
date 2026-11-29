@@ -91,7 +91,8 @@ export type LayerErr = {
 //   ChatAgentExtState    events/ext*、subagent*、tasks —— x.ai/* 扩展状态
 //   ChatMcpState         tools、events（mcp 状态）—— MCP
 //   ChatGoalWorkflowState actions/goal —— 目标与工作流
-//   ChatUiState          actions/viewer*、各 modal 可见性 —— 视图与面板
+//   ChatUiState          actions/viewer*、焦点/选择/展开 —— 视图与面板
+//                        （弹窗/面板可见性在 src/store/ui.ts 的 useUiStore）
 //   ChatActions          actions/*、send、sessionLoad —— 动作入口
 // 新增字段先找域再落位；一个字段只属于一个域（跨域读写照旧允许——
 // set/get 仍是整店视角——但声明归属让切片的读写范围在类型上可查）。
@@ -462,16 +463,6 @@ export interface ChatModeState {
   showModeBanner: (text: string) => void
   clearModeBanner: () => void
   /**
-   * Cancel-turn panel (TUI CancelTurnPanel): Esc / [stop] while busy opens
-   * it instead of cancelling immediately — only when the current turn has
-   * running subagents AND no saved preference (see cancelSubagentsPref).
-   * While open it owns the keyboard (1-4 / ↑↓ / Enter confirm, Esc =
-   * keep running, Ctrl+C = direct cancel).
-   */
-  cancelPanelOpen: boolean
-  openCancelPanel: () => void
-  closeCancelPanel: () => void
-  /**
    * Saved cancel-turn preference (TUI `cancel_subagents_on_turn_cancel`):
    * true = cancel running subagents with the turn, false = keep them
    * running, null = ask via the panel (only when subagents are running).
@@ -729,9 +720,7 @@ export interface ChatGoalWorkflowState {
    * neither elapsed_ms nor started_at (defensive chain).
    */
   goalReceivedAt?: number
-  /** /goal detail panel visibility (GoalChip dropdown; /goal opens it). */
-  goalPanelOpen: boolean
-  setGoalPanelOpen: (open: boolean) => void
+  /** /goal detail panel visibility lives in useUiStore.overlay ('goal-panel'). */
   // ── goal mode (TUI /goal) — HOST-ENGINE control ───────────────────
   // The host owns the goal tracker and /api/goal/* endpoints (the wire
   // defines goal_updated notifications but NO goal control methods, so
@@ -749,9 +738,8 @@ export interface ChatGoalWorkflowState {
    */
   selectedWorkflowRunId?: string
   setSelectedWorkflowRunId: (id: string | undefined) => void
-  /** /workflows run-dashboard modal visibility. */
-  workflowPanelOpen: boolean
-  setWorkflowPanelOpen: (open: boolean) => void
+  /** /workflows run-dashboard modal visibility lives in useUiStore.overlay
+   *  ('workflow-panel'). */
   // ── workflow control (TUI /workflows p/r/x) — same protocol gap: no
   // wire method for workflow control, so pause/resume/stop go through
   // the prompt path with a local optimistic row update first.
@@ -760,11 +748,13 @@ export interface ChatGoalWorkflowState {
   saveWorkflowScript: (runId: string) => Promise<void>
 }
 
-/** 视图与面板：焦点/选择/展开、block viewer、各 modal 可见性、Composer 草稿与队列。 */
+/**
+ * 视图与面板：焦点/选择/展开、block viewer、Composer 草稿与队列。
+ * Modal/panel visibility and pure UI toggles live in useUiStore
+ * (src/store/ui.ts); this interface keeps chat-scoped view state plus the
+ * business entry points that set that overlay after their side effects.
+ */
 export interface ChatUiState {
-  /** Desktop (lg+) persistent sidebar collapsed state — toggled by the TopBar collapse icon. */
-  sidebarCollapsed: boolean
-  toggleSidebar: () => void
   /** TUI focus: Tab toggles prompt ↔ scrollback */
   focusMode: FocusMode
   setFocus: (mode: FocusMode) => void
@@ -816,47 +806,10 @@ export interface ChatUiState {
    * 返回 true = 加载成功（可能还有更多），false = 无更多/失败。
    */
   loadMoreSubagentView: (childSessionId: string) => Promise<boolean>
-  /** /session-info modal visibility (TUI session-info command). */
-  sessionInfoOpen: boolean
-  /** Open / close the /session-info modal. */
-  openSessionInfo: () => void
-  closeSessionInfo: () => void
-  /** /context modal visibility (TUI context command — context breakdown). */
-  contextOpen: boolean
-  /** Open / close the /context detail modal. */
-  openContext: () => void
-  closeContext: () => void
-  /**
-   * /usage 本会话账本弹窗（x.ai/session/usage）。与 contextOpen /
-   * sessionInfoOpen 互斥（三个弹窗内部 tab 互通）。独立于 TopBar 的
-   * 宿主聚合 UsageModal（usageOpen）。
-   */
-  sessionUsageOpen: boolean
-  openSessionUsage: () => void
-  closeSessionUsage: () => void
-  /** /usage modal visibility — 宿主侧 token 用量聚合 + billing credits。 */
-  usageOpen: boolean
-  openUsage: () => void
-  closeUsage: () => void
-  /** /view-plan modal visibility (TUI view-plan command — plan preview). */
-  planViewerOpen: boolean
-  /** Open / close the /view-plan plan viewer modal. */
-  openPlanViewer: () => void
-  closePlanViewer: () => void
-  /**
-   * Sticky running-tasks bar under the top bar (TUI tasks pane). Toggled
-   * by the ⠋N chip and the composer's idle still-running cue — shared so
-   * either surface can open the same list.
-   */
-  tasksBarOpen: boolean
-  setTasksBarOpen: (open: boolean) => void
-  /** /timestamps — right-aligned prompt timestamps in the scrollback. */
-  showTimestamps: boolean
+  /** /timestamps command feedback; the visibility flag lives in useUiStore. */
   toggleTimestamps: () => void
-  /** /rewind picker modal visibility (TUI /rewind). */
-  rewindOpen: boolean
+  /** Business entry: guest write guard, then opens the rewind overlay. */
   openRewind: () => void
-  closeRewind: () => void
   /**
    * Composer draft parked while the /rewind picker is open (TUI
    * StashedPrompt). The Composer moves its local buffer here on open and
@@ -879,15 +832,9 @@ export interface ChatUiState {
    */
   composerClearNonce: number
   clearComposerDraft: () => void
-  /** Composer 内联队列是否展开（无弹窗；顶部 +N / 「N queued」共用）。 */
-  queuePanelOpen: boolean
-  /** Accepts a plain value or a functional updater (queue pill toggle). */
-  setQueuePanelOpen: (open: boolean | ((v: boolean) => boolean)) => void
-  /** Memory modal visibility (TUI /memory). */
-  memoryOpen: boolean
-  /** Opens the modal and reloads the listing (x.ai/memory/list). */
+  /** Business entry: opens the memory overlay (visibility in useUiStore)
+   *  and clears the last action notice; the modal re-reads the listing. */
   openMemory: () => void
-  closeMemory: () => void
   /** Reload the listing behind the modal. */
   refreshMemory: () => Promise<void>
   /** Turn memory on/off for the session (TUI `t` in the modal). */
@@ -901,28 +848,12 @@ export interface ChatUiState {
   ) => Promise<{ ok: boolean; message: string }>
   /** Diff review payloads from diff_review (TUI diff-review modal). */
   diffReview?: unknown[]
-  /** Diff review modal visibility — notification path only (the request
-   *  path is driven by the x.ai/diff_review entry in xaiRequests). */
-  diffReviewOpen: boolean
-  openDiffReview: () => void
-  closeDiffReview: () => void
   /** Bumped on hooks_changed / plugins_changed so modals can refresh. */
   hooksVersion: number
-  // ── extensions modal (TUI /hooks /plugins /skills /marketplace) ──────
-  extensionsOpen: boolean
-  extensionsTab: ExtensionsTab
+  /** Business entry: opens the extensions overlay on the given tab. */
   openExtensions: (tab: ExtensionsTab) => void
-  closeExtensions: () => void
-  /** Settings modal (TUI F2 / /settings) — read-only config.toml view + effective permission default. */
-  settingsOpen: boolean
-  openSettings: () => void
-  closeSettings: () => void
-  // ── content search modal (TUI /search panel; /api/search/content) ────
-  contentSearchOpen: boolean
-  /** Prefill for the query input — `/search foo` opens mid-search. */
-  contentSearchPrefill: string
+  /** Business entry: opens content search with an optional query prefill. */
   openContentSearch: (query?: string) => void
-  closeContentSearch: () => void
   // ── @ file picker engine state (TUI fuzzy file search) ───────────────
   /**
    * Live fuzzy file-search session feeding the Composer's @ popover.

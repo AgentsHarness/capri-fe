@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Circle, X } from 'lucide-react'
 import { loadBool, saveBool } from '../../lib/storage'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
 import type { RewindConflict, RewindExecuteResult, RewindMode, RewindPoint } from '../../api/types'
 import { KEY } from '../../lib/keys'
@@ -33,8 +34,8 @@ function disableConfirmBeforeRewind(): void {
 type Phase = 'cancel-offer' | 'loading' | 'picker' | 'confirm' | 'executing' | 'error' | 'warning'
 
 export function RewindPicker() {
-  const open = useChatStore((s) => s.rewindOpen)
-  const closeRewind = useChatStore((s) => s.closeRewind)
+  const open = useUiStore((s) => s.overlay?.kind === 'rewind')
+  const closeRewind = useUiStore((s) => s.closeOverlay)
   const sessionId = useChatStore((s) => s.sessionId)
   const rewindPoints = useChatStore((s) => s.rewindPoints)
   const rewindExecute = useChatStore((s) => s.rewindExecute)
@@ -295,7 +296,7 @@ export function RewindPicker() {
           <span className="font-mono text-[13px] font-bold text-gn-fg">/rewind</span>
           <button
             type="button"
-            onClick={closeRewind}
+            onClick={() => closeRewind()}
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭"
             title="关闭 (Esc)"
@@ -335,7 +336,7 @@ export function RewindPicker() {
                 </button>
                 <button
                   type="button"
-                  onClick={closeRewind}
+                  onClick={() => closeRewind()}
                   className={`flex w-full items-center justify-between rounded border px-3 py-2 text-left text-[12px] transition-colors ${
                     offerCursor === 1
                       ? 'bg-gn-bg-highlight border-gn-cyan/50 text-gn-fg'
@@ -486,7 +487,7 @@ export function RewindPicker() {
               </div>
               <button
                 type="button"
-                onClick={closeRewind}
+                onClick={() => closeRewind()}
                 className="mt-3 w-full rounded px-3 py-1.5 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg"
               >
                 知道了

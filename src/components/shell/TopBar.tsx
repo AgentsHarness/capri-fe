@@ -15,6 +15,7 @@ import {
   Settings,
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
 import { useMinWidth } from '../../hooks/useMinWidth'
 import { ThemeOptions, ThemePicker } from './ThemePicker'
@@ -61,17 +62,13 @@ export function TopBar({
   const historyOpen = useChatStore((s) => s.historyOpen)
   const openHistory = useChatStore((s) => s.openHistory)
   const closeHistory = useChatStore((s) => s.closeHistory)
-  const openExtensions = useChatStore((s) => s.openExtensions)
-  const closeExtensions = useChatStore((s) => s.closeExtensions)
-  const extensionsOpen = useChatStore((s) => s.extensionsOpen)
-  const openSettings = useChatStore((s) => s.openSettings)
-  const closeSettings = useChatStore((s) => s.closeSettings)
-  const settingsOpen = useChatStore((s) => s.settingsOpen)
-  const openUsage = useChatStore((s) => s.openUsage)
-  const closeUsage = useChatStore((s) => s.closeUsage)
-  const usageOpen = useChatStore((s) => s.usageOpen)
-  const sidebarCollapsed = useChatStore((s) => s.sidebarCollapsed)
-  const toggleSidebar = useChatStore((s) => s.toggleSidebar)
+  const extensionsOpen = useUiStore((s) => s.overlay?.kind === 'extensions')
+  const settingsOpen = useUiStore((s) => s.overlay?.kind === 'settings')
+  const usageOpen = useUiStore((s) => s.overlay?.kind === 'usage')
+  const openOverlay = useUiStore((s) => s.openOverlay)
+  const closeOverlay = useUiStore((s) => s.closeOverlay)
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
+  const toggleSidebar = useUiStore((s) => s.toggleSidebar)
 
   const [subscribersOpen, setSubscribersOpen] = useState(false)
   // Mobile (lg:hidden) "更多" menu — the secondary action buttons fold
@@ -213,7 +210,11 @@ export function TopBar({
           )}
           <button
             type="button"
-            onClick={() => (extensionsOpen ? closeExtensions() : openExtensions('hooks'))}
+            onClick={() =>
+              extensionsOpen
+                ? closeOverlay()
+                : openOverlay({ kind: 'extensions', tab: 'hooks' })
+            }
             aria-pressed={extensionsOpen}
             className={chromeBtnClass(extensionsOpen)}
             title="扩展（/hooks /plugins /skills /marketplace）"
@@ -223,7 +224,7 @@ export function TopBar({
           </button>
           <button
             type="button"
-            onClick={() => (usageOpen ? closeUsage() : openUsage())}
+            onClick={() => (usageOpen ? closeOverlay() : openOverlay({ kind: 'usage' }))}
             aria-pressed={usageOpen}
             className={chromeBtnClass(usageOpen)}
             title="usage — token 用量聚合（按模型/时间窗口）+ billing credits"
@@ -233,7 +234,7 @@ export function TopBar({
           </button>
           <button
             type="button"
-            onClick={() => (settingsOpen ? closeSettings() : openSettings())}
+            onClick={() => (settingsOpen ? closeOverlay() : openOverlay({ kind: 'settings' }))}
             aria-pressed={settingsOpen}
             className={chromeBtnClass(settingsOpen)}
             title="设置（F2）"
@@ -434,7 +435,7 @@ export function TopBar({
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
-                    openExtensions('hooks')
+                    openOverlay({ kind: 'extensions', tab: 'hooks' })
                   }}
                   className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
                   title="扩展（/hooks /plugins /skills /marketplace）"
@@ -446,7 +447,7 @@ export function TopBar({
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
-                    openUsage()
+                    openOverlay({ kind: 'usage' })
                   }}
                   className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
                   title="usage — token 用量聚合（按模型/时间窗口）+ billing credits"
@@ -458,7 +459,7 @@ export function TopBar({
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
-                    openSettings()
+                    openOverlay({ kind: 'settings' })
                   }}
                   className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
                   title="设置（F2）"

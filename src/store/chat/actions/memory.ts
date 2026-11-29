@@ -2,6 +2,7 @@ import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
 import type { MemoryListing } from '../../../lib/memory'
 import { memoryDreamOutcome } from '../../../lib/memory'
+import { useUiStore } from '../../ui'
 import { formatTurnDuration } from '../format'
 import { appendEntry } from '../entries'
 
@@ -29,9 +30,9 @@ export function memoryActions(set: SetState, get: () => ChatState) {
       // The modal owns the refresh (it re-reads x.ai/memory/list on every open
       // and keeps the cached listing painted meanwhile), so opening does not
       // need to know whether a load is wanted.
-      set({ memoryOpen: true, memoryNotice: undefined })
+      set({ memoryNotice: undefined })
+      useUiStore.getState().openOverlay({ kind: 'memory' })
     },
-    closeMemory: () => set({ memoryOpen: false }),
 
     /** Reload the listing via x.ai/memory/list (modal open / refresh button). */
     refreshMemory: async () => {

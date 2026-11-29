@@ -1,7 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { ContextModal } from './ContextModal'
 
 vi.mock('../../api/client', () => ({
@@ -14,18 +15,14 @@ vi.mock('../../api/client', () => ({
 const extMock = vi.mocked(transport.sessionInfoExt)
 
 beforeEach(() => {
-  useChatStore.setState({
-    contextOpen: true,
-    closeContext: vi.fn(),
-    sessionInfoOpen: false,
-    sessionUsageOpen: false,
-  })
+  useChatStore.setState({ sessionId: 's1' })
+  useUiStore.setState({ overlay: { kind: 'context' } })
   extMock.mockReset()
 })
 
 describe('ContextModal', () => {
   it('未打开 → 不渲染', () => {
-    useChatStore.setState({ contextOpen: false })
+    useUiStore.setState({ overlay: null })
     const { container } = render(<ContextModal />)
     expect(container.firstChild).toBeNull()
   })
@@ -134,16 +131,19 @@ describe('ContextModal', () => {
     await screen.findByText(/10 \/ 100 tokens \(10\.00%\)/)
   })
 
-  it('Esc → closeContext；背景点击 → closeContext', async () => {
+  it('Esc / 背景点击关闭', async () => {
     extMock.mockResolvedValue({})
     render(<ContextModal />)
     await waitFor(() => expect(extMock).toHaveBeenCalled())
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useChatStore.getState().closeContext).toHaveBeenCalledTimes(1)
+    expect(useUiStore.getState().overlay).toBeNull()
 
-    const dialog = screen.getByRole('dialog', { name: 'context usage' })
+    act(() => {
+      useUiStore.setState({ overlay: { kind: 'context' } })
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'context usage' })
     fireEvent.mouseDown(dialog)
-    expect(useChatStore.getState().closeContext).toHaveBeenCalledTimes(2)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 
   it('header tab → 打开 session info 弹窗并关掉自己', async () => {
@@ -151,9 +151,7 @@ describe('ContextModal', () => {
     render(<ContextModal />)
     await waitFor(() => expect(extMock).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('tab', { name: 'Session info' }))
-    expect(useChatStore.getState().sessionInfoOpen).toBe(true)
-    expect(useChatStore.getState().contextOpen).toBe(false)
-    expect(useChatStore.getState().sessionUsageOpen).toBe(false)
+    expect(useUiStore.getState().overlay?.kind).toBe('session-info')
   })
 
   it('header tab → 打开 session usage 弹窗并关掉自己', async () => {
@@ -161,9 +159,7 @@ describe('ContextModal', () => {
     render(<ContextModal />)
     await waitFor(() => expect(extMock).toHaveBeenCalled())
     fireEvent.click(screen.getByRole('tab', { name: 'Session usage' }))
-    expect(useChatStore.getState().sessionUsageOpen).toBe(true)
-    expect(useChatStore.getState().contextOpen).toBe(false)
-    expect(useChatStore.getState().sessionInfoOpen).toBe(false)
+    expect(useUiStore.getState().overlay?.kind).toBe('session-usage')
   })
 
   it('关闭后旧请求结果不落地（seq 守卫）', async () => {

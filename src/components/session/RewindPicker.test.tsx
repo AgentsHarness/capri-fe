@@ -1,11 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { RewindPicker } from './RewindPicker'
 import type { RewindPoint } from '../../api/types'
 
 describe('RewindPicker', () => {
-  const closeRewind = vi.fn()
   const rewindPoints = vi.fn()
   const rewindExecute = vi.fn()
   const cancelTurn = vi.fn()
@@ -14,18 +14,17 @@ describe('RewindPicker', () => {
     vi.clearAllMocks()
     rewindPoints.mockResolvedValue([])
     useChatStore.setState({
-      rewindOpen: true,
-      closeRewind,
       sessionId: 'test-sess',
       conn: 'ready',
       rewindPoints,
       rewindExecute,
       cancelTurn,
     })
+    useUiStore.setState({ overlay: { kind: 'rewind' } })
   })
 
   it('未打开时返回 null', () => {
-    useChatStore.setState({ rewindOpen: false })
+    useUiStore.setState({ overlay: null })
     const { container } = render(<RewindPicker />)
     expect(container.firstChild).toBeNull()
   })
@@ -122,7 +121,7 @@ describe('RewindPicker', () => {
 
     await waitFor(() => {
       expect(rewindExecute).toHaveBeenCalledWith(1, 'conversation_only')
-      expect(closeRewind).toHaveBeenCalled()
+      expect(useUiStore.getState().overlay).toBeNull()
     })
   })
 
@@ -169,7 +168,7 @@ describe('RewindPicker', () => {
 
     // 点击知道了关闭
     fireEvent.click(screen.getByRole('button', { name: /知道了/ }))
-    expect(closeRewind).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 
   it('弹窗内不渲染任何键盘按键 UI 元素（.gn-kbd）', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { usePromptQueue } from '../../store/promptQueue'
 
 export type QueueDragState = {
@@ -83,8 +83,8 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
   const queue = usePromptQueue((s) => s.queue)
   // queuePanelOpen = composer 内联队列是否展开（不再是弹窗）。顶部 +N
   // 徽标与标题行共用这个开关。
-  const queuePanelOpen = useChatStore((s) => s.queuePanelOpen)
-  const setQueuePanelOpen = useChatStore((s) => s.setQueuePanelOpen)
+  const queuePanelOpen = useUiStore((s) => s.queuePanelOpen)
+  const setQueuePanelOpen = useUiStore((s) => s.setQueuePanelOpen)
   const queueEditIndex = usePromptQueue((s) => s.editIndex)
   // Selected queue row (↑↓/j/k)；queueFocus 时快捷键归队列，否则滚动区
   // 照常吃 j/k（内联条常驻展开时不能把滚动键抢走）。

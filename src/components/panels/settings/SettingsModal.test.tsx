@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { SettingsModal } from './SettingsModal'
 import { useChatStore } from '../../../store/chat'
+import { useUiStore } from '../../../store/ui'
 import { usePins } from '../../../store/historyPins'
 import { useToastStore } from '../../../store/toast'
 import { loadDefaultSelectedPermission } from '../../../lib/defaultSelectedPermission'
@@ -34,7 +35,7 @@ const uiData = {
 }
 
 function openModal() {
-  useChatStore.getState().openSettings()
+  useUiStore.getState().openOverlay({ kind: 'settings' })
 }
 
 /** 左栏分类按钮（role=tab）。 */
@@ -52,12 +53,12 @@ async function openAt(name: string) {
 
 beforeEach(() => {
   useChatStore.setState({
-    settingsOpen: false,
     sessionId: 'sess-1',
     yoloMode: false,
     autoMode: false,
     permissionMode: undefined,
   })
+  useUiStore.setState({ overlay: null })
   useToastStore.setState({ toasts: [] })
   usePins.setState({
     fePrefs: {
@@ -97,7 +98,7 @@ describe('SettingsModal', () => {
     const { container } = render(<SettingsModal />)
     expect(container.firstChild).toBeNull()
     fireEvent.keyDown(window, { key: 'F2' })
-    expect(useChatStore.getState().settingsOpen).toBe(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('settings')
   })
 
   it('F2 在输入框聚焦时忽略；带修饰键忽略', () => {
@@ -105,11 +106,11 @@ describe('SettingsModal', () => {
     const input = document.createElement('input')
     document.body.appendChild(input)
     fireEvent.keyDown(input, { key: 'F2' })
-    expect(useChatStore.getState().settingsOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
     fireEvent.keyDown(window, { key: 'F2', metaKey: true })
-    expect(useChatStore.getState().settingsOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
     fireEvent.keyDown(window, { key: 'F2' })
-    expect(useChatStore.getState().settingsOpen).toBe(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('settings')
     input.remove()
   })
 
@@ -506,7 +507,7 @@ describe('SettingsModal', () => {
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull())
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useChatStore.getState().settingsOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 
   it('关闭按钮关闭', async () => {
@@ -514,7 +515,7 @@ describe('SettingsModal', () => {
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull())
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
-    expect(useChatStore.getState().settingsOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 
   it('backdrop mousedown 关闭（点击面板内部不关）', async () => {
@@ -522,13 +523,13 @@ describe('SettingsModal', () => {
     const { container } = render(<SettingsModal />)
     await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull())
     fireEvent.mouseDown(container.firstChild as Element)
-    expect(useChatStore.getState().settingsOpen).toBe(false)
-    useChatStore.getState().openSettings()
+    expect(useUiStore.getState().overlay).toBeNull()
+    openModal()
     const { container: c2 } = render(<SettingsModal />)
     await waitFor(() => expect(c2.firstChild).not.toBeNull())
     const panel = c2.querySelector('[tabindex="-1"]') as Element
     fireEvent.mouseDown(panel)
-    expect(useChatStore.getState().settingsOpen).toBe(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('settings')
   })
 
   it('会话与权限：auto_todo_new_session 切换', async () => {

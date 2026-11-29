@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { SessionHistoryList } from './SessionHistoryList'
 import { SessionListHeader } from './SessionListHeader'
 import { SessionSearchBox } from './SessionSearchBox'
@@ -33,7 +34,7 @@ import {
 export function HistorySidebar() {
   const refreshSessionLists = useChatStore((s) => s.refreshSessionLists)
   const resetToEmpty = useChatStore((s) => s.resetToEmpty)
-  const sidebarCollapsed = useChatStore((s) => s.sidebarCollapsed)
+  const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
   // 宽度只属于这个组件：初值从 localStorage 读，拖动时钳制后写回。
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
   const resizeSidebar = (width: number) => {

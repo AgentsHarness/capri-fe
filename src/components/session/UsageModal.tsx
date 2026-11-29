@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { transport } from '../../api/client'
 import type { BillingConfigResponse, UsageReportData } from '../../api/types'
 import { fmtTok } from '../../format'
@@ -16,8 +16,8 @@ import { fmtTok } from '../../format'
  * input；billing 展示 creditUsagePercent 配额 + prepaidBalance 余额。
  */
 export function UsageModal() {
-  const open = useChatStore((s) => s.usageOpen)
-  const close = useChatStore((s) => s.closeUsage)
+  const open = useUiStore((s) => s.overlay?.kind === 'usage')
+  const close = useUiStore((s) => s.closeOverlay)
   const panelRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
 
@@ -158,7 +158,7 @@ export function UsageModal() {
           </button>
           <button
             type="button"
-            onClick={close}
+            onClick={() => close()}
             className="rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭"
             title="关闭 (Esc)"

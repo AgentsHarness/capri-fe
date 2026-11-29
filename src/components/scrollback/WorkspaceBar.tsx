@@ -1,6 +1,7 @@
 import { useEffect, useRef, type Ref } from 'react'
 import { GitBranch } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { activeContextWindow } from '../../store/chat/model'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import {
@@ -60,8 +61,8 @@ export function WorkspaceBar({
   // appears (TUI opened_by_auto) or the first scheduled task lands; user
   // hide stays until they click again or everything finishes and a new
   // one starts. Restored top-strip tasks count.
-  const tasksOpen = useChatStore((s) => s.tasksBarOpen)
-  const setTasksBarOpen = useChatStore((s) => s.setTasksBarOpen)
+  const tasksOpen = useUiStore((s) => s.tasksBarOpen)
+  const setTasksBarOpen = useUiStore((s) => s.setTasksBarOpen)
   const prevCount = useRef(0)
   const prevScheduled = useRef(0)
   const runningCount = filterRunningEntries(entries).length + topTasks.length

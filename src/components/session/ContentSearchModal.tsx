@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { transport } from '../../api/client'
 import { pushToast } from '../../store/toast'
 
@@ -93,9 +94,11 @@ function parseResult(raw: unknown): ContentSearchResult {
 }
 
 export function ContentSearchModal() {
-  const open = useChatStore((s) => s.contentSearchOpen)
-  const prefill = useChatStore((s) => s.contentSearchPrefill)
-  const closeContentSearch = useChatStore((s) => s.closeContentSearch)
+  const open = useUiStore((s) => s.overlay?.kind === 'content-search')
+  const prefill = useUiStore((s) =>
+    s.overlay?.kind === 'content-search' ? s.overlay.prefill : '',
+  )
+  const closeContentSearch = useUiStore((s) => s.closeOverlay)
   const [query, setQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState<string>()
@@ -240,7 +243,7 @@ export function ContentSearchModal() {
           <span className="text-[11px] text-gn-muted">搜索工作区文件内容</span>
           <button
             type="button"
-            onClick={closeContentSearch}
+            onClick={() => closeContentSearch()}
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭"
             title="关闭 (Esc)"

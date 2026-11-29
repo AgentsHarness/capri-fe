@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useChatStore } from '../store/chat'
+import { useUiStore } from '../store/ui'
 import { selectableRowIds } from '../store/chat/turn'
 import { PIN_RELEASE_EVENT } from '../scrollback/pinReserve'
 
@@ -189,7 +190,7 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
         if (
           (st.viewerEntryId || st.viewerTask) ||
           st.xaiRequests.length > 0 ||
-          st.cancelPanelOpen
+          useUiStore.getState().cancelPanelOpen
         ) {
           return
         }
@@ -245,7 +246,7 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
           store0.viewerEntryId ||
           store0.viewerTask ||
           store0.xaiRequests.length > 0 ||
-          store0.cancelPanelOpen
+          useUiStore.getState().cancelPanelOpen
         ) {
           return
         }
@@ -292,7 +293,7 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
       if (store0.xaiRequests.length > 0) return
       // Cancel-turn panel owns the keyboard while open (defense in depth —
       // the panel's own capture listener already stops the keys).
-      if (store0.cancelPanelOpen) return
+      if (useUiStore.getState().cancelPanelOpen) return
 
       // Activation keys on a focused control (link/button/select row)
       // must reach the control — the scrollback bindings below (Enter →

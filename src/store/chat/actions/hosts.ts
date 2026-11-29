@@ -15,6 +15,7 @@ import { modelLabel, formatContextWindow } from '../model'
 import { beginModelSwitch, endModelSwitch } from '../modelSwitchEcho'
 import { appendEntry } from '../entries'
 import { pushToast } from '../../toast'
+import { useUiStore } from '../../ui'
 import { refreshDefaultModeFlags } from '../modePersist'
 import { KEY } from '../../../lib/keys'
 import { blockGuestWrite, isGuestState } from '../guestMode'
@@ -329,6 +330,9 @@ export function hostActions(set: SetState, get: () => ChatState) {
     // todos / goalState / mcpServers 等状态栏芯片数据源——目标 host 处于
     // 无活跃会话的空状态时不会触发 loadHistory，漏清会把上一台 host 的
     // 上下文状态留在 WorkspaceBar 最右侧），再覆盖 host 级字段。
+    const ui = useUiStore.getState()
+    ui.setCancelPanelOpen(false)
+    ui.setQueuePanelOpen(false)
     resetSessionState(set, {
       selectedHostId: hostId,
       hostId,
@@ -352,8 +356,6 @@ export function hostActions(set: SetState, get: () => ChatState) {
       layerErrors: {},
       conn: 'connecting',
       phaseText: host ? '连接中…' : 'Host 未配对',
-      cancelPanelOpen: false,
-      queuePanelOpen: false,
     })
     // Invalidate every in-flight async result from the previous host.
     const myGen = runtime.sessionSwitchGen

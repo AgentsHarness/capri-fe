@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { transport } from '../../api/client'
-import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { UsageModal } from './UsageModal'
 
 vi.mock('../../api/client', () => ({
@@ -16,7 +16,7 @@ const billingMock = vi.mocked(transport.billing)
 const usageMock = vi.mocked(transport.usageReport)
 
 beforeEach(() => {
-  useChatStore.setState({ usageOpen: true, closeUsage: vi.fn() })
+  useUiStore.setState({ overlay: { kind: 'usage' } })
   billingMock.mockReset()
   usageMock.mockReset()
 })
@@ -35,7 +35,7 @@ const total = {
 
 describe('UsageModal', () => {
   it('未打开 → 不渲染', () => {
-    useChatStore.setState({ usageOpen: false })
+    useUiStore.setState({ overlay: null })
     const { container } = render(<UsageModal />)
     expect(container.firstChild).toBeNull()
   })
@@ -245,16 +245,19 @@ describe('UsageModal', () => {
     })
   })
 
-  it('Esc → close；背景点击 → close', async () => {
+  it('Esc / 背景点击关闭', async () => {
     billingMock.mockResolvedValue({})
     usageMock.mockResolvedValue({ total: { totalTokens: 7 } })
     render(<UsageModal />)
     await screen.findByText('7')
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useChatStore.getState().closeUsage).toHaveBeenCalledTimes(1)
+    expect(useUiStore.getState().overlay).toBeNull()
 
-    const dialog = screen.getByRole('dialog', { name: 'usage' })
+    act(() => {
+      useUiStore.setState({ overlay: { kind: 'usage' } })
+    })
+    const dialog = await screen.findByRole('dialog', { name: 'usage' })
     fireEvent.mouseDown(dialog)
-    expect(useChatStore.getState().closeUsage).toHaveBeenCalledTimes(2)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 })

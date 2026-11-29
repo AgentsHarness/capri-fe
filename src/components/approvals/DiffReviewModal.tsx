@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Diamond, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
 import { Spinner } from '../ui/Spinner'
@@ -190,8 +191,8 @@ export function DiffReviewModal() {
   const respondXai = useChatStore((s) => s.respondXai)
   const dismissXai = useChatStore((s) => s.dismissXai)
   const diffReview = useChatStore((s) => s.diffReview)
-  const diffReviewOpen = useChatStore((s) => s.diffReviewOpen)
-  const closeDiffReview = useChatStore((s) => s.closeDiffReview)
+  const diffReviewOpen = useUiStore((s) => s.overlay?.kind === 'diff-review')
+  const closeDiffReview = useUiStore((s) => s.closeOverlay)
 
   // Request path wins over the notification payload when both exist.
   const req = xaiRequests.find((r) => r.method === 'x.ai/diff_review')

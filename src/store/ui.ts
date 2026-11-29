@@ -1,0 +1,84 @@
+import { create } from 'zustand'
+import type { ExtensionsTab } from './chat/typesPublic'
+
+/**
+ * Everything that is purely view visibility, kept apart from ChatState so
+ * chat/session state never re-renders because a modal opened. Business
+ * entry points that need a request or a guard (openMemory / openRewind /
+ * openExtensions / openContentSearch) stay on the chat store and only set
+ * this overlay.
+ *
+ * All modal-like surfaces share one `overlay` slot: opening any of them
+ * replaces the previous one (the session-info / context / session-usage
+ * family was already mutually exclusive; the single slot makes that the
+ * rule for every modal/panel).
+ */
+export type Overlay =
+  | { kind: 'session-info' }
+  | { kind: 'context' }
+  | { kind: 'session-usage' }
+  | { kind: 'usage' }
+  | { kind: 'plan-viewer' }
+  | { kind: 'rewind' }
+  | { kind: 'memory' }
+  | { kind: 'diff-review' }
+  | { kind: 'extensions'; tab: ExtensionsTab }
+  | { kind: 'settings' }
+  | { kind: 'content-search'; prefill: string }
+  | { kind: 'goal-panel' }
+  | { kind: 'workflow-panel' }
+
+export type OverlayKind = Overlay['kind']
+
+type UiState = {
+  /** Mutually exclusive modal/detail-panel slot; null = none open. */
+  overlay: Overlay | null
+  /** Sticky running-tasks bar under the top bar. */
+  tasksBarOpen: boolean
+  /** Composer inline queue strip expanded. */
+  queuePanelOpen: boolean
+  /** Cancel-turn panel (TUI CancelTurnPanel). */
+  cancelPanelOpen: boolean
+  /** Desktop (lg+) session sidebar collapsed. */
+  sidebarCollapsed: boolean
+  /** `/timestamps` — prompt timestamps in the scrollback. */
+  showTimestamps: boolean
+
+  openOverlay: (overlay: Overlay) => void
+  /** Close the overlay; with `kind`, only when that kind is the open one. */
+  closeOverlay: (kind?: OverlayKind) => void
+  toggleOverlay: (overlay: Overlay) => void
+  setSidebarCollapsed: (collapsed: boolean) => void
+  toggleSidebar: () => void
+  setTasksBarOpen: (open: boolean) => void
+  setQueuePanelOpen: (open: boolean | ((v: boolean) => boolean)) => void
+  setCancelPanelOpen: (open: boolean) => void
+  toggleTimestamps: () => void
+}
+
+export const useUiStore = create<UiState>((set, get) => ({
+  overlay: null,
+  tasksBarOpen: false,
+  queuePanelOpen: true,
+  cancelPanelOpen: false,
+  sidebarCollapsed: false,
+  showTimestamps: true,
+
+  openOverlay: (overlay) => set({ overlay }),
+  closeOverlay: (kind) =>
+    set((s) => (kind == null || s.overlay?.kind === kind ? { overlay: null } : s)),
+  toggleOverlay: (overlay) =>
+    set((s) => ({
+      overlay: s.overlay?.kind === overlay.kind ? null : overlay,
+    })),
+  setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+  setTasksBarOpen: (tasksBarOpen) => set({ tasksBarOpen }),
+  setQueuePanelOpen: (open) =>
+    set({
+      queuePanelOpen:
+        typeof open === 'function' ? open(get().queuePanelOpen) : open,
+    }),
+  setCancelPanelOpen: (cancelPanelOpen) => set({ cancelPanelOpen }),
+  toggleTimestamps: () => set((s) => ({ showTimestamps: !s.showTimestamps })),
+}))

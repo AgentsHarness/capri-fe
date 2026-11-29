@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { ScrollEntry, ToolCall } from '../../api/types'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { fillAllLiteTurns } from '../../store/chat/historyFill'
 import { usePromptQueue } from '../../store/promptQueue'
 import { ContextChip, LiteFillChip, McpChip, RunningTasksBar, SessionCostChip } from './StatusChips'
@@ -48,6 +49,11 @@ beforeEach(() => {
     liteFillBusy: undefined,
     sessionId: 's1',
     cwd: '/w',
+  })
+  useUiStore.setState({
+    overlay: null,
+    tasksBarOpen: false,
+    queuePanelOpen: true,
   })
 })
 
@@ -274,7 +280,7 @@ describe('访客只读芯片', () => {
       sessionId: 's1',
     })
     // 队列条默认展开；先收起才验证「点开」这一侧。
-    useChatStore.setState({ queuePanelOpen: false, tasksBarOpen: true })
+    useUiStore.setState({ queuePanelOpen: false, tasksBarOpen: true })
     const { container } = render(<WorkspaceBar guest />)
     // 读数都在
     expect(container.textContent).toContain('1')
@@ -283,14 +289,14 @@ describe('访客只读芯片', () => {
     expect(container.textContent).toContain('+1')
     // 运行计数：任务条已随「有任务」自动展开，点一次收起、再点展开
     fireEvent.click(screen.getByTitle(/隐藏运行中的任务列表/))
-    expect(useChatStore.getState().tasksBarOpen).toBe(false)
+    expect(useUiStore.getState().tasksBarOpen).toBe(false)
     fireEvent.click(screen.getByTitle(/显示运行中的后台任务/))
-    expect(useChatStore.getState().tasksBarOpen).toBe(true)
+    expect(useUiStore.getState().tasksBarOpen).toBe(true)
     // 队列：点开/收起内联队列条
     fireEvent.click(screen.getByTitle(/展开排队消息/))
-    expect(useChatStore.getState().queuePanelOpen).toBe(true)
+    expect(useUiStore.getState().queuePanelOpen).toBe(true)
     fireEvent.click(screen.getByTitle(/收起排队消息/))
-    expect(useChatStore.getState().queuePanelOpen).toBe(false)
+    expect(useUiStore.getState().queuePanelOpen).toBe(false)
     // 待办：点击弹出只读列表（dropdown，不再撑开滚动区高度），再点收起
     fireEvent.click(screen.getByTitle('待办进度'))
     expect(screen.getByText('do it')).toBeInTheDocument()

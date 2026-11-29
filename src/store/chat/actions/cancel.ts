@@ -1,5 +1,6 @@
 import { transport } from '../../../api/client'
 import { usePromptQueue } from '../../promptQueue'
+import { useUiStore } from '../../ui'
 import type { ChatState, SetState } from '../types'
 import { appendEntry } from '../entries'
 import { blockGuestWrite } from '../guestMode'
@@ -20,7 +21,7 @@ export function cancelActions(set: SetState, get: () => ChatState) {
    */
   cancelTurn: async (opts) => {
     if (blockGuestWrite(get())) return
-    set({ cancelPanelOpen: false })
+    useUiStore.getState().setCancelPanelOpen(false)
     // TUI turn_status.rs: (TurnCancelling | CommandCancelling, _) →
     // "Cancelling…" in accent_error — shown until the host's `done`
     // / `cancelled` event seals the turn.

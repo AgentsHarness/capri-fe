@@ -2,6 +2,7 @@ import { loadStr, saveBool } from '../../lib/storage'
 import { create } from 'zustand'
 import { transport } from '../../api/client'
 import { usePromptQueue } from '../promptQueue'
+import { useUiStore } from '../ui'
 import type { ChatState, SetState } from './types'
 import { CANCEL_SUBAGENTS_PREF_KEY, loadCancelSubagentsPref } from './cancelPref'
 import { handleChatEvent } from './events'
@@ -69,8 +70,6 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   // 本地记忆的展示模式偏好（默认 recent 分页；用户切到全量后记住）。
   workspaceListMode: loadStr(KEY.workspaceMode) === 'full' ? 'full' : 'recent',
   historyOpen: false,
-  sidebarCollapsed: false,
-  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
   historyLoading: false,
   historyLoadedCount: 0,
   historyLoadedStart: undefined,
@@ -110,31 +109,21 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   expandedGroups: new Set(),
   viewerEntryId: null,
   viewerTask: undefined,
-  sessionInfoOpen: false,
-  contextOpen: false,
-  sessionUsageOpen: false,
-  usageOpen: false,
-  planViewerOpen: false,
-  tasksBarOpen: false,
-  setTasksBarOpen: (open) => set({ tasksBarOpen: open }),
-  showTimestamps: true,
   idleStatusLine: () => {
     const s = get()
     return s.statusText || s.phaseText
   },
-  toggleTimestamps: () =>
-    set((s) => ({
-      showTimestamps: !s.showTimestamps,
-      statusText: s.showTimestamps ? '时间戳: 关' : '时间戳: 开',
-    })),
+  toggleTimestamps: () => {
+    const show = useUiStore.getState().showTimestamps
+    useUiStore.getState().toggleTimestamps()
+    set({ statusText: show ? '时间戳: 关' : '时间戳: 开' })
+  },
   scheduledTasks: [],
-  rewindOpen: false,
   openRewind: () => {
     // 访客只读：rewind 是写操作（会改会话与文件），不打开选择器。
     if (blockGuestWrite(get())) return
-    set({ rewindOpen: true })
+    useUiStore.getState().openOverlay({ kind: 'rewind' })
   },
-  closeRewind: () => set({ rewindOpen: false }),
   stashedDraft: null,
   setStashedDraft: (text) => set({ stashedDraft: text }),
   // Global Ctrl+C ladder (useScrollbackKeys): the Composer mirrors its
@@ -144,9 +133,6 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   composerClearNonce: 0,
   clearComposerDraft: () =>
     set((s) => ({ composerClearNonce: s.composerClearNonce + 1 })),
-  cancelPanelOpen: false,
-  openCancelPanel: () => set({ cancelPanelOpen: true }),
-  closeCancelPanel: () => set({ cancelPanelOpen: false }),
   cancelSubagentsPref: loadCancelSubagentsPref(),
   setCancelSubagentsPref: (stop) => {
     saveBool(CANCEL_SUBAGENTS_PREF_KEY, stop)
@@ -167,7 +153,7 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
     }
     if (s.hasRunningSubagent()) {
       // Running subagents + no preference → the panel decides.
-      set({ cancelPanelOpen: true })
+      useUiStore.getState().setCancelPanelOpen(true)
       return
     }
     // Nothing to prompt about — cancel the turn directly.
@@ -176,12 +162,6 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   modeBanner: null,
   showModeBanner: (text) => set({ modeBanner: text }),
   clearModeBanner: () => set({ modeBanner: null }),
-  queuePanelOpen: true,
-  setQueuePanelOpen: (open) =>
-    set({
-      queuePanelOpen:
-        typeof open === 'function' ? open(get().queuePanelOpen) : open,
-    }),
   planMode: false,
 
   // ── goal mode — HOST-ENGINE control (TUI /goal parity) ─────────────
@@ -192,30 +172,13 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   // goal state, applied to goalState immediately; the host also
   // broadcasts goal_updated events on every state change.
   ...goalActions(set, get),
-  goalPanelOpen: false,
-  setGoalPanelOpen: (open) => set({ goalPanelOpen: open }),
-  workflowPanelOpen: false,
-  setWorkflowPanelOpen: (open) => set({ workflowPanelOpen: open }),
-  diffReviewOpen: false,
-  openDiffReview: () => set({ diffReviewOpen: true }),
-  closeDiffReview: () => set({ diffReviewOpen: false }),
-  memoryOpen: false,
   ...memoryActions(set, get),
-  extensionsOpen: false,
-  extensionsTab: 'hooks',
-  openExtensions: (tab) => set({ extensionsOpen: true, extensionsTab: tab }),
-  closeExtensions: () => set({ extensionsOpen: false }),
-  settingsOpen: false,
-  openSettings: () => set({ settingsOpen: true }),
-  closeSettings: () => set({ settingsOpen: false }),
-
-  // Content search modal (TUI /search panel).
-  contentSearchOpen: false,
-  contentSearchPrefill: '',
+  openExtensions: (tab) =>
+    useUiStore.getState().openOverlay({ kind: 'extensions', tab }),
   openContentSearch: (query) =>
-    set({ contentSearchOpen: true, contentSearchPrefill: query ?? '' }),
-  closeContentSearch: () =>
-    set({ contentSearchOpen: false, contentSearchPrefill: '' }),
+    useUiStore
+      .getState()
+      .openOverlay({ kind: 'content-search', prefill: query ?? '' }),
 
   // @ file picker engine state (TUI fuzzy file search) — the Composer
   // owns the open/change/close lifecycle; only the status event and the
@@ -239,36 +202,6 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   },
 
   closeHistory: () => set({ historyOpen: false }),
-
-  openSessionInfo: () =>
-    set((s) =>
-      s.sessionInfoOpen && !s.contextOpen && !s.sessionUsageOpen
-        ? s
-        : { sessionInfoOpen: true, contextOpen: false, sessionUsageOpen: false },
-    ),
-  closeSessionInfo: () => set({ sessionInfoOpen: false }),
-
-  openContext: () =>
-    set((s) =>
-      s.contextOpen && !s.sessionInfoOpen && !s.sessionUsageOpen
-        ? s
-        : { contextOpen: true, sessionInfoOpen: false, sessionUsageOpen: false },
-    ),
-  closeContext: () => set({ contextOpen: false }),
-
-  openSessionUsage: () =>
-    set((s) =>
-      s.sessionUsageOpen && !s.sessionInfoOpen && !s.contextOpen
-        ? s
-        : { sessionUsageOpen: true, sessionInfoOpen: false, contextOpen: false },
-    ),
-  closeSessionUsage: () => set({ sessionUsageOpen: false }),
-
-  openUsage: () => set({ usageOpen: true }),
-  closeUsage: () => set({ usageOpen: false }),
-
-  openPlanViewer: () => set({ planViewerOpen: true }),
-  closePlanViewer: () => set({ planViewerOpen: false }),
 
   /** 写入/清除某一层的错误（undefined = 清除该层）。 */
   setLayerError: (layer, err) =>

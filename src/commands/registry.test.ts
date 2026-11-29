@@ -16,6 +16,7 @@ vi.mock('../store/promptQueue', () => ({
 }))
 
 import { useChatStore } from '../store/chat'
+import { useUiStore } from '../store/ui'
 import { usePromptQueue } from '../store/promptQueue'
 import { useThemeStore } from '../store/theme'
 import { bumpSlashRecency } from './recency'
@@ -59,8 +60,6 @@ interface FakeChat {
   setModel: ReturnType<typeof vi.fn>
   setState: null
   openExtensions: ReturnType<typeof vi.fn>
-  openSettings: ReturnType<typeof vi.fn>
-  setWorkflowPanelOpen: ReturnType<typeof vi.fn>
   openHistory: ReturnType<typeof vi.fn>
   newSession: ReturnType<typeof vi.fn>
   openRewind: ReturnType<typeof vi.fn>
@@ -70,13 +69,7 @@ interface FakeChat {
   forkSession: ReturnType<typeof vi.fn>
   requestRecap: ReturnType<typeof vi.fn>
   askBtw: ReturnType<typeof vi.fn>
-  openSessionInfo: ReturnType<typeof vi.fn>
-  sessionInfoOpen?: boolean
-  openContext: ReturnType<typeof vi.fn>
-  openSessionUsage: ReturnType<typeof vi.fn>
   togglePlanMode: ReturnType<typeof vi.fn>
-  openPlanViewer: ReturnType<typeof vi.fn>
-  planViewerOpen?: boolean
   planMode: boolean
   permissionMode?: string
   todos?: Array<Record<string, unknown>>
@@ -118,8 +111,6 @@ beforeEach(() => {
     setModel: vi.fn(() => Promise.resolve()),
     setState: null,
     openExtensions: vi.fn(),
-    openSettings: vi.fn(),
-    setWorkflowPanelOpen: vi.fn(),
     openHistory: vi.fn(),
     newSession: vi.fn(),
     openRewind: vi.fn(),
@@ -129,17 +120,7 @@ beforeEach(() => {
     forkSession: vi.fn(),
     requestRecap: vi.fn(),
     askBtw: vi.fn(),
-    sessionInfoOpen: false,
-    // 真实 store 里 openSessionInfo 就是置 sessionInfoOpen；fake 同步语义。
-    openSessionInfo: vi.fn(() => {
-      fake.sessionInfoOpen = true
-    }),
-    openContext: vi.fn(),
-    openSessionUsage: vi.fn(),
     togglePlanMode: vi.fn(),
-    openPlanViewer: vi.fn(() => {
-      fake.planViewerOpen = true
-    }),
     planMode: false,
     todos: [],
     toggleTimestamps: vi.fn(),
@@ -168,6 +149,7 @@ beforeEach(() => {
   vi.mocked(usePromptQueue.getState).mockReturnValue({
     enqueue: vi.fn(),
   } as never)
+  useUiStore.setState({ overlay: null })
   window.localStorage.clear()
 })
 
@@ -338,18 +320,20 @@ describe('slash command runs — 会话类', () => {
     run('recap')
     expect(fake.requestRecap).toHaveBeenCalled()
     run('session-info')
-    expect(fake.openSessionInfo).toHaveBeenCalled()
-    expect(fake.sessionInfoOpen).toBe(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('session-info')
+    useUiStore.setState({ overlay: null })
     run('context')
-    expect(fake.openContext).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay?.kind).toBe('context')
+    useUiStore.setState({ overlay: null })
     run('usage')
-    expect(fake.openSessionUsage).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay?.kind).toBe('session-usage')
+    useUiStore.setState({ overlay: null })
     run('plan')
     expect(fake.togglePlanMode).toHaveBeenCalled()
     run('timestamps')
     expect(fake.toggleTimestamps).toHaveBeenCalled()
     run('settings')
-    expect(fake.openSettings).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay?.kind).toBe('settings')
     run('flush')
     expect(fake.memoryFlush).toHaveBeenCalled()
   })
@@ -359,17 +343,17 @@ describe('slash command runs — 会话类', () => {
     // 请求 → 滚动区工具输出），命令层不预设「有没有 plan」——TUI 也是先
     // 开预览再报 no plan。
     run('view-plan')
-    expect(fake.openPlanViewer).toHaveBeenCalledTimes(1)
-    expect(fake.planViewerOpen).toBe(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('plan-viewer')
     expect(fake.appendLocalEntry).not.toHaveBeenCalled()
     // 无活动会话 → 提示（/rename /delete 同款写法）。
     fake.sessionId = null
+    useUiStore.setState({ overlay: null })
     run('view-plan')
     expect(fake.appendLocalEntry).toHaveBeenCalledWith({
       kind: 'error',
       text: '查看失败: 无活动会话',
     })
-    expect(fake.openPlanViewer).toHaveBeenCalledTimes(1)
+    expect(useUiStore.getState().overlay).toBeNull()
     // 别名同语义（run() helper 只认 c.name，别名走 matchSlash 解析）。
     fake.sessionId = 's1'
     const aliasRun = (alias: string) => {
@@ -378,11 +362,13 @@ describe('slash command runs — 会话类', () => {
       m.cmd.run(m.args)
     }
     aliasRun('show-plan')
-    expect(fake.openPlanViewer).toHaveBeenCalledTimes(2)
+    expect(useUiStore.getState().overlay?.kind).toBe('plan-viewer')
+    useUiStore.setState({ overlay: null })
     aliasRun('plan-view')
-    expect(fake.openPlanViewer).toHaveBeenCalledTimes(3)
+    expect(useUiStore.getState().overlay?.kind).toBe('plan-viewer')
+    useUiStore.setState({ overlay: null })
     run('view-plan')
-    expect(fake.openPlanViewer).toHaveBeenCalledTimes(4)
+    expect(useUiStore.getState().overlay?.kind).toBe('plan-viewer')
   })
 
   it('/plan 支持开启与关闭切换（调用 togglePlanMode）', () => {
@@ -433,7 +419,7 @@ describe('slash command runs — 会话类', () => {
   it('/workflows → 扩展面板的 workflows tab（目录浏览），不再是运行面板', () => {
     run('workflows')
     expect(fake.openExtensions).toHaveBeenCalledWith('workflows')
-    expect(fake.setWorkflowPanelOpen).not.toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 })
 
@@ -444,13 +430,14 @@ describe('slash command runs — /workflow（单数，TUI workflow.rs + shell re
 
   it('/workflow runs 打开运行面板（大小写不敏感）；runs 带参数不拦截', () => {
     run('workflow', 'runs')
-    expect(fake.setWorkflowPanelOpen).toHaveBeenCalledWith(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('workflow-panel')
+    useUiStore.setState({ overlay: null })
     run('workflow', 'RUNS')
-    expect(fake.setWorkflowPanelOpen).toHaveBeenCalledTimes(2)
-    fake.setWorkflowPanelOpen.mockClear()
+    expect(useUiStore.getState().overlay?.kind).toBe('workflow-panel')
+    useUiStore.setState({ overlay: null })
     // 带附加参数的 runs 是名为 runs 的 workflow 的 launch（shell 语义）。
     run('workflow', 'runs extra')
-    expect(fake.setWorkflowPanelOpen).not.toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toBeNull()
     expect(fake.send).toHaveBeenCalledWith('/workflow runs extra')
   })
 

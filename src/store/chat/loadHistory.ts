@@ -1,6 +1,7 @@
 import type { ScrollEntry } from '../../api/types'
 import { transport } from '../../api/client'
 import { applyQueueChanged } from '../promptQueue'
+import { useUiStore } from '../ui'
 import type { ChatState, SetState } from './types'
 import { nid } from './ids'
 import {
@@ -138,6 +139,8 @@ export async function loadHistory(
     runtime.historyLoadStartedAt = Date.now()
     runtime.historySnapStreamKeys.clear()
     runtime.historyLiveStreamSeen.clear()
+    useUiStore.getState().closeOverlay('diff-review')
+    useUiStore.getState().closeOverlay('memory')
     set({
       historyOpen: false,
       historyLoading: true,
@@ -167,12 +170,10 @@ export async function loadHistory(
       // Live approvals come from hello/status, not replayed history.
       ...partitionPendingRequests([...get().pending, ...get().xaiRequests], sessionId),
       diffReview: undefined,
-      diffReviewOpen: false,
       memoryListing: undefined,
     memoryStatus: undefined,
     memoryError: undefined,
     memoryNotice: undefined,
-      memoryOpen: false,
       subagentIndex: {},
       pendingSubagentFinishes: {},
       subagentChildIndex: {},

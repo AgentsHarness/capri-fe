@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { ChevronRight, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
+import { useUiStore } from '../../../store/ui'
 import { Spinner } from '../../ui/Spinner'
 import { transport, type SettingsPatch, type SettingsPayload } from '../../../api/client'
 import { TOOL_CALL_DENSITY_CHOICES, TOOL_CALL_DENSITY_DEFAULT } from '../../../api/transport'
@@ -39,7 +40,6 @@ import {
   saveDefaultSelectedPermission,
   type DefaultSelectedPermission,
 } from '../../../lib/defaultSelectedPermission'
-
 /** 已知 config.toml 表的中文名；其余表按 TOML 路径原样展示。 */
 const SECTION_LABELS: Record<string, string> = {
   ui: '界面',
@@ -171,9 +171,9 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
  * Esc / backdrop click close it.
  */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
-  const open = useChatStore((s) => s.settingsOpen)
-  const openSettings = useChatStore((s) => s.openSettings)
-  const close = useChatStore((s) => s.closeSettings)
+  const open = useUiStore((s) => s.overlay?.kind === 'settings')
+  const openSettings = useUiStore((s) => s.openOverlay)
+  const close = useUiStore((s) => s.closeOverlay)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
   const [data, setData] = useState<SettingsPayload>()
@@ -200,7 +200,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
           target.isContentEditable)
       if (inField) return
       e.preventDefault()
-      openSettings()
+      openSettings({ kind: 'settings' })
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
@@ -459,7 +459,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
             </span>
             <button
               type="button"
-              onClick={close}
+              onClick={() => close()}
               className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg sm:min-h-0 sm:min-w-0"
               aria-label="关闭"
               title="关闭 (Esc)"

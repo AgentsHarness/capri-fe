@@ -1,4 +1,4 @@
-import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 
 /** TUI prompt timestamp (scrollback_pane show_timestamps): "20:31". */
 function formatPromptTime(ts: number): string {
@@ -51,7 +51,7 @@ export function PromptTime({
 }) {
   // /timestamps toggle (TUI scrollback_pane show_timestamps) — one gate
   // here covers every PromptTime call site.
-  const showTimestamps = useChatStore((s) => s.showTimestamps)
+  const showTimestamps = useUiStore((s) => s.showTimestamps)
   if (!showTimestamps || ts == null) return null
   return (
     <span

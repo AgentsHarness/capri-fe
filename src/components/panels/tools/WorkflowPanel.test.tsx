@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import { useChatStore } from '../../../store/chat'
+import { useUiStore } from '../../../store/ui'
 import type { WorkflowRun } from '../../../store/chat'
 import { WorkflowPanel } from './WorkflowPanel'
 
@@ -20,13 +21,13 @@ function run(overrides: Partial<WorkflowRun>): WorkflowRun {
 
 function setup(runs: Record<string, WorkflowRun>, overrides: Record<string, unknown> = {}) {
   useChatStore.setState({
-    workflowPanelOpen: true,
     workflowRuns: runs,
     selectedWorkflowRunId: undefined,
     workflowControl: controlMock,
     saveWorkflowScript: saveMock,
     ...overrides,
   })
+  useUiStore.setState({ overlay: { kind: 'workflow-panel' } })
 }
 
 function dialogText(): string {
@@ -48,7 +49,7 @@ describe('WorkflowPanel', () => {
   })
 
   it('未打开 → null', () => {
-    setup({}, { workflowPanelOpen: false })
+    useUiStore.setState({ overlay: null })
     const { container } = render(<WorkflowPanel />)
     expect(container.firstChild).toBeNull()
   })
@@ -208,20 +209,20 @@ describe('WorkflowPanel', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(useChatStore.getState().selectedWorkflowRunId).toBeUndefined()
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(useChatStore.getState().workflowPanelOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 
   it('关闭按钮 / 背景点击关闭面板', () => {
     setup({ w1: run({ name: 'A1' }) })
     const first = render(<WorkflowPanel />)
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
-    expect(useChatStore.getState().workflowPanelOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
     first.unmount()
     setup({ w1: run({ name: 'A1' }) })
     render(<WorkflowPanel />)
     const overlay = screen.getByRole('dialog', { name: 'workflows' })
     fireEvent.mouseDown(overlay)
-    expect(useChatStore.getState().workflowPanelOpen).toBe(false)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 
   it('cursor 越界自动钳制（列表变短）', () => {

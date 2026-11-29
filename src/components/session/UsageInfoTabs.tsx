@@ -1,4 +1,4 @@
-import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 
 /** TUI usage-info modal tabs（/context /usage /session-info 同一弹窗族）。 */
 export type UsageInfoTabId = 'context' | 'session-usage' | 'session-info'
@@ -11,9 +11,9 @@ const TABS: { id: UsageInfoTabId; label: string }[] = [
 
 /**
  * Shared tab bar for the /context · /usage · /session-info modals.
- * Clicking a tab opens that surface (store flags are mutually exclusive,
- * so the current modal unmounts and the target mounts in the same commit).
- * Independent of the TopBar host-aggregate UsageModal (`usageOpen`).
+ * Clicking a tab replaces the single useUiStore overlay, so the current
+ * modal unmounts and the target mounts in the same commit.
+ * Independent of the TopBar host-aggregate UsageModal.
  */
 export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
   return (
@@ -32,10 +32,7 @@ export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
             aria-selected={selected}
             onClick={() => {
               if (selected) return
-              const s = useChatStore.getState()
-              if (t.id === 'context') s.openContext()
-              else if (t.id === 'session-usage') s.openSessionUsage()
-              else s.openSessionInfo()
+              useUiStore.getState().openOverlay({ kind: t.id })
             }}
             className={`shrink-0 whitespace-nowrap rounded px-3 py-1.5 text-[12px] ${
               selected

@@ -5,6 +5,7 @@ import {
   ShieldQuestion,
 } from 'lucide-react'
 import { formatTurnDuration, stillRunningCue, useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { tailAlreadyTurnEnded } from '../../store/chat/turnLifecycle'
 import { transport } from '../../api/client'
 import {
@@ -49,8 +50,8 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
   const awaitingNext = useChatStore((s) => s.awaitingNext)
   const entries = useChatStore((s) => s.entries)
   const topTasks = useChatStore((s) => s.topTasks)
-  const tasksBarOpen = useChatStore((s) => s.tasksBarOpen)
-  const setTasksBarOpen = useChatStore((s) => s.setTasksBarOpen)
+  const tasksBarOpen = useUiStore((s) => s.tasksBarOpen)
+  const setTasksBarOpen = useUiStore((s) => s.setTasksBarOpen)
   const turnStartedAt = useChatStore((s) => s.turnStartedAt)
   const promptAcceptedAt = useChatStore((s) => s.promptAcceptedAt)
   const currentPromptId = useChatStore((s) => s.currentPromptId)

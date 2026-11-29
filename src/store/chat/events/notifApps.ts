@@ -1,5 +1,6 @@
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
+import { useUiStore } from '../../ui'
 import { formatTurnDuration } from '../format'
 import {
   busyPlausibleForView,
@@ -436,7 +437,12 @@ export function handleNotifApps(
             const content = Array.isArray(fields.content) ? fields.content : []
             // Notification path (no requestId → no receipt): cache the
             // payload and open the modal read-only.
-            set({ diffReview: content, diffReviewOpen: content.length > 0 })
+            set({ diffReview: content })
+            if (content.length > 0) {
+              useUiStore.getState().openOverlay({ kind: 'diff-review' })
+            } else {
+              useUiStore.getState().closeOverlay('diff-review')
+            }
             appendEntry(set, {
               kind: 'session_event',
               text: `收到 Diff 审查请求（${content.length} 个文件）`,

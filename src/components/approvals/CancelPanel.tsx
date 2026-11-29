@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
@@ -40,8 +41,12 @@ const CANCEL_OPTIONS = [
 ] as const
 
 export function CancelPanel() {
-  const open = useChatStore((s) => s.cancelPanelOpen)
-  const closeCancelPanel = useChatStore((s) => s.closeCancelPanel)
+  const open = useUiStore((s) => s.cancelPanelOpen)
+  const setCancelPanelOpen = useUiStore((s) => s.setCancelPanelOpen)
+  const closeCancelPanel = useCallback(
+    () => setCancelPanelOpen(false),
+    [setCancelPanelOpen],
+  )
   const cancelTurn = useChatStore((s) => s.cancelTurn)
   const setCancelSubagentsPref = useChatStore((s) => s.setCancelSubagentsPref)
   const [sel, setSel] = useState(0)

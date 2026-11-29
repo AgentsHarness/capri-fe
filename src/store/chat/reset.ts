@@ -1,4 +1,5 @@
 import type { ChatState } from './types'
+import { useUiStore } from '../ui'
 import { clearSubagentSettleTimer, clearTurnBlipTimer } from './turn'
 import { runtime, clearHistoryWindowBuffer } from './globals'
 
@@ -18,6 +19,8 @@ export function resetSessionState(
   // session/new request (for example, the New button's empty state).
   clearHistoryWindowBuffer()
   runtime.sessionSwitchGen += 1
+  useUiStore.getState().closeOverlay('diff-review')
+  useUiStore.getState().closeOverlay('memory')
   set({
     entries: [],
     liveStream: null,
@@ -65,12 +68,10 @@ export function resetSessionState(
     // 「在等审批」挂在新视图上。
     guestSessionState: undefined,
     diffReview: undefined,
-    diffReviewOpen: false,
     memoryListing: undefined,
     memoryStatus: undefined,
     memoryError: undefined,
     memoryNotice: undefined,
-    memoryOpen: false,
     subagentIndex: {},
     pendingSubagentFinishes: {},
     subagentChildIndex: {},

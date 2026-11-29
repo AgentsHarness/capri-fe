@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { transport } from '../../api/client'
 import type { SessionInfoDetail, SessionInfoExt } from '../../api/types'
 import { fmtTok, shortCwd } from '../../format'
@@ -26,8 +27,8 @@ type AgentExt = Omit<SessionInfoExt, 'context'> & {
  * authoritative at open time (loading / error / retry states included).
  */
 export function SessionInfoModal() {
-  const open = useChatStore((s) => s.sessionInfoOpen)
-  const close = useChatStore((s) => s.closeSessionInfo)
+  const open = useUiStore((s) => s.overlay?.kind === 'session-info')
+  const close = useUiStore((s) => s.closeOverlay)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
   const [data, setData] = useState<SessionInfoDetail>()

@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useQueueNav } from './useQueueNav'
 import { usePromptQueue } from '../../store/promptQueue'
-import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 
 beforeEach(() => {
@@ -17,9 +17,7 @@ beforeEach(() => {
     sessionId: 's1',
     editIndex: null,
   })
-  useChatStore.setState({
-    queuePanelOpen: true,
-  })
+  useUiStore.setState({ queuePanelOpen: true })
 })
 
 function makePointerEvent(overrides: Partial<ReactPointerEvent<HTMLElement>> = {}): ReactPointerEvent<HTMLElement> {

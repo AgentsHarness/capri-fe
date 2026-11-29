@@ -1,15 +1,10 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { UsageInfoTabs } from './UsageInfoTabs'
 
 beforeEach(() => {
-  useChatStore.setState({
-    contextOpen: false,
-    sessionInfoOpen: false,
-    sessionUsageOpen: false,
-    usageOpen: false,
-  })
+  useUiStore.setState({ overlay: null })
 })
 
 describe('UsageInfoTabs', () => {
@@ -29,23 +24,21 @@ describe('UsageInfoTabs', () => {
     )
   })
 
-  it('切 tab 互斥：只开目标弹窗，不动宿主聚合 usageOpen', () => {
-    useChatStore.setState({ contextOpen: true, usageOpen: true })
+  it('切 tab 互斥：overlay 换成目标弹窗', () => {
+    useUiStore.setState({ overlay: { kind: 'context' } })
     render(<UsageInfoTabs active="context" />)
     fireEvent.click(screen.getByRole('tab', { name: 'Session usage' }))
-    const s = useChatStore.getState()
-    expect(s.sessionUsageOpen).toBe(true)
-    expect(s.contextOpen).toBe(false)
-    expect(s.sessionInfoOpen).toBe(false)
-    expect(s.usageOpen).toBe(true)
+    expect(useUiStore.getState().overlay?.kind).toBe('session-usage')
   })
 
   it('点当前 tab 不重复打开', () => {
-    useChatStore.setState({ sessionInfoOpen: true })
+    useUiStore.setState({ overlay: { kind: 'session-info' } })
+    const seen = vi.fn()
+    const unsub = useUiStore.subscribe(seen)
     render(<UsageInfoTabs active="session-info" />)
     fireEvent.click(screen.getByRole('tab', { name: 'Session info' }))
-    expect(useChatStore.getState().sessionInfoOpen).toBe(true)
-    expect(useChatStore.getState().contextOpen).toBe(false)
-    expect(useChatStore.getState().sessionUsageOpen).toBe(false)
+    expect(seen).not.toHaveBeenCalled()
+    expect(useUiStore.getState().overlay?.kind).toBe('session-info')
+    unsub()
   })
 })

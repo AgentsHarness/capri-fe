@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 
-// PromptTime 只读 chat store 的 showTimestamps；mock 掉真实 store。
-vi.mock('../../store/chat', () => ({
-  useChatStore: (selector: (s: { showTimestamps: boolean }) => unknown) =>
+// PromptTime 只读 ui store 的 showTimestamps；mock 掉真实 store。
+vi.mock('../../store/ui', () => ({
+  useUiStore: (selector: (s: { showTimestamps: boolean }) => unknown) =>
     selector({ showTimestamps: true }),
 }))
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { transport } from '../../api/client'
 import type { SessionUsageData, SessionUsageModel } from '../../api/types'
 import { formatTurnDuration } from '../../store/chat/format'
@@ -17,8 +18,8 @@ const USD_TICKS_PER_USD = 1e10
  * lifetime (since session start, or since the last /resume).
  */
 export function SessionUsageModal() {
-  const open = useChatStore((s) => s.sessionUsageOpen)
-  const close = useChatStore((s) => s.closeSessionUsage)
+  const open = useUiStore((s) => s.overlay?.kind === 'session-usage')
+  const close = useUiStore((s) => s.closeOverlay)
   const sessionId = useChatStore((s) => s.sessionId)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -88,7 +89,7 @@ export function SessionUsageModal() {
           <span className="font-mono text-[13px] font-bold text-gn-fg">/usage</span>
           <button
             type="button"
-            onClick={close}
+            onClick={() => close()}
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭"
             title="关闭 (Esc)"

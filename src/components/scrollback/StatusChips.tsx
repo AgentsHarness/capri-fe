@@ -8,6 +8,7 @@ import {
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import { contextUrgencyColor } from '../../theme/contextColor'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { mcpTone } from '../../store/chat/mcpStatus'
 import { usePromptQueue } from '../../store/promptQueue'
 import type { ScrollEntry, TopTask } from '../../api/types'
@@ -20,7 +21,6 @@ import { KillTaskAction } from './KillTaskAction'
 import { fmtTok, fmtElapsedCompact, filterRunningEntries, subagentMeta, type RunningEntry } from '../../format'
 import { ScheduledTasksSection } from './ScheduledTasksSection'
 import type { TodoItem } from '../../store/chat'
-
 /**
  * Context length chip — TUI context_bar "used / total" line, top-right.
  * Color follows the TUI urgency breakpoints (blend toward warning/error as
@@ -28,7 +28,7 @@ import type { TodoItem } from '../../store/chat'
  *
  * Hovered mirrors TUI context_bar: the tokens swap for a progress bar
  * filling the same width plus the 5-col percentage.
- * Clicked opens the /context modal (store contextOpen — same surface the
+ * Clicked opens the /context modal (useUiStore overlay — same surface the
  * `/context` slash command drives) for the full breakdown.
  */
 export function ContextChip({
@@ -49,7 +49,7 @@ export function ContextChip({
   thresholdPct?: number
 }) {
   const [hovered, setHovered] = useState(false)
-  const openContext = useChatStore((s) => s.openContext)
+  const openContext = useUiStore((s) => s.openOverlay)
   if (used == null || size == null || size <= 0) return null
   // TUI usage_percentage: clamped to 100 (used can transiently exceed the
   // window before auto-compact; the TUI never renders >100%). agent 自报值
@@ -81,7 +81,7 @@ export function ContextChip({
   return (
     <button
       type="button"
-      onClick={openContext}
+      onClick={() => openContext({ kind: 'context' })}
       className={`shrink-0 cursor-pointer whitespace-nowrap rounded px-1 py-0.5 text-left font-mono text-[12px] leading-none tabular-nums hover:bg-gn-bg-highlight`}
       style={{ color }}
       title={`上下文 ${Math.round(pct)}% (${fmtTok(used)} / ${fmtTok(size)})${
@@ -424,16 +424,14 @@ export function GoalChip({
   /** 访客（只读）：只显示状态，不打开 goal 面板（面板里的暂停/恢复/清除是写操作）。 */
   readonly?: boolean
 }) {
-  // Panel visibility lives in the store so the GoalChip can toggle the
+  // Panel visibility lives in the ui store so the GoalChip can toggle the
   // goal detail panel.
-  const open = useChatStore((s) => s.goalPanelOpen)
-  const setOpen = useChatStore((s) => s.setGoalPanelOpen)
+  const open = useUiStore((s) => s.overlay?.kind === 'goal-panel')
   const goalStatus = useChatStore((s) => s.goalStatus)
   const goalPause = useChatStore((s) => s.goalPause)
   const goalResume = useChatStore((s) => s.goalResume)
   const goalClear = useChatStore((s) => s.goalClear)
   const goalReceivedAt = useChatStore((s) => s.goalReceivedAt)
-  const setWorkflowPanelOpen = useChatStore((s) => s.setWorkflowPanelOpen)
   // Anchor for the viewport-pinned goal panel (ChipDropdown measures the
   // chip's rect and clamps the panel inside the screen).
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -505,7 +503,9 @@ export function GoalChip({
     <div className="relative" ref={wrapRef}>
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={() =>
+          useUiStore.getState().toggleOverlay({ kind: 'goal-panel' })
+        }
         className={`flex min-w-0 items-center rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums ${chipClass}`}
         title={objective ? `目标: ${objective}` : '目标状态'}
       >
@@ -523,7 +523,7 @@ export function GoalChip({
       </button>
       <ChipDropdown
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={() => useUiStore.getState().closeOverlay('goal-panel')}
         label={`goal · ${label}${active ? ' · 运行中' : ''}`}
         widthClass="w-96"
         anchorRef={wrapRef}
@@ -654,8 +654,8 @@ export function GoalChip({
             className="ml-auto"
             title="打开 /workflows 工作流运行面板"
             onRun={() => {
-              setOpen(false)
-              setWorkflowPanelOpen(true)
+              useUiStore.getState().closeOverlay('goal-panel')
+              useUiStore.getState().openOverlay({ kind: 'workflow-panel' })
             }}
           />
         </div>
@@ -1049,8 +1049,8 @@ export function McpChip({ onOpen, readonly = false }: { onOpen: () => void; read
  */
 export function QueueBadge() {
   const queue = usePromptQueue((s) => s.queue)
-  const open = useChatStore((s) => s.queuePanelOpen)
-  const setQueuePanelOpen = useChatStore((s) => s.setQueuePanelOpen)
+  const open = useUiStore((s) => s.queuePanelOpen)
+  const setQueuePanelOpen = useUiStore((s) => s.setQueuePanelOpen)
   if (queue.length === 0) return null
   return (
     <button

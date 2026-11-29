@@ -1,22 +1,21 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore, type Overlay } from '../../store/ui'
 import { DiffReviewModal } from './DiffReviewModal'
 
 const respondXaiMock = vi.fn(async () => {})
 const dismissXaiMock = vi.fn(async () => {})
-const closeDiffReviewMock = vi.fn(async () => {})
 
-function setup(overrides: Record<string, unknown> = {}) {
+function setup(overrides: Record<string, unknown> = {}, overlay: Overlay | null = null) {
   useChatStore.setState({
     xaiRequests: [],
     respondXai: respondXaiMock,
     dismissXai: dismissXaiMock,
     diffReview: [],
-    diffReviewOpen: false,
-    closeDiffReview: closeDiffReviewMock,
     ...overrides,
   })
+  useUiStore.setState({ overlay })
 }
 
 /** 一个统一 diff 字符串请求。 */
@@ -34,7 +33,6 @@ describe('DiffReviewModal', () => {
   beforeEach(() => {
     respondXaiMock.mockReset()
     dismissXaiMock.mockReset()
-    closeDiffReviewMock.mockReset()
     setup()
   })
 
@@ -146,38 +144,46 @@ describe('DiffReviewModal', () => {
     expect(screen.getByText('该文件无 diff 内容')).not.toBeNull()
   })
 
-  it('request 路径 Esc / 取消 → dismissXai；通知路径 Esc / 关闭 → closeDiffReview', () => {
+  it('request 路径 Esc / 取消 → dismissXai；通知路径 Esc / 关闭 → 关 overlay', () => {
     reqWith([{ path: '/a.ts', diff: '+x' }])
     const first = render(<DiffReviewModal />)
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(dismissXaiMock).toHaveBeenCalledWith('r1')
     first.unmount()
     // 通知路径（无 requestId）
-    setup({
-      diffReview: [{ path: '/n.ts', content: 'notice' }],
-      diffReviewOpen: true,
-    })
+    setup(
+      { diffReview: [{ path: '/n.ts', content: 'notice' }] },
+      { kind: 'diff-review' },
+    )
     render(<DiffReviewModal />)
     expect(screen.getByText('通知态 · 无法回执')).not.toBeNull()
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(closeDiffReviewMock).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toBeNull()
+    act(() => {
+      useUiStore.setState({ overlay: { kind: 'diff-review' } })
+    })
     fireEvent.click(screen.getByRole('button', { name: '关闭' }))
-    expect(closeDiffReviewMock).toHaveBeenCalledTimes(2)
+    expect(useUiStore.getState().overlay).toBeNull()
   })
 
   it('通知路径无批准/拒绝按钮（只读）', () => {
-    setup({ diffReview: [{ path: '/n.ts', diff: '+x' }], diffReviewOpen: true })
+    setup(
+      { diffReview: [{ path: '/n.ts', diff: '+x' }] },
+      { kind: 'diff-review' },
+    )
     render(<DiffReviewModal />)
     expect(screen.queryByRole('button', { name: '批准' })).toBeNull()
     expect(screen.queryByRole('button', { name: '提交审查' })).toBeNull()
   })
 
   it('request 路径优先于通知（两者同时存在时）', () => {
-    setup({
-      xaiRequests: [{ requestId: 'r1', method: 'x.ai/diff_review', params: { content: [{ path: '/req.ts', diff: '+r' }] } }],
-      diffReview: [{ path: '/notif.ts', content: 'n' }],
-      diffReviewOpen: true,
-    })
+    setup(
+      {
+        xaiRequests: [{ requestId: 'r1', method: 'x.ai/diff_review', params: { content: [{ path: '/req.ts', diff: '+r' }] } }],
+        diffReview: [{ path: '/notif.ts', content: 'n' }],
+      },
+      { kind: 'diff-review' },
+    )
     render(<DiffReviewModal />)
     expect(screen.getAllByText('/req.ts')).toHaveLength(2)
     expect(screen.queryByText('/notif.ts')).toBeNull()

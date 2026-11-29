@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
 import { TopBar } from './TopBar'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { usePromptQueue } from '../../store/promptQueue'
 import { useThemeStore } from '../../store/theme'
 
@@ -65,16 +66,16 @@ function resetChat(over: Record<string, unknown> = {}) {
     scheduledTasks: [],
     models: [],
     modelName: '',
-    tasksBarOpen: false,
-    queuePanelOpen: false,
     historyOpen: false,
-    sidebarCollapsed: false,
-    openExtensions: vi.fn(),
-    openUsage: vi.fn(),
-    openSettings: vi.fn(),
     resetToEmpty: vi.fn(),
     switchHost: vi.fn(async () => undefined),
     ...over,
+  })
+  useUiStore.setState({
+    overlay: null,
+    tasksBarOpen: false,
+    queuePanelOpen: false,
+    sidebarCollapsed: false,
   })
   usePromptQueue.setState({ queue: [], sessionId: undefined })
 }
@@ -471,49 +472,47 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByTitle('Git 面板 — 工作区状态 / diff / 提交'))
     expect(onOpenGit).toHaveBeenCalled()
     fireEvent.click(screen.getByTitle('扩展（/hooks /plugins /skills /marketplace）'))
-    expect(useChatStore.getState().openExtensions).toHaveBeenCalledWith('hooks')
+    expect(useUiStore.getState().overlay).toEqual({ kind: 'extensions', tab: 'hooks' })
     fireEvent.click(screen.getByTitle('usage — token 用量聚合（按模型/时间窗口）+ billing credits'))
-    expect(useChatStore.getState().openUsage).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toEqual({ kind: 'usage' })
     fireEvent.click(screen.getByTitle('设置（F2）'))
-    expect(useChatStore.getState().openSettings).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toEqual({ kind: 'settings' })
   })
 
   it('桌面操作按钮：对应面板打开时共用选中高亮；再点关闭', () => {
-    const closeSettings = vi.fn()
-    const closeUsage = vi.fn()
-    const closeExtensions = vi.fn()
-    resetChat({
-      settingsOpen: true,
-      usageOpen: true,
-      extensionsOpen: true,
-      closeSettings,
-      closeUsage,
-      closeExtensions,
-    })
     render(<TopBar onOpenMcp={() => {}} onOpenGit={() => {}} mcpOpen gitOpen />)
     for (const title of [
       'MCP 服务器状态',
       'Git 面板 — 工作区状态 / diff / 提交',
-      '扩展（/hooks /plugins /skills /marketplace）',
-      'usage — token 用量聚合（按模型/时间窗口）+ billing credits',
-      '设置（F2）',
     ]) {
       expect(screen.getByTitle(title)).toHaveClass('bg-gn-bg-highlight')
     }
-    fireEvent.click(screen.getByTitle('设置（F2）'))
-    expect(closeSettings).toHaveBeenCalled()
-    fireEvent.click(screen.getByTitle('usage — token 用量聚合（按模型/时间窗口）+ billing credits'))
-    expect(closeUsage).toHaveBeenCalled()
-    fireEvent.click(screen.getByTitle('扩展（/hooks /plugins /skills /marketplace）'))
-    expect(closeExtensions).toHaveBeenCalled()
+    for (const [title, overlay] of [
+      [
+        '扩展（/hooks /plugins /skills /marketplace）',
+        { kind: 'extensions', tab: 'hooks' },
+      ],
+      [
+        'usage — token 用量聚合（按模型/时间窗口）+ billing credits',
+        { kind: 'usage' },
+      ],
+      ['设置（F2）', { kind: 'settings' }],
+    ] as const) {
+      act(() => {
+        useUiStore.setState({ overlay })
+      })
+      expect(screen.getByTitle(title)).toHaveClass('bg-gn-bg-highlight')
+      fireEvent.click(screen.getByTitle(title))
+      expect(useUiStore.getState().overlay).toBeNull()
+    }
   })
 
   it('侧边栏折叠按钮切换', () => {
     render(<TopBar />)
     fireEvent.click(screen.getByTitle('折叠会话侧边栏'))
-    expect(useChatStore.getState().sidebarCollapsed).toBe(true)
+    expect(useUiStore.getState().sidebarCollapsed).toBe(true)
     fireEvent.click(screen.getByTitle('展开会话侧边栏'))
-    expect(useChatStore.getState().sidebarCollapsed).toBe(false)
+    expect(useUiStore.getState().sidebarCollapsed).toBe(false)
   })
 
   it('移动端 new 按钮 → resetToEmpty', () => {
@@ -647,6 +646,6 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByTitle('更多操作：theme / mcp / git / ext / settings'))
     const menu2 = screen.getByText('more').parentElement!
     fireEvent.click(within(menu2).getAllByText('usage')[0])
-    expect(useChatStore.getState().openUsage).toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toEqual({ kind: 'usage' })
   })
 })

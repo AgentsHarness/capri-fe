@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { planDocFromEntries, planDocFromRequests } from '../../scrollback/planDoc'
 import { Markdown } from '../ui/Markdown'
 import { hasOpenLightbox } from '../../lib/lightboxState'
@@ -24,8 +25,8 @@ import { CheckMarkIcon, TodoMark } from '../scrollback/todoMark'
  * such — a todo list is not a plan.
  */
 export function PlanViewerModal() {
-  const open = useChatStore((s) => s.planViewerOpen)
-  const close = useChatStore((s) => s.closePlanViewer)
+  const open = useUiStore((s) => s.overlay?.kind === 'plan-viewer')
+  const close = useUiStore((s) => s.closeOverlay)
   const sessionId = useChatStore((s) => s.sessionId)
   const cwd = useChatStore((s) => s.cwd)
   const todos = useChatStore((s) => s.todos)
@@ -118,7 +119,7 @@ export function PlanViewerModal() {
           )}
           <button
             type="button"
-            onClick={close}
+            onClick={() => close()}
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭"
             title="关闭 (Esc)"

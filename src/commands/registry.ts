@@ -13,6 +13,7 @@
  */
 import { loadBool, saveBool } from '../lib/storage'
 import { useChatStore, type ExtensionsTab } from '../store/chat'
+import { useUiStore } from '../store/ui'
 import { usePromptQueue } from '../store/promptQueue'
 import { THEMES, useThemeStore } from '../store/theme'
 import type { ThemeId } from '../theme/tokens'
@@ -35,7 +36,6 @@ import { cachedWorkflows } from './workflows'
 import { fmtBytes } from '../format'
 import { renderTranscript, safeExportFilename } from '../lib/exportTranscript'
 import { KEY } from '../lib/keys'
-
 export type SlashCommand = {
   name: string
   aliases?: string[]
@@ -817,18 +817,18 @@ export const slashCommands: SlashCommand[] = [
   {
     name: 'session-info',
     description: '查看当前会话信息（弹窗：ID/模型/上下文/回合等）',
-    run: () => void useChatStore.getState().openSessionInfo(),
+    run: () => void useUiStore.getState().openOverlay({ kind: 'session-info' }),
   },
   {
     name: 'context',
     description: '查看上下文明细（占比/分类/估算）',
-    run: () => void useChatStore.getState().openContext(),
+    run: () => void useUiStore.getState().openOverlay({ kind: 'context' }),
   },
   {
     name: 'usage',
     aliases: ['cost'],
     description: '查看本会话 token / 费用用量（弹窗）',
-    run: () => void useChatStore.getState().openSessionUsage(),
+    run: () => void useUiStore.getState().openOverlay({ kind: 'session-usage' }),
   },
   {
     name: 'loop',
@@ -925,7 +925,7 @@ export const slashCommands: SlashCommand[] = [
       // 弹窗自己按优先级取正文（host plan.md → 待应答审批请求 → 滚动区
       // exit_plan_mode 工具输出），都没有才显示空态/任务清单兜底；这里不
       // 预设「有没有 plan」的判断——TUI 也是先打开预览再报 no plan。
-      st.openPlanViewer()
+      useUiStore.getState().openOverlay({ kind: 'plan-viewer' })
     },
   },
   {
@@ -1117,7 +1117,7 @@ export const slashCommands: SlashCommand[] = [
       // `/workflow runs`：精确 op（大小写不敏感，TUI workflow.rs run）→
       // 打开运行面板。带附加参数时不拦截（shell 当作名为 runs 的 launch）。
       if (trimmed.toLowerCase() === 'runs') {
-        useChatStore.getState().setWorkflowPanelOpen(true)
+        useUiStore.getState().openOverlay({ kind: 'workflow-panel' })
         return
       }
       const tokens = trimmed.split(/\s+/).filter(Boolean)
@@ -1232,7 +1232,7 @@ export const slashCommands: SlashCommand[] = [
     name: 'settings',
     aliases: ['config', 'preferences', 'prefs'],
     description: '打开设置',
-    run: () => useChatStore.getState().openSettings(),
+    run: () => useUiStore.getState().openOverlay({ kind: 'settings' }),
   },
 ]
 

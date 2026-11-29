@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
 import { usePromptQueue } from '../../store/promptQueue'
 import {
@@ -160,7 +161,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   const gutterPx = useScrollbarGutter()
 
-  const rewindOpen = useChatStore((s) => s.rewindOpen)
+  const rewindOpen = useUiStore((s) => s.overlay?.kind === 'rewind')
 
   // TUI rewind draft custody: the /rewind picker stashes the prompt while
   // open and restores it on close. The store value doubles as the guard —

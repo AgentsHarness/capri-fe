@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { Composer } from './Composer'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
 import { applyUiSettings } from '../../store/settings'
@@ -461,8 +462,8 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
       entries: [],
       pending: [],
       xaiRequests: [],
-      queuePanelOpen: true,
     })
+    useUiStore.setState({ overlay: null, queuePanelOpen: true })
     usePromptQueue.setState({
       queue: [promptRow],
       sending: false,

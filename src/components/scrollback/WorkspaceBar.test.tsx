@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { WorkspaceBar } from './WorkspaceBar'
 import { useChatStore } from '../../store/chat'
+import { useUiStore } from '../../store/ui'
 import { usePromptQueue } from '../../store/promptQueue'
 
 /** GET /api/subscribers（订阅者详情面板）。 */
@@ -64,16 +65,16 @@ function resetChat(over: Record<string, unknown> = {}) {
     scheduledTasks: [],
     models: [],
     modelName: '',
-    tasksBarOpen: false,
-    queuePanelOpen: false,
     historyOpen: false,
-    sidebarCollapsed: false,
-    openExtensions: vi.fn(),
-    openUsage: vi.fn(),
-    openSettings: vi.fn(),
     resetToEmpty: vi.fn(),
     switchHost: vi.fn(async () => undefined),
     ...over,
+  })
+  useUiStore.setState({
+    overlay: null,
+    tasksBarOpen: false,
+    queuePanelOpen: false,
+    sidebarCollapsed: false,
   })
   usePromptQueue.setState({ queue: [], sessionId: undefined })
 }
@@ -132,7 +133,7 @@ describe('WorkspaceBar', () => {
 
   it('首个运行任务出现时自动打开任务条；全部结束后自动关闭', () => {
     const { rerender } = render(<WorkspaceBar />)
-    expect(useChatStore.getState().tasksBarOpen).toBe(false)
+    expect(useUiStore.getState().tasksBarOpen).toBe(false)
     resetChat({
       entries: [
         {
@@ -146,10 +147,10 @@ describe('WorkspaceBar', () => {
       ],
     })
     rerender(<WorkspaceBar />)
-    expect(useChatStore.getState().tasksBarOpen).toBe(true)
+    expect(useUiStore.getState().tasksBarOpen).toBe(true)
     resetChat({})
     rerender(<WorkspaceBar />)
-    expect(useChatStore.getState().tasksBarOpen).toBe(false)
+    expect(useUiStore.getState().tasksBarOpen).toBe(false)
   })
 
   it('调度任务到达自动打开任务条', () => {
@@ -157,7 +158,7 @@ describe('WorkspaceBar', () => {
     const { rerender } = render(<WorkspaceBar />)
     resetChat({ scheduledTasks: [{ taskId: 's1', prompt: 'p', interval: '5m' }] })
     rerender(<WorkspaceBar />)
-    expect(useChatStore.getState().tasksBarOpen).toBe(true)
+    expect(useUiStore.getState().tasksBarOpen).toBe(true)
   })
 
   it('上下文芯片：usage 优先，否则 size 回退模型 contextWindow', () => {
@@ -213,7 +214,7 @@ describe('WorkspaceBar', () => {
     expect(onOpenMcp).toHaveBeenCalled()
     // 首个任务出现 → 任务条自动打开 → chip 标题为「隐藏」态
     fireEvent.click(screen.getByTitle(/隐藏运行中的任务列表/))
-    expect(useChatStore.getState().tasksBarOpen).toBe(false)
+    expect(useUiStore.getState().tasksBarOpen).toBe(false)
     // 重新打开：任务条内容可见
     fireEvent.click(screen.getByTitle(/显示运行中的后台任务/))
     expect(screen.getByLabelText(/Running tasks/)).not.toBeNull()

@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import type { ScrollEntry } from '../api/types'
 import { useChatStore } from '../store/chat'
+import { useUiStore } from '../store/ui'
 import { selectableRowIds } from '../store/chat/turn'
 import { clearEscArm, escArmTimestamp, useScrollbackKeys } from './useScrollbackKeys'
 
@@ -102,16 +103,15 @@ describe('useScrollbackKeys', () => {
       focusMode: 'scrollback',
       conn: 'ready',
       composerDraftLen: 0,
-      rewindOpen: false,
       viewerEntryId: null,
       viewerTask: undefined,
       xaiRequests: [],
-      cancelPanelOpen: false,
       cancelTurn: realActions.cancelTurn,
       requestCancelTurn: realActions.requestCancelTurn,
       clearComposerDraft: realActions.clearComposerDraft,
       openViewer: realActions.openViewer,
     })
+    useUiStore.setState({ overlay: null, cancelPanelOpen: false })
     window.getComputedStyle = realGCS
   })
 
@@ -275,7 +275,7 @@ describe('useScrollbackKeys', () => {
       key('Escape')
       const st = useChatStore.getState()
       expect(st.focusMode).toBe('prompt')
-      expect(st.rewindOpen).toBe(false)
+      expect(useUiStore.getState().overlay).toBeNull()
       expect(escArmTimestamp()).toBeGreaterThan(0)
     })
 
@@ -287,8 +287,7 @@ describe('useScrollbackKeys', () => {
       // composer 缺席时本 hook 的兜底分支。
       useChatStore.setState({ focusMode: 'scrollback' })
       key('Escape')
-      const st = useChatStore.getState()
-      expect(st.rewindOpen).toBe(true)
+      expect(useUiStore.getState().overlay?.kind).toBe('rewind')
       expect(escArmTimestamp()).toBe(0)
     })
 
@@ -303,7 +302,7 @@ describe('useScrollbackKeys', () => {
       key('j') // 任意非 Esc 键
       expect(escArmTimestamp()).toBe(0)
       key('Escape')
-      expect(useChatStore.getState().rewindOpen).toBe(false)
+      expect(useUiStore.getState().overlay).toBeNull()
       expect(useChatStore.getState().focusMode).toBe('prompt')
     })
 
