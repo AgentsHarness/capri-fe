@@ -2,11 +2,14 @@ import { memo, useEffect, useMemo, useRef, isValidElement, useState } from 'reac
 import type { ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
 import rehypeHighlight from 'rehype-highlight'
+import 'katex/dist/katex.min.css'
 import type { Components } from 'react-markdown'
 import type { Mermaid } from 'mermaid'
 import { useThemeStore } from '../../store/theme'
-import { remarkMathPlugin, normalizeMathDelimiters } from '../../lib/latexMath'
+import { normalizeMathDelimiters } from '../../lib/mathDelimiters'
 import { ZoomableImage } from './ImageLightbox'
 import { SmoothStreamText } from './SmoothStreamText'
 
@@ -409,10 +412,10 @@ const MarkdownBody = memo(function MarkdownBody({
   className?: string
 }) {
   // Delimiter normalization runs on the RAW source (before markdown
-  // parsing) so `\(…\)` / `\[…\]` / `$$…$$` reach the parser in canonical
-  // `$` form and their interior backslashes survive CommonMark escapes.
-  // Mermaid detection keeps using the raw source — the normalizer copies
-  // fenced/inline code verbatim, so both views agree.
+  // parsing) so `\(…\)` / `\[…\]` / `$$…$$` reach remark-math in canonical
+  // `$` form. remark-math keeps math content raw, so backslashes survive
+  // without escaping. Mermaid detection keeps using the raw source — the
+  // normalizer copies fenced/inline code verbatim, so both views agree.
   const normalized = normalizeMathDelimiters(source)
   const closedMermaid = closedMermaidBodies(source)
   const components: Components = {
@@ -448,8 +451,11 @@ const MarkdownBody = memo(function MarkdownBody({
   return (
     <div className={`gn-md ${className}`}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMathPlugin]}
-        rehypePlugins={[[rehypeHighlight, { ignoreMissing: true }]]}
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[
+          [rehypeKatex, { throwOnError: false }],
+          [rehypeHighlight, { ignoreMissing: true }],
+        ]}
         components={components}
       >
         {normalized}
@@ -505,11 +511,11 @@ function SettleBody({
  * core) with `ignoreMissing` so ```mermaid and unknown languages pass
  * through untouched during streaming.
  *
- * Math: remarkMathPlugin converts `$…$` / `$$…$$` / `\(…\)` / `\[…\]` spans
- * in text nodes (never inside code) to Unicode approximations — TUI
- * latex_to_unicode parity. Unclosed delimiters stay literal until closed
- * (same "closed-only" rule as mermaid), so streaming tails render as plain
- * text until the closing delimiter arrives.
+ * Math: raw-source delimiter normalization feeds `remark-math`, and
+ * `rehype-katex` renders the resulting `$…$` / `$$…$$` nodes (never code)
+ * with KaTeX. Unclosed delimiters stay literal until closed (same
+ * "closed-only" rule as mermaid), so streaming tails render as plain text
+ * until the closing delimiter arrives.
  *
  * Cost model: while `streaming` the body is plain pre-wrap text — the full
  * markdown pipeline (parse + highlight.js per code block + React tree
