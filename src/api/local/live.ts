@@ -456,15 +456,23 @@ export const liveMixin = defineMixin({
 
 
   syncLocalSSE(this: TransportCtx) {
-    const want = this.mode === 'hub' && this.isLocalDirect()
-    if (want && !this.es) {
-      this.connectSSE(this.gen, true)
-    } else if (!want && this.es) {
+    const wantHost = this.mode === 'hub' && this.isLocalDirect() ? this.selectedHostId : null
+    const wantBase = wantHost ? this.directBase() : ''
+    // 近路切换（同机两台 host 各自可直连、host 改端口、页面 origin 与回环
+    // 近路互换）时，旧的 EventSource 仍连着上一台/上一个端口；只判断
+    // “有没有 es”会让新 host 的直播一直收不到事件。按 host + base 换绑。
+    const rebind = !wantHost || this.sseHostId !== wantHost || this.sseBase !== wantBase
+    if (this.es && rebind) {
       this.clearSseReconnect()
       this.es.close()
       this.es = null
-    } else if (!want) {
-      // 已经没有 es，但可能有在飞的重连定时器——不清会把不该开的
+      this.sseHostId = null
+      this.sseBase = ''
+    }
+    if (wantHost && !this.es) {
+      this.connectSSE(this.gen, true)
+    } else if (!wantHost) {
+      // 没有要开的近路：清掉可能在飞的重连定时器，别让它把不该开的
       // 近路重新拉起来。
       this.clearSseReconnect()
     }
@@ -548,8 +556,11 @@ export const liveMixin = defineMixin({
     // 这条 SSE  stream 属于谁：建连时的选中 host（本机近路只为选中的 host 开），
     // 后面重连补拉按它对齐水位，不能在 onopen 时再读——期间可能已切走。
     const sseHostId = this.selectedHostId
+    const sseBase = this.directBase()
     const es = new EventSource(this.liveSseURL())
     this.es = es
+    this.sseHostId = sseHostId
+    this.sseBase = sseBase
     es.onopen = () => {
       if (gen !== this.gen || this.es !== es) return
       this.sseReconnectAttempt = 0
@@ -607,6 +618,8 @@ export const liveMixin = defineMixin({
       if (es.readyState !== EventSource.CLOSED) return
       es.close()
       this.es = null
+      this.sseHostId = null
+      this.sseBase = ''
       if (this.intentionalClose) return
       this.scheduleSseReconnect(gen, trackSeq)
     }
@@ -657,5 +670,7 @@ export const liveMixin = defineMixin({
     this.ws = null
     this.es?.close()
     this.es = null
+    this.sseHostId = null
+    this.sseBase = ''
   },
 })

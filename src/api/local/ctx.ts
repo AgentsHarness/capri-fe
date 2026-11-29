@@ -95,6 +95,8 @@ export type TransportApi = RpcApi &
  */
 export interface TransportCtx extends TransportApi, TransportInternals {
   es: EventSource | null
+  sseHostId: string | null
+  sseBase: string
   ws: WebSocket | null
   handlers: Set<TransportHandler>
   base: string

@@ -29,6 +29,9 @@ function resolveAccessToken(): string {
 
 class LocalTransportImpl {
   es: EventSource | null = null
+  /** 当前本机 SSE 绑定的 hostId 与 base；hub 近路切换时用来判断是否要换绑。 */
+  sseHostId: string | null = null
+  sseBase = ''
   ws: WebSocket | null = null
   handlers = new Set<TransportHandler>()
   base: string

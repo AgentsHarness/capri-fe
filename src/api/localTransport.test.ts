@@ -633,11 +633,46 @@ describe('discoverLocalHost', () => {
     t.setHost('b')
     expect(t.isLocalDirect()).toBe(true)
     expect(t.apiUrl('/api/sessions')).toBe('http://127.0.0.1:8766/api/sessions')
+    expect(sseInstances.at(-1)?.url).toBe('http://127.0.0.1:8766/events')
     t.setHost('a')
     expect(t.apiUrl('/api/sessions')).toBe('http://127.0.0.1:8765/api/sessions')
+    // 两台 host 都能本机直连：切 host 必须把 SSE 一起换绑到新 host 的端口。
+    expect(sseInstances.at(-1)?.url).toBe('http://127.0.0.1:8765/events')
     t.setHost('remote')
     expect(t.isLocalDirect()).toBe(false)
     expect(t.apiUrl('/api/sessions')).toBe('https://hub.example/api/sessions?host=remote')
+  })
+
+  it('切到另一台本机直连 host 后，直播事件从新 host 的 SSE 送达', async () => {
+    const t = makeTransport()
+    stubEventSource()
+    t.setConnectionMode('hub', 'https://hub.example')
+    stubLocalPorts({ 8765: hostBody('a'), 8766: hostBody('b') })
+    await t.discoverLocalHost([
+      { hostId: 'a', port: 8765, online: true },
+      { hostId: 'b', port: 8766, online: true },
+    ])
+    const seen: Array<{ hostId?: string; text?: string }> = []
+    t.onEvent((ev) => seen.push(ev as { hostId?: string; text?: string }))
+    t.setHost('a')
+    const a = sseInstances.at(-1)!
+    a.self.onmessage?.({
+      data: JSON.stringify({ type: 'chunk', hostId: 'a', seq: 1, text: 'a1' }),
+    } as MessageEvent)
+    expect(seen.map((e) => e.text)).toEqual(['a1'])
+
+    t.setHost('b')
+    const b = sseInstances.at(-1)!
+    expect(b.url).toBe('http://127.0.0.1:8766/events')
+    b.self.onmessage?.({
+      data: JSON.stringify({ type: 'chunk', hostId: 'b', seq: 1, text: 'b1' }),
+    } as MessageEvent)
+    expect(seen.map((e) => e.text)).toEqual(['a1', 'b1'])
+    // 旧 A 流的迟到帧不能再进当前视图。
+    a.self.onmessage?.({
+      data: JSON.stringify({ type: 'chunk', hostId: 'a', seq: 2, text: 'a2' }),
+    } as MessageEvent)
+    expect(seen.map((e) => e.text)).toEqual(['a1', 'b1'])
   })
 
   it('端口上应答的 host 不在 hub 注册表里则不绑', async () => {
@@ -687,6 +722,8 @@ describe('discoverLocalHost', () => {
     expect(probed).toEqual([8765, 9001])
     expect(t.getLocalRoute('mba')?.base).toBe('http://127.0.0.1:9001')
     expect(t.apiUrl('/api/sessions')).toBe('http://127.0.0.1:9001/api/sessions')
+    // 端口变了也要换绑 SSE，不能继续读旧端口。
+    expect(sseInstances.at(-1)?.url).toBe('http://127.0.0.1:9001/events')
   })
 
   it('端口被别的 host 接管：旧近路作废，回落 hub 中继', async () => {
