@@ -97,6 +97,7 @@ beforeEach(() => {
     selectedHostId: undefined,
     entries: [],
     pending: [],
+    permissionMode: undefined,
     historyLoading: false,
     historyLoadingMore: false,
   })
@@ -198,6 +199,46 @@ describe('continueSession 并行切会话', () => {
     expect(servers[0].status).toBe('ready')
     expect(servers[1].name).toBe('server-b')
     expect(servers[1].status).toBe('unavailable')
+  })
+})
+
+// ── 恢复会话要带上当前全局权限模式 ──────────────────────────────────
+// host idle-unload 会 session/close 空闲会话；session/resume|load 新建 agent
+// actor 时不会继承全局权限状态。带上 _meta 才能让新 actor 与右下角一致。
+describe('continueSession 恢复会话带上权限模式', () => {
+  beforeEach(() => {
+    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage() as never)
+    vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
+    vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
+    vi.mocked(transport.status).mockResolvedValue({} as never)
+  })
+
+  it('sessionResume 带上 always-approve 的 yolo/auto 种子', async () => {
+    useChatStore.setState({ permissionMode: 'always-approve' })
+    vi.mocked(transport.sessionResume).mockResolvedValue({} as never)
+
+    await useChatStore.getState().continueSession(SID, CWD)
+
+    expect(transport.sessionResume).toHaveBeenCalledWith({
+      sessionId: SID,
+      cwd: CWD,
+      meta: { yoloMode: true, autoMode: false },
+    })
+  })
+
+  it('resume 失败回退 loadSession 时合并 noReplay 与权限种子', async () => {
+    useChatStore.setState({ permissionMode: 'always-approve' })
+    vi.mocked(transport.sessionResume).mockRejectedValue(new Error('no resume'))
+    vi.mocked(transport.loadSession).mockResolvedValue({} as never)
+
+    await useChatStore.getState().continueSession(SID, CWD)
+
+    expect(transport.loadSession).toHaveBeenCalledWith(SID, CWD, {
+      noReplay: true,
+      yoloMode: true,
+      autoMode: false,
+    })
   })
 })
 

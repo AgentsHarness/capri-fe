@@ -11,7 +11,7 @@ import {
 } from './globals'
 import { syncPendingForSession } from './pending'
 import { replayHistoryWindowBuffer } from './loadHistory'
-import { restorePlanMode } from './modePersist'
+import { permissionSeedMeta, restorePlanMode } from './modePersist'
 import { sessionModesPatch } from './modeApply'
 import { applySessionModelState, parseConfigOptions } from './model'
 import { buildSessionRowIndex } from './sessionRows'
@@ -113,24 +113,34 @@ export async function continueSession(
       // 1) Make this session the active one (session/load or focus-if-busy);
       // 2) load its tail. Models come from the HTTP response — more reliable
       // than waiting for the SSE ready event, which can race historyLoading.
-      // Permission mode is NOT seeded here: the yolo_mode_changed channel is
-      // client-scoped (a toggle applies to EVERY resident session of this
-      // client), so loading a session must leave the agent's global mode
-      // untouched — sending a per-session seed would rewrite the global
-      // state on every switch. Display follows the agent (global copy).
+      // Permission mode is process-global on the agent side, but
+      // session/resume|load rebuilds the agent session actor (host idle-unload
+      // uses session/close), and a fresh actor does not inherit the global
+      // mode. Re-seed the current global mode on every resume/load so the
+      // agent actor matches the composer badge.
+      const permissionSeed = permissionSeedMeta({
+        permissionMode: get().permissionMode,
+      })
       // ── 并行切会话（2026-09 性能）：resume（经 agent）、任务探活、
       // 历史快照三个请求没有数据依赖，一并发出——总耗时从三趟串行
       // 跨网往返降到一趟多（三者 RTT 相同）。三个 promise 都不向外抛：
       // resume 失败在内部回退 loadSession；探活与快照各自内部收口。
       const resumeP = (async () => {
         try {
-          return await transport.sessionResume({ sessionId, cwd })
+          return await transport.sessionResume({
+            sessionId,
+            cwd,
+            ...(permissionSeed ? { meta: permissionSeed } : {}),
+          })
         } catch {
           // resume 不可用才回退 session/load，并要求 agent 不要再整段重放历史
           // （noReplay → host 丢弃派生自 session/update 的重放通知）：整段重放
           // 既被 historyLoading 窗口丢掉，又会在 host 的 EventSequencer 里
           // 制造 seq 空洞憋住后续 live 事件。边界事件仍照常透传。
-          return await transport.loadSession(sessionId, cwd, { noReplay: true })
+          return await transport.loadSession(sessionId, cwd, {
+            noReplay: true,
+            ...(permissionSeed ?? {}),
+          })
         }
       })()
       // 运行中任务必须先于历史回放落地（replayUpdates 跳过仍在跑任务的
