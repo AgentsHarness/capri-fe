@@ -91,3 +91,16 @@ Hub 那把失效（服务端换了 `FE_TOKEN`）才会把页面送回门禁。
 | [capri-hub](https://github.com/AgentsHarness/capri-hub)   | 中继节点，转发用户和 Agent 消息 |
 
 MIT · [Linux.do](https://linux.do)
+
+## 跨平台开发（WSL / macOS / Windows）
+
+仓库统一使用 LF 换行，Windows 专用脚本（`.bat` / `.cmd` / `.ps1`）保留 CRLF，规则见 `.gitattributes`。
+
+在 WSL 中开发时建议：
+
+```bash
+git config core.autocrlf input
+git config core.filemode false
+```
+
+把仓库放在 WSL 的 Linux 文件系统（例如 `~/projects/capri-fe`），不要长期直接在 `/mnt/c` 或 `/mnt/d` 挂载盘里开发；挂载盘的文件权限和换行更容易产生 Git 噪音。修改换行策略时，单独执行 `git add --renormalize .` 并提交，不要混进功能改动。
