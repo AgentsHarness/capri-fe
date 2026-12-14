@@ -3,7 +3,7 @@ import type { GuestIdentity, GuestSessionItem, GuestSessionState, HostStatus } f
 import type { ChatState, SetState } from '../types'
 import { resetSessionState } from '../reset'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
-import { runtime } from '../globals'
+import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
 import { runtimeCatalog } from '../runtimes'
 
 /**
@@ -47,19 +47,48 @@ function readGuestStatus(status: HostStatus, sessionId: string): GuestSessionSta
   }
 }
 
-/** 写入访客状态；status 未覆盖当前会话时清掉，不保留上一次的过期读数。 */
-function applyGuestStatus(set: SetState, status: HostStatus, sessionId: string): void {
-  set({ guestSessionState: readGuestStatus(status, sessionId) })
-}
-
 export function guestActions(set: SetState, get: () => ChatState) {
-  let statusRevision = 0
-  function installCatalog(status: HostStatus, sid: string) {
-    if (sid !== status.sessionId || status.hostId && status.hostId !== get().hostId) return
-    const runtimeId = status.runtimeId
-    const catalog = status.guestActivity && !runtimeId ? [] : status.runtimes
-    set({ ...runtimeCatalog(get().hostId, catalog), guestActivity: status.guestActivity === true,
-      sessions: runtimeId ? [{ sessionId: sid, runtimeId, cwd: get().cwd }] : [], workspaces: [] })
+  let latestRefresh: Promise<void> | undefined
+  let sessionsRevision = 0
+  // 首次切换、Hub hello 和状态行可能同时读 status。最后发出的请求接手
+  // 尚未开始的回放，先安装本会话的授权目录，再并行读活动与历史。
+  function refreshGuestStatus(sid = get().sessionId): Promise<void> {
+    const { guestIdentity, sessionId, workspaceEpoch } = get()
+    if (!guestIdentity || !sid || sid !== sessionId) return Promise.resolve()
+    const scope = captureAsyncScope(get, sid)
+    const current = () => workspaceEpoch === get().workspaceEpoch &&
+      guestIdentity.guest.id === get().guestIdentity?.guest.id && isAsyncScopeCurrent(get, scope)
+    const refresh: Promise<void> = transport.status().catch(() => null).then(async status => {
+      if (!current()) return
+      if (latestRefresh !== refresh) return latestRefresh
+      const s = get()
+      const initial = s.historyLoading && !s.historySessionId
+      const reconnect = !!s.hostId && s.runtimeHost !== s.hostId
+      const matched = status?.sessionId === sid && (!status.hostId || status.hostId === s.hostId)
+      const cwd = s.cwd || (matched && status.cwd) || ''
+      if (matched) {
+        const runtimeId = status.runtimeId
+        const catalog = status.guestActivity && !runtimeId ? [] : status.runtimes
+        set({
+          ...runtimeCatalog(s.hostId, catalog), guestActivity: status.guestActivity === true, cwd,
+          sessions: runtimeId ? [{ sessionId: sid, runtimeId, cwd }] : [], workspaces: [],
+          guestSessionState: readGuestStatus(status, sid),
+        })
+      } else if (status) {
+        set({ guestSessionState: undefined })
+      }
+      // 断线使旧连接上的加载失效。即便旧请求尚未归还 loading，也要重建。
+      if (!initial && !(reconnect && matched)) return
+      await loadHistoryWithTaskProbe(get, sid, cwd)
+      if (!current() || latestRefresh !== refresh) return
+      if (matched) {
+        transport.emitLocal({ type: 'ready', ...status, sessionId: sid, cwd,
+          hostId: s.hostId, hostName: s.hostName ?? status.hostName })
+      }
+      set({ phaseText: '只读 · 历史' })
+    })
+    latestRefresh = refresh
+    return refresh
   }
   return {
     /** 启动链写入访客身份（null = 管理员）。 */
@@ -101,14 +130,13 @@ export function guestActions(set: SetState, get: () => ChatState) {
 
     /** 重新拉一次白名单（refresh 后或从设置里加/删会话时）。 */
     refreshGuestSessions: async () => {
-      if (!isGuestState(get())) return
+      const { guestIdentity, workspaceEpoch } = get()
+      if (!guestIdentity) return
+      const revision = ++sessionsRevision
       try {
         const sessions = await transport.guestSessions()
-        const identity = get().guestIdentity
-        set({
-          guestSessions: sessions,
-          ...(identity ? { guestIdentity: { ...identity, sessions } } : {}),
-        })
+        if (revision !== sessionsRevision || guestIdentity !== get().guestIdentity || workspaceEpoch !== get().workspaceEpoch) return
+        set({ guestSessions: sessions, guestIdentity: { ...guestIdentity, sessions } })
       } catch {
         /* 网络失败：保留现有白名单 */
       }
@@ -131,74 +159,21 @@ export function guestActions(set: SetState, get: () => ChatState) {
       // 随时会经 refreshHosts 补上这两项（访客壳挂载时它们还是 undefined）。
       // 晚写一步，在途快照就会被判成「会话已被切走」而静默早退，滚动区
       // 永久停在「加载会话…」（线上访客链接实测）。
-      set({
+      resetSessionState(set, {
         selectedHostId: item.hostId,
         hostId: item.hostId,
-        ...(item.hostName ? { hostName: item.hostName } : {}),
-      })
-      // 加载代际：切换期间旧的 loadHistory 结果必须作废（resetSessionState
-      // 已推进 sessionSwitchGen，这里拿新值做比对）。
-      resetSessionState(set, {
+        hostName: item.hostName,
         sessionId: sid, runtimeHost: undefined, runtimes: undefined,
-        cwd: cwd || undefined,
+        cwd,
         conn: 'ready',
         phaseText: '只读 · 历史',
         historyLoading: true,
       })
       transport.sendGuestSubscribe(item.hostId, sid)
-      const myGen = runtime.sessionSwitchGen
-      // status 决定本会话允许的活动读取链。失联时只读历史。
-      const epoch = get().workspaceEpoch
-      const revision = ++statusRevision
-      const status = await transport.status().catch(() => null)
-      if (myGen !== runtime.sessionSwitchGen || epoch !== get().workspaceEpoch) return
-      if (status && revision === statusRevision) installCatalog(status, sid)
-      await loadHistoryWithTaskProbe(get, sid, cwd)
-      if (myGen !== runtime.sessionSwitchGen || epoch !== get().workspaceEpoch) return
-      if (status && revision === statusRevision) {
-        // 用 ready 事件走既有的状态应用路径（models/modes/configOptions/
-        // 权限徽标 + refreshGitInfo）。ready 不会触发 session/load。
-        transport.emitLocal({
-          type: 'ready',
-          ...status,
-          sessionId: sid,
-          cwd: cwd || status.cwd,
-          hostId: item.hostId,
-          ...(item.hostName ? { hostName: item.hostName } : {}),
-        })
-        if (revision === statusRevision) applyGuestStatus(set, status, sid)
-      }
-      set({ phaseText: '只读 · 历史' })
+      await refreshGuestStatus(sid)
     },
 
-    /**
-     * 重拉当前会话的只读状态。hub 把 /api/status 的 pendingRequests /
-     * roster 换成了一份按会话过滤的摘要（sessionState + pendingInput），
-     * 所以这里读的仍是 status，只是能用的字段少得多。
-     *
-     * 失败静默：断线/离线时保留上一次状态，不要用一个错误把只读视图
-     * 打成空白。
-     */
-    refreshGuestStatus: async (sessionId?: string) => {
-      if (!isGuestState(get())) return
-      const sid = sessionId ?? get().sessionId
-      if (!sid) return
-      const myGen = runtime.sessionSwitchGen
-      const revision = ++statusRevision
-      const host = get().hostId
-      const epoch = get().workspaceEpoch
-      try {
-        const status = await transport.status()
-        if (myGen !== runtime.sessionSwitchGen || epoch !== get().workspaceEpoch || revision !== statusRevision || !get().guestIdentity || host !== get().hostId) return
-        if (get().sessionId !== sid) return
-        const reconnect = get().runtimeHost !== host
-        installCatalog(status, sid)
-        applyGuestStatus(set, status, sid)
-        if (reconnect && !get().historyLoading && get().cwd) void loadHistoryWithTaskProbe(get, sid, get().cwd!)
-      } catch {
-        /* 离线：保留上一次状态 */
-      }
-    },
+    refreshGuestStatus,
 
     /**
      * 退出访客：切回管理员令牌（那把本来就没被顶掉），复位会话视图，由 App

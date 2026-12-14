@@ -178,7 +178,8 @@ export function hostActions(set: SetState, get: () => ChatState) {
     // 访客：注册表只剩白名单里的 host，选中哪台由「当前会话」决定——
     // 不走 switchHost（它会清会话视图），也不探本机近路。
     if (isGuestState(get())) {
-      const cur = get().guestSessions.find((s) => s.sessionId === get().sessionId)
+      const { guestSessions, sessionId, selectedHostId } = get()
+      const cur = guestSessions.find(s => s.sessionId === sessionId && (!selectedHostId || s.hostId === selectedHostId))
       const hostId = cur?.hostId ?? transport.getHost() ?? undefined
       // 选中 host 掉线/恢复：与管理员同一条 hub 层提示（访客顶栏也显示）。
       if (hostId) {

@@ -157,6 +157,27 @@ describe('访客守卫', () => {
     })
     expect(s.layerErrors.hub).toBeUndefined()
   })
+
+  it('不同设备有相同会话 ID 时，刷新设备名册保留访客所选设备', async () => {
+    const s = state({ sessionId: 's1', selectedHostId: 'h2', hostId: 'h2', layerErrors: {},
+      guestSessions: [identity.sessions[0], { ...identity.sessions[1], sessionId: 's1' }] })
+    await hostActions(bind(s), () => s).refreshHosts({
+      hosts: [{ hostId: 'h1', hostName: 'H1', online: true }, { hostId: 'h2', hostName: 'H2', online: true }],
+    })
+    expect(s).toMatchObject({ hostId: 'h2', selectedHostId: 'h2', hostName: 'H2' })
+  })
+
+  it('访客更换身份后丢弃上一个白名单请求的迟到结果', async () => {
+    const s = state()
+    const actions = guestActions(bind(s), () => s)
+    vi.mocked(transport.guestSessions).mockResolvedValueOnce(identity.sessions)
+    const pending = actions.refreshGuestSessions()
+    const other = { ...identity, guest: { ...identity.guest, id: 'next' }, sessions: [identity.sessions[1]] }
+    actions.enterGuestSession(other)
+    await pending
+    expect(s.guestIdentity).toEqual(other)
+    expect(s.guestSessions).toEqual(other.sessions)
+  })
 })
 
 describe('switchGuestSession', () => {

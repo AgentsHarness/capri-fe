@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { GuestIdentity } from '../../api/types'
+import type { GuestIdentity, HostStatus } from '../../api/types'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
 import { clearHistoryWindowBuffer } from './globals'
@@ -47,6 +47,8 @@ vi.mock('../../api/client', () => ({
     loadSessionHistory: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
     sessionRunningTasks: vi.fn(),
+    sessionActivity: vi.fn(),
+    subagentListRunning: vi.fn(async () => ({ subagents: [] })),
     listTasks: vi.fn(),
     queueStatus: vi.fn(),
     status: vi.fn(),
@@ -124,6 +126,56 @@ describe('访客首屏', () => {
   it('resetSessionState 推进代际不会让本次加载无声作废', async () => {
     await useChatStore.getState().switchGuestSession(identity.sessions[0])
     expect(useChatStore.getState().historyLoadError).toBeUndefined()
+    expect(useChatStore.getState().historyLoading).toBe(false)
+  })
+
+  it.each(['switch-first', 'refresh-first', 'during-replay', 'reconnected'])('访客首屏与状态刷新重叠时只读取一次获授权的活动 %s', async order => {
+    const status: HostStatus = {
+      hostId: HOST, sessionId: SID, cwd: CWD, guestActivity: true, runtimeId: 'worker',
+      runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9, capabilities: { taskList: true } }],
+      sessionState: 'idle',
+    }
+    const resolve: ((value: HostStatus) => void)[] = []
+    const read = () => new Promise<HostStatus>(done => resolve.push(done))
+    vi.mocked(transport.status).mockImplementationOnce(read).mockImplementationOnce(read)
+    let replay!: () => void
+    if (order === 'during-replay') {
+      vi.mocked(transport.loadSessionHistory).mockImplementationOnce(() => new Promise(done => {
+        replay = () => done(snapshot() as never)
+      }))
+    }
+    vi.mocked(transport.sessionActivity).mockResolvedValue({
+      sessionId: SID, runtimeId: 'worker',
+      tasks: { state: 'ok', at: 10, complete: true, items: [{ taskId: 'live', sessionId: SID, running: true }] },
+    })
+    const get = useChatStore.getState
+    const switching = get().switchGuestSession(identity.sessions[0])
+    if (order === 'reconnected') get().handleEvent({ type: 'hub_conn', online: false })
+    const refreshing = get().refreshGuestStatus()
+    if (order === 'switch-first' || order === 'during-replay') {
+      resolve[0]({ ...status, sessionState: 'awaiting' })
+      await new Promise(done => setTimeout(done, 0))
+      resolve[1](status)
+      await new Promise(done => setTimeout(done, 0))
+      if (order === 'during-replay') replay()
+    } else {
+      resolve[1](status)
+      await new Promise(done => setTimeout(done, 0))
+      resolve[0]({ ...status, runtimes: [], sessionState: 'awaiting' })
+    }
+    await Promise.all([switching, refreshing])
+    expect(transport.sessionActivity).toHaveBeenCalledTimes(1)
+    expect(transport.sessionActivity).toHaveBeenCalledWith(SID, 'worker', CWD)
+    expect(transport.listTasks).not.toHaveBeenCalled()
+    expect(transport.loadSessionHistory).toHaveBeenCalledTimes(1)
+    expect(get().topTasks.map(task => task.taskId)).toEqual(['live'])
+    expect(get().guestSessionState?.sessionState).toBe('idle')
+    expect(get().historyLoading).toBe(false)
+  })
+
+  it('分享条目没有目录时使用同一设备和会话的状态目录', async () => {
+    await useChatStore.getState().switchGuestSession({ hostId: HOST, sessionId: SID })
+    expect(transport.loadSessionHistory).toHaveBeenCalledWith(SID, CWD, expect.any(Object))
     expect(useChatStore.getState().historyLoading).toBe(false)
   })
 

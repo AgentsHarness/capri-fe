@@ -424,6 +424,7 @@ export default function App() {
 export function GuestShell({ onExit }: { onExit: () => void }) {
   const init = useChatStore((s) => s.init)
   const guestSessions = useChatStore((s) => s.guestSessions)
+  const selectedHostId = useChatStore((s) => s.selectedHostId)
   const sessionId = useChatStore((s) => s.sessionId)
   const switchGuestSession = useChatStore((s) => s.switchGuestSession)
   const historyLoading = useChatStore((s) => s.historyLoading)
@@ -446,7 +447,7 @@ export function GuestShell({ onExit }: { onExit: () => void }) {
     if (guestSessions.length === 0) return
     if (historyLoading || historyLoadError) return
     if (historyLoadedAt || entryCount > 0) return
-    const target = guestSessions.find((s) => s.sessionId === sessionId) ?? guestSessions[0]
+    const target = guestSessions.find(s => s.hostId === selectedHostId && s.sessionId === sessionId) ?? guestSessions[0]
     if (!target) return
     // 重试预算按会话重置：切换会话后允许新一轮重试。
     const key = `${target.hostId}:${target.sessionId}`
@@ -456,6 +457,7 @@ export function GuestShell({ onExit }: { onExit: () => void }) {
     void switchGuestSession(target)
   }, [
     guestSessions,
+    selectedHostId,
     sessionId,
     historyLoading,
     historyLoadedAt,

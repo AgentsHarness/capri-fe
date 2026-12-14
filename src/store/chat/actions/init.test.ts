@@ -107,6 +107,18 @@ describe('initChat 多会话与双 FE 全局模式同步', () => {
     cleanup()
   })
 
+  it('回放期间立即处理 Hub 连接与设备变更，防止断线前的请求落到新连接', () => {
+    const cleanup = initChat(set, get, api)
+    set({ mode: 'hub', historyLoading: true })
+    const offline = { type: 'hub_conn', online: false }
+    const changed = { type: 'hosts_changed' }
+    eventHandler!(offline)
+    eventHandler!(changed)
+    cleanup()
+    expect(state.handleEvent).toHaveBeenCalledWith(offline)
+    expect(state.handleEvent).toHaveBeenCalledWith(changed)
+  })
+
   it('全局事件族（yolo_mode_changed）即使携带非当前会话的 sessionId 也不得被过滤', () => {
     const cleanup = initChat(set, get, api)
     expect(eventHandler).toBeDefined()

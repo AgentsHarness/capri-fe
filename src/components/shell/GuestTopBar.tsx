@@ -36,7 +36,7 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
     return hit?.hostName || byHost?.hostName || selectedHostId || 'Host'
   }, [sessions, selectedHostId, sessionId])
 
-  const current = sessions.find((s) => s.sessionId === sessionId)
+  const current = sessions.find((s) => s.hostId === selectedHostId && s.sessionId === sessionId)
   const currentTitle = current?.title || current?.sessionId || '选择会话'
   const single = sessions.length <= 1
 
@@ -122,7 +122,7 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
                           {g.hostName}
                         </div>
                         {g.items.map((s) => {
-                          const active = s.sessionId === sessionId
+                          const active = s === current
                           return (
                             <button
                               key={`${s.hostId}:${s.sessionId}`}
