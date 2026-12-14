@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import { toolsRpc } from './tools'
+import { runtimesRpc } from './runtimes'
 import type { TransportCore } from '../transport'
 
 /** Transport core whose fetch replies with a canned host body. */
@@ -17,6 +18,47 @@ function coreWithBody(
     fetch: vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })),
   }
 }
+
+describe('command catalog RPC', () => {
+  it('distinguishes malformed lists from empty extension inventories', async () => {
+    await expect(toolsRpc.extensions.call(coreWithBody({}))).rejects.toThrow()
+    await expect(toolsRpc.hooksList.call(coreWithBody({ ok: true, result: { hooks: 'bad' } }))).rejects.toThrow()
+    await expect(toolsRpc.extensions.call(coreWithBody({ plugins: [] }))).resolves.toMatchObject({ plugins: [] })
+    await expect(toolsRpc.hooksList.call(coreWithBody({ ok: true, result: { hooks: [] } }))).resolves.toMatchObject({ hooks: [] })
+  })
+
+  it('binds the request to the exact session, runtime and workspace, and projects only public tokens', async () => {
+    const core = coreWithBody({ ok: true, result: [
+      { name: 'build', aliases: ['go', '/private/path'], source: 'prompt', invocation: '/tool:Build', path: '/private', script: 'private' },
+      { name: 'skill:review', source: 'skill', enabled: false, input: { hint: 'branch' } },
+      { name: 'bad', invocation: '/tool --other' },
+    ] })
+    const commands = await runtimesRpc.runtimeCommands.call(core, 'opaque', 'demo', '/project')
+    expect(core.fetch.mock.calls[0][0]).toBe('http://host.test/api/session/commands')
+    expect(JSON.parse(core.fetch.mock.calls[0][1].body)).toEqual({ sessionId: 'opaque', runtimeId: 'demo', cwd: '/project' })
+    expect(JSON.parse(JSON.stringify(commands))).toEqual([
+      { name: 'build', aliases: ['go'], source: 'prompt', invocation: '/tool:Build' },
+      { name: 'skill:review', source: 'skill', enabled: false, argHint: 'branch', invocation: '/skill:review' },
+    ])
+    await expect(runtimesRpc.runtimeCommands.call(coreWithBody({ ok: true }), 'opaque')).rejects.toThrow()
+  })
+
+  it.each(['skills/toggle', 'hooks/action'])('retries %s with the same URI, payload and key', async (path) => {
+    const core = coreWithBody({ ok: true, result: {} })
+    const target = { sessionId: 'opaque', idempotencyKey: 'same-request' }
+    const change = () => path === 'skills/toggle'
+      ? toolsRpc.skillsToggle.call(core, { ...target, cwd: '/one', name: 'build', enabled: false })
+      : toolsRpc.hooksAction.call(core, { ...target, action: { type: 'reload' } })
+    core.fetch.mockRejectedValueOnce(new TypeError('connection lost'))
+    await expect(change()).rejects.toThrow('connection lost')
+    await change()
+    const [first, retry] = core.fetch.mock.calls
+    expect(retry).toEqual(first)
+    expect(first[0]).toBe(`http://host.test/api/${path}`)
+    expect(JSON.parse(first[1].body)).not.toHaveProperty('idempotencyKey')
+    expect(first[2]).toEqual({ idempotencyKey: 'same-request' })
+  })
+})
 
 describe('toolsRpc.memoryFlush', () => {
   it('剥掉 {ok, result} 信封，返回 agent 的 MemoryFlushResponse', async () => {

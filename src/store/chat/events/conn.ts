@@ -110,7 +110,7 @@ export function handleConnEvent(
         }
         const catalog = ev.runtimes ?? (ev.hostId === get().runtimeHost ? get().runtimes : undefined)
         const selected = runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId)
-        set({ ...selected, runtimeCommands: undefined, modelCatalogScope: undefined, modelWriting: undefined,
+        set({ ...selected, catalogs: undefined, modelCatalogScope: undefined, modelWriting: undefined,
           ...(selected.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: ev.workspace ?? (!ev.runtimes && ev.hostId === get().runtimeHost ? get().workspace : undefined),
           workspaceEpoch: (get().workspaceEpoch ?? 0) + 1, emptyWorktreeBusy: false })

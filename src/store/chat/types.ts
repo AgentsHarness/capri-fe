@@ -1,6 +1,5 @@
 import type {
   AcpEvent,
-  AgentCommand,
   ContentBlock,
   DetachedTask,
   FollowUp,
@@ -623,13 +622,6 @@ export interface ChatAgentExtState {
    * re-delivery, a newer id replaces.
    */
   followUpsResponseId?: string
-  /**
-   * Slash commands advertised by the agent (ACP `available_commands_update`
-   * → host `commands_update`). The slash menu merges them after the local
-   * registry (local names win on collision); invoking one sends the raw
-   * `/name args` line as a user message (TUI PassThrough semantics).
-   */
-  agentCommands: AgentCommand[]
   /** Git head from x.ai/git_head_changed (TUI status-bar branch). */
   gitInfo?: { branch?: string | null; isWorktree?: boolean; mainRepo?: string | null }
   // ── model catalog (agentInfo._meta.modelState.availableModels) ─────
@@ -845,8 +837,8 @@ export interface ChatUiState {
   ) => Promise<{ ok: boolean; message: string }>
   /** Diff review payloads from diff_review (TUI diff-review modal). */
   diffReview?: unknown[]
-  /** Bumped on hooks_changed / plugins_changed so modals can refresh. */
   hooksVersion: number
+  catalogs?: import('./commandCatalog').Catalogs
   /** Business entry: opens the extensions overlay on the given tab. */
   openExtensions: (tab: ExtensionsTab) => void
   /** Business entry: opens content search with an optional query prefill. */

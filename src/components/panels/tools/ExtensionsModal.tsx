@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
@@ -10,7 +10,10 @@ import {
   type ExtensionSkill,
 } from '../../../api/client'
 import type { AgentSkill, WorkflowInfo } from '../../../api/types'
-import { setCachedWorkflows } from '../../../commands/workflows'
+import { canManageExtensions } from '../../../store/chat/commandAccess'
+import { catalog, invalidateCatalogs, readCatalog } from '../../../store/chat/commandCatalog'
+import { workspaceScope } from '../../../store/chat/workspace'
+import type { ExtensionsTab } from '../../../store/chat/typesPublic'
 import { Glyphs } from '../../../theme/glyphs'
 import { IconGlyph } from '../../ui/IconGlyph'
 import { Spinner } from '../../ui/Spinner'
@@ -218,214 +221,107 @@ function GroupHeader({
   )
 }
 
-/**
- * Extensions modal — web counterpart of the TUI extensions modal
- * (/hooks /plugins /skills /workflows all open it on their own tab).
- *
- * The hooks tab renders the AGENT's live hook registry
- * (POST /api/hooks/list → x.ai/hooks/list — the same source as the TUI
- * /hooks modal, incl. sourceDir + disabled/pinned + loadErrors), with a
- * hot-reload button (POST /api/hooks/action {type:"reload"}) that
- * re-discovers ~/.grok/hooks without a restart; plugins/skills still
- * come from GET /api/extensions (host reads ~/.grok, local-only).
- * Fetched once per open with an inline retry; hooks_changed /
- * plugins_changed (hooksVersion bumps) auto-refresh while open.
- * Per-hook 启停 goes through x.ai/hooks/action enable/disable
- * (managed-policy pinned hooks are refused by the agent).
- */
 export function ExtensionsModal() {
-  const open = useUiStore((s) => s.overlay?.kind === 'extensions')
-  const tab = useUiStore((s) => (s.overlay?.kind === 'extensions' ? s.overlay.tab : 'hooks'))
+  const tab = useUiStore((s) => s.overlay?.kind === 'extensions' ? s.overlay.tab : undefined)
+  const available = useChatStore((s) => tab && canManageExtensions(s, tab))
+  const workspace = useChatStore(workspaceScope)
+  if (!available || !tab) return null
+  return <ExtensionPanel key={workspace} tab={tab} workspace={workspace} />
+}
+
+function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: string }) {
   const close = useUiStore((s) => s.closeOverlay)
-  const hooksVersion = useChatStore((s) => s.hooksVersion)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string>()
-  const [data, setData] = useState<ExtensionsPayload>()
-  const [hooksMeta, setHooksMeta] = useState<{
-    projectTrusted?: boolean
-    loadErrors?: string[]
-  }>()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [hookToggleError, setHookToggleError] = useState<string>()
-  const [reloadBusy, setReloadBusy] = useState(false)
   const [reloadError, setReloadError] = useState<string>()
   const [hookBusyName, setHookBusyName] = useState<string>()
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  // ── agent 侧 skills（x.ai/skills/list — 带实时 enabled 状态）──────
-  const [agentSkills, setAgentSkills] = useState<AgentSkill[]>([])
-  const [agentSkillsError, setAgentSkillsError] = useState<string>()
   const [skillBusyName, setSkillBusyName] = useState<string>()
   const [agentSkillError, setAgentSkillError] = useState<string>()
-  // ── workflows 目录（x.ai/workflows/list — 会话级注册表，独立 seq）──
-  const [workflows, setWorkflows] = useState<WorkflowInfo[]>()
-  const [workflowsError, setWorkflowsError] = useState<string>()
-  const [workflowsLoading, setWorkflowsLoading] = useState(false)
-  const panelRef = useRef<HTMLDivElement>(null)
-  const reqSeq = useRef(0)
-  const skillReqSeq = useRef(0)
-  const workflowsReqSeq = useRef(0)
-
-  const fetchData = useCallback(async () => {
-    const seq = ++reqSeq.current
-    setLoading(true)
-    setError(undefined)
-    try {
-      // hooks 走 agent 实时注册表（/api/hooks/list → x.ai/hooks/list，
-      // 与 TUI /hooks 面板同源）；本地磁盘扫描（/api/extensions）作为
-      // agent 不可达时的回退，并继续提供 plugins/skills。
-      const [live, ext] = await Promise.allSettled([
-        transport.hooksList(),
-        transport.extensions(),
-      ])
-      const hooks =
-        live.status === 'fulfilled'
-          ? live.value.hooks
-          : ext.status === 'fulfilled'
-            ? ext.value.hooks
-            : []
-      const meta =
-        live.status === 'fulfilled'
-          ? {
-              ...(live.value.projectTrusted !== undefined
-                ? { projectTrusted: live.value.projectTrusted }
-                : {}),
-              ...(live.value.loadErrors ? { loadErrors: live.value.loadErrors } : {}),
-            }
-          : undefined
-      if (live.status === 'rejected' && ext.status === 'rejected') {
-        throw new Error(live.reason instanceof Error ? live.reason.message : String(live.reason))
-      }
-      // A newer open / hooksVersion bump superseded this one.
-      if (seq === reqSeq.current) {
-        setData({
-          hooks,
-          plugins: ext.status === 'fulfilled' ? ext.value.plugins : [],
-          skills: ext.status === 'fulfilled' ? ext.value.skills : [],
-        })
-        setHooksMeta(meta)
-      }
-    } catch (e) {
-      if (seq === reqSeq.current) {
-        setData(undefined)
-        setHooksMeta(undefined)
-        setError(e instanceof Error ? e.message : String(e))
-      }
-    } finally {
-      if (seq === reqSeq.current) setLoading(false)
+  const entry = useChatStore((s) => catalog(s, tab))
+  const sessionTabs = useChatStore((s) => canManageExtensions(s, 'hooks'))
+  const hooksMeta = useChatStore((s) => catalog(s, 'hooks')?.data)
+  const skills = useChatStore((s) => catalog(s, 'skills')?.data)
+  const workflows = useChatStore((s) => catalog(s, 'workflows')?.data)
+  const plugins = useChatStore((s) => catalog(s, 'plugins')?.data)
+  const data = tab === 'hooks' ? { hooks: hooksMeta?.hooks ?? [], skills: [], plugins: [] }
+    : tab === 'plugins' ? plugins : skills?.local
+  const loading = !entry || !!entry.pending
+  const error = entry?.error
+  const missing = !entry
+  const previousTab = useRef<ExtensionsTab | undefined>(undefined)
+  const { getState: get, setState: set } = useChatStore
+  const current = () => workspaceScope(get()) === workspace && canManageExtensions(get(), tab)
+  const refresh = () => {
+    if (!current()) return
+    if (tab === 'plugins') invalidateCatalogs(set, 'commands', 'skills', 'workflows')
+    if (tab === 'skills') invalidateCatalogs(set, 'commands')
+    if (tab === 'hooks' || tab === 'skills') {
+      setHookToggleError(undefined)
+      setAgentSkillError(undefined)
+      setReloadError(undefined)
     }
-  }, [])
+    void readCatalog(get, set, tab, true)
+  }
+  useEffect(() => {
+    if (missing || previousTab.current !== tab) void readCatalog(get, set, tab)
+    previousTab.current = tab
+  }, [get, set, tab, missing])
 
-  /** x.ai/skills/list — agent 侧 skill 注册表（独立 seq，与本地扫描并行）。 */
-  const fetchAgentSkills = useCallback(async () => {
-    const seq = ++skillReqSeq.current
-    setAgentSkillsError(undefined)
-    try {
-      const skills = await transport.skillsList({ cwd: useChatStore.getState().cwd })
-      if (seq === skillReqSeq.current) setAgentSkills(skills)
-    } catch (e) {
-      if (seq === skillReqSeq.current) {
-        setAgentSkillsError(e instanceof Error ? e.message : String(e))
-      }
-    }
-  }, [])
-
-  /** x.ai/skills/toggle — 只对 agent 侧条目可用；成功后本地翻转。 */
-  const toggleAgentSkill = async (s: AgentSkill) => {
-    setSkillBusyName(s.name)
+  const toggleAgentSkill = async (skill: AgentSkill) => {
+    const { sessionId, cwd } = get()
+    if (!current() || !sessionId || skillBusyName) return
+    setSkillBusyName(skill.name)
     setAgentSkillError(undefined)
+    const enabled = skill.enabled === false
+    let failure: string | undefined
     try {
-      const enabled = s.enabled === false
-      await transport.skillsToggle({
-        name: s.name,
-        enabled,
-        cwd: useChatStore.getState().cwd,
-      })
-      setAgentSkills((prev) =>
-        prev.map((x) => (x.name === s.name ? { ...x, enabled } : x)),
-      )
-      useChatStore.setState({ statusText: `已${enabled ? '启用' : '禁用'} skill ${s.name}` })
+      await transport.skillsToggle({ name: skill.name, enabled, sessionId, cwd })
     } catch (e) {
-      setAgentSkillError(`${s.name}: ${e instanceof Error ? e.message : String(e)}`)
-    } finally {
-      setSkillBusyName(undefined)
+      failure = e instanceof Error ? e.message : String(e)
     }
+    if (!current()) return
+    // Grok stores the disabled bare name for every scope. Reconcile all
+    // matching entries before allowing a second write after a lost response.
+    invalidateCatalogs(set, 'commands', 'skills')
+    await readCatalog(get, set, 'skills')
+    if (!current()) return
+    const rows = catalog(get(), 'skills')?.data?.items.filter((row) => row.name === skill.name)
+    if (failure && !(rows?.length && rows.every((row) => row.enabled === enabled))) {
+      setAgentSkillError(`${skill.name}: ${failure}`)
+    } else set({ statusText: `已${enabled ? '启用' : '禁用'} skill ${skill.name}` })
+    setSkillBusyName(undefined)
   }
 
-  /** x.ai/workflows/list — 已安装 workflow 目录（A 步取证：返回
-   *  `{workflows: [...]}`，字段 name/description/source + 可选
-   *  when_to_use/path；shell gate 关闭时为空数组）。 */
-  const fetchWorkflows = useCallback(async () => {
-    const seq = ++workflowsReqSeq.current
-    setWorkflowsLoading(true)
-    setWorkflowsError(undefined)
-    try {
-      const st = useChatStore.getState()
-      const payload = await transport.workflowsList({
-        sessionId: st.sessionId ?? undefined,
-      })
-      // 防御：ext result 已由 unwrapExtResult 解包；结构不符按失败处理。
-      const list = payload?.workflows
-      if (!Array.isArray(list)) throw new Error('workflows 返回结构异常')
-      // 顺手喂 /workflow 参数候选的模块缓存（suggestArgs 是同步的）。
-      setCachedWorkflows(list)
-      if (seq === workflowsReqSeq.current) setWorkflows(list)
-    } catch (e) {
-      if (seq === workflowsReqSeq.current) {
-        setWorkflows(undefined)
-        setWorkflowsError(e instanceof Error ? e.message : String(e))
-      }
-    } finally {
-      if (seq === workflowsReqSeq.current) setWorkflowsLoading(false)
-    }
-  }, [])
-
-  /** x.ai/hooks/action reload — 让 agent 热重载 ~/.grok/hooks（无需重启）。
-   *  成功后 agent 广播 hooks_changed（hooksVersion bump 自动 refetch），
-   *  这里再显式拉一次做双保险。 */
-  const reloadHooks = async () => {
-    setReloadBusy(true)
-    setReloadError(undefined)
-    try {
-      await transport.hooksAction({ action: { type: 'reload' } })
-      useChatStore.setState({ statusText: 'Hooks reloaded.' })
-      await fetchData()
-    } catch (e) {
-      setReloadError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setReloadBusy(false)
-    }
-  }
-
-  /** x.ai/hooks/action enable/disable — 单条 hook 启停（写 ~/.grok/
-   *  disabled-hooks））。pinned（托管策略）hook 由 agent 拒绝，错误
-   * 显示在行内提示。 */
-  const toggleHook = async (h: HookRow) => {
-    const off = h.disabled === true || h.enabled === false
-    setHookBusyName(h.name)
+  const reloadBusy = hookBusyName === 'reload'
+  const changeHook = async (hook?: HookRow) => {
+    const { sessionId, hooksVersion } = get()
+    if (!current() || !sessionId || hookBusyName || hook?.pinned || !catalog(get(), 'hooks')?.loaded) return
+    const off = hook?.disabled === true || hook?.enabled === false
+    const action = hook ? { type: off ? 'enable' : 'disable', hook_name: hook.name } : { type: 'reload' }
+    setHookBusyName(hook?.name ?? 'reload')
     setHookToggleError(undefined)
+    setReloadError(undefined)
+    let failure: string | undefined
     try {
-      await transport.hooksAction({
-        action: { type: off ? 'enable' : 'disable', hook_name: h.name },
-      })
-      useChatStore.setState({ statusText: `${off ? '已启用' : '已停用'} hook ${h.name}` })
-      await fetchData()
+      await transport.hooksAction({ sessionId, action })
     } catch (e) {
-      setHookToggleError(`${off ? '启用' : '停用'}失败（${h.name}）: ${e instanceof Error ? e.message : String(e)}`)
-    } finally {
-      setHookBusyName(undefined)
+      failure = e instanceof Error ? e.message : String(e)
     }
+    if (!current()) return
+    if (get().hooksVersion === hooksVersion) invalidateCatalogs(set, 'hooks')
+    await readCatalog(get, set, 'hooks')
+    if (!current()) return
+    const row = catalog(get(), 'hooks')?.data?.hooks.find((item) => item.name === hook?.name)
+    const confirmed = hook ? row?.disabled === !off || row?.enabled === off : get().hooksVersion !== hooksVersion
+    if (failure && !confirmed) {
+      if (hook) setHookToggleError(`${off ? '启用' : '停用'}失败（${hook.name}）: ${failure}`)
+      else setReloadError(failure)
+    } else set({ statusText: hook ? `${off ? '已启用' : '已停用'} hook ${hook.name}` : 'Hooks reloaded.' })
+    setHookBusyName(undefined)
   }
 
-  // Fetch on open AND on every hooks_changed / plugins_changed bump while
-  // open (hooksVersion) — a single effect covers both triggers.
   useEffect(() => {
-    if (!open) return
-    void fetchData()
-    void fetchAgentSkills()
-    void fetchWorkflows()
-  }, [open, hooksVersion, fetchData, fetchAgentSkills, fetchWorkflows])
-
-  useEffect(() => {
-    if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -436,9 +332,8 @@ export function ExtensionsModal() {
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, close])
+  }, [close])
 
-  if (!open) return null
 
   return (
     <div
@@ -457,6 +352,8 @@ export function ExtensionsModal() {
       >
         <header className="gn-modal-header">
           <span className="text-[13px] font-bold text-gn-fg">extensions</span>
+          <button type="button" disabled={loading || !!hookBusyName || !!skillBusyName} onClick={refresh}
+            className="ml-3 text-[11px] text-gn-cyan disabled:opacity-50">刷新</button>
           <button
             type="button"
             onClick={() => close()}
@@ -470,7 +367,7 @@ export function ExtensionsModal() {
 
         {/* Tab bar — 窄屏可横向滚动，避免 tab 溢出弹窗 */}
         <div className="gn-no-scrollbar flex gap-1 overflow-x-auto border-b border-gn-prompt-border px-2 pt-2">
-          {TABS.map((t) => (
+          {TABS.filter((t) => sessionTabs || t.id === 'plugins').map((t) => (
             <button
               key={t.id}
               type="button"
@@ -512,8 +409,8 @@ export function ExtensionsModal() {
                 ) : null}
                 <button
                   type="button"
-                  onClick={() => void reloadHooks()}
-                  disabled={reloadBusy}
+                  onClick={() => void changeHook()}
+                  disabled={!!hookBusyName || loading || !!error}
                   className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-50"
                   title="x.ai/hooks/action reload — 重新扫描 ~/.grok/hooks，无需重启"
                 >
@@ -526,7 +423,9 @@ export function ExtensionsModal() {
         )}
 
         <div className="max-h-[52vh] overflow-y-auto">
-          {loading ? (
+          {tab === 'workflows' ? (
+            <WorkflowsTab loading={loading} error={error} workflows={workflows} onRetry={refresh} />
+          ) : loading ? (
             <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
               加载扩展…
             </div>
@@ -535,7 +434,7 @@ export function ExtensionsModal() {
               <div className="text-[12px] text-gn-red">{error}</div>
               <button
                 type="button"
-                onClick={() => void fetchData()}
+                onClick={refresh}
                 className="mt-2 rounded px-3 py-1 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
               >
                 重试
@@ -548,26 +447,19 @@ export function ExtensionsModal() {
               filter={statusFilter}
               hint={hookToggleError}
               busyName={hookBusyName}
-              onToggle={toggleHook}
+              onToggle={changeHook}
             />
           ) : tab === 'plugins' ? (
             <PluginsTab data={data} filter={statusFilter} />
-          ) : tab === 'skills' ? (
+          ) : (
             <SkillsTab
               data={data}
               filter={statusFilter}
-              agentSkills={agentSkills}
-              agentSkillsError={agentSkillsError}
+              agentSkills={skills?.items ?? []}
+              agentSkillsError={skills?.warning}
               agentSkillError={agentSkillError}
               skillBusyName={skillBusyName}
               onToggleSkill={(s) => void toggleAgentSkill(s)}
-            />
-          ) : (
-            <WorkflowsTab
-              loading={workflowsLoading}
-              error={workflowsError}
-              workflows={workflows}
-              onRetry={() => void fetchWorkflows()}
             />
           )}
         </div>
@@ -778,6 +670,7 @@ function PluginsTab({ data, filter }: { data?: ExtensionsPayload; filter: Status
 /** 合并后的 skill 行：本地扫描（GET /api/extensions）+ agent 注册表
  *  （x.ai/skills/list）。同名条目 agent 侧覆盖（带实时 enabled 状态）。 */
 type SkillRow = ExtensionSkill & {
+  qualifiedName?: string
   /** True when this row's enabled state comes from the agent registry. */
   fromAgent: boolean
 }
@@ -798,7 +691,7 @@ function SkillItem({
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="truncate font-mono text-[12.5px] text-gn-fg">{s.name}</span>
+          <span className="truncate font-mono text-[12.5px] text-gn-fg">{s.qualifiedName ?? s.name}</span>
           <span
             className={`shrink-0 rounded border px-1 text-[9px] leading-[14px] ${
  s.scope === 'user'
@@ -873,20 +766,10 @@ function SkillsTab({
   skillBusyName?: string
   onToggleSkill: (s: SkillRow) => void
 }) {
-  // 合并：本地扫描为底，agent 注册表按 name 覆盖（实时 enabled 状态）。
-  const merged = useMemo<SkillRow[]>(() => {
-    const map = new Map<string, SkillRow>()
-    for (const s of data?.skills ?? []) map.set(s.name, { ...s, fromAgent: false })
-    for (const s of agentSkills) {
-      map.set(s.name, {
-        name: s.name,
-        scope: s.scope,
-        enabled: s.enabled,
-        fromAgent: true,
-      })
-    }
-    return [...map.values()]
-  }, [data, agentSkills])
+  const merged: SkillRow[] = [
+    ...(data?.skills ?? []).map((s) => ({ ...s, fromAgent: false })),
+    ...agentSkills.map((s) => ({ ...s, fromAgent: true })),
+  ]
   // Scope order Project → User → Plugin → Bundled → Server → Config
   // (TUI skill_group); missing levels are skipped.
   const filtered = filterByStatus(merged, filter)
@@ -927,7 +810,7 @@ function SkillsTab({
             {!collapsed.has(g.key) &&
               g.items.map((s) => (
                 <SkillItem
-                  key={s.name}
+                  key={s.qualifiedName ?? `${s.scope}:${s.name}`}
                   s={s}
                   busy={skillBusyName}
                   onToggle={s.fromAgent ? onToggleSkill : undefined}

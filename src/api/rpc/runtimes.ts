@@ -32,16 +32,52 @@ export type RuntimeModels = {
   }[]
 }
 
-export type RuntimeCommand = { name: string; description?: string; source?: string }
+export type RuntimeCommand = import('../types/tools').AgentCommand
+
+function token(value: unknown): value is string {
+  return typeof value === 'string' && !!value && !/[\s/\\\p{Cc}]/u.test(value)
+}
+
+// Legacy ACP announcements include private provider metadata. Copy only the
+// public fields, using the same token rules as the Host for both transports.
+export function publicCommands(rows: unknown[]): RuntimeCommand[] {
+  const out: RuntimeCommand[] = []
+  for (const raw of rows) {
+    if (!raw || typeof raw !== 'object') continue
+    const row = raw as Record<string, unknown>
+    const name = typeof row.name === 'string' ? row.name.trim() : ''
+    if (!token(name)) continue
+    const invocation = row.invocation ?? `/${name}`
+    if (typeof invocation !== 'string' || !invocation.startsWith('/') || !token(invocation.slice(1))) continue
+    const meta = row._meta as Record<string, unknown> | undefined
+    const qualified = row.qualifiedName ?? meta?.qualifiedName
+    const scope = row.scope ?? meta?.scope
+    const input = row.input as { hint?: unknown } | string | undefined
+    const hint = row.argHint ?? (typeof input === 'string' ? input : input?.hint)
+    const skill = meta?.bareName || meta?.qualifiedName || (meta?.scope && meta?.path)
+    out.push({
+      name, invocation,
+      source: token(row.source) ? row.source : skill ? 'skill' : 'runtime',
+      id: token(row.id) ? row.id : undefined,
+      aliases: Array.isArray(row.aliases) ? row.aliases.filter(token) : undefined,
+      qualifiedName: token(qualified) ? qualified : undefined,
+      scope: token(scope) ? scope : undefined,
+      enabled: typeof row.enabled === 'boolean' ? row.enabled : undefined,
+      description: typeof row.description === 'string' ? row.description : undefined,
+      argHint: typeof hint === 'string' ? hint.trim() : undefined,
+    })
+  }
+  return out
+}
 export type BranchMessage = { entryId: string; text: string }
 export type BranchNode = BranchMessage & { role: string; label?: string; depth: number; leaf: boolean; forkable: boolean }
 export type BranchResult = { sessionId?: string; text?: string; messages?: BranchMessage[]; tree?: BranchNode[]; leafId?: string }
 
 export const runtimesRpc = {
-  async runtimeCommands(this: TransportCore, sessionId: string): Promise<RuntimeCommand[]> {
-    const commands = await postResult(this, '/api/session/commands', { sessionId })
+  async runtimeCommands(this: TransportCore, sessionId: string, runtimeId?: string, cwd?: string): Promise<RuntimeCommand[]> {
+    const commands = await postResult(this, '/api/session/commands', { sessionId, runtimeId, cwd })
     if (!Array.isArray(commands)) throw new Error('命令列表格式错误')
-    return commands.filter((c) => c && typeof c.name === 'string' && c.name.trim() && (c.description == null || typeof c.description === 'string'))
+    return publicCommands(commands)
   },
 
   async compactSession(this: TransportCore, sessionId: string, customInstructions?: string, legacy = false) {

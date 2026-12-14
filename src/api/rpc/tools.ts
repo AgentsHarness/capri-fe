@@ -1,5 +1,5 @@
 import type { TransportCore } from '../transport'
-import { findArrayField, unwrapExtResult, xaiCall } from './core'
+import { findArrayField, findField, unwrapExtResult, xaiCall } from './core'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type { AgentSkill, CustomModelConfig, CustomModelFilters, ExtensionHook, WorkflowInfo } from '../types'
 import type { ExtensionsPayload, McpListServer, McpToolInfo, SettingsPatch, SettingsPayload } from '../transport'
@@ -309,15 +309,20 @@ export const toolsRpc = {
     }
   },
 
-  async skillsList(this: TransportCore, opts: { cwd?: string } = {}): Promise<AgentSkill[]> {
+  async skillsList(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<AgentSkill[]> {
     const raw = unwrapExtResult<unknown>(await xaiCall(this, '/api/skills/list', opts))
-    const list = Array.isArray(raw) ? raw : findArrayField(raw, 'skills')
+    const list = Array.isArray(raw) ? raw : findField(raw, 'skills')
+    if (!Array.isArray(list)) throw new Error('技能列表格式错误')
     return (list as Record<string, unknown>[])
       .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
       .map((s) => ({
         name: typeof s.name === 'string' ? s.name : '',
         ...(typeof s.enabled === 'boolean' ? { enabled: s.enabled } : {}),
         ...(typeof s.scope === 'string' && s.scope ? { scope: s.scope } : {}),
+        ...(s.user_invocable === false || s.userInvocable === false ? { userInvocable: false } : {}),
+        ...(typeof s.argument_hint === 'string' ? { argHint: s.argument_hint } : {}),
+        ...(typeof s.qualifiedName === 'string' ? { qualifiedName: s.qualifiedName }
+          : typeof s.plugin_name === 'string' && s.plugin_name ? { qualifiedName: `${s.plugin_name}:${s.name}` } : {}),
         ...(typeof s.description === 'string' && s.description
           ? { description: s.description }
           : {}),
@@ -325,36 +330,9 @@ export const toolsRpc = {
       .filter((s) => s.name)
   },
 
-  async skillsToggle(this: TransportCore, opts: { name: string; enabled: boolean; cwd?: string; idempotencyKey?: string }): Promise<unknown> {
+  async skillsToggle(this: TransportCore, opts: { sessionId?: string; name: string; enabled: boolean; cwd?: string; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return unwrapExtResult(await xaiCall(this, '/api/skills/toggle', body, { idempotencyKey }))
-  },
-
-  async skillsAdd(this: TransportCore, params: Record<string, unknown> & { idempotencyKey?: string } = {}): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(params)
-    return unwrapExtResult(await xaiCall(this, '/api/skills/add', body, { idempotencyKey }))
-  },
-
-  async skillsRemove(this: TransportCore, opts: { name: string; cwd?: string; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/skills/remove', body, { idempotencyKey }))
-  },
-
-  async skillsRefreshBaseline(this: TransportCore, idempotencyKey?: string): Promise<unknown> {
-    return unwrapExtResult(
-      await xaiCall(this, '/api/skills/refresh-baseline', {}, {
-        idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
-      }),
-    )
-  },
-
-  async skillsReset(this: TransportCore, opts: { cwd?: string; idempotencyKey?: string } = {}): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/skills/reset', body, { idempotencyKey }))
-  },
-
-  async skillsConfig(this: TransportCore, opts: { cwd?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/skills/config', opts))
   },
 
   /**
@@ -372,7 +350,9 @@ export const toolsRpc = {
     const result = (await unwrapExtResult(
       await xaiCall(this, '/api/hooks/list', opts),
     )) as Record<string, unknown>
-    const hooks = (findArrayField(result, 'hooks') as Record<string, unknown>[])
+    const list = findField(result, 'hooks')
+    if (!Array.isArray(list)) throw new Error('Hooks 列表格式错误')
+    const hooks = (list as Record<string, unknown>[])
       .filter((h): h is Record<string, unknown> => !!h && typeof h === 'object')
       .map((h) => ({
         name: typeof h.name === 'string' ? h.name : '',
@@ -542,6 +522,9 @@ export const toolsRpc = {
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `extensions failed (${res.status})`)
+    }
+    if (!['hooks', 'plugins', 'skills'].some((key) => Array.isArray(findField(data, key)))) {
+      throw new Error('扩展列表格式错误')
     }
     const hooks = (findArrayField(data, 'hooks') as Record<string, unknown>[])
       .filter((h): h is Record<string, unknown> => !!h && typeof h === 'object')

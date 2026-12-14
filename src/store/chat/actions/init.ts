@@ -92,7 +92,7 @@ export function initChat(
       // re-streams the whole conversation as part of session/load (recap).
       // Drop those SSE events — loadHistory rebuilds the scrollback from
       // paginated updates instead. Status events still pass through.
-      if (s.historyLoading && ev.type !== 'hello' && ev.type !== 'ready') {
+      if (s.historyLoading && ev.type !== 'hello' && ev.type !== 'ready' && ev.type !== 'commands_update') {
         // ...but NEVER swallow the active session's turn-terminal events:
         // switching to a busy session and having its `done` land inside
         // the historyLoading window would leave the composer stuck on

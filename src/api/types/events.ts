@@ -347,6 +347,9 @@ export type AcpEvent =
   | { type: 'config_options_update'; configOptions?: unknown; sessionId?: string; msgSeq?: number }
   | {
       type: 'commands_update'
+      hostId?: string
+      runtimeId?: string
+      cwd?: string
       commands?: unknown
       availableCommands?: unknown
       sessionId?: string

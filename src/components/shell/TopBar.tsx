@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { workspaceCan } from '../../store/chat/workspace'
-import { viewRuntime } from '../../store/chat/runtimes'
+import { commandAccess } from '../../store/chat/commandAccess'
 import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
 import { useMinWidth } from '../../hooks/useMinWidth'
@@ -58,7 +58,10 @@ export function TopBar({
   onEnterGuest?: () => void
 }) {
   const canViewGit = useChatStore((s) => workspaceCan(s, 'gitRead'))
-  const grok = useChatStore(viewRuntime) === 'grok'
+  const extensions = useChatStore((s) => {
+    const access = commandAccess(s)
+    if (access.extensions) return access.session ? 'hooks' : 'plugins'
+  })
   const gitTitle = useChatStore((s) => workspaceCan(s, 'gitWrite'))
     ? 'Git 面板 — 工作区状态 / diff / 提交'
     : 'Git 面板 — 工作区状态 / diff（只读）'
@@ -191,7 +194,7 @@ export function TopBar({
         {/* Desktop-only inline actions — on mobile they fold into the ⋮ menu below. */}
         <div className="hidden shrink-0 items-center gap-2 lg:flex">
           <ThemePicker />
-          {grok && onOpenMcp && (
+          {extensions && onOpenMcp && (
             <button
               type="button"
               onClick={onOpenMcp}
@@ -215,12 +218,12 @@ export function TopBar({
               git
             </button>
           )}
-          {grok && <button
+          {extensions && <button
             type="button"
             onClick={() =>
               extensionsOpen
                 ? closeOverlay()
-                : openOverlay({ kind: 'extensions', tab: 'hooks' })
+                : openOverlay({ kind: 'extensions', tab: extensions })
             }
             aria-pressed={extensionsOpen}
             className={chromeBtnClass(extensionsOpen)}
@@ -410,7 +413,7 @@ export function TopBar({
                     />
                   </div>
                 )}
-                {grok && onOpenMcp && (
+                {extensions && onOpenMcp && (
                   <button
                     type="button"
                     onClick={() => {
@@ -438,11 +441,11 @@ export function TopBar({
                     git
                   </button>
                 )}
-                {grok && <button
+                {extensions && <button
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
-                    openOverlay({ kind: 'extensions', tab: 'hooks' })
+                    openOverlay({ kind: 'extensions', tab: extensions })
                   }}
                   className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
                   title="扩展（/hooks /plugins /skills /workflows）"

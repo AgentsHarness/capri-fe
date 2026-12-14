@@ -459,6 +459,9 @@ export type SessionUsageData = SessionUsageModel & {
  * GET /api/extensions scan does not). Parsed defensively.
  */
 export type AgentSkill = {
+  qualifiedName?: string
+  argHint?: string
+  userInvocable?: boolean
   name: string
   enabled?: boolean
   scope?: string

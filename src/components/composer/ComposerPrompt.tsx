@@ -141,6 +141,9 @@ export function ComposerPrompt({
               selected={slashSelClamped}
               phase={slashPhase}
               matches={slashMatches}
+              onRefresh={slash.refresh}
+              error={slash.catalogError}
+              loading={slash.catalogPending}
               argMatches={slashArgMatches}
               argCommand={slashArgCommand}
               rowCount={slashRowCount}

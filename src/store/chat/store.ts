@@ -19,7 +19,7 @@ import {
   registerHistoryFillStore,
 } from './historyFill'
 import { appendEntry, type EntryWithoutId } from './entries'
-import { sessionCapability, viewRuntime } from './runtimes'
+import { canManageExtensions, historyShortcut } from './commandAccess'
 import { initChat } from './actions/init'
 import { goalActions } from './actions/goal'
 import { hostActions, resendUndeliveredPrompt } from './actions/hosts'
@@ -79,7 +79,6 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   historyPromptPreviews: undefined,
   historyTurnIdx: 0,
   pending: [],
-  agentCommands: [],
   layerErrors: {},
   xaiRequests: [],
   subagentIndex: {},
@@ -123,8 +122,9 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
     // 访客只读：rewind 是写操作（会改会话与文件），不打开选择器。
     if (blockGuestWrite(get())) return
     const st = get()
-    if (viewRuntime(st) === 'grok') useUiStore.getState().openOverlay({ kind: 'rewind' })
-    else if (st.sessionId && sessionCapability(st, 'fork')) {
+    const command = historyShortcut(st)
+    if (command === 'rewind') useUiStore.getState().openOverlay({ kind: 'rewind' })
+    else if (st.sessionId && command === 'fork') {
       useUiStore.getState().openOverlay({ kind: 'branches', tab: 'list', sessionId: st.sessionId })
     }
   },
@@ -185,8 +185,9 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   // broadcasts goal_updated events on every state change.
   ...goalActions(set, get),
   ...memoryActions(set, get),
-  openExtensions: (tab) =>
-    useUiStore.getState().openOverlay({ kind: 'extensions', tab }),
+  openExtensions: (tab) => {
+    if (canManageExtensions(get(), tab)) useUiStore.getState().openOverlay({ kind: 'extensions', tab })
+  },
   openContentSearch: (query) =>
     useUiStore
       .getState()

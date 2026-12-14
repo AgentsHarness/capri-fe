@@ -2,7 +2,8 @@ import { applyCatalog } from '../store/chat/modelCatalog'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../api/client'
 import { useChatStore } from '../store/chat'
-import { runtimeScope, runtimeDefault, setRuntimeDefault, runtimeFollowUp, setRuntimeFollowUp } from '../store/chat/runtimes'
+import { runtimeDefault, setRuntimeDefault, runtimeFollowUp, setRuntimeFollowUp } from '../store/chat/runtimes'
+import { catalogKey } from '../store/chat/commandCatalog'
 import { filterSlashArgs, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
 
 vi.mock('../api/client', () => ({ transport: {
@@ -10,7 +11,6 @@ vi.mock('../api/client', () => ({ transport: {
 } }))
 
 const sessionId = `pi_${'3'.repeat(32)}`
-const key = runtimeScope('test', 'pi', sessionId)
 const models = { currentModelId: 'demo/shared', reasoningEffort: 'low', availableModels: [
   { modelId: 'demo/shared', name: 'Demo', reasoningEfforts: ['off', 'low', 'high'] },
   { modelId: 'other/demo', name: 'Demo', reasoningEfforts: ['medium'] },
@@ -24,10 +24,10 @@ beforeEach(() => {
       commands: true, contextUsage: true, modelSwitch: true, reasoningEffort: true,
       compact: true, clone: true, fork: true, queueClear: true,
     } }],
-    runtimeCommands: { key, items: [{ name: 'my-tool' }, { name: 'skill:review', source: 'skill' }, { name: 'MODEL' }] },
-    agentCommands: [{ name: 'grok-workspace-only' }],
     refreshSessionStats: vi.fn(), refreshSessionLists: vi.fn(),
   })
+  const key = catalogKey(useChatStore.getState(), 'commands')!
+  useChatStore.setState({ catalogs: { commands: { key, data: [{ name: 'my-tool' }, { name: 'skill:review', source: 'skill' }, { name: 'MODEL' }] } } })
   applyCatalog(useChatStore.getState(), useChatStore.setState, models)
   vi.mocked(transport.setModel).mockImplementation(async (id, effort) => ({ models: { ...models, currentModelId: id, reasoningEffort: effort } }))
 })
@@ -49,6 +49,8 @@ describe('runtime command routing', () => {
     expect(matchSlash('/my-tool')).toBeNull()
     expect(filterSlashArgs('/effort ')).toHaveLength(0)
     useChatStore.setState({ sessionId: 'grok-session' })
+    expect(matchSlash('/plan')).toBeNull()
+    useChatStore.setState({ runtimeHost: 'another', runtimes: undefined })
     expect(matchSlash('/plan')).toBeTruthy()
     expect(matchSlash('/my-tool')).toBeNull()
   })
@@ -72,6 +74,7 @@ describe('runtime command routing', () => {
     await useChatStore.getState().compactSession('keep names')
     expect(transport.compactSession).toHaveBeenCalledWith(sessionId, 'keep names', false)
     useChatStore.setState({ conn: 'busy' })
+    for (const line of ['/model', '/effort', '/compact']) expect(matchSlash(line)).toBeNull()
     await useChatStore.getState().compactSession('busy')
     expect(transport.compactSession).toHaveBeenCalledTimes(1)
   })

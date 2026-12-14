@@ -1,6 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useChatStore } from '../../store/chat'
 import { viewRuntime } from '../../store/chat/runtimes'
+import { canCycleMode } from '../../store/chat/commandAccess'
 import { RuntimeControls } from './RuntimeControls'
 import { isMultilineEnabled } from '../../commands/registry'
 import { Glyphs } from '../../theme/glyphs'
@@ -40,6 +41,7 @@ export function ComposerFooter({
 }: ComposerFooterProps) {
   const conn = useChatStore((s) => s.conn)
   const runtimeId = useChatStore(viewRuntime)
+  const showModes = useChatStore(canCycleMode)
   const sessionId = useChatStore((state) => state.sessionId)
   const scope = useChatStore(workspaceScope)
   const modelName = useChatStore((s) => s.modelName)
@@ -119,7 +121,7 @@ export function ComposerFooter({
   // always-approve 降成 always；只有窄屏空间不足时才用实测短名兜底。
   const modeLabel = useMinWidth(1024) ? currentModeLabel : fittedModeLabel
 
-  if (runtimeId !== 'grok') {
+  if (!showModes) {
     return <RuntimeControls key={scope} runtimeId={runtimeId} sessionId={sessionId} guest={guest} />
   }
 

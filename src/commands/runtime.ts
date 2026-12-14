@@ -1,76 +1,141 @@
-import { canResumeWorktree, workspaceCan, workspaceCwd } from '../store/chat/workspace'
 import { transport } from '../api/client'
+import type { ContentBlock } from '../api/types'
 import { useChatStore } from '../store/chat'
-import { useUiStore } from '../store/ui'
+import { canCycleMode, commandAccess, historyShortcut } from '../store/chat/commandAccess'
+import { catalog } from '../store/chat/commandCatalog'
+import { activeModel, modelAccess, modelBusy } from '../store/chat/modelCatalog'
+import { sessionCapability, sessionCommand } from '../store/chat/runtimes'
+import { canResumeWorktree, workspaceCan, workspaceCwd, workspaceScope } from '../store/chat/workspace'
 import { usePromptQueue } from '../store/promptQueue'
-import { activeRuntimeScope, sessionCapability, sessionCommand } from '../store/chat/runtimes'
-import { activeModel, modelAccess } from '../store/chat/modelCatalog'
+import { useUiStore } from '../store/ui'
 import type { SlashCommand } from './registry'
-
-const common = new Set(['model', 'effort', 'search', 'new', 'resume', 'theme', 'multiline', 'timestamps', 'help'])
-const session = new Set(['rename', 'copy', 'export', 'delete', 'compact'])
 
 export function openBranches(tab: 'list' | 'tree' = 'list') {
   const st = useChatStore.getState()
-  if (!st.sessionId || st.guestIdentity || !sessionCapability(st, tab === 'tree' ? 'branchTree' : 'fork')) return
+  if (!st.sessionId || !commandAccess(st).idle || !sessionCapability(st, tab === 'tree' ? 'branchTree' : 'fork')) return
   useUiStore.getState().openOverlay({ kind: 'branches', tab, sessionId: st.sessionId })
 }
 
-export function localSlashCommands(slashCommands: SlashCommand[]): SlashCommand[] {
-  const state = useChatStore.getState()
-  const actions = state.sessionId && !state.guestIdentity && sessionCapability(state, 'compact')
-    ? slashCommands : slashCommands.filter((cmd) => cmd.name !== 'compact')
-  const access = modelAccess(state)
-  return actions.filter(({ name }) => {
-    if (name === 'model') return access.read
-    if (name === 'effort') {
-      const model = activeModel(state)
-      return access.effort && (!model || !!model.reasoningEfforts?.length)
+function localCommands(registered: SlashCommand[]) {
+  const s = useChatStore.getState()
+  const access = commandAccess(s)
+  const models = modelAccess(s)
+  const canSelectModel = access.ready && models.read && !modelBusy(s) && !s.modelWriting
+  const visible = registered.filter(({ name }) => {
+    switch (name) {
+      case 'help': case 'theme': case 'timestamps': case 'multiline': case 'settings': return true
+      case 'new': case 'resume': return access.ready && !s.newSessionPending
+      case 'model': return canSelectModel
+      case 'effort': {
+        const model = activeModel(s)
+        return canSelectModel && models.effort && (!model || !!model.reasoningEfforts?.length)
+      }
+      case 'search': return access.ready && workspaceCan(s, 'contentSearch') && !!workspaceCwd(s)
+      case 'compact': return access.idle && sessionCapability(s, 'compact')
+      case 'rewind': return historyShortcut(s) === 'rewind'
+      case 'fork': return access.idle && sessionCapability(s, 'fork')
+      case 'delete': return access.idle && !!s.cwd
+      case 'rename': case 'copy': case 'export': return access.session
+      case 'context': case 'usage': case 'session-info': return access.session && !!sessionCommand(s, `/${name}`)
+      case 'plan': case 'always': case 'auto': case 'permissions-reset': return canCycleMode(s)
+      case 'plugins': case 'mcps': case 'agents': case 'personas': return access.extensions
+      case 'loop': case 'imagine': case 'imagine-video': case 'workflow': return access.extensions && access.prompt
+      default: return access.extensions && access.session
     }
-    return true
-  }).filter((cmd) => cmd.name !== 'search' || (workspaceCan(state, 'contentSearch') && !!workspaceCwd(state)))
-    .map((cmd) => cmd.name === 'fork' && !canResumeWorktree(state)
-      ? { ...cmd, description: '派生当前会话', argHint: undefined, suggestArgs: undefined } : cmd)
+  }).map((cmd): SlashCommand => {
+    if (cmd.name !== 'fork') return cmd
+    if (!access.extensions) return { name: 'fork', description: '从历史提问创建分支', run: () => openBranches() }
+    if (canResumeWorktree(s)) return cmd
+    return { ...cmd, description: '派生当前会话', argHint: undefined, suggestArgs: undefined }
+  })
+  if (access.idle && sessionCapability(s, 'clone')) visible.push({ name: 'clone', description: '复制当前分支的全部上下文', run: () => useChatStore.getState().forkSession() })
+  if (access.idle && sessionCapability(s, 'branchTree')) visible.push({ name: 'tree', description: '查看会话分支树', run: () => openBranches('tree') })
+  if (access.session && !access.extensions && sessionCapability(s, 'queueClear')) visible.push({
+    name: 'clear-queue', description: '清空等待中的消息', run: async () => {
+      if (!s.sessionId) return
+      const queue = usePromptQueue.getState()
+      if (queue.sessionId === s.sessionId && queue.queue.length) queue.clear()
+      else await transport.queueClear(s.sessionId)
+    },
+  })
+  return visible
 }
 
-// Filter before ranking, matching and accepting. A stale Grok skill or alias
-// must not win over a command supplied by the active workspace.
-export function runtimeSlashCommands(local: SlashCommand[]): SlashCommand[] {
-  const st = useChatStore.getState()
-  const available = (key: Parameters<typeof sessionCapability>[1]) => sessionCapability(st, key)
-  const out = local.filter(({ name }) => {
-    if (common.has(name) || name === 'settings') return true
-    if (!st.sessionId) return false
-    switch (name) {
-      case 'context':
-      case 'usage':
-      case 'session-info': return !!sessionCommand(st, `/${name}`)
-      default: return session.has(name)
+function tokens(command: Pick<SlashCommand, 'name' | 'aliases'>) {
+  return [command.name, ...(command.aliases ?? [])].map((name) => name.toLowerCase())
+}
+
+// Registered actions and aliases remain reserved while unavailable. A driver
+// may independently implement a native prompt command such as /workflow.
+const nativePrompts = new Set(['workflow', 'loop', 'imagine', 'imagine-video'])
+export function reservedTokens(registered: SlashCommand[]) {
+  return new Set(['clone', 'tree', 'clear-queue', 'marketplace', ...registered.flatMap(tokens)])
+}
+
+// Keep blocked entries out of the plain prompt fallback. In particular an
+// ambiguous bare skill must not execute the first fuzzy match by accident.
+export function catalogClaims(token: string) {
+  const items = catalog(useChatStore.getState(), 'commands')?.data
+  return items?.some((item) => tokens(item).includes(token) || item.qualifiedName?.toLowerCase() === token ||
+    item.invocation?.slice(1).toLowerCase() === token || (item.source === 'skill' && item.qualifiedName?.toLowerCase().endsWith(`:${token}`)))
+}
+
+export function effectiveCommands(registered: SlashCommand[], send: (text: string, blocks?: ContentBlock[]) => void): SlashCommand[] {
+  const state = useChatStore.getState()
+  const access = commandAccess(state)
+  if (state.guestIdentity) return []
+  const out = localCommands(registered)
+  if (access.discovery === 'none' || !access.prompt) return out
+  const scope = workspaceScope(state)
+  const items = catalog(state, 'commands')?.data ?? []
+  const claimed = reservedTokens(registered)
+  if (!access.extensions) for (const name of nativePrompts) claimed.delete(name)
+  const skills = items.filter((item) => item.source === 'skill')
+  const counts = new Map<string, number>()
+  const qualifiedCounts = new Map<string, number>()
+  for (const skill of skills) {
+    const key = skill.name.toLowerCase()
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    const qualified = skill.qualifiedName?.toLowerCase()
+    if (qualified) qualifiedCounts.set(qualified, (qualifiedCounts.get(qualified) ?? 0) + 1)
+  }
+  const native = items.filter((item) => item.source !== 'skill')
+  for (const item of [...native, ...skills]) {
+    const skill = item.source === 'skill'
+    const key = item.name.toLowerCase()
+    const qualify = skill && (claimed.has(key) || (counts.get(key) ?? 0) > 1)
+    const qualified = item.qualifiedName && (qualifiedCounts.get(item.qualifiedName.toLowerCase()) ?? 0) > 1
+      ? undefined : item.qualifiedName
+    const name = qualify ? qualified : item.name
+    if (!name?.trim() || claimed.has(name.toLowerCase())) continue
+    const base = item.invocation ?? `/${item.name}`
+    const invocation = qualify && base.slice(1).toLowerCase() === key ? `/${name}` : base
+    const target = invocation.slice(1).toLowerCase()
+    if (claimed.has(target)) continue
+    claimed.add(name.toLowerCase())
+    const aliases: string[] = []
+    for (const alias of [...(item.aliases ?? []), qualified, invocation.slice(1)]) {
+      if (!alias || claimed.has(alias.toLowerCase())) continue
+      claimed.add(alias.toLowerCase())
+      aliases.push(alias)
     }
-  })
-  if (st.sessionId && available('fork')) out.push({ name: 'fork', description: '从历史提问创建分支', run: () => openBranches() })
-  if (st.sessionId && available('clone')) out.push({ name: 'clone', description: '复制当前分支的全部上下文', run: () => st.forkSession() })
-  if (st.sessionId && available('branchTree')) out.push({ name: 'tree', description: '查看会话分支树', run: () => openBranches('tree') })
-  if (st.sessionId && available('queueClear')) out.push({ name: 'clear-queue', description: '清空等待中的消息', run: async () => {
-    if (!st.sessionId || st.guestIdentity) return
-    const queue = usePromptQueue.getState()
-    if (queue.sessionId === st.sessionId && queue.queue.length) queue.clear()
-    else await transport.queueClear(st.sessionId)
-  } })
-  if (!available('commands') || st.runtimeCommands?.key !== activeRuntimeScope(st)) return out
-  const claimed = new Set(out.flatMap(({ name, aliases }) => [name, ...(aliases ?? [])]))
-  claimed.add('model')
-  claimed.add('effort')
-  claimed.add('search')
-  claimed.add('compact') // A disabled local action must not become a remote prompt.
-  for (const item of st.runtimeCommands.items) {
-    const name = item.name.trim()
-    const key = name.toLowerCase()
-    if (!key || claimed.has(key)) continue
-    claimed.add(key)
-    out.push({ name, source: item.source === 'skill' ? 'skill' : 'agent',
-      description: item.description || (item.source === 'prompt' ? '提示模板' : '扩展命令'),
-      run: (args) => st.send(`/${name}${args ? ` ${args}` : ''}`),
+    const disabled = item.enabled === false
+    const label = skill ? `技能${item.scope ? ` · ${item.scope}` : ''}` : item.source === 'prompt' ? '提示模板' : '运行时命令'
+    out.push({
+      name, aliases, argHint: item.argHint, source: skill ? 'skill' : 'agent', disabled,
+      id: item.id ?? `${item.source ?? 'runtime'}:${invocation}`,
+      description: `${item.description || label}${disabled ? '（已停用）' : ''}`,
+      run: (args, images) => {
+        const current = useChatStore.getState()
+        if (workspaceScope(current) !== scope || !commandAccess(current).prompt) return
+        if (catalog(current, 'commands')?.data !== items) return
+        if (disabled) {
+          current.appendLocalEntry({ kind: 'error', text: `/${name} 已停用` })
+          return
+        }
+        const text = args ? `${invocation} ${args}` : invocation
+        send(text, images?.length ? [{ type: 'text', text }, ...images] : undefined)
+      },
     })
   }
   return out

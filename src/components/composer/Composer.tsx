@@ -14,7 +14,8 @@ import {
 import { transport } from '../../api/client'
 import type { ContentBlock } from '../../api/types'
 import { canUseImages } from '../../store/chat/modelCatalog'
-import { escapeSlash, literalSlashPayload, matchSlash } from '../../commands/registry'
+import { commandAccess, historyShortcut } from '../../store/chat/commandAccess'
+import { escapeSlash, isSlashLiteral, literalSlashPayload } from '../../commands/registry'
 import {
   CONTENT_COLUMN_CLASS,
   COLUMN_PAD_X_CLASS,
@@ -75,7 +76,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const sendingFirst = useRef(false)
   const latestChips = useRef(chips)
   latestChips.current = chips
-  const modelCommand = /^\/(model|effort)(?:\s|$)/i.test(text)
+  const historyAction = useChatStore(historyShortcut)
   const branchDraft = useChatStore((s) => s.branchDraft)
   useEffect(() => {
     if (!branchDraft) return
@@ -182,7 +183,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     }
   }, [togglingFollowUp])
 
-
   const gutterPx = useScrollbarGutter()
 
   const rewindOpen = useUiStore((s) => s.overlay?.kind === 'rewind')
@@ -207,7 +207,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rewindOpen])
 
-
   // ── TUI prompt history recall (↑ on empty input) ──
   const [history, setHistory] = useState<HistoryItem[]>(loadPromptHistory)
   const [histOpen, setHistOpen] = useState(false)
@@ -215,7 +214,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   // 存储的 newest-first 数组反转），打开时选中最新一条（底部）。
   const histItems = useMemo(() => [...history].reverse(), [history])
   const [histSel, setHistSel] = useState(0)
-
 
   // ── TUI mid-turn send queue (Enter during a turn → queued) —
   // 选择/焦点/拖拽/键盘操作状态机 — composer/useQueueNav.ts ──
@@ -232,7 +230,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     queueFocus,
     setQueueFocus,
   } = queueNav
-
 
   // ── TUI prompt stash (Ctrl+S / Alt+S, prompt_stash.rs) ──
   const stashRef = useRef<PromptStashSlot | null>(null)
@@ -257,7 +254,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     setChips([])
   }
 
-
   const { escArmAtRef, escHint, disarmEsc, armEsc } = useEscLadder()
 
   /** Composer chrome frame — outside clicks dismiss the slash menu / @ picker. */
@@ -265,9 +261,9 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   /** 触控端的选图入口（移动端剪贴板基本不带图片数据，粘贴不是可行路径）。 */
   const imgPickRef = useRef<HTMLInputElement>(null)
 
-
   const slashState = useSlashMenu({
-    text: guest || (runtimeId !== 'grok' && chips.length) ? '' : text,
+    text: guest ? '' : text,
+    chips,
     setText,
     taRef,
     composerChromeRef,
@@ -277,14 +273,11 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   })
   const {
     slashOpen,
-    slashLiteral,
     slashRowCount,
     setSlashSel,
     acceptSelected,
-    slashEnter,
     setSlashDismissed,
   } = slashState
-
 
   const modeMenu = useModeMenu()
 
@@ -310,6 +303,15 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     })
   }
 
+  const promptContent = () => {
+    const content = buildBlocks(literalSlashPayload(text, runtimeId), chips)
+    // ACP inspects the first text block after trimming it. Keep literal text
+    // intact in the second block, including on the busy/queue path.
+    if (isSlashLiteral(text) && commandAccess(useChatStore.getState()).extensions) {
+      content.blocks.unshift({ type: 'text', text: '' })
+    }
+    return content
+  }
 
   /** Send the current buffer as an agent prompt (submit / Ctrl+Enter). */
   const submitCurrent = async () => {
@@ -317,12 +319,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     if (!trimmed && !chips.some((c) => c.image)) return
     const st = useChatStore.getState()
     if (sendingFirst.current) return
-    if (modelCommand) {
-      const command = matchSlash(text)
-      if (command) await slashState.runSlashCommand(command.cmd, command.args)
-      else pushToast('当前运行时无法执行此模型命令')
-      return
-    }
     if (chips.some((chip) => chip.image) && !canUseImages(st)) {
       pushToast('当前模型不支持图片输入')
       return
@@ -347,7 +343,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
         pushToast('正在确认新会话模型，请稍候再发送')
         return
       }
-      const { expandedText, blocks } = buildBlocks(literalSlashPayload(text, runtimeId), chips)
+      const { expandedText, blocks } = promptContent()
       consumeDraftForSend()
       pendingSendsRef.current.push({ text: expandedText, blocks })
       if (isTouch) {
@@ -359,7 +355,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     }
     // 原文发送写法（`\/…` / 行首空白 + `/…`）的前缀是 composer 语法，
     // 发给 agent 前去掉；未命中的 `/…` 行到这里已是纯文本，原样保留。
-    const { expandedText, blocks } = buildBlocks(literalSlashPayload(text, runtimeId), chips)
+    const { expandedText, blocks } = promptContent()
     const first = !st.sessionId
     if (first) sendingFirst.current = true
     else consumeDraftForSend()
@@ -383,7 +379,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       taRef.current?.focus()
     }
   }
-
 
   /**
    * TUI ↑ history recall: fill the buffer with the recalled prompt.
@@ -414,24 +409,23 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     void sendLocal(label)
   }
 
-
   /**
    * TUI Ctrl+Enter: send NOW — cancel the running turn (background tasks
    * keep running), then send the current input immediately.
    */
-  const sendNow = async () => {
+  const sendNow = async (plain = false) => {
     const trimmed = text.trim()
     if (shellMode) {
       // Shell mode: Ctrl+Enter submits the command to the agent now.
       if (trimmed) void submitShell(trimmed)
       return
     }
+    if (!plain && slashState.submitSlash(() => sendNow(true))) return
     const st = useChatStore.getState()
     if (blockSessionSend(st)) {
       if (!isTouch) taRef.current?.focus()
       return
     }
-    if (modelCommand) return submitCurrent()
     if (st.conn === 'busy') {
       await st.cancel()
       // Let the cancelled SSE land first so it can't clobber the new
@@ -479,7 +473,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   }
 
   // Enter while busy enqueues. Empty Enter sends the head.
-  const onSubmit = async () => {
+  const onSubmit = async (plain = false) => {
     const q = usePromptQueue.getState()
     if (q.sending) return
     const trimmed = text.trim()
@@ -501,12 +495,13 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       void submitShell(trimmed)
       return
     }
+    if (!plain && slashState.submitSlash(() => onSubmit(true))) return
     const st = useChatStore.getState()
     if (blockSessionSend(st)) {
       if (!isTouch) taRef.current?.focus()
       return
     }
-    if (modelCommand || (chips.some((chip) => chip.image) && !canUseImages(st))) return submitCurrent()
+    if (chips.some((chip) => chip.image) && !canUseImages(st)) return submitCurrent()
     if (st.conn === 'busy' && st.sessionId) {
       if (!sessionCapability(st, 'followUp')) {
         pushToast('请等当前回合结束后再发送')
@@ -518,7 +513,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       // （默认展开，可收起为 "N queued"）；回合收口后 agent pop 队首，
       // 收养广播把该条渲染为用户行。RPC 失败 → 行保留 degraded（队列
       // 区红点 + 失败徽标，可手动重发）。
-      const { expandedText, blocks } = buildBlocks(literalSlashPayload(text, runtimeId), chips)
+      const { expandedText, blocks } = promptContent()
       // 队列行的正文就是真正文（纯图片 prompt 为空串）——图片由 blocks
       // 说话：队列条按每张图渲染一个可点的 `[image]` 标记（QueueStrip）。
       consumeDraftForSend()
@@ -532,7 +527,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     }
     await submitCurrent()
   }
-
 
   const atState = useAtPicker({
     text,
@@ -554,7 +548,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     closeAtPicker,
   } = atState
 
-
   // Close the recall panel on outside-the-composer click (same chrome-scope
   // dismissal as the slash menu; Esc is handled in the textarea key handler
   // — the panel opens from ↑ with the textarea focused, so the key always
@@ -573,18 +566,16 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     return () => document.removeEventListener('mousedown', onDown)
   }, [histOpen, composerChromeRef])
 
-
   // ── Inline queue strip：忙时 Enter 只入队，消息正文在 composer 上方。
   // 渲染归 composer/QueueStrip.tsx（状态归 useQueueNav）。
   // 正在发送的那一行：store 的 `sending` 只是互斥锁，不知道是哪条，
   // 行内按钮要自己的转圈就得在这里记住目标 id。
   const [queueSendingId, setQueueSendingId] = useState<string | null>(null)
 
-
   // ── TUI Esc ladder hint (prompt.rs "press again to clear") ──
   // Transient row between the status area and the prompt; auto-expires
   // with the 800ms arm TTL (armEsc's timer clears the state).
-  const escHintRow = escHint && (
+  const escHintRow = escHint && (escHint === 'clear' || historyAction) && (
     <div
       className="flex min-h-4 items-center gap-1.5 pb-2 pr-0.5 font-ui text-[12px] leading-[1.4] text-gn-gray select-none"
       style={{ paddingLeft: COMPOSER_BODY_PAD_LEFT_PX }}
@@ -595,12 +586,11 @@ export function Composer({ guest = false }: { guest?: boolean }) {
         </span>
       ) : (
         <span>
-          再按一次 <span className="gn-kbd">Esc</span> {runtimeId === 'grok' ? '打开 rewind 选择器' : '选择分叉点'}
+          再按一次 <span className="gn-kbd">Esc</span> {historyAction === 'rewind' ? '打开 rewind 选择器' : '选择分叉点'}
         </span>
       )}
     </div>
   )
-
 
   const sendQueuedItem = useSendQueuedItem({
     sendLocal,
@@ -638,12 +628,10 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     setHistSel,
     recallHistory,
     slashOpen,
-    slashLiteral,
     slashRowCount,
     setSlashSel,
     setSlashDismissed,
     acceptSelected,
-    slashEnter,
     atOpen,
     atSel,
     fileSearch,

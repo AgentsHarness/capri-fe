@@ -89,7 +89,7 @@ export function resetSessionState(
     // 权限模式是进程级全局状态（agent 客户端级广播），不随会话复位；
     // planMode 是会话态，复位清空（replay/current_mode_update 恢复）。
     planMode: false,
-    agentCommands: [],
+    catalogs: undefined,
     mcpServers: [],
     mcpInit: undefined,
     selectedId: null,

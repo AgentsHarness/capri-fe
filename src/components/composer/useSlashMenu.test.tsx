@@ -15,6 +15,8 @@ vi.mock('../../store/promptQueue', () => ({
 }))
 vi.mock('../../api/client', () => ({
   transport: { onEvent: vi.fn(),
+    commandsList: vi.fn(async () => ({ commands: [] })),
+    skillsList: vi.fn(async () => []),
     extensions: vi.fn(() => Promise.resolve({ hooks: [], plugins: [], skills: [] })),
     workflowsList: vi.fn(() => Promise.resolve({ workflows: [] })),
   },
@@ -33,7 +35,6 @@ type FakeChat = {
   hostId: string
   runtimeHost: string
   sessionId: string | null
-  agentCommands: Array<{ name: string; description: string }>
   appendLocalEntry: ReturnType<typeof vi.fn>
   setModel: ReturnType<typeof vi.fn>
   newSession: ReturnType<typeof vi.fn>
@@ -42,11 +43,10 @@ type FakeChat = {
 const fakeChat: FakeChat = {
   models: [],
   modelName: '',
-  conn: 'online',
+  conn: 'ready',
   selectedHostId: null,
   hostId: 'legacy', runtimeHost: 'legacy',
   sessionId: 's1',
-  agentCommands: [],
   appendLocalEntry: vi.fn(),
   setModel: vi.fn(() => Promise.resolve()),
   newSession: vi.fn(),
@@ -56,7 +56,6 @@ beforeEach(() => {
   fakeChat.models = []
   fakeChat.modelName = ''
   fakeChat.reasoningEffort = undefined
-  fakeChat.agentCommands = []
   fakeChat.appendLocalEntry.mockClear()
   fakeChat.setModel.mockClear()
   fakeChat.newSession.mockClear()

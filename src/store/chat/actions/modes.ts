@@ -1,4 +1,4 @@
-import { viewRuntime } from '../runtimes'
+import { canCycleMode } from '../commandAccess'
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
 import {
@@ -29,7 +29,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
   const actions = {
   cycleMode: async () => {
     if (blockGuestWrite(get())) return
-    if (viewRuntime(get()) !== 'grok') return
+    if (!canCycleMode(get())) return
     const cycle = bumpReseedGen()
     const s = get()
     // 会话级 RPC：请求锁定发起时的会话（缺省 = host active，多 tab /

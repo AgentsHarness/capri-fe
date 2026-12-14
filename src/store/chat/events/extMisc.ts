@@ -1,5 +1,6 @@
 import { modelAccess } from '../modelCatalog'
-import type { AcpEvent, AgentCommand } from '../../../api/types'
+import { applyCommandUpdate } from '../commandCatalog'
+import type { AcpEvent } from '../../../api/types'
 import type { FileSearchMatch } from '../typesPublic'
 import { applyQueueChanged } from '../../promptQueue'
 import type { ChatState, SetState } from '../types'
@@ -407,42 +408,9 @@ export function handleExtMiscEvent(
         }
         break
       }
-      case 'commands_update': {
-        // ACP `available_commands_update` (host-forwarded as
-        // `{type:'commands_update', commands, sessionId}`). Live wire
-        // used to drop `availableCommands`; accept both keys. 非当前
-        // 会话不得改写本会话 slash 菜单。
-        if (ev.sessionId && ev.sessionId !== get().sessionId) break
-        const raw = ev.commands ?? ev.availableCommands
-        const list = Array.isArray(raw) ? raw : []
-        const agentCommands: AgentCommand[] = []
-        for (const item of list) {
-          if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-          const o = item as Record<string, unknown>
-          const name = typeof o.name === 'string' ? o.name.trim() : ''
-          if (!name) continue
-          let argHint: string | undefined
-          const input = o.input
-          if (typeof input === 'string' && input.trim()) {
-            argHint = input.trim()
-          } else if (input && typeof input === 'object' && !Array.isArray(input)) {
-            const h = (input as Record<string, unknown>).hint
-            if (typeof h === 'string' && h.trim()) argHint = h.trim()
-          }
-          const meta =
-            o._meta && typeof o._meta === 'object' && !Array.isArray(o._meta)
-              ? (o._meta as Record<string, unknown>)
-              : undefined
-          agentCommands.push({
-            name,
-            description: typeof o.description === 'string' ? o.description : undefined,
-            argHint,
-            ...(meta ? { meta } : {}),
-          })
-        }
-        set({ agentCommands })
+      case 'commands_update':
+        applyCommandUpdate(get(), set, ev)
         break
-      }
       case 'announcements_update': {
         // x.ai/announcements/update: { gen, announcements: [{id?, title?,
         // message?, severity?, cta?, …}] } — surface each as a status line so

@@ -164,18 +164,17 @@ export type GitStashItem = {
   message: string
 }
 
-/**
- * One agent-advertised slash command — ACP `AvailableCommand`
- * (agent-client-protocol-schema, `rename_all = "camelCase"`), forwarded
- * verbatim by capri-host as the `commands_update` SSE event's `commands`
- * array. Wire fields: `name`, `description`, `input: { hint }`, `_meta`.
- * The store normalizes it defensively (name required; the rest optional).
- */
+/** Public metadata shared by direct reads and live advertisements. */
 export type AgentCommand = {
   name: string
   description?: string
   /** Argument placeholder (wire `input.hint`). */
   argHint?: string
-  /** Reserved ACP `_meta` (skill identity etc.) — untouched passthrough. */
-  meta?: Record<string, unknown>
+  id?: string
+  aliases?: string[]
+  source?: string
+  invocation?: string
+  qualifiedName?: string
+  scope?: string
+  enabled?: boolean
 }

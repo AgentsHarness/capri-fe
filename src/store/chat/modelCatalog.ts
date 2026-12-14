@@ -6,6 +6,7 @@ import { activeContextWindow, contextWindowOptions, modelTitle, normalizeEffortO
 import { runtimeDefault, setRuntimeDefault, viewRuntime } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import type { ChatState, SetState } from './types'
+import { commandAccess } from './commandAccess'
 import { workspaceScope } from './workspace'
 
 // v1 made only Compact authoritative. Older Grok clients read the ACP
@@ -26,7 +27,7 @@ export function modelAccess(s: ChatState) {
     read, write, snapshot, preview,
     effort: write && (caps?.reasoningEffort ?? snapshot),
     preference: change && caps?.modelPreference === true,
-    config: allowed && (caps?.grokExtensions ?? snapshot),
+    config: allowed && commandAccess(s).extensions,
   }
 }
 

@@ -304,28 +304,29 @@ describe('handleExtMiscEvent — modes_update 同步 composer plan', () => {
 
 describe('handleExtMiscEvent — commands_update / config_options_update / model', () => {
   it('availableCommands 写入当前会话 slash 菜单', () => {
-    const { set, get, state } = makeStore({ sessionId: 's1', agentCommands: [] })
+    const { set, get, state } = makeStore({ sessionId: 's1', hostId: 'h', runtimeHost: 'h', conn: 'ready' })
     handleExtMiscEvent(set, get, {
       type: 'commands_update',
       sessionId: 's1',
       availableCommands: [{ name: 'deploy', description: 'deploy app', input: { hint: 'env' } }],
     } as AcpEvent)
-    expect(state().agentCommands).toEqual([
-      { name: 'deploy', description: 'deploy app', argHint: 'env' },
+    expect(state().catalogs?.commands?.data).toEqual([
+      { name: 'deploy', description: 'deploy app', argHint: 'env', invocation: '/deploy', source: 'runtime' },
     ])
   })
 
   it('非当前会话的 commands_update 不改 slash 菜单', () => {
     const { set, get, state } = makeStore({
       sessionId: 's1',
-      agentCommands: [{ name: 'keep', description: 'k' }],
+      hostId: 'h', runtimeHost: 'h', conn: 'ready',
+      catalogs: { commands: { key: 'previous', data: [{ name: 'keep', description: 'k' }] } },
     })
     handleExtMiscEvent(set, get, {
       type: 'commands_update',
       sessionId: 'other',
       commands: [{ name: 'deploy', description: 'd' }],
     } as AcpEvent)
-    expect(state().agentCommands).toEqual([{ name: 'keep', description: 'k' }])
+    expect(state().catalogs?.commands?.data).toEqual([{ name: 'keep', description: 'k' }])
   })
 
   it('config_options_update 同步模型名与思考档位', () => {
@@ -453,5 +454,4 @@ describe('handleExtMiscEvent — search_fuzzy_status（@ 文件选择器引擎�
     expect(closed.state().fileSearch).toBeNull()
   })
 })
-
 

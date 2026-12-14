@@ -5,6 +5,7 @@ import type { ChatState, SetState } from '../types'
 
 vi.mock('../../../api/client', () => ({
   transport: {
+    onEvent: vi.fn(),
     respondClientRequest: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue({ ok: true }),
     togglePlanMode: vi.fn().mockResolvedValue({ ok: true }),
@@ -203,6 +204,7 @@ describe('togglePlanMode & selectMode', () => {
 
   it('cycleMode: plan·auto → always-approve（离开 plan，权限升到 always）', async () => {
     const state = makeState({
+      hostId: 'h', runtimeHost: 'h', conn: 'ready',
       planMode: true,
       permissionMode: 'auto',
       showModeBanner: vi.fn(),

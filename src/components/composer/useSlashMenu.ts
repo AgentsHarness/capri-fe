@@ -1,22 +1,36 @@
-import { readModels } from '../../store/chat/modelCatalog'
+import { canUseImages, modelBusy, readModels } from '../../store/chat/modelCatalog'
+import { buildComposerBlocks } from '../../lib/composerBlocks'
+import type { PasteChip } from './pasteChips'
 import { workspaceScope } from '../../store/chat/workspace'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { activeRuntimeScope, sessionCapability, viewRuntime } from '../../store/chat/runtimes'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { catalog, catalogKey, invalidateCatalogs, readCatalog } from '../../store/chat/commandCatalog'
+import { commandAccess } from '../../store/chat/commandAccess'
 import { useChatStore } from '../../store/chat'
-import { transport } from '../../api/client'
+import { pushToast } from '../../store/toast'
 import {
   filterSlashArgs,
   filterSlashCommands,
   isSlashInvocationComplete,
   isSlashLiteral,
+  isReservedSlash,
   matchSlash,
   parseSlashLine,
   slashCommandInsertText,
   type SlashCommand,
 } from '../../commands/registry'
 import { bumpSlashRecency } from '../../commands/recency'
-import { cachedSkills, setCachedSkills } from '../../commands/skills'
-import { cachedWorkflows, setCachedWorkflows } from '../../commands/workflows'
+
+const read = (kind: 'commands' | 'workflows', refresh = false) =>
+  readCatalog(useChatStore.getState, useChatStore.setState, kind, refresh)
+
+function useCatalogOnOpen(kind: 'commands' | 'workflows', target: string | undefined, missing: boolean) {
+  const opened = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (target && (missing || opened.current !== target)) void read(kind)
+    opened.current = target
+  }, [kind, target, missing])
+}
 
 type SlashMenuOpts = {
   /** 当前草稿文本（菜单是否打开、命令过滤的输入源）。 */
@@ -27,6 +41,7 @@ type SlashMenuOpts = {
   composerChromeRef: RefObject<HTMLDivElement | null>
   /** shell 模式与斜杠菜单互斥。 */
   shellMode: boolean
+  chips?: PasteChip[]
   /** 执行命令后是否清空 chips（@/chip 域的缓冲联动）。 */
   clearChips: () => void
   /** 程序性改写文本后的光标落点（接受补全用）。 */
@@ -56,6 +71,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
     taRef,
     composerChromeRef,
     shellMode,
+    chips,
     clearChips,
     setPendingCaret,
   } = opts
@@ -73,137 +89,92 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const slashLine = !shellMode && !slashLiteral && text.startsWith('/')
   const eligible = slashLine && !slashDismissed
 
-  // Agent-advertised commands (ACP available_commands_update) feed the
-  // menu — subscribed here so the list refreshes when they arrive.
-  const agentCommands = useChatStore((s) => s.agentCommands)
-  // Skills and the workflow catalog ride module-wide caches (the filters
-  // below are synchronous), so a render tick forces the memos to recompute
-  // once a fetch lands.
-  const [skillsTick, setSkillsTick] = useState(0)
-  const [workflowsTick, setWorkflowsTick] = useState(0)
-  const conn = useChatStore((s) => s.conn)
-  const selectedHostId = useChatStore((s) => s.selectedHostId)
-  const isGrok = useChatStore(viewRuntime) === 'grok'
-  const scope = useChatStore(activeRuntimeScope)
-  const sessionId = useChatStore((s) => s.sessionId)
-  const hasCommands = useChatStore((s) => sessionCapability(s, 'commands'))
-  const nativeCommands = useChatStore((s) => s.runtimeCommands)
-  const catalog = useChatStore((s) => s.models)
-  const currentModel = useChatStore((s) => `${s.currentModelId}/${s.reasoningEffort}`)
-  const pendingModel = useChatStore((s) => s.pendingModel)
   const workspace = useChatStore(workspaceScope)
-  const runtimes = useChatStore((s) => s.runtimes)
-  const modelArgs = eligible && /^\/(model|effort)(?:\s|$)/i.test(text)
+  const commandKey = useChatStore((s) => catalogKey(s, 'commands'))
+  const entry = useChatStore((s) => catalog(s, 'commands'))
+  const workflows = useChatStore((s) => catalog(s, 'workflows'))
+  const loadingHistory = useChatStore((s) => s.historyLoading)
+  // Recompute the synchronous registry when its inputs change, even if the
+  // user hasn't typed another character since the last notification.
+  useChatStore(useShallow((s) => eligible ? {
+    ...commandAccess(s), models: s.models, pendingModel: s.pendingModel, runtimes: s.runtimes,
+    workspace: s.workspace, workflowRuns: s.workflowRuns, model: s.currentModelId,
+    effort: s.reasoningEffort, modelCatalogScope: s.modelCatalogScope, modelBusy: modelBusy(s), modelWriting: s.modelWriting,
+  } : {}))
+  const modelArgs = eligible && /^\/(model|effort)(?:\s|$)/i.test(text) && !!matchSlash(text)
   useEffect(() => {
     if (modelArgs) void readModels(useChatStore.getState, useChatStore.setState).catch(() => undefined)
   }, [modelArgs, workspace])
-  useEffect(() => {
-    if (!eligible || !sessionId || !hasCommands || nativeCommands?.key === scope) return
-    let active = true
-    void transport.runtimeCommands(sessionId).then((items) => {
-      if (active && activeRuntimeScope(useChatStore.getState()) === scope) {
-        useChatStore.setState({ runtimeCommands: { key: scope, items } })
-      }
-    }).catch(() => { /* Keep local commands available during reconnect. */ })
-    return () => { active = false }
-  }, [eligible, hasCommands, scope, sessionId, nativeCommands?.key])
-  const skillsInflight = useRef(false)
-  const workflowsInflight = useRef(false)
+  useCatalogOnOpen('commands', eligible && !loadingHistory ? commandKey : undefined, !entry)
 
-  /** 拉一次扩展列表。失败保持静默（菜单照常跑），留给下面两个触发点重试。 */
-  const refreshSkills = useCallback(() => {
-    if (skillsInflight.current) return
-    skillsInflight.current = true
-    void transport
-      .extensions()
-      .then((d) => {
-        setCachedSkills(Array.isArray(d?.skills) ? d.skills : [])
-        setSkillsTick((t) => t + 1)
-      })
-      .catch(() => {
-        /* offline / no host yet — retried on the next trigger */
-      })
-      .finally(() => {
-        skillsInflight.current = false
-      })
-  }, [])
-
-  /** x.ai/workflows/list —— 只为 `/workflow` 的参数候选拉，进过那一层才发热。 */
-  const refreshWorkflows = useCallback(() => {
-    if (workflowsInflight.current) return
-    workflowsInflight.current = true
-    void transport
-      .workflowsList({ sessionId: useChatStore.getState().sessionId ?? undefined })
-      .then((d) => {
-        setCachedWorkflows(Array.isArray(d?.workflows) ? d.workflows : [])
-        setWorkflowsTick((t) => t + 1)
-      })
-      .catch(() => {
-        /* offline / no host — 下一次进参数阶段再试 */
-      })
-      .finally(() => {
-        workflowsInflight.current = false
-      })
-  }, [])
-
-  // ① 连接就绪 / 切换 host 后取。Composer 挂载那一帧 conn 还是 'connecting'，
-  // 此时 extensions 请求会连同 /settings、/hosts 一起被 abort（transport 在
-  // 连接重建时统一取消在途请求），只按 [] 拉一次的话技能就永久缺失。
-  useEffect(() => {
-    if (!isGrok || conn === 'connecting' || conn === 'offline') return
-    refreshSkills()
-  }, [isGrok, conn, selectedHostId, refreshSkills])
-
-  // ② 兜底：菜单打开时缓存还是空的（①那次也失败了），每次开启补拉一次。
-  useEffect(() => {
-    if (isGrok && eligible && cachedSkills().length === 0) refreshSkills()
-  }, [isGrok, eligible, refreshSkills])
-
-  // ── 两层候选：命令阶段 / 参数阶段 ─────────────────────────────────
-  const parts = useMemo(
-    () => (eligible ? parseSlashLine(text, agentCommands) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, text, agentCommands, skillsTick, scope, workspace, nativeCommands, runtimes, catalog, currentModel],
-  )
-  /** 命令词后已有分隔符，且这条命令声明了参数候选。 */
+  const hasSeparator = /\s/.test(text)
+  const parts = eligible && hasSeparator ? parseSlashLine(text) : null
   const inArgsPhase = !!parts?.cmd.suggestArgs && !parts.inCommand
-  const slashMatches = useMemo(
-    () =>
-      eligible && !inArgsPhase && !text.slice(1).includes(' ')
-        ? filterSlashCommands(text, agentCommands)
-        : [],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, inArgsPhase, text, agentCommands, skillsTick, scope, workspace, nativeCommands, runtimes, catalog, currentModel],
-  )
-  const slashArgMatches = useMemo(
-    () => (eligible && inArgsPhase ? filterSlashArgs(text, agentCommands) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, inArgsPhase, text, agentCommands, workflowsTick, scope, workspace, nativeCommands, runtimes, catalog, currentModel, pendingModel],
-  )
+  const slashMatches = eligible && !hasSeparator ? filterSlashCommands(text) : []
+  const slashArgMatches = inArgsPhase ? filterSlashArgs(text) : []
   const phase: SlashPhase = inArgsPhase ? 'args' : 'command'
   const rowCount = inArgsPhase ? slashArgMatches.length : slashMatches.length
-  /** 命令阶段零匹配也要开（页脚要说「没有匹配 — Enter 按原文发送」）；
-   *  参数阶段没有候选就收起，不打扰继续输入。 */
-  const slashOpen = eligible && (inArgsPhase ? slashArgMatches.length > 0 : isGrok || !/\s/.test(text))
+  const slashOpen = eligible && (inArgsPhase ? slashArgMatches.length > 0 : !hasSeparator)
   const slashSelClamped = Math.min(slashSel, Math.max(0, rowCount - 1))
+  const workflowArgs = inArgsPhase && parts.cmd.name === 'workflow'
+  useCatalogOnOpen('workflows', workflowArgs ? workspace : undefined, !workflows)
 
-  useEffect(() => {
-    if (isGrok && inArgsPhase && parts?.cmd.name === 'workflow' && cachedWorkflows().length === 0) {
-      refreshWorkflows()
+  const refresh = () => {
+    if (workspaceScope(useChatStore.getState()) !== workspace) return
+    if (workflowArgs) void read('workflows', true)
+    else {
+      invalidateCatalogs(useChatStore.setState, 'skills', 'workflows')
+      void read('commands', true)
     }
-  }, [isGrok, inArgsPhase, parts, refreshWorkflows])
+  }
+  const currentScope = () => workspaceScope(useChatStore.getState()) === workspace
+  const unavailable = () => {
+    pushToast('当前会话无法执行此命令')
+    return true
+  }
 
   /** Execute a slash command (menu pick or typed line) — clears the buffer. */
   const runSlashCommand = async (cmd: SlashCommand, args: string) => {
     // TUI slash MRU: every execution refreshes the recency score that
     // orders the bare `/` menu (slash/mru.rs).
-    bumpSlashRecency(cmd.name)
+    if (cmd.source === 'skill') {
+      const pending = catalog(useChatStore.getState(), 'commands')?.pending
+      if (pending) {
+        await pending
+        if (!currentScope() || taRef.current?.value !== text) return
+      }
+      if (catalog(useChatStore.getState(), 'commands')?.error) {
+        pushToast('技能状态加载失败，请刷新后重试')
+        return
+      }
+    }
+    const current = matchSlash(`/${cmd.name}`)?.cmd
+    if (!currentScope() || !current || current.id !== cmd.id || current.source !== cmd.source) {
+      unavailable()
+      return
+    }
+    if (current.disabled) {
+      pushToast(`/${current.name} 已停用`)
+      return
+    }
+    if (chips?.length && !current.source) {
+      pushToast('请单独执行本地命令，或在斜杠前加空格发送原文')
+      return
+    }
+    const { expandedText, blocks } = buildComposerBlocks(args, chips ?? [])
+    const images = blocks.filter((block) => block.type === 'image')
+    if (images.length && !canUseImages(useChatStore.getState())) {
+      pushToast('当前模型不支持图片输入')
+      return
+    }
+    bumpSlashRecency(current.id ?? current.name)
     setSlashDismissed(true)
     setText('')
     clearChips()
     try {
-      await cmd.run(args)
+      await current.run(expandedText, images)
     } catch (e) {
+      if (!currentScope()) return
       useChatStore.getState().appendLocalEntry({
         kind: 'error',
         text: `/${cmd.name} 执行失败: ${e instanceof Error ? e.message : String(e)}`,
@@ -223,14 +194,14 @@ export function useSlashMenu(opts: SlashMenuOpts) {
 
   /** 接受当前高亮行：只改写文本、不执行（Tab / 鼠标点击走这条）。 */
   const acceptSelected = (index = slashSelClamped): string | null => {
-    if (!slashOpen) return null
+    if (!slashOpen || !currentScope()) return null
     if (inArgsPhase) {
       const row = slashArgMatches[index]
       if (!row || !parts) return null
       return spliceLine(parts.argsStart, text.length, row.arg.insertText)
     }
     const cmd = slashMatches[index]?.cmd
-    if (!cmd) return null
+    if (!cmd || cmd.disabled || !matchSlash(`/${cmd.name}`)) return null
     return spliceLine(0, text.length, slashCommandInsertText(cmd))
   }
 
@@ -252,10 +223,19 @@ export function useSlashMenu(opts: SlashMenuOpts) {
    * 返回 false = 本 hook 没消费，caller 按普通 prompt 发送。
    */
   const slashEnter = (picked?: number): boolean => {
+    if (!slashLine) return false
+    if (!currentScope() || useChatStore.getState().guestIdentity) return true
+    const typed = matchSlash(text)
+    if (!typed && picked == null && isReservedSlash(text)) return unavailable()
+    if (typed?.cmd.disabled) {
+      pushToast(`/${typed.cmd.name} 已停用`)
+      return true
+    }
     const index = picked ?? slashSelClamped
     // Validate typed model IDs and levels verbatim. The first fuzzy match
     // may belong to another provider or be a different effort (high / xhigh).
-    if (modelArgs && inArgsPhase && parts.args.trim() && picked == null && index === 0) {
+    if (inArgsPhase && parts.args.trim() && picked == null && index === 0 &&
+        (modelArgs || parts.cmd.name === 'workflow' || (parts.cmd.name === 'loop' && !/^\d+$/.test(parts.args.trim())))) {
       return executeLine(text)
     }
     if (slashOpen && rowCount > 0) {
@@ -270,6 +250,12 @@ export function useSlashMenu(opts: SlashMenuOpts) {
       }
       const cmd = slashMatches[index]?.cmd
       if (!cmd) return false
+      if (cmd.disabled) {
+        pushToast(`/${cmd.name} 已停用`)
+        return true
+      }
+      const current = matchSlash(`/${cmd.name}`)?.cmd
+      if (!current || current.id !== cmd.id || current.source !== cmd.source) return unavailable()
       if (isExactTypedCommand(before, cmd) && isSlashInvocationComplete(before)) {
         void runSlashCommand(cmd, '')
         return true
@@ -282,17 +268,16 @@ export function useSlashMenu(opts: SlashMenuOpts) {
     }
     // 命令阶段零匹配：FE 放行（TUI 在这里追加错误行），交回 caller 发送原文。
     if (slashOpen) return false
-    if (!slashLine) return false
     // 菜单关着（Esc 过 / 外点掉）：参数还没给 → 补全并重新展开，既不报错
     // 也不把命令当原文发给 agent。命令层的行先补出分隔符再展开。
     const hit = matchSlash(text)
     if (hit && hit.cmd.suggestArgs && !isSlashInvocationComplete(text)) {
-      if (parseSlashLine(text, agentCommands)?.inCommand) {
+      if (parseSlashLine(text)?.inCommand) {
         spliceLine(0, text.length, slashCommandInsertText(hit.cmd))
         setSlashDismissed(false)
         return true
       }
-      if (filterSlashArgs(text, agentCommands).length > 0) {
+      if (filterSlashArgs(text).length > 0) {
         setSlashDismissed(false)
         return true
       }
@@ -302,6 +287,34 @@ export function useSlashMenu(opts: SlashMenuOpts) {
       return true
     }
     return false
+  }
+
+  // Enter can race the first read. Re-resolve the typed token against the
+  // winning list before allowing unknown text through the composer.
+  const waiting = useRef<Promise<void> | undefined>(undefined)
+  useEffect(() => () => { waiting.current = undefined }, [text, workspace, chips])
+  const submitSlash = (fallback: () => Promise<void>) => {
+    if (!slashLine) return false
+    const state = useChatStore.getState()
+    const active = catalog(state, 'commands')
+    const hit = matchSlash(text)
+    if (hit && hit.cmd.name !== 'help' && hit.cmd.source !== 'skill') return slashEnter()
+    const pending = active?.error && (!hit || hit.cmd.source === 'skill') ? read('commands') : active?.pending
+    if (!pending) return slashEnter()
+    if (waiting.current === pending) return true
+    waiting.current = pending
+    void pending.then(() => {
+      if (waiting.current !== pending) return
+      waiting.current = undefined
+      if (!currentScope() || taRef.current?.value !== text) return
+      const latest = catalog(useChatStore.getState(), 'commands')
+      if (!latest || latest.pending) return
+      const resolved = matchSlash(text)
+      if (resolved) void runSlashCommand(resolved.cmd, resolved.args)
+      else if (latest.error) pushToast('命令列表加载失败，请刷新后重试')
+      else if (!slashEnter()) void fallback()
+    })
+    return true
   }
 
   // Re-arm the menu when the input no longer starts with "/" (fresh
@@ -340,6 +353,10 @@ export function useSlashMenu(opts: SlashMenuOpts) {
     runSlashCommand,
     acceptSelected,
     slashEnter,
+    submitSlash,
+    refresh: commandKey ? refresh : undefined,
+    catalogError: workflowArgs ? workflows?.error : entry?.error,
+    catalogPending: !!(workflowArgs ? workflows : entry)?.pending,
     setSlashDismissed,
   }
 }

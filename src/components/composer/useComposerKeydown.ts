@@ -1,11 +1,12 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { ContentBlock } from '../../api/types'
 import { useChatStore } from '../../store/chat'
-import { sessionCapability, viewRuntime } from '../../store/chat/runtimes'
+import { canCycleMode, commandAccess } from '../../store/chat/commandAccess'
+import { sessionCapability } from '../../store/chat/runtimes'
 import { usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
 import { transport } from '../../api/client'
-import { isMultilineEnabled } from '../../commands/registry'
+import { isMultilineEnabled, isSlashLiteral } from '../../commands/registry'
 import { chipOccurrenceAt, type PasteChip } from './pasteChips'
 import type { HistoryItem } from './promptHistory'
 import type { PromptStashSlot } from './promptStash'
@@ -49,12 +50,10 @@ type ComposerKeydownOptions = {
   setHistSel: Dispatch<SetStateAction<number>>
   recallHistory: (item: HistoryItem) => void
   slashOpen: boolean
-  slashLiteral: boolean
   slashRowCount: number
   setSlashSel: Dispatch<SetStateAction<number>>
   setSlashDismissed: Dispatch<SetStateAction<boolean>>
   acceptSelected: () => void
-  slashEnter: (index?: number) => boolean
   atOpen: boolean
   fileSearch?: { matches: { path: string }[] } | null
   atSel: number
@@ -104,12 +103,10 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
     setHistSel,
     recallHistory,
     slashOpen,
-    slashLiteral,
     slashRowCount,
     setSlashSel,
     setSlashDismissed,
     acceptSelected,
-    slashEnter,
     atOpen,
     fileSearch,
     atSel,
@@ -203,10 +200,14 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                         pushToast('正在切换会话，请稍候再发送')
                         return
                       }
+                      if (!shellMode && (text.startsWith('/') || isSlashLiteral(text))) {
+                        void onSubmit()
+                        return
+                      }
                       const { expandedText, blocks } = buildBlocks(text, chips)
                       if (sessionCapability(st, 'steer')) {
                         void st.send(expandedText, blocks, { steer: true })
-                      } else if (viewRuntime(st) === 'grok' && expandedText.trim()) {
+                      } else if (commandAccess(st).extensions && expandedText.trim()) {
                         void transport.interject({ text: expandedText, sessionId: st.sessionId })
                           .catch(() => pushToast('插话发送失败'))
                       } else {
@@ -223,6 +224,7 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                   // TUI Shift+Tab (prompt focused): cycle mode
                   // Normal → Plan → Auto → Always → Normal (store.cycleMode).
                   if (e.key === 'Tab' && e.shiftKey) {
+                    if (!canCycleMode(useChatStore.getState())) return
                     e.preventDefault()
                     e.stopPropagation()
                     void useChatStore.getState().cycleMode()
@@ -516,23 +518,6 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                         }
                       }
                       e.preventDefault()
-                      // TUI slash commands: a `/…` line that resolves to a
-                      // command runs locally and is NEVER sent to the agent.
-                      // `slashEnter` also owns the two-level dropdown (it
-                      // completes `/effort` into `/effort ` + the level list
-                      // instead of running it). Everything it declines falls
-                      // through and goes out as plain text: the `\/…` /
-                      // leading-space literals, and lines whose first word
-                      // matches no command at all (the TUI appends an error
-                      // row there — the FE lets it pass).
-                      if (
-                        !shellMode &&
-                        !slashLiteral &&
-                        text.trimStart().startsWith('/') &&
-                        slashEnter()
-                      ) {
-                        return
-                      }
                       void onSubmit()
                       return
                     }

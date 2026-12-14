@@ -1,4 +1,4 @@
-import type { RuntimeInfo, RuntimeCommand } from '../../api/rpc/runtimes'
+import type { RuntimeInfo } from '../../api/rpc/runtimes'
 import { KEY } from '../../lib/keys'
 import { loadJSON, loadStr, removeKey, saveJSON, saveStr } from '../../lib/storage'
 import type { ChatState } from './types'
@@ -10,7 +10,6 @@ export type RuntimeSelection = {
   workspaceGitRevision?: number
   runtimes?: RuntimeInfo[]
   runtimeChoice?: string
-  runtimeCommands?: { key: string; items: RuntimeCommand[] }
   modelCatalogScope?: string
   currentModelId?: string
   modelImages?: boolean
@@ -77,7 +76,7 @@ export function legacyCompact(state: RuntimeView): boolean {
 }
 
 export function sessionCapability(state: RuntimeView, capability: 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
-  | 'commands' | 'compact' | 'clone' | 'fork' | 'branchTree' | 'queueClear' | 'queueEdit'
+  | 'compact' | 'clone' | 'fork' | 'branchTree' | 'queueClear' | 'queueEdit'
   | 'fileSearch' | 'gitDiff' | 'shell' | 'permissions'): boolean {
   const id = viewRuntime(state)
   const runtime = state.runtimes?.find((item) => item.id === id)
@@ -89,7 +88,7 @@ export function sessionCapability(state: RuntimeView, capability: 'sessionInfo' 
   if (advertised != null) return advertised
   if (capability === 'steer') return id === 'pi'
   if (capability === 'followUp') return id === 'pi' || id === 'grok'
-  return id === 'grok' && !['clone', 'branchTree', 'commands'].includes(capability)
+  return id === 'grok' && !['clone', 'branchTree'].includes(capability)
 }
 
 export function sessionCommand(state: RuntimeView, text: string) {

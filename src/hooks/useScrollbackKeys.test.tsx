@@ -280,6 +280,7 @@ describe('useScrollbackKeys', () => {
     })
 
     it('TTL 内第二击（焦点仍在 scrollback 的兜底路径）→ openRewind', () => {
+      useChatStore.setState({ hostId: 'legacy', runtimeHost: 'legacy', sessionId: 'active' })
       renderHook(() => useScrollbackKeys())
       key('Escape')
       // 焦点已切回 prompt——真实链路的第二击落在 composer（Composer 经
@@ -289,6 +290,15 @@ describe('useScrollbackKeys', () => {
       key('Escape')
       expect(useUiStore.getState().overlay?.kind).toBe('rewind')
       expect(escArmTimestamp()).toBe(0)
+    })
+
+    it('两次 Esc 期间切到握手中的设备，忽略旧会话的回退操作', () => {
+      useChatStore.setState({ hostId: 'first', runtimeHost: 'first', sessionId: 'active' })
+      renderHook(() => useScrollbackKeys())
+      key('Escape')
+      useChatStore.setState({ focusMode: 'scrollback', hostId: 'second', runtimeHost: undefined })
+      key('Escape')
+      expect(useUiStore.getState().overlay).toBeNull()
     })
 
     it('非 Esc 键解除臂定 → 之后的首个 Esc 回到原行为', () => {

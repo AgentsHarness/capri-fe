@@ -20,8 +20,8 @@ import { useUiStore } from '../store/ui'
 import { usePromptQueue } from '../store/promptQueue'
 import { useThemeStore } from '../store/theme'
 import { bumpSlashRecency } from './recency'
-import { setCachedSkills } from './skills'
-import { setCachedWorkflows } from './workflows'
+import { catalogKey, type Catalogs } from '../store/chat/commandCatalog'
+import type { AgentCommand, WorkflowInfo } from '../api/types'
 import {
   escapeSlash,
   filterSlashArgs,
@@ -56,7 +56,7 @@ interface FakeChat {
   historyLoadedStart?: number
   historyHasMore?: boolean
   statusText?: string
-  agentCommands: Array<{ name: string; description: string; argHint?: string }>
+  catalogs: Catalogs
   appendLocalEntry: ReturnType<typeof vi.fn>
   send: ReturnType<typeof vi.fn>
   setModel: ReturnType<typeof vi.fn>
@@ -102,13 +102,13 @@ beforeEach(() => {
   fake = {
     models: [],
     modelName: '',
-    conn: 'idle',
+    conn: 'ready',
     hostId: 'legacy', runtimeHost: 'legacy',
     sessionId: 's1',
     cwd: '/tmp',
     sessionTitle: 'My Session',
     entries: [],
-    agentCommands: [],
+    catalogs: {},
     appendLocalEntry: vi.fn(),
     send: vi.fn(() => Promise.resolve()),
     setModel: vi.fn(() => Promise.resolve()),
@@ -167,6 +167,14 @@ const run = (name: string, args = '') => {
   return cmd.run(args)
 }
 
+function setCommands(data: AgentCommand[]) {
+  fake.catalogs.commands = { key: catalogKey(useChatStore.getState(), 'commands')!, data }
+}
+
+function setCachedWorkflows(data: WorkflowInfo[]) {
+  fake.catalogs.workflows = { key: catalogKey(useChatStore.getState(), 'workflows')!, data }
+}
+
 const chat = () => fake
 
 describe('matchSlash', () => {
@@ -186,7 +194,7 @@ describe('matchSlash', () => {
   })
 
   it('agent 命令也可匹配', () => {
-    fake.agentCommands = [{ name: 'deploy', description: 'deploy' }]
+    setCommands([{ name: 'deploy', description: 'deploy' }])
     expect(matchSlash('/deploy --env prod')?.cmd.source).toBe('agent')
   })
 
@@ -256,19 +264,20 @@ describe('原文发送判定（\\/ 与行首空格两种写法等价）', () => 
 
 describe('mergedSlashCommands', () => {
   it('无 agent 命令 → 本地列表内容一致（skills 仍会追加，不再返回同一引用）', () => {
-    const merged = mergedSlashCommands([])
+    const merged = mergedSlashCommands()
     for (const c of slashCommands) {
       expect(merged.find((m) => m.name === c.name)).toBe(c)
     }
   })
 
   it('agent 命令追加；与本地名/别名冲突时跳过', () => {
-    const merged = mergedSlashCommands([
+    setCommands([
       { name: 'deploy', description: 'Deploy app', argHint: '[env]' },
       { name: 'model', description: 'collides-local' },
       { name: 'clear', description: 'collides-alias' },
       { name: '  ', description: 'blank' },
     ])
+    const merged = mergedSlashCommands()
     expect(merged).toHaveLength(slashCommands.length + 1)
     const deploy = merged.find((c) => c.name === 'deploy')
     expect(deploy).toMatchObject({ name: 'deploy', description: 'Deploy app', argHint: '[env]', source: 'agent' })
@@ -276,7 +285,7 @@ describe('mergedSlashCommands', () => {
   })
 
   it('agent run 以原始 /name args 作为提示词发送', () => {
-    fake.agentCommands = [{ name: 'deploy', description: 'd' }]
+    setCommands([{ name: 'deploy', description: 'd' }])
     const merged = mergedSlashCommands()
     const deploy = merged.find((c) => c.name === 'deploy')!
     deploy.run('--env prod')
@@ -679,7 +688,7 @@ describe('slash command runs — /loop', () => {
       's2',
     )
 
-    fake.conn = 'idle'
+    fake.conn = 'ready'
     run('loop', '1h 汇报')
     expect(fake.send).toHaveBeenCalledWith('/loop 1h 汇报')
   })
@@ -964,12 +973,13 @@ describe('/help', () => {
 })
 describe('slash 菜单 recency + skills 分组（TUI 1.0.9 对齐）', () => {
   it('skills 追加在 agent 命令之后，source 为 skill；与已有名冲突时跳过', () => {
-    setCachedSkills([
-      { name: 'zskill', scope: 'project' },
-      { name: 'deploy' }, // 与上面用例注入的 agent 命令无关，但可能与本地冲突
-      { name: 'model' }, // 与本地命令冲突 → 跳过
+    setCommands([
+      { name: 'deploy', description: 'd' },
+      { name: 'zskill', scope: 'project', source: 'skill' },
+      { name: 'deploy', source: 'skill' }, // 与上面用例注入的 agent 命令无关，但可能与本地冲突
+      { name: 'model', source: 'skill' }, // 与本地命令冲突 → 跳过
     ])
-    const merged = mergedSlashCommands([{ name: 'deploy', description: 'd' }])
+    const merged = mergedSlashCommands()
     const skill = merged.find((c) => c.name === 'zskill')
     expect(skill).toMatchObject({ name: 'zskill', source: 'skill' })
     expect(merged.filter((c) => c.name === 'model')).toHaveLength(1)
@@ -980,13 +990,12 @@ describe('slash 菜单 recency + skills 分组（TUI 1.0.9 对齐）', () => {
     )
     skill!.run('arg')
     expect(fake.send).toHaveBeenCalledWith('/zskill arg')
-    setCachedSkills([])
   })
 
   it('bare / 菜单：最近使用的命令排前，skills 沉底并按字母序', () => {
-    setCachedSkills([
-      { name: 'zskill' },
-      { name: 'askill' },
+    setCommands([
+      { name: 'zskill', source: 'skill' },
+      { name: 'askill', source: 'skill' },
     ])
     bumpSlashRecency('model')
     const rows = filterSlashCommands('/')
@@ -1001,7 +1010,6 @@ describe('slash 菜单 recency + skills 分组（TUI 1.0.9 对齐）', () => {
     const zIdx = names.indexOf('zskill')
     expect(aIdx).toBeGreaterThan(settingsIdx)
     expect(zIdx).toBeGreaterThan(aIdx)
-    setCachedSkills([])
   })
 })
 
@@ -1023,9 +1031,9 @@ describe('parseSlashLine（参数阶段的行切分）', () => {
 
   it('别名与 agent 命令都解析；未知首词 / 非命令行为 null', () => {
     expect(parseSlashLine('/mem on')?.cmd.name).toBe('memory')
-    fake.agentCommands = [{ name: 'deploy', description: 'd' }]
+    setCommands([{ name: 'deploy', description: 'd' }])
     expect(parseSlashLine('/deploy prod')?.cmd.name).toBe('deploy')
-    fake.agentCommands = []
+    setCommands([])
     expect(parseSlashLine('/nope x')).toBeNull()
     expect(parseSlashLine('hello')).toBeNull()
     expect(parseSlashLine('/')).toBeNull()

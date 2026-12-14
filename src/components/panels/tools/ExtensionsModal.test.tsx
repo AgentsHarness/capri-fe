@@ -67,7 +67,7 @@ const payload = {
 
 function setup(overrides: Record<string, unknown> = {}) {
   useChatStore.setState({
-    hooksVersion: 0,
+    hooksVersion: 0, catalogs: undefined, conn: 'ready', hostId: 'h', runtimeHost: 'h', sessionId: 'sess-1',
     cwd: '/repo',
     statusText: '',
     ...overrides,
@@ -84,7 +84,7 @@ describe('ExtensionsModal', () => {
     transportMock.extensions.mockReset().mockResolvedValue(payload)
     transportMock.hooksList.mockReset().mockResolvedValue(liveHooks)
     transportMock.hooksAction.mockReset().mockResolvedValue({})
-    transportMock.skillsList.mockReset().mockResolvedValue([])
+    transportMock.skillsList.mockReset().mockResolvedValue(payload.skills)
     transportMock.skillsToggle.mockReset().mockResolvedValue({})
     transportMock.workflowsList.mockReset().mockResolvedValue({
       workflows: [
@@ -104,9 +104,10 @@ describe('ExtensionsModal', () => {
   it('打开即拉取：hooks 走 agent 实时注册表（TUI 同源），按来源分组', async () => {
     render(<ExtensionsModal />)
     expect(await screen.findByText('on:pre_tool_use /spawn_subagent|send_subagent_message')).not.toBeNull()
-    expect(transportMock.hooksList).toHaveBeenCalled()
-    expect(transportMock.extensions).toHaveBeenCalled()
-    expect(transportMock.skillsList).toHaveBeenCalledWith({ cwd: '/repo' })
+    expect(transportMock.hooksList).toHaveBeenCalledWith({ sessionId: 'sess-1' })
+    expect(transportMock.extensions).not.toHaveBeenCalled()
+    expect(transportMock.skillsList).not.toHaveBeenCalled()
+    expect(transportMock.workflowsList).not.toHaveBeenCalled()
     // 行描述：→ command（TUI hook_row_desc）——pre/post 两条同命令
     expect(screen.getAllByText('→ $HOME/.grok/bin/spawn-subagent-log.py').length).toBeGreaterThanOrEqual(2)
     // 来源分组：Global 在 Project 前（kind 1 < 0 ？不：Project=0 在前）
@@ -132,7 +133,7 @@ describe('ExtensionsModal', () => {
     render(<ExtensionsModal />)
     await screen.findByText('on:pre_tool_use /spawn_subagent|send_subagent_message')
     fireEvent.click(screen.getByText('重载 hooks（热加载）'))
-    expect(transportMock.hooksAction).toHaveBeenCalledWith({ action: { type: 'reload' } })
+    expect(transportMock.hooksAction).toHaveBeenCalledWith({ sessionId: 'sess-1', action: { type: 'reload' } })
     await act(async () => {})
     expect(transportMock.hooksList).toHaveBeenCalledTimes(2)
   })
@@ -153,14 +154,14 @@ describe('ExtensionsModal', () => {
     const offBtn = screen.getAllByRole('button', { name: '停用' })[0]
     fireEvent.click(offBtn)
     expect(transportMock.hooksAction).toHaveBeenCalledWith({
-      action: { type: 'disable', hook_name: 'global/spawn-log:PostToolUse[0].hooks[0]' },
+      sessionId: 'sess-1', action: { type: 'disable', hook_name: 'global/spawn-log:PostToolUse[0].hooks[0]' },
     })
     await act(async () => {})
     expect(transportMock.hooksList).toHaveBeenCalledTimes(2)
     // guard（disabled）→ 启用
-    fireEvent.click(screen.getByRole('button', { name: '启用' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '启用' })) })
     expect(transportMock.hooksAction).toHaveBeenLastCalledWith({
-      action: { type: 'enable', hook_name: 'project/guard:Stop[0].hooks[0]' },
+      sessionId: 'sess-1', action: { type: 'enable', hook_name: 'project/guard:Stop[0].hooks[0]' },
     })
   })
 
@@ -214,7 +215,7 @@ describe('ExtensionsModal', () => {
     expect(screen.getAllByText('github.com/x').length).toBeGreaterThan(0)
   })
 
-  it('skills tab：本地 + agent 注册表合并，agent 覆盖 enabled；启停调 skillsToggle', async () => {
+  it('skills tab：启停后刷新对应会话的 agent 注册表', async () => {
     transportMock.skillsList.mockResolvedValue([
       { name: 'local-s', scope: 'user', enabled: false },
       { name: 'agent-s', scope: 'bundled' },
@@ -223,9 +224,10 @@ describe('ExtensionsModal', () => {
     clickText('skills')
     // agent 侧覆盖后 local-s 变为禁用态 → 「启用」按钮
     const enable = await screen.findByRole('button', { name: '启用' })
+    transportMock.skillsList.mockResolvedValue([{ name: 'local-s', scope: 'user', enabled: true }])
     fireEvent.click(enable)
     expect(transportMock.skillsToggle).toHaveBeenCalledWith({
-      name: 'local-s',
+      sessionId: 'sess-1', name: 'local-s',
       enabled: true,
       cwd: '/repo',
     })
@@ -242,6 +244,52 @@ describe('ExtensionsModal', () => {
     clickText('skills')
     fireEvent.click(await screen.findByRole('button', { name: '禁用' }))
     expect(await screen.findByText('agent-only: nope')).not.toBeNull()
+  })
+
+  it('技能开关响应丢失时回读同名项，确认后复用新状态', async () => {
+    const rows = ['one', 'two'].map((id) => ({ name: 'check', qualifiedName: `${id}:check`, scope: 'plugin', enabled: true }))
+    transportMock.skillsList.mockResolvedValueOnce(rows).mockResolvedValue(rows.map((row) => ({ ...row, enabled: false })))
+    transportMock.skillsToggle.mockRejectedValueOnce(new TypeError('connection lost'))
+    render(<ExtensionsModal />)
+    clickText('skills')
+    expect(await screen.findByText('two:check')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: '禁用' })[0])
+    expect(await screen.findAllByRole('button', { name: '启用' })).toHaveLength(2)
+    expect(transportMock.skillsToggle).toHaveBeenCalledTimes(1)
+    expect(transportMock.skillsToggle).toHaveBeenCalledWith({ sessionId: 'sess-1', name: 'check', enabled: false, cwd: '/repo' })
+    expect(transportMock.skillsList).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(/connection lost/)).toBeNull()
+    expect(useChatStore.getState().statusText).toBe('已禁用 skill check')
+  })
+
+  it('hooks 写入超时后按名称核对目标状态，期间的版本推送合并成一次读取', async () => {
+    const row = liveHooks.hooks[0]
+    transportMock.hooksList.mockResolvedValueOnce({ hooks: [row] }).mockResolvedValue({ hooks: [{ ...row, disabled: true }] })
+    transportMock.hooksAction.mockImplementationOnce(async () => {
+      useChatStore.setState({ hooksVersion: 1 })
+      throw new TypeError('timeout')
+    })
+    render(<ExtensionsModal />)
+    fireEvent.click(await screen.findByRole('button', { name: '停用' }))
+    expect(await screen.findByRole('button', { name: '启用' })).toBeEnabled()
+    expect(screen.queryByText(/timeout/)).toBeNull()
+    expect(transportMock.hooksAction).toHaveBeenCalledTimes(1)
+    expect(transportMock.hooksList).toHaveBeenCalledTimes(2)
+  })
+
+  it('切换工作目录后丢弃迟到的技能写入结果', async () => {
+    let resolve!: () => void
+    transportMock.skillsToggle.mockReturnValueOnce(new Promise<void>((done) => { resolve = done }))
+    render(<ExtensionsModal />)
+    clickText('skills')
+    fireEvent.click((await screen.findAllByRole('button', { name: '禁用' }))[0])
+    transportMock.skillsList.mockResolvedValue([{ name: 'next', enabled: true }])
+    act(() => useChatStore.setState({ cwd: '/next' }))
+    await screen.findByText('next')
+    await act(async () => { resolve() })
+    expect(useChatStore.getState().statusText).toBe('')
+    expect(screen.queryByText('local-s')).toBeNull()
+    expect(transportMock.skillsList).toHaveBeenCalledTimes(2)
   })
 
   it('agent skills 加载失败 → 提示横幅（本地结果仍显示）', async () => {
@@ -313,8 +361,7 @@ describe('ExtensionsModal', () => {
     render(<ExtensionsModal />)
     await screen.findByText('on:pre_tool_use /spawn_subagent|send_subagent_message')
     expect(transportMock.hooksList).toHaveBeenCalledTimes(1)
-    useChatStore.setState({ hooksVersion: 1 })
-    await act(async () => {})
+    await act(async () => { useChatStore.setState({ hooksVersion: 1 }) })
     expect(transportMock.hooksList).toHaveBeenCalledTimes(2)
   })
 

@@ -12,8 +12,9 @@
 import { activeModel, findModel, modelAccess, modelBusy, modelRows, readModels } from '../store/chat/modelCatalog'
 import { modelTitle } from '../store/chat/model'
 import { workspaceScope } from '../store/chat/workspace'
-import { localSlashCommands, runtimeSlashCommands } from './runtime'
-import { viewRuntime } from '../store/chat/runtimes'
+import { catalogClaims, effectiveCommands, reservedTokens } from './runtime'
+import { catalog } from '../store/chat/commandCatalog'
+import { turnIsLive } from '../store/chat/turnStatus'
 import { loadBool, saveBool } from '../lib/storage'
 import { useChatStore, type ExtensionsTab } from '../store/chat'
 import { useUiStore } from '../store/ui'
@@ -21,7 +22,6 @@ import { usePromptQueue } from '../store/promptQueue'
 import { THEMES, useThemeStore } from '../store/theme'
 import type { ThemeId } from '../theme/tokens'
 import type {
-  AgentCommand,
   ContentBlock,
   ModelOption,
   ReasoningEffortOption,
@@ -33,14 +33,14 @@ import {
   imagineVideoUsageMessage,
 } from './imagine'
 import { slashRecencyScore } from './recency'
-import { cachedSkills } from './skills'
 import { openAgentsModal } from '../components/panels/settings/AgentsModal'
-import { cachedWorkflows } from './workflows'
 import { fmtBytes } from '../format'
 import { renderTranscript, safeExportFilename } from '../lib/exportTranscript'
 import { KEY } from '../lib/keys'
 export type SlashCommand = {
   name: string
+  id?: string
+  disabled?: boolean
   aliases?: string[]
   description: string
   argHint?: string
@@ -48,7 +48,7 @@ export type SlashCommand = {
    * Command origin. Local commands omit it; agent-advertised commands
    * (ACP `available_commands_update`) set `'agent'` so the menu can tag
    * them and their `run` sends the raw `/name args` line to the agent.
-   * Skills (GET /api/extensions) set `'skill'` — the menu sinks them
+   * Skills (source=skill) set `'skill'` — the menu sinks them
    * below the commands (TUI 1.0.9 grouping).
    */
   source?: 'local' | 'agent' | 'skill'
@@ -66,7 +66,7 @@ export type SlashCommand = {
    * Only meaningful together with `suggestArgs`.
    */
   argsRequired?: boolean
-  run: (args: string) => void | Promise<void>
+  run: (args: string, images?: ContentBlock[]) => void | Promise<void>
 }
 
 /** One argument row of the slash menu (TUI slash/command.rs `ArgItem`). */
@@ -182,7 +182,7 @@ function runWorkflowControl(op: WorkflowManageOp, handle: string) {
  */
 function sendPrompt(text: string, blocks?: ContentBlock[]) {
   const st = useChatStore.getState()
-  if (st.conn === 'busy') {
+  if (turnIsLive(st)) {
     // Tag with the active session so the queue never drains into another.
     usePromptQueue.getState().enqueue(
       {
@@ -444,7 +444,7 @@ function workflowItems(argsQuery: string): SlashArgItem[] {
       }))
   }
   if (sp === -1) {
-    const items: SlashArgItem[] = cachedWorkflows().map((w) => ({
+    const items: SlashArgItem[] = (catalog(useChatStore.getState(), 'workflows')?.data ?? []).map((w) => ({
       display: w.name,
       matchText: w.name,
       insertText: `${w.name} `,
@@ -460,7 +460,7 @@ function workflowItems(argsQuery: string): SlashArgItem[] {
     }
     return items
   }
-  const saved = cachedWorkflows().find((w) => w.name.toLowerCase() === lower)
+  const saved = (catalog(useChatStore.getState(), 'workflows')?.data ?? []).find((w) => w.name.toLowerCase() === lower)
   if (!saved) return []
   const tail = head.slice(first.length + 1).replace(/^\s*/, '')
   const nameHead = head.slice(0, head.length - tail.length)
@@ -1109,69 +1109,16 @@ export const slashCommands: SlashCommand[] = [
   },
 ]
 
-/**
- * Merge the local registry with the agent's advertised commands (TUI
- * `CommandRegistry::apply_acp_commands`, slash/registry.rs):
- *   - local commands always win — an agent name colliding with a local
- *     name OR alias (case-insensitive) is skipped entirely;
- *   - agent commands append after the local list (advertisement order,
- *     duplicates within the agent list dropped);
- *   - an agent command's `run` sends the raw `/name args` line as a
- *     USER MESSAGE (TUI `AcpSlashCommand::run` → `PassThrough` →
- *     `enqueue_prompt_with_skill_tokens`); while a turn is running it
- *     goes through the existing queue (same as any prompt).
- */
-export function mergedSlashCommands(
-  agentCommandsOverride?: AgentCommand[],
-): SlashCommand[] {
-  const state = useChatStore.getState()
-  const local = localSlashCommands(slashCommands)
-  if (viewRuntime(state) !== 'grok') return runtimeSlashCommands(local)
-  const agentCommands = agentCommandsOverride ?? state.agentCommands
-  const claimed = new Set<string>()
-  for (const c of slashCommands) {
-    claimed.add(c.name.toLowerCase())
-    for (const a of c.aliases ?? []) claimed.add(a.toLowerCase())
-  }
-  const out: SlashCommand[] = [...local]
-  for (const ac of agentCommands) {
-    const name = ac.name.trim()
-    if (!name) continue
-    const key = name.toLowerCase()
-    if (claimed.has(key)) continue // local wins (TUI skips colliding ACP names)
-    claimed.add(key)
-    out.push({
-      name,
-      description: ac.description || name,
-      argHint: ac.argHint,
-      source: 'agent',
-      run: (args) => {
-        const trimmed = args.trim()
-        sendPrompt(trimmed ? `/${name} ${trimmed}` : `/${name}`)
-      },
-    })
-  }
-  // Agent commands take priority over skills with the same name.
-  for (const sk of cachedSkills()) {
-    const name = (sk?.name ?? '').trim()
-    if (!name) continue
-    const key = name.toLowerCase()
-    if (claimed.has(key)) continue
-    claimed.add(key)
-    out.push({
-      name,
-      description:
-        sk.enabled === false
-          ? `技能（${sk.scope || 'skill'}，已停用）`
-          : `技能${sk.scope ? ` · ${sk.scope}` : ''}`,
-      source: 'skill',
-      run: (args) => {
-        const trimmed = args.trim()
-        sendPrompt(trimmed ? `/${name} ${trimmed}` : `/${name}`)
-      },
-    })
-  }
-  return out
+export function mergedSlashCommands(): SlashCommand[] {
+  return effectiveCommands(slashCommands, sendPrompt)
+}
+
+const reserved = reservedTokens(slashCommands)
+
+export function isReservedSlash(input: string) {
+  if (!input.startsWith('/')) return false
+  const token = input.slice(1).split(/\s/)[0].toLowerCase()
+  return !!token && (reserved.has(token) || !!catalogClaims(token))
 }
 
 /** ── `\/` literal-slash escape ─────────────────────────────────────── */
@@ -1233,32 +1180,20 @@ export function literalSlashPayload(input: string, runtimeId?: string): string {
 export function matchSlash(
   input: string,
 ): { cmd: SlashCommand; args: string } | null {
-  const t = input.trimStart()
-  if (!t.startsWith('/')) return null
-  const body = t.slice(1)
-  const sp = body.search(/\s/)
-  const name = (sp === -1 ? body : body.slice(0, sp)).toLowerCase()
-  if (!name) return null
-  const args = sp === -1 ? '' : body.slice(sp).trim()
-  const cmd = mergedSlashCommands().find(
-    (c) => c.name.toLowerCase() === name || (c.aliases ?? []).includes(name),
-  )
-  return cmd ? { cmd, args } : null
+  const parts = parseSlashLine(input)
+  if (!parts) return null
+  return { cmd: parts.cmd, args: parts.cmd.source ? parts.args : parts.args.trim() }
 }
 
 /**
  * Fuzzy filter for the slash menu: substring over name+aliases+description,
  * ranked (name prefix < name contains < alias prefix < alias contains <
- * description). Stable by command name within a rank. Considers the merged
- * local + agent command list. The agent list is passed in explicitly when
- * the caller subscribes to it (so the memo recomputes when it changes).
+ * description). Exact names and aliases always precede partial matches.
  */
-export function filterSlashCommands(
-  input: string,
-  agentCommands?: AgentCommand[],
-): SlashMatch[] {
+export function filterSlashCommands(input: string): SlashMatch[] {
+  if (!input.startsWith('/')) return []
   const q = input.slice(1).split(/\s/)[0].trim().toLowerCase()
-  const commands = mergedSlashCommands(agentCommands)
+  const commands = mergedSlashCommands()
   if (!q) {
     // TUI bare-`/` menu key (slash/mod.rs MenuKey): group first (commands
     // < skills), then recency (commands only — "nothing ranks skills"),
@@ -1272,8 +1207,8 @@ export function filterSlashCommands(
         const bSkill = b.cmd.source === 'skill' ? 1 : 0
         if (aSkill !== bSkill) return aSkill - bSkill
         if (aSkill === 0) {
-          const ra = slashRecencyScore(a.cmd.name, now)
-          const rb = slashRecencyScore(b.cmd.name, now)
+          const ra = slashRecencyScore(a.cmd.id ?? a.cmd.name, now)
+          const rb = slashRecencyScore(b.cmd.id ?? b.cmd.name, now)
           if (ra !== rb) return rb - ra
         } else {
           const na = a.cmd.name.localeCompare(b.cmd.name)
@@ -1285,8 +1220,8 @@ export function filterSlashCommands(
   }
   const out: SlashMatch[] = []
   for (const cmd of commands) {
-    const name = cmd.name
-    const aliases = cmd.aliases ?? []
+    const name = cmd.name.toLowerCase()
+    const aliases = (cmd.aliases ?? []).map((alias) => alias.toLowerCase())
     if (
       !`${name} ${aliases.join(' ')} ${cmd.description}`
         .toLowerCase()
@@ -1295,7 +1230,8 @@ export function filterSlashCommands(
       continue
     }
     let score: number
-    if (name.startsWith(q)) score = 0
+    if (name === q || aliases.includes(q)) score = 0
+    else if (name.startsWith(q)) score = 0.5
     else if (name.includes(q)) score = 1
     else if (aliases.some((a) => a.startsWith(q))) score = 2
     else if (aliases.some((a) => a.includes(q))) score = 3
@@ -1308,7 +1244,7 @@ export function filterSlashCommands(
   out.sort(
     (a, b) =>
       a.score - b.score ||
-      slashRecencyScore(b.cmd.name, now) - slashRecencyScore(a.cmd.name, now) ||
+      slashRecencyScore(b.cmd.id ?? b.cmd.name, now) - slashRecencyScore(a.cmd.id ?? a.cmd.name, now) ||
       a.cmd.name.localeCompare(b.cmd.name),
   )
   return out
@@ -1333,17 +1269,14 @@ export type SlashLineParts = {
  * Split a line-start `/name args` for the menu. Only exact name/alias hits
  * resolve (TUI `parse_invocation`), so `/effor high` gives no args phase.
  */
-export function parseSlashLine(
-  input: string,
-  agentCommands?: AgentCommand[],
-): SlashLineParts | null {
+export function parseSlashLine(input: string): SlashLineParts | null {
   if (!input.startsWith('/')) return null
   const body = input.slice(1)
   const sp = body.search(/\s/)
   const token = (sp === -1 ? body : body.slice(0, sp)).toLowerCase()
   if (!token) return null
-  const cmd = mergedSlashCommands(agentCommands).find(
-    (c) => c.name.toLowerCase() === token || (c.aliases ?? []).includes(token),
+  const cmd = mergedSlashCommands().find(
+    (c) => c.name.toLowerCase() === token || c.aliases?.some((a) => a.toLowerCase() === token),
   )
   if (!cmd) return null
   if (sp === -1) {
@@ -1363,11 +1296,8 @@ export type SlashArgMatch = { arg: SlashArgItem; score: number }
  * anything else). Chained rows carry their already-typed head in `matchText`
  * (TUI's `manage_run_items` trick), so the whole args string matches at once.
  */
-export function filterSlashArgs(
-  input: string,
-  agentCommands?: AgentCommand[],
-): SlashArgMatch[] {
-  const parts = parseSlashLine(input, agentCommands)
+export function filterSlashArgs(input: string): SlashArgMatch[] {
+  const parts = parseSlashLine(input)
   if (!parts || parts.inCommand || !parts.cmd.suggestArgs) return []
   const items = parts.cmd.suggestArgs(parts.args)
   const q = parts.args.trim().toLowerCase()

@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcpEvent } from '../../api/types'
 import { matchSlash } from '../../commands/registry'
 import { useChatStore } from '../chat'
-import { runtimeCatalog, runtimeScope, sessionCapability } from './runtimes'
+import { runtimeCatalog, sessionCapability } from './runtimes'
+import { catalogKey } from './commandCatalog'
 import { resetSessionState } from './reset'
 
 const request = vi.hoisted(() => vi.fn())
@@ -20,9 +21,8 @@ function select(id: string, compact?: boolean, version?: number) {
   set({
     ...runtimeCatalog('device', [{ id, name: id, available: true, capabilityVersion: version, capabilities }]),
     sessions: [{ sessionId: 'opaque', runtimeId: id }],
-    agentCommands: [{ name: 'compact', description: 'collision' }],
-    runtimeCommands: { key: runtimeScope('device', id, 'opaque'), items: [{ name: 'COMPACT' }] },
   })
+  set({ catalogs: { commands: { key: catalogKey(get(), 'commands')!, data: [{ name: 'COMPACT' }] } } })
 }
 function event(end: string, extra = {}) {
   const type = `auto_compact_${end}`

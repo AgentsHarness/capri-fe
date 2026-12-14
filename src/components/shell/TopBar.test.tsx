@@ -516,6 +516,7 @@ describe('TopBar', () => {
   })
 
   it('桌面操作按钮：mcp / git / ext / usage / settings', () => {
+    resetChat({ conn: 'ready', sessionId: 's1' })
     const onOpenMcp = vi.fn()
     const onOpenGit = vi.fn()
     render(<TopBar onOpenMcp={onOpenMcp} onOpenGit={onOpenGit} />)
@@ -532,6 +533,7 @@ describe('TopBar', () => {
   })
 
   it('桌面操作按钮：对应面板打开时共用选中高亮；再点关闭', () => {
+    resetChat({ conn: 'ready', sessionId: 's1' })
     render(<TopBar onOpenMcp={() => {}} onOpenGit={() => {}} mcpOpen gitOpen />)
     for (const title of [
       'MCP 服务器状态',

@@ -1,3 +1,5 @@
+import { invalidateCatalogs } from '../commandCatalog'
+import { historyReplayActive } from '../globals'
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
 import { appendEntry } from '../entries'
@@ -195,12 +197,13 @@ export function handleNotifMemory(
           // hook_run_started / hook_execution / hook_annotation live in
           // ./notifHooks（成功静默、失败一行、deny 取工具行 bullet）。
           case 'hooks_changed':
-          case 'plugins_changed':
-            // No modal in the web UI; bump the version so future panels
-            // can refresh, without spamming the scrollback.
-            set((s) => ({ hooksVersion: s.hooksVersion + 1 }))
+            if (!historyReplayActive()) set((s) => ({ hooksVersion: s.hooksVersion + 1 }))
             break
+          case 'plugins_changed':
           case 'plugin_updates_installed': {
+            if (historyReplayActive()) break
+            invalidateCatalogs(set, 'commands', 'plugins', 'hooks', 'skills', 'workflows')
+            if (tag === 'plugins_changed') break
             const updates = Array.isArray(fields.updates)
               ? fields.updates.map(String).join(', ')
               : ''

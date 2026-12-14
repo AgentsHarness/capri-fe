@@ -50,6 +50,7 @@ describe('Composer 插话会话隔离', () => {
     vi.clearAllMocks()
     useChatStore.setState({
       sessionId: 'session-A', cwd: '/test/cwd', conn: 'busy',
+      hostId: 'h', runtimeHost: 'h', runtimes: undefined,
       historyLoading: false, newSessionPending: false, entries: [], pending: [],
     })
     usePromptQueue.setState({ queue: [], sending: false })
@@ -941,6 +942,7 @@ describe('Composer 访客只读态', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: undefined,
       sessionId: 'test-sess-1',
       cwd: '/test/cwd',
       conn: 'ready',
@@ -1062,6 +1064,7 @@ describe('Composer 底栏窄屏布局', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: undefined,
       sessionId: 'session-A',
       cwd: '/test/cwd',
       conn: 'busy',

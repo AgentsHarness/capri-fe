@@ -22,7 +22,8 @@ import {
   syncDefaultModeFlagsFromUi,
   type PermissionModeLabel,
 } from '../../../store/chat/modePersist'
-import { sessionCapability, runtimeFollowUp, setRuntimeFollowUp, viewRuntime } from '../../../store/chat/runtimes'
+import { commandAccess } from '../../../store/chat/commandAccess'
+import { sessionCapability, runtimeFollowUp, setRuntimeFollowUp } from '../../../store/chat/runtimes'
 import { applyUiSettings, applyToolsetSettings, uiString } from '../../../store/settings'
 import { pushToast } from '../../../store/toast'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
@@ -156,7 +157,7 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
 
 /** Grok owns config.toml. Other runtimes share browser preferences and host management. */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
-  const grok = useChatStore(viewRuntime) === 'grok'
+  const grok = useChatStore((s) => commandAccess(s).extensions)
   const modelConfig = useChatStore((s) => modelAccess(s).config)
   const scope = useChatStore(workspaceScope)
   const open = useUiStore((s) => s.overlay?.kind === 'settings')
@@ -172,10 +173,9 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const navRef = useRef<HTMLElement>(null)
   const reqSeq = useRef(0)
 
-  // F2 opens settings outside editable fields.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'F2' || e.metaKey || e.ctrlKey || e.altKey) return
+      if (useChatStore.getState().guestIdentity || e.key !== 'F2' || e.metaKey || e.ctrlKey || e.altKey) return
       const target = e.target as HTMLElement | null
       const inField =
         !!target &&
@@ -693,7 +693,7 @@ function SessionSettings({
   onPatch: (patch: SettingsPatch) => Promise<void>
 }) {
   const perm = effectivePermissionLabelFromUi(ui)
-  const grok = useChatStore(viewRuntime) === 'grok'
+  const grok = useChatStore((s) => commandAccess(s).extensions)
   const canSteer = useChatStore((s) => sessionCapability(s, 'steer'))
   const [followUp, setFollowUp] = useState<'queue' | 'steer'>(() => runtimeFollowUp(useChatStore.getState(), uiString('follow_up_behavior')))
   const preferred = grok ? ui?.follow_up_behavior === 'steer' ? 'steer' : 'queue' : followUp
@@ -891,7 +891,7 @@ function DisplaySettings({
   disabled: boolean
   onPatch: (patch: SettingsPatch) => Promise<void>
 }) {
-  const grok = useChatStore(viewRuntime) === 'grok'
+  const grok = useChatStore((s) => commandAccess(s).extensions)
   const workspaceFullPath = useFePrefs((s) => s.fePrefs.workspaceFullPath)
   const entryFadeIn = useFePrefs((s) => s.fePrefs.entryFadeIn)
   const streamTextSmooth = useFePrefs((s) => s.fePrefs.streamTextSmooth)

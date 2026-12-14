@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef } from 'react'
 import { ChevronRight } from 'lucide-react'
-import type { SlashArgMatch, SlashCommand, SlashMatch } from '../../commands/registry'
+import { isReservedSlash, type SlashArgMatch, type SlashCommand, type SlashMatch } from '../../commands/registry'
 import type { SlashPhase } from './useSlashMenu'
 import { menuActionClass, menuRowClass } from '../ui/menuRow'
 
@@ -35,6 +35,9 @@ export function SlashMenu({
   onHover,
   onPick,
   onLiteral,
+  onRefresh,
+  error,
+  loading,
 }: {
   input: string
   selected: number
@@ -53,6 +56,9 @@ export function SlashMenu({
   onPick: (i: number) => void
   /** 在行首补 `\`，把当前 `/…` 草稿声明成原文（键盘等价：行首空格 / `\/`）。 */
   onLiteral?: () => void
+  onRefresh?: () => void
+  error?: string
+  loading?: boolean
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const args = phase === 'args'
@@ -60,7 +66,8 @@ export function SlashMenu({
   // The command filter only ever sees the first word; keep it defensive
   // against any stray text. In the args phase this is the command token.
   const query = input.replace(/^\//, '').split(/\s/)[0]
-  const unknown = !args && query.length > 0 && matches.length === 0
+  const blocked = !args && isReservedSlash(input) && matches.every(({ score }) => score !== 0)
+  const unknown = !args && query.length > 0 && matches.length === 0 && !loading && !blocked
   const firstSkillIdx = matches.findIndex((m) => m.cmd.source === 'skill')
   // 「作为原文发送」只在首词真的撞上了命令时才有意义（纯 `/` 或压根不匹配
   // 时，Enter 本来就会执行高亮行 / 把行发出去，不需要这个入口）。参数阶段的
@@ -79,6 +86,12 @@ export function SlashMenu({
         <span className="shrink-0 truncate text-[11px] font-bold text-gn-fg2">
           {args ? `参数 · /${argCommand?.name ?? ''}` : '命令'}
         </span>
+        {onRefresh && (
+          <button type="button" disabled={loading} title={error} onMouseDown={(e) => e.preventDefault()}
+            onClick={onRefresh} className="ml-auto text-[11px] text-gn-cyan disabled:text-gn-muted">
+            {loading ? '加载中…' : error ? '加载失败，重试' : '刷新'}
+          </button>
+        )}
         {/* 位置/总数放表头右侧（与标题同一行，扫一眼就知道列表有多长、
             当前在哪）；没有行可数时才回落到触发说明。 */}
         {rows > 0 ? (
@@ -142,6 +155,7 @@ export function SlashMenu({
                   )}
                   <button
                     type="button"
+                    aria-disabled={m.cmd.disabled}
                     data-sel={sel ? '1' : '0'}
                     onMouseDown={(e) => {
                       // 鼠标点行不要把焦点从 textarea 抢走（Esc/继续打字仍可用）。
@@ -210,6 +224,7 @@ export function SlashMenu({
                 </Fragment>
               )
             })}
+        {blocked && <div className="px-3 py-2 text-[11px] text-gn-muted">当前会话无法执行 /{query}</div>}
         {unknown && (
           <div className="px-3 py-2 text-[11px] text-gn-muted">
             没有匹配的命令
