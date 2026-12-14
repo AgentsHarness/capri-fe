@@ -53,14 +53,7 @@ export type {
   WorkflowRun,
 } from './typesPublic'
 
-/**
- * - targetPromptIndex — 按轮截断（agent ForkSessionRequest.target_prompt_index，
- *   0-based 含端点：副本保留第 0..=k 轮）。缺省 = 完整副本。
- * - worktree — TUI /fork --worktree：经 x.ai/git/worktree/resume_session 在
- *   新 git worktree 中派生（全量历史，无截断）。
- */
 export type ForkSessionOpts = {
-  targetPromptIndex?: number
   entryId?: string
   worktree?: boolean
 }
@@ -799,14 +792,6 @@ export interface ChatUiState {
   /** Business entry: guest write guard, then opens the rewind overlay. */
   openRewind: () => void
   /**
-   * Composer draft parked while the /rewind picker is open (TUI
-   * StashedPrompt). The Composer moves its local buffer here on open and
-   * restores it on close — a rewind reloads the session history and must
-   * not eat the user's in-progress text.
-   */
-  stashedDraft: string | null
-  setStashedDraft: (text: string | null) => void
-  /**
    * Live composer draft length, mirrored from the Composer's local buffer
    * for the GLOBAL key handler (useScrollbackKeys Ctrl+C ladder: draft
    * cleared before a running turn is cancelled). Write-only mirror —
@@ -938,15 +923,6 @@ export interface ChatActions {
    * 结果以 btw 滚动区块呈现（按发起会话绑定，切走会话不残留）。
    */
   askBtw: (question: string) => Promise<void>
-  /**
-   * Fork the current session (x.ai/session/fork; TUI /fork). On success the
-   * FE switches to the forked session (TUI switches to the peer agent) and
-   * refreshes the session lists.
-   * - `targetPromptIndex` — fork keeps turns 0..=k (0-based, inclusive;
-   *   agent ForkSessionRequest.target_prompt_index). Omitted → full copy.
-   * - `worktree` — TUI /fork --worktree: derive in a fresh git worktree via
-   *   x.ai/git/worktree/resume_session (full history; no truncation).
-   */
   forkSession: (opts?: ForkSessionOpts) => Promise<void>
   /** x.ai/session/rename. */
   renameSession: (title: string) => Promise<void>
@@ -965,10 +941,9 @@ export interface ChatActions {
   deleteSession: (sessionId: string, cwd: string) => Promise<void>
   /** Compress the current session using its runtime's optional capability. */
   compactSession: (customInstructions?: string) => Promise<void>
-  /** x.ai/session/rewind_points — candidate rewind targets for the /rewind picker. */
   rewindPoints: () => Promise<RewindPoint[]>
-  /** x.ai/session/rewind — rewind the active session to a stored index (TUI /rewind). */
-  rewindExecute: (targetIndex: number, mode?: RewindMode) => Promise<RewindExecuteResult | undefined>
+  rewindPreview: (point: RewindPoint, mode: RewindMode) => Promise<RewindExecuteResult>
+  rewindExecute: (point: RewindPoint, mode: RewindMode, previewId?: string, confirmConflicts?: boolean) => Promise<RewindExecuteResult>
   /** x.ai/scheduler/delete — remove a scheduled task (TUI /loop delete). */
   deleteScheduledTask: (taskId: string) => Promise<void>
   /**
@@ -1086,7 +1061,7 @@ export interface ChatActions {
   loadHistory: (
     sessionId: string,
     cwd: string,
-    opts?: { awaitBeforeReplay?: Promise<void> },
+    opts?: { awaitBeforeReplay?: Promise<void>; page?: import('../../api/types/history').SessionHistoryPage },
   ) => Promise<void>
   /** Fetch the next older page of the active history and prepend it.
    *  chainedPages：内部续翻计数（零 user 页自动续翻，见实现），调用方
@@ -1121,7 +1096,7 @@ export interface ChatActions {
   /** Hide the detached-process hint until that set changes again. */
   dismissDetachedHint: () => void
   /** Switch the active session to a historical one and load its tail. */
-  continueSession: (sessionId: string, cwd: string) => Promise<void>
+  continueSession: (sessionId: string, cwd: string, prepared?: import('./continueSession').PreparedSession) => Promise<void>
   /** Memory system — /flush: ask the host to persist session knowledge. */
   memoryFlush: () => Promise<void>
   /** Memory system — /remember: send a raw note to the agent's LLM rewriter. */

@@ -1,3 +1,4 @@
+import { workspaceScope } from './workspace'
 import { loadStr, saveBool } from '../../lib/storage'
 import { create } from 'zustand'
 import { transport } from '../../api/client'
@@ -123,13 +124,11 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
     if (blockGuestWrite(get())) return
     const st = get()
     const command = historyShortcut(st)
-    if (command === 'rewind') useUiStore.getState().openOverlay({ kind: 'rewind' })
-    else if (st.sessionId && command === 'fork') {
-      useUiStore.getState().openOverlay({ kind: 'branches', tab: 'list', sessionId: st.sessionId })
+    if (command === 'rewind') useUiStore.getState().openOverlay({ kind: 'rewind', scope: workspaceScope(st) })
+    else if (st.sessionId && (command === 'fork' || command === 'tree')) {
+      useUiStore.getState().openOverlay({ kind: 'branches', scope: workspaceScope(st), tab: command === 'tree' ? 'tree' : 'list', sessionId: st.sessionId })
     }
   },
-  stashedDraft: null,
-  setStashedDraft: (text) => set({ stashedDraft: text }),
   // Global Ctrl+C ladder (useScrollbackKeys): the Composer mirrors its
   // local draft length here; clearComposerDraft bumps the nonce the
   // Composer watches to clear its buffer.
@@ -235,7 +234,7 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   // Live turn_completed 事件带 sessionId：别的会话跑完时置对勾 +
   // 系统通知（未授权则页面 toast）。同一会话 30s 窗口内不重复通知。
   ...noticeActions(set, get),
-  continueSession: (sessionId, cwd) => loadContinueSession(set, get, sessionId, cwd),
+  continueSession: (sessionId, cwd, prepared) => loadContinueSession(set, get, sessionId, cwd, prepared),
 
   loadMoreHistory: (anchorId, chainedPages) =>
     loadOlderHistory(set, get, anchorId, chainedPages),

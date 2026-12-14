@@ -398,6 +398,7 @@ export const gitRpc = {
   },
 
   async gitWorktreeResumeSession(this: TransportCore, opts: {
+    runtimeId?: string
     sessionId?: string
     sourceCwd: string
     copyMode?: string

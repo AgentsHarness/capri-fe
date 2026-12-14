@@ -394,7 +394,8 @@ export type AcpEvent =
   | { type: 'monitor_event'; params?: Record<string, unknown> }
   | {
       type: 'git_head_changed'
-      params?: { sessionId?: string; branch?: string | null; isWorktree?: boolean; mainRepo?: string | null }
+      sessionId?: string
+      params?: { sessionId?: string; branch?: string | null; isWorktree?: boolean; mainRepo?: string | null; filesChanged?: boolean; cwd?: string }
     }
   | {
       type: 'yolo_mode_changed'

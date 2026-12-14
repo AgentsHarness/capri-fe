@@ -233,7 +233,7 @@ export async function loadMoreHistory(
       // 是下方归并的前提）。lite 投影过的工具行补盖 msgSeqEnd / liteOmitted。
       newEntries = sortEntriesByMsgSeq(
         applyEntryLiteStats(
-          applyEntryMsgSeq(newEntries, replay.entryMsgSeq),
+          applyEntryMsgSeq(newEntries, replay.entryMsgSeq, r.updates),
           replay.entryMsgSeqEnd,
           replay.entryLiteOmitted,
         ),

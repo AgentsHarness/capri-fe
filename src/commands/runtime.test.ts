@@ -2,6 +2,7 @@ import { applyCatalog } from '../store/chat/modelCatalog'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../api/client'
 import { useChatStore } from '../store/chat'
+import { useUiStore } from '../store/ui'
 import { runtimeDefault, setRuntimeDefault, runtimeFollowUp, setRuntimeFollowUp } from '../store/chat/runtimes'
 import { catalogKey } from '../store/chat/commandCatalog'
 import { filterSlashArgs, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
@@ -87,9 +88,41 @@ describe('runtime command routing', () => {
       return { sessionId: 'child', text: 'draft' }
     })
     await useChatStore.getState().forkSession({ entryId: 'u1' })
-    expect(transport.sessionBranch).toHaveBeenCalledWith(sessionId, 'fork', 'u1')
+    expect(transport.sessionBranch).toHaveBeenCalledWith(sessionId, 'fork', 'u1', undefined, expect.any(String))
     expect(next).not.toHaveBeenCalled()
     expect(useChatStore.getState().branchDraft).toBeUndefined()
+  })
+
+  it('routes slash commands by the independent history capabilities of an opaque session', async () => {
+    const original = useChatStore.getState()
+    const forkSession = vi.fn()
+    const select = (capabilities: Record<string, boolean>) => useChatStore.setState({
+      forkSession, sessionId: 'opaque', sessions: [{ sessionId: 'opaque', cwd: '/project', runtimeId: 'example' }],
+      runtimes: [{ id: 'example', name: 'Example', available: true, capabilityVersion: 5, capabilities }],
+      workspace: { version: 1, gitWrite: true, worktree: true },
+    })
+    try {
+      select({ branchTree: true })
+      expect(matchSlash('/fork')).toBeNull()
+      expect(matchSlash('/clone')).toBeNull()
+      await matchSlash('/tree')!.cmd.run('')
+      expect(useUiStore.getState().overlay).toMatchObject({ kind: 'branches', tab: 'tree', sessionId: 'opaque' })
+      select({ fork: true })
+      await matchSlash('/fork')!.cmd.run('')
+      expect(useUiStore.getState().overlay).toMatchObject({ kind: 'branches', tab: 'list' })
+      expect(forkSession).not.toHaveBeenCalled()
+      select({ fork: true, forkCommandClones: true, clone: true, worktreeResume: true, rewindConversation: true })
+      await matchSlash('/fork')!.cmd.run('')
+      await matchSlash('/fork')!.cmd.run('--no-worktree')
+      await matchSlash('/fork')!.cmd.run('--worktree')
+      await matchSlash('/clone')!.cmd.run('')
+      expect(forkSession.mock.calls).toEqual([[{}], [{ worktree: false }], [{ worktree: true }], []])
+      await matchSlash('/rewind')!.cmd.run('')
+      expect(useUiStore.getState().overlay?.kind).toBe('rewind')
+    } finally {
+      useUiStore.getState().closeOverlay()
+      useChatStore.setState(original, true)
+    }
   })
 
   it('keeps model and queue preferences scoped to the selected device', () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
 import { runtimeFollowUp, sessionCapability, setRuntimeFollowUp, viewRuntime } from '../../store/chat/runtimes'
-import { useUiStore } from '../../store/ui'
+import { workspaceScope } from '../../store/chat/workspace'
 import { pushToast } from '../../store/toast'
 import { blockSessionSend } from '../../store/chat/send'
 import { usePromptQueue } from '../../store/promptQueue'
@@ -78,15 +78,9 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   latestChips.current = chips
   const historyAction = useChatStore(historyShortcut)
   const branchDraft = useChatStore((s) => s.branchDraft)
-  useEffect(() => {
-    if (!branchDraft) return
-    const st = useChatStore.getState()
-    if (st.sessionId === branchDraft.sessionId && !text && !chips.length && !shellMode) {
-      setText(branchDraft.text)
-      taRef.current?.focus()
-    }
-    useChatStore.setState({ branchDraft: undefined })
-  }, [branchDraft, chips.length, setText, shellMode, text])
+  const scope = useChatStore(workspaceScope)
+  const [deferredPrompt, setDeferredPrompt] = useState<typeof branchDraft>()
+  const pendingBranch = useChatStore((s) => s.pendingBranch?.scope === workspaceScope(s) ? s.pendingBranch : undefined)
 
   const composerClearNonce = useChatStore((s) => s.composerClearNonce)
   const clearNonceRef = useRef(composerClearNonce)
@@ -185,28 +179,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   const gutterPx = useScrollbarGutter()
 
-  const rewindOpen = useUiStore((s) => s.overlay?.kind === 'rewind')
-
-  // TUI rewind draft custody: the /rewind picker stashes the prompt while
-  // open and restores it on close. The store value doubles as the guard —
-  // a remount mid-stash can't clobber the parked draft, and an empty
-  // buffer stashes as '' (restored as a no-op).
-  useEffect(() => {
-    const st = useChatStore.getState()
-    if (rewindOpen) {
-      if (st.stashedDraft != null) return
-      st.setStashedDraft(text)
-      setText('')
-    } else {
-      const t = st.stashedDraft
-      if (t == null) return
-      st.setStashedDraft(null)
-      setText(t)
-    }
-    // text intentionally excluded: the buffer is only moved at open/close.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rewindOpen])
-
   // ── TUI prompt history recall (↑ on empty input) ──
   const [history, setHistory] = useState<HistoryItem[]>(loadPromptHistory)
   const [histOpen, setHistOpen] = useState(false)
@@ -238,6 +210,24 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     stashRef.current = slot
     setStashOn(slot != null)
   }
+  useEffect(() => {
+    if (!branchDraft) return
+    if (workspaceScope(useChatStore.getState()) === branchDraft.scope) {
+      if ((text || chips.length || shellMode) && stashRef.current) {
+        setDeferredPrompt(branchDraft)
+      } else {
+        if (text || chips.length || shellMode) {
+          noteStash({ text, chips, shellMode, cause: 'cleared', undoArmed: false })
+          pushToast('原草稿已暂存，可在空输入框按 Ctrl+S 取回')
+        }
+        setText(branchDraft.text)
+        setChips([])
+        setShellMode(false)
+        taRef.current?.focus()
+      }
+    }
+    useChatStore.setState({ branchDraft: undefined })
+  }, [branchDraft, chips, setChips, setShellMode, setText, shellMode, text])
   /** A sent draft is gone. A chord stash then comes back into the empty composer. */
   const consumeDraftForSend = () => {
     const back = autoRestoreAfterSend(stashRef.current, queueEditIndex != null)
@@ -586,7 +576,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
         </span>
       ) : (
         <span>
-          再按一次 <span className="gn-kbd">Esc</span> {historyAction === 'rewind' ? '打开 rewind 选择器' : '选择分叉点'}
+          再按一次 <span className="gn-kbd">Esc</span> {historyAction === 'rewind' ? '选择回退范围' : historyAction === 'tree' ? '浏览分支树' : '选择分叉点'}
         </span>
       )}
     </div>
@@ -656,6 +646,17 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     >
       <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
         <ModeSwitchBanner />
+        {pendingBranch && <div className="flex items-center gap-2 break-all px-2 py-1 text-xs text-gn-fg2" role="status">
+          <span>已创建 {pendingBranch.sessionId} · {pendingBranch.cwd}</span>
+          {pendingBranch.reopen && <button type="button" className="shrink-0 text-gn-cyan" onClick={pendingBranch.reopen}>重新打开</button>}
+          <button type="button" className="shrink-0" onClick={() => useChatStore.setState({ pendingBranch: undefined })}>关闭</button>
+        </div>}
+        {deferredPrompt?.scope === scope && <div className="flex items-center gap-2 px-2 py-1 text-xs text-gn-fg2" role="status">
+          <span className="truncate">已保留草稿和暂存内容 · {deferredPrompt.text}</span>
+          <button type="button" className="shrink-0 text-gn-cyan" disabled={!!text || !!chips.length || shellMode}
+            onClick={() => { setText(deferredPrompt.text); setDeferredPrompt(undefined); taRef.current?.focus() }}>在空输入框取回提问</button>
+          <button type="button" className="shrink-0" onClick={() => setDeferredPrompt(undefined)}>关闭</button>
+        </div>}
         <div id="capri-xai-question-anchor" />
         <TurnStatusLine guest={guest} />
         {/* 内联发送队列（无弹窗）：排队消息正文 + 行内操作。访客以只读态

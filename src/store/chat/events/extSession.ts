@@ -1,6 +1,7 @@
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, McpServerInfo, SetState } from '../types'
 import { runtime } from '../globals'
+import { workspaceScope } from '../workspace'
 import { applyMcpInitProgress } from '../followUps'
 import { applyRosterPatch, parseRosterPatch } from '../rosterPatch'
 import { isForeignSession } from './wire'
@@ -27,6 +28,13 @@ export function applyGitHeadChanged(
   const sid =
     strField(p.sessionId) || strField(p.session_id) || envelopeSessionId || undefined
   if (sid && sid !== get().sessionId) return
+  if (p.filesChanged === true) {
+    if (p.cwd === get().cwd && get().historyWriteScope !== workspaceScope(get())) {
+      set({ workspaceGitRevision: (get().workspaceGitRevision ?? 0) + 1 })
+      void get().refreshGitInfo()
+    }
+    return
+  }
   const raw = p.branch
   const branch = raw == null ? undefined : String(raw)
   runtime.gitInfoEpoch += 1

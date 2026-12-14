@@ -16,14 +16,32 @@ import { sessionModesPatch } from './modeApply'
 import { applySessionModelState, parseConfigOptions } from './model'
 import { buildSessionRowIndex } from './sessionRows'
 import { runtimeOf } from './runtimes'
+export type PreparedSession = {
+  loaded: Awaited<ReturnType<typeof transport.sessionResume>>
+  page: Awaited<ReturnType<typeof transport.loadSessionHistory>>
+}
+
+export async function resumeTarget(get: () => ChatState, sessionId: string, cwd: string) {
+  const scope = captureAsyncScope(get)
+  const epoch = get().workspaceEpoch
+  const meta = permissionSeedMeta({ permissionMode: get().permissionMode })
+  try {
+    return await transport.sessionResume({ sessionId, cwd, ...(meta ? { meta } : {}) })
+  } catch (error) {
+    if (!isAsyncScopeCurrent(get, scope) || epoch !== get().workspaceEpoch || get().guestIdentity) throw error
+    return transport.loadSession(sessionId, cwd, { noReplay: true, ...meta })
+  }
+}
+
 export async function continueSession(
   set: SetState,
   get: () => ChatState,
   sessionId: string,
-  cwd: string
+  cwd: string,
+  prepared?: PreparedSession,
 ): Promise<void> {
     if (get().historyLoading || get().historyLoadingMore) return
-    let isGrok = runtimeOf(sessionId, get()) === 'grok'
+    let isGrok = (prepared?.loaded.runtimeId ?? runtimeOf(sessionId, get())) === 'grok'
     // A previous session's grace-window callback must never fire after we
     // start switching again (it would re-anchor the OLD session's snapshot).
     clearContinueSessionTimer()
@@ -36,6 +54,8 @@ export async function continueSession(
     // Invalidate in-flight async results from a previous switch.
     const myGen = ++runtime.sessionSwitchGen
     const scope = captureAsyncScope(get, sessionId, cwd)
+    const epoch = get().workspaceEpoch
+    const current = () => isAsyncScopeCurrent(get, scope) && (!prepared || epoch === get().workspaceEpoch)
     // 先声明「本页正在看这个会话」，再发起 resume / 历史加载：宿主的上行
     // 裁剪按 hub 下发的观看集合决定，声明早一拍，正在输出的会话就能尽早
     // 从 trimmed 占位恢复成真实正文；晚到的这段由快照重建兜住。
@@ -124,31 +144,7 @@ export async function continueSession(
       // uses session/close), and a fresh actor does not inherit the global
       // mode. Re-seed the current global mode on every resume/load so the
       // agent actor matches the composer badge.
-      const permissionSeed = permissionSeedMeta({
-        permissionMode: get().permissionMode,
-      })
-      // ── 并行切会话（2026-09 性能）：resume（经 agent）、任务探活、
-      // 历史快照三个请求没有数据依赖，一并发出——总耗时从三趟串行
-      // 跨网往返降到一趟多（三者 RTT 相同）。三个 promise 都不向外抛：
-      // resume 失败在内部回退 loadSession；探活与快照各自内部收口。
-      const resumeP = (async () => {
-        try {
-          return await transport.sessionResume({
-            sessionId,
-            cwd,
-            ...(permissionSeed ? { meta: permissionSeed } : {}),
-          })
-        } catch {
-          // resume 不可用才回退 session/load，并要求 agent 不要再整段重放历史
-          // （noReplay → host 丢弃派生自 session/update 的重放通知）：整段重放
-          // 既被 historyLoading 窗口丢掉，又会在 host 的 EventSequencer 里
-          // 制造 seq 空洞憋住后续 live 事件。边界事件仍照常透传。
-          return await transport.loadSession(sessionId, cwd, {
-            noReplay: true,
-            ...(permissionSeed ?? {}),
-          })
-        }
-      })()
+      const resumeP = prepared ? Promise.resolve(prepared.loaded) : resumeTarget(get, sessionId, cwd)
       // 运行中任务必须先于历史回放落地（replayUpdates 跳过仍在跑任务的
       // started 行）：作为 awaitBeforeReplay 传给 loadHistory，与快照的
       // 网络往返重叠，回放应用仍严格等它完成。
@@ -156,12 +152,12 @@ export async function continueSession(
       // 在跑子代理注册表只能取数（defer）：回放会整体替换 entries，
       // 提前写的行会被覆盖——回放收口后再 apply（见下方 await historyP 之后）。
       const subsP = isGrok ? get().syncLiveSubagents(sessionId, 'defer') : Promise.resolve([])
-      historyP = get().loadHistory(sessionId, cwd, { awaitBeforeReplay: tasksP })
+      historyP = get().loadHistory(sessionId, cwd, { awaitBeforeReplay: tasksP, ...(prepared && { page: prepared.page }) })
 
       const loaded = await resumeP
       // The user may have switched host / opened another session while we
       // were loading — never write this session's data into that view.
-      if (myGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, scope)) return
+      if (!current()) return
       // Apply the snapshot before replaying buffered events. A live terminal
       // during the history load wins over the older resume reply.
       if (loaded.compacting) set({ compaction: { sessionId }, statusText: '正在压缩上下文…' })
@@ -208,7 +204,7 @@ export async function continueSession(
       // otherwise render a dangling started row with no completion.
       // 已与 resume / 快照 fetch 并行发出（见上方），快照回放内等待其完成。
       await historyP
-      if (myGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, scope)) return
+      if (!current()) return
       // 权限模式是进程级全局状态（跟随 agent 广播），store 中即最新值，
       // 无需按会话恢复；plan 按会话从副本补充（权威是 replay 的
       // current_mode_update）。
@@ -218,7 +214,7 @@ export async function continueSession(
       // 回放已收口：这时才把在跑子代理折进视图（defer 的原因见上方 subsP
       // 的注释）。注册表行是「当前仍在跑」的权威，也是顶部条目的唯一来源。
       const subs = await subsP
-      if (myGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, scope)) return
+      if (!current()) return
       get().applyRunningSubagents(subs)
       if (isGrok) get().startTopTaskPolling(sessionId, cwd)
       // Rehydrate pending permission / ask_user_question cards for THIS
@@ -234,7 +230,10 @@ export async function continueSession(
         runtime.continueSessionTimer = null
         // Another switch happened inside the grace window: do NOT re-anchor
         // this (now stale) session's snapshot.
-        if (myGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, scope)) return
+        if (!current()) {
+          if (prepared && isAsyncScopeCurrent(get, scope)) set({ historyLoading: false })
+          return
+        }
         // Re-apply the load response's SessionModelState — a stale hello
         // (EventSource reconnect) or the load's own ready may have raced
         // in with process-global models while historyLoading; the HTTP
@@ -304,11 +303,12 @@ export async function continueSession(
         replayHistoryWindowBuffer(get)
       }, 500)
     } catch (e) {
-      if (myGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, scope)) return
+      if (!current()) return
       // 并行请求可能仍在飞：先等快照/探活收尾（内部错误已各自收口，
       // 成功则已回放内容），下面的失败收口再统一覆盖——否则它们的
       // 回放结果会在失败态落下之后才写入，覆盖「加载失败」。
       await historyP?.catch(() => {})
+      if (!current()) return
       const msg = e instanceof Error ? e.message : String(e)
       // 加载失败：从加载态收口为失败态——scrollback 中央加载提示转为
       // "加载失败 + 原因"（historyLoadError，见 Scrollback 覆盖层），

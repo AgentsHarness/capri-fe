@@ -111,6 +111,16 @@ describe('工作区列表拉取失败时的收口', () => {
 })
 
 describe('sessionActions.refreshSessionLists', () => {
+  it('drops workspace rows from the connection before a new handshake', async () => {
+    const s = state({ workspaceEpoch: 1 })
+    asMock(transport.workspaceListRecent).mockImplementationOnce(async () => {
+      s.workspaceEpoch = 2
+      return { groups: [{ cwd: '/old', sessions: [{ sessionId: 'previous' }] }], count: 1 }
+    })
+    await bind(s).refreshWorkspaces()
+    expect(s.workspaces).toEqual([])
+  })
+
   it('一次调用同时刷新会话名册与工作区摘要', async () => {
     const actions = bind(state())
     await actions.refreshSessionLists()

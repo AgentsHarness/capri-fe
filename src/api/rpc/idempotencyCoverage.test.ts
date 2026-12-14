@@ -117,6 +117,7 @@ const MUTATIONS = new Set([
   '/api/compact',
   '/api/session/compact',
   '/api/session/branch',
+  '/api/session/rewind',
   '/api/custom-model',
   '/api/custom-model-delete',
   '/api/git/branch/create',

@@ -1,4 +1,5 @@
 import { sessionCapability, viewRuntime } from './runtimes'
+import { canResumeWorktree, workspaceCan, workspaceScope } from './workspace'
 import { turnIsLive } from './turnStatus'
 import type { ChatState } from './types'
 import type { ExtensionsTab } from './typesPublic'
@@ -36,9 +37,39 @@ export function canCycleMode(s: ChatState) {
   return access.extensions && access.session && sessionCapability(s, 'permissions') && !s.compaction
 }
 
-export function historyShortcut(s: ChatState) {
+// Version 5 is the first complete history contract. Older ACP catalogs
+// describe the extension routes, older managed drivers opt in per action.
+export function branchAccess(s: ChatState) {
   const access = commandAccess(s)
-  if (!access.idle) return
-  if (access.extensions) return 'rewind'
-  if (sessionCapability(s, 'fork')) return 'fork'
+  const runtimeId = viewRuntime(s)
+  const info = s.runtimes?.find(r => r.id === runtimeId)
+  const caps = info?.capabilities
+  const standard = (info?.capabilityVersion ?? 0) >= 5
+  const legacy = !standard && runtimeId === 'grok' && access.extensions
+  const status = s.sessions?.find(row => row.sessionId === s.sessionId)?.status
+  const idle = access.idle && !!s.cwd && !s.historyLoadError && !s.pending?.length && !s.xaiRequests?.length &&
+    !status?.busy && !status?.awaitingInput && status?.state !== 'awaiting' && status?.state !== 'active' &&
+    !s.openAssistantId && s.historyWriteScope !== workspaceScope(s)
+  const fork = idle && (caps?.fork ?? legacy)
+  const clone = idle && (caps?.clone ?? (legacy && caps?.fork !== false))
+  const files = idle && (!standard || (s.workspace?.version ?? 0) >= 1) && workspaceCan(s, 'gitWrite')
+  const conversation = idle && (standard || legacy) && (caps?.rewindConversation ?? legacy)
+  const filesOnly = files && standard && caps?.rewindFiles === true
+  const all = files && (standard || legacy) && (caps?.rewindAll ?? legacy)
+  return {
+    idle, legacy, standard, runtimeId, fork, clone,
+    tree: idle && caps?.branchTree === true,
+    includesTurn: caps?.forkIncludesTurn ?? legacy,
+    forkClones: clone && (caps?.forkCommandClones ?? legacy),
+    worktree: idle && canResumeWorktree(s),
+    rewind: conversation || filesOnly || all,
+    modes: { conversation_only: conversation, files_only: filesOnly, all },
+  }
+}
+
+export function historyShortcut(s: ChatState) {
+  const access = branchAccess(s)
+  if (access.rewind) return 'rewind'
+  if (access.fork) return 'fork'
+  if (access.tree) return 'tree'
 }

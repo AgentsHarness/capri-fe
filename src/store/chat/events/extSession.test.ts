@@ -18,6 +18,17 @@ function makeStore(initial: Partial<ChatState> = {}) {
 const sessionsChanged = (params?: Record<string, unknown>) =>
   ({ type: 'sessions_changed', params }) as AcpEvent
 
+it('file restoration invalidates diffs without replacing branch metadata', () => {
+  const gitInfo = { branch: 'feature', isWorktree: true, mainRepo: '/repo' }
+  const { set, get } = makeStore({ cwd: '/ws', gitInfo, refreshGitInfo: vi.fn() })
+  const event = { type: 'git_head_changed', sessionId: 's1', params: { filesChanged: true, cwd: '/ws' } } as AcpEvent
+  handleExtSessionEvent(set, get, event)
+  expect(get().workspaceGitRevision).toBe(1)
+  expect(get().gitInfo).toEqual(gitInfo)
+  handleExtSessionEvent(set, get, { ...event, sessionId: 'other' } as AcpEvent)
+  expect(get().workspaceGitRevision).toBe(1)
+})
+
 describe('sessions_changed 的分流', () => {
   it('带 upserted 的行级补丁：合并进列表，不触发整表重拉', () => {
     const refreshSessionLists = vi.fn()

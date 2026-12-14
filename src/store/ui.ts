@@ -19,8 +19,8 @@ export type Overlay =
   | { kind: 'session-usage' }
   | { kind: 'usage' }
   | { kind: 'plan-viewer' }
-  | { kind: 'rewind' }
-  | { kind: 'branches'; tab: 'tree' | 'list'; sessionId: string }
+  | { kind: 'rewind'; scope: string }
+  | { kind: 'branches'; scope: string; tab: 'tree' | 'list'; sessionId: string }
   | { kind: 'memory' }
   | { kind: 'diff-review' }
   | { kind: 'extensions'; tab: ExtensionsTab }

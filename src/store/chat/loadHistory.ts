@@ -94,12 +94,14 @@ export async function loadHistory(
   get: () => ChatState,
   sessionId: string,
   cwd: string,
-  opts: { awaitBeforeReplay?: Promise<void> } = {},
+  opts: { awaitBeforeReplay?: Promise<void>; page?: import('../../api/types/history').SessionHistoryPage } = {},
 ): Promise<void> {
     const loadSid = sessionId
     const scope = captureAsyncScope(get, sessionId, cwd)
+    const epoch = get().workspaceEpoch
     const staleLoad = () =>
       !isAsyncScopeCurrent(get, scope) ||
+      epoch !== get().workspaceEpoch ||
       get().sessionId !== loadSid ||
       get().cwd !== cwd
     // 本次加载的序号。stale 早退必须归还自己设上的 historyLoading——早退
@@ -260,8 +262,8 @@ export async function loadHistory(
       // so assistant text / turn_completed after the cap never appeared
       // between that user message and the next. Older turns still page via
       // loadMoreHistory (previousTurnWindow / offset fallback).
-      const detail = historyDetailParam(get)
-      const r = await transport.loadSessionHistory(sessionId, cwd, {
+      const detail = opts.page ? undefined : historyDetailParam(get)
+      const r = opts.page ?? await transport.loadSessionHistory(sessionId, cwd, {
         turnIndex: INITIAL_TURNS,
         ...(detail ? { detail } : {}),
       })
@@ -365,7 +367,7 @@ export async function loadHistory(
       // 任一条目缺失则完全保持现有行为，不排序）。lite 投影过的工具行再补
       // 盖 msgSeqEnd / liteOmitted（展开时按区间回拉全量正文的坐标）。
       const stampedEntries = applyEntryLiteStats(
-        applyEntryMsgSeq(sealed.entries, replayMeta.entryMsgSeq),
+        applyEntryMsgSeq(sealed.entries, replayMeta.entryMsgSeq, r.updates),
         replayMeta.entryMsgSeqEnd,
         replayMeta.entryLiteOmitted,
       )
@@ -595,6 +597,8 @@ export function loadHistoryWithTaskProbe(
   sessionId: string,
   cwd: string,
 ): Promise<void> {
+  const scope = captureAsyncScope(get, sessionId, cwd)
+  const epoch = get().workspaceEpoch
   const tasksP = get().prefetchRunningTasks(sessionId, cwd)
   // 在跑子代理注册表：与探活并行发出，但**不能在回放前落地**——loadHistory
   // 会先用 entries:[] 清空、再用回放结果整体替换，提前写的行会被覆盖。
@@ -605,7 +609,7 @@ export function loadHistoryWithTaskProbe(
   void tasksP.then(() => {
     const s = get()
     // 刷新期间会话被切走 / 复位：不开这条会话的轮询。
-    if (s.sessionId !== sessionId || s.cwd !== cwd) return
+    if (!isAsyncScopeCurrent(get, scope) || epoch !== s.workspaceEpoch) return
     if (s.topTasks.length > 0 || s.detachedTasks.length > 0) {
       s.startTopTaskPolling(sessionId, cwd)
     }
@@ -616,7 +620,7 @@ export function loadHistoryWithTaskProbe(
   // startTopTaskPolling 幂等（内部先 stop），重复开不会有第二个定时器。
   void Promise.all([historyP, subsP]).then(([, rows]) => {
     const s = get()
-    if (s.sessionId !== sessionId || s.cwd !== cwd) return
+    if (!isAsyncScopeCurrent(get, scope) || epoch !== s.workspaceEpoch) return
     s.applyRunningSubagents(rows)
     if (hasLiveRunningWork(get())) {
       s.startTopTaskPolling(sessionId, cwd)

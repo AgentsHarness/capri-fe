@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { envelopeTotalTokens, reorderLateAgentEvents, replayUpdates } from './envelopeReplay'
+import { applyEntryMsgSeq, envelopeTotalTokens, reorderLateAgentEvents, replayUpdates } from './envelopeReplay'
 import { historyReplayActive } from './globals'
 import type { ChatState } from './types'
 
@@ -12,6 +12,17 @@ function env(kind: string, over: Record<string, unknown> = {}, paramsMeta?: Reco
   if (paramsMeta) (e.params as Record<string, unknown>)._meta = paramsMeta
   return e
 }
+
+it('uses absolute envelope coordinates for a tail page, leaving unanchored messages unbound', () => {
+  const rows: ChatState['entries'] = [
+    { id: 'late', kind: 'assistant', text: 'same' },
+    { id: 'other', kind: 'assistant', text: 'same' },
+  ]
+  const page = [{ msgSeq: 707, branchEntryId: 'third' }, { msgSeq: 706, branchEntryId: 'second' }]
+  const stamped = applyEntryMsgSeq(rows, new Map([['late', 707], ['other', 705]]), page)
+  expect(stamped[0]).toMatchObject({ msgSeq: 707, branchEntryId: 'third' })
+  expect(stamped[1]).not.toHaveProperty('branchEntryId')
+})
 
 describe('reorderLateAgentEvents', () => {
   it('正常顺序不变', () => {

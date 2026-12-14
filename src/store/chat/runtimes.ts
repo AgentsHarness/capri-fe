@@ -16,7 +16,9 @@ export type RuntimeSelection = {
   modelWriting?: string
   runtimeModelRevision?: number
   modelLoadedRevision?: number
-  branchDraft?: { sessionId: string; text: string }
+  branchDraft?: { scope: string; text: string }
+  historyWriteScope?: string
+  pendingBranch?: { scope: string; sessionId: string; cwd: string; reopen?: () => Promise<void> }
   compaction?: { sessionId: string }
 }
 
@@ -76,7 +78,7 @@ export function legacyCompact(state: RuntimeView): boolean {
 }
 
 export function sessionCapability(state: RuntimeView, capability: 'sessionStats' | 'billing' | 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
-  | 'compact' | 'clone' | 'fork' | 'branchTree' | 'queueClear' | 'queueEdit'
+  | 'compact' | 'queueClear' | 'queueEdit'
   | 'fileSearch' | 'gitDiff' | 'shell' | 'permissions'): boolean {
   const id = viewRuntime(state)
   const runtime = state.runtimes?.find((item) => item.id === id)
@@ -95,7 +97,7 @@ export function sessionCapability(state: RuntimeView, capability: 'sessionStats'
   if (advertised != null) return advertised
   if (capability === 'steer') return id === 'pi'
   if (capability === 'followUp') return id === 'pi' || id === 'grok'
-  return id === 'grok' && !['clone', 'branchTree'].includes(capability)
+  return id === 'grok'
 }
 
 export function sessionCommand(state: RuntimeView, text: string) {

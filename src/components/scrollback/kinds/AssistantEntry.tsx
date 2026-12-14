@@ -3,7 +3,7 @@ import { Check, Copy, GitFork } from 'lucide-react'
 import { Spinner } from '../../ui/Spinner'
 import type { ScrollEntry } from '../../../api/types'
 import { openBranches } from '../../../commands/runtime'
-import { sessionCapability, viewRuntime } from '../../../store/chat/runtimes'
+import { branchAccess } from '../../../store/chat/commandAccess'
 import { useChatStore } from '../../../store/chat'
 import { useFePrefs } from '../../../store/historyPins'
 import { mergeLiveText } from '../../../scrollback/liveText'
@@ -65,8 +65,9 @@ export function AssistantEntry({
     },
     [],
   )
-  const canFork = useChatStore((s) => sessionCapability(s, 'fork'))
-  const nativeFork = useChatStore(viewRuntime) !== 'grok'
+  const canFork = useChatStore((s) => branchAccess(s).fork)
+  const includes = useChatStore((s) => branchAccess(s).includesTurn)
+  const entryId = e.branchEntryId
   const [forking, setForking] = useState(false)
 
   /** 复制：text/plain 带 markdown 原文，text/html 带渲染后内容——
@@ -117,38 +118,11 @@ export function AssistantEntry({
     }
   }
 
-  /**
-   * Fork：从该消息所在轮次分叉（agent targetPromptIndex，0-based 含端点，
-   * 副本保留第 0..=k 轮）。k = historyTurnIdx（promptStarts 中最老已加载
-   * 轮的下标，即窗口首条 user 行的轮次）+ 该消息之前 user 行数 − 1（被点
-   * 消息属于其上方最近一条 user 行开启的轮；排除 shell `!` 直执行行——
-   * 不经 agent，不开新轮）。定位不到（条目不在主 entries）→ 不带索引 =
-   * 完整副本。busy 守护 / 索引校验 / 切换到新会话都在 store 的
-   * forkSession 里。
-   */
   const forkMessage = () => {
     if (forking) return
-    if (nativeFork) return openBranches()
+    if (!entryId) return openBranches()
     setForking(true)
-    void (async () => {
-      try {
-        const st = useChatStore.getState()
-        const at = st.entries.findIndex((x) => x.id === e.id)
-        const turnIdx =
-          at >= 0
-            ? st.historyTurnIdx +
-              st.entries
-                .slice(0, at)
-                .filter((x) => x.kind === 'user' && !x.isShell).length -
-              1
-            : undefined
-        await st.forkSession(
-          turnIdx != null && turnIdx >= 0 ? { targetPromptIndex: turnIdx } : {},
-        )
-      } finally {
-        setForking(false)
-      }
-    })()
+    void useChatStore.getState().forkSession({ entryId }).finally(() => setForking(false))
   }
 
   const rowBtn =
@@ -207,11 +181,11 @@ export function AssistantEntry({
                 type="button"
                 onClick={forkMessage}
                 disabled={forking}
-                title={nativeFork ? '选择提问，从该处创建新分支' : '从该消息分叉出新会话（含这轮及之前的全部历史）'}
+                title={!entryId ? '从原生历史选择提问' : includes ? '新会话包含本轮及之前的对话，共用目录' : '复制本轮前的对话，回填本轮提问，共用目录'}
                 className={`${rowBtn} text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-50`}
               >
                 {forking ? <Spinner size={11} /> : <GitFork size={11} strokeWidth={2} aria-hidden />}
-                {forking ? 'Fork 中…' : nativeFork ? '选择分叉点' : 'Fork'}
+                {forking ? 'Fork 中…' : !entryId ? '选择分叉点' : includes ? '分叉至本轮结束' : '从本轮前分叉'}
               </button>
             )}
           </div>

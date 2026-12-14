@@ -550,7 +550,7 @@ export const slashCommands: SlashCommand[] = [
   },
   {
     name: 'rewind',
-    description: '回退会话到历史检查点',
+    description: '在原会话回退，选择范围后确认',
     run: () => useChatStore.getState().openRewind(),
   },
   {
@@ -604,7 +604,7 @@ export const slashCommands: SlashCommand[] = [
   },
   {
     name: 'fork',
-    description: '派生当前会话（--worktree 在隔离 git worktree 中派生）',
+    description: '完整复制对话，共用目录。--worktree 创建新工作树并复制未提交改动',
     argHint: '[--worktree|--no-worktree]',
     // 无尾空格：`/fork` 只吃前导旗标，旗标后再跟内容会被 run 判成不支持。
     suggestArgs: () => [

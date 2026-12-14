@@ -30,7 +30,9 @@ export async function readRpcJson(res: Response): Promise<unknown | undefined> {
 /** Apply the HTTP/RPC success convention while retaining the host's error text. */
 export function assertRpcOk(res: Response, data: unknown, fallback: string): void {
   if (!res.ok || (isJsonObject(data) && data.ok === false)) {
-    throw new Error(responseError(data) || `${fallback} (${res.status})`)
+    throw Object.assign(new Error(responseError(data) || `${fallback} (${res.status})`), {
+      httpStatus: res.status, code: isJsonObject(data) ? data.code : undefined,
+    })
   }
 }
 

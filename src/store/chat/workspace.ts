@@ -10,7 +10,7 @@ export function workspaceCwd(state: ChatState) {
 }
 
 export function workspaceScope(state: ChatState) {
-  return JSON.stringify([activeRuntimeScope(state), state.workspaceEpoch, runtime.sessionSwitchGen, workspaceCwd(state)])
+  return JSON.stringify([activeRuntimeScope(state), state.selectedHostId, state.workspaceEpoch, runtime.sessionSwitchGen, workspaceCwd(state)])
 }
 
 // Workspace v1 is negotiated independently of capabilityVersion (Compact).
@@ -44,6 +44,7 @@ export function canReferenceFiles(state: ChatState) {
 
 export function canResumeWorktree(state: ChatState) {
   const current = state.runtimes?.find((item) => item.id === viewRuntime(state))
+  if ((current?.capabilityVersion ?? 0) >= 5 && workspaceMode(state) !== 'host') return false
   return !!state.sessionId && !!state.cwd && workspaceCan(state, 'gitWrite') && workspaceCan(state, 'worktree') &&
-    (current?.capabilities.worktreeResume ?? workspaceMode(state) === 'legacy-native')
+    (current?.capabilities.worktreeResume ?? ((current?.capabilityVersion ?? 0) < 5 && workspaceMode(state) === 'legacy-native'))
 }

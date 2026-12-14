@@ -47,6 +47,7 @@ export type ScrollEntry =
   | {
       id: string
       kind: 'assistant'
+      branchEntryId?: string
       text: string
       streaming?: boolean
       /** Response start time (epoch ms) — TUI right-aligned message timestamp. */

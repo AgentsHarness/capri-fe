@@ -567,15 +567,22 @@ export function applyEntryLiteStats(
 export function applyEntryMsgSeq<T extends ScrollEntry>(
   entries: T[],
   stamps: Map<string, number> | undefined,
+  updates?: unknown[],
 ): T[] {
-  if (!stamps || stamps.size === 0) return entries
+  const anchors = new Map<number, string>()
+  for (const raw of updates ?? []) {
+    const env = raw as { msgSeq?: number; branchEntryId?: string } | null
+    if (env?.msgSeq != null && typeof env.branchEntryId === 'string' && env.branchEntryId) anchors.set(env.msgSeq, env.branchEntryId)
+  }
+  if (!stamps?.size && !anchors.size) return entries
   let changed = false
   const next = entries.map((e) => {
-    if (e.msgSeq != null) return e
-    const seq = stamps.get(e.id)
+    const seq = e.msgSeq ?? stamps?.get(e.id)
     if (seq == null) return e
+    const branchEntryId = e.kind === 'assistant' ? anchors.get(seq) : undefined
+    if (e.msgSeq != null && !branchEntryId) return e
     changed = true
-    return { ...e, msgSeq: seq } as T
+    return { ...e, msgSeq: seq, ...(branchEntryId ? { branchEntryId } : {}) } as T
   })
   return changed ? next : entries
 }

@@ -278,7 +278,7 @@ describe('mergedSlashCommands', () => {
       { name: '  ', description: 'blank' },
     ])
     const merged = mergedSlashCommands()
-    expect(merged).toHaveLength(slashCommands.length + 1)
+    expect(merged.filter(c => !slashCommands.includes(c)).map(c => c.name)).toEqual(['clone', 'deploy'])
     const deploy = merged.find((c) => c.name === 'deploy')
     expect(deploy).toMatchObject({ name: 'deploy', description: 'Deploy app', argHint: '[env]', source: 'agent' })
     expect(merged.filter((c) => c.name === 'model')).toHaveLength(1)
@@ -298,7 +298,7 @@ describe('mergedSlashCommands', () => {
 describe('filterSlashCommands', () => {
   it('空查询 → 全部 score 0', () => {
     const out = filterSlashCommands('/')
-    expect(out.length).toBe(slashCommands.length)
+    expect(out.length).toBe(mergedSlashCommands().length)
     expect(out.every((m) => m.score === 0)).toBe(true)
   })
 

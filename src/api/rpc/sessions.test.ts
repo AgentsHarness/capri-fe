@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseSessionUsage, sessionsRpc } from './sessions'
 import { parseSessionStats } from './sessionStats'
+import { runtimesRpc } from './runtimes'
 import type { TransportCore } from '../transport'
 
 it('Capri separates context occupancy, missing data and cumulative consumption', () => {
@@ -34,6 +35,15 @@ it('保留工作区摘要和恢复响应中的运行时标识', async () => {
 })
 
 describe('sessionsRpc.rewindExecute', () => {
+  it('rejects nested failures, changed modes and wrong indices', async () => {
+    for (const result of [
+      { success: false, result: { success: true } },
+      { success: true, target_prompt_index: 1 },
+      { success: true, mode: 'files_only' },
+    ]) {
+      await expect(sessionsRpc.rewindExecute.call(rpcThis({ ok: true, result }), 's', 0)).rejects.toThrow()
+    }
+  })
   it('透传 targetIndex/mode，解析 snake_case 回退结果字段', async () => {
     const t = rpcThis({
       ok: true,
@@ -77,6 +87,40 @@ describe('sessionsRpc.rewindExecute', () => {
     await expect(sessionsRpc.rewindExecute.call(t, 's1', 9)).rejects.toThrow(
       'Cannot rewind to prompt #9',
     )
+  })
+})
+
+describe('history contract v5', () => {
+  const target = { runtimeId: 'other', cwd: '/ws' }
+  it('binds writes to the source and preserves the exact key and locator', async () => {
+    const t = rpcThis({ ok: true, result: { ...target, sessionId: 'child', includesTurn: true } })
+    await runtimesRpc.sessionBranch.call(t, 'opaque', 'fork', 'user-2', target, 'retry')
+    expect(t.fetch).toHaveBeenCalledWith('/api/session/branch', expect.objectContaining({
+      body: JSON.stringify({ sessionId: 'opaque', action: 'fork', entryId: 'user-2', ...target }),
+    }), { idempotencyKey: 'retry' })
+    await expect(runtimesRpc.sessionBranch.call(t, 'opaque', 'fork', '', target)).rejects.toThrow()
+    await expect(runtimesRpc.sessionBranch.call(t, 'opaque', 'clone', undefined, { ...target, cwd: '/other' })).rejects.toThrow()
+    expect(t.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects ambiguous locators, incomplete previews and unsuccessful receipts', async () => {
+    const tree = rpcThis({ ok: true, result: { tree: [{ entryId: 'leaf', text: 'not a selectable prompt' }] } })
+    await expect(runtimesRpc.sessionBranch.call(tree, 'opaque', 'tree', undefined, target)).rejects.toThrow()
+    const req = { ...target, sessionId: 'opaque', action: 'preview' as const, mode: 'files_only' as const, entryId: 'p' }
+    const point = { index: 0, entryId: 'p' }
+    const duplicate = rpcThis({ ok: true, result: { points: [point, { ...point, index: 1 }] } })
+    await expect(runtimesRpc.sessionRewind.call(duplicate, { ...req, action: 'list' })).rejects.toThrow()
+    for (const result of [
+      { mode: 'all', targetPromptIndex: 0, previewId: 'v', cleanFiles: ['a'] },
+      { mode: req.mode, targetPromptIndex: 0, previewId: 'v' },
+      { mode: req.mode, targetPromptIndex: 0, success: false },
+    ]) await expect(runtimesRpc.sessionRewind.call(rpcThis({ ok: true, result }), req)).rejects.toThrow()
+    const t = rpcThis({ ok: true, result: { mode: req.mode, targetPromptIndex: 0, cleanFiles: ['a'], previewId: 'v' } })
+    await runtimesRpc.sessionRewind.call(t, req)
+    expect(t.fetch).toHaveBeenCalledWith('/api/session/rewind', expect.objectContaining({ body: JSON.stringify(req) }))
+    const execute = { ...req, action: 'execute' as const, previewId: 'v', confirmed: true }
+    await runtimesRpc.sessionRewind.call(t, execute, 'same-key')
+    expect(t.fetch).toHaveBeenLastCalledWith('/api/session/rewind', expect.objectContaining({ body: JSON.stringify(execute) }), { idempotencyKey: 'same-key' })
   })
 })
 

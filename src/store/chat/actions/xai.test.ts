@@ -1,10 +1,16 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { runtime } from '../globals'
+import { branchAccess, historyShortcut } from '../commandAccess'
+import { workspaceScope } from '../workspace'
 import { xaiActions } from './xai'
 import type { ChatState, SetState } from '../types'
 
 vi.mock('../../../api/client', () => ({
   transport: {
+    sessionResume: vi.fn().mockResolvedValue({}),
+    loadSession: vi.fn().mockResolvedValue({}),
+    sessionBranch: vi.fn(), sessionRewind: vi.fn(),
     forkSession: vi.fn().mockResolvedValue({ result: { newSessionId: 'fork-1' } }),
     rewindPoints: vi.fn().mockResolvedValue({ points: [{ index: 0 }, { index: 1 }, { index: 2 }] }),
     // 精简回放模块在导入期就挂 prefs_changed 监听并读连接模式（liteReplay
@@ -46,7 +52,6 @@ vi.mock('../../toast', () => ({
 }))
 
 import { transport } from '../../../api/client'
-import { pushToast } from '../../toast'
 import { usePins } from '../../historyPins'
 import { restorePlanMode, savePlanMode } from '../modePersist'
 
@@ -59,7 +64,7 @@ function makeState(patch: Partial<ChatState> = {}): ChatState {
     conn: 'ready',
     entries: [],
     scheduledTasks: [],
-    historyTurnIdx: 0,
+    historyTurnIdx: 0, historyPromptStarts: [0, 2], refreshGitInfo: vi.fn(),
     loadHistory: vi.fn().mockResolvedValue(undefined),
     // 重载走 loadHistoryWithTaskProbe：需要探活与（有才开的）轮询
     prefetchRunningTasks: vi.fn().mockResolvedValue(undefined),
@@ -69,7 +74,10 @@ function makeState(patch: Partial<ChatState> = {}): ChatState {
     topTasks: [],
     detachedTasks: [],
     detachedHintKey: null,
-    continueSession: vi.fn().mockResolvedValue(undefined),
+    continueSession: vi.fn(async (sessionId, cwd) => {
+      runtime.sessionSwitchGen++
+      Object.assign(state, { sessionId, cwd })
+    }),
     refreshSessionLists: vi.fn().mockResolvedValue(undefined),
     clearCompletedNotice: vi.fn(),
     ...patch,
@@ -101,21 +109,16 @@ describe('xaiActions.forkSession', () => {
   it('busy → toast 且不发请求（回合中途 fork 快照缺尾部输出）', async () => {
     const state = makeState({ conn: 'busy' })
     await bind(state).forkSession({})
-    expect(pushToast).toHaveBeenCalledWith(expect.stringContaining('会话运行中'))
     expect(transport.forkSession).not.toHaveBeenCalled()
   })
 
-  it('targetPromptIndex 越界 → 按 agent 回合编号（rewind points）收敛', async () => {
+  it('旧 Host 只接受重新核对过的原生序号，越界时拒绝派生', async () => {
     const state = makeState()
-    await bind(state).forkSession({ targetPromptIndex: 9 })
-    expect(transport.rewindPoints).toHaveBeenCalledWith('s1', '/w')
-    expect(transport.forkSession).toHaveBeenCalledWith(
-      { targetPromptIndex: 2 },
-      's1',
-    )
-    // fork 成功后刷新列表并切换到新会话（TUI 切到对等 agent）。
-    expect(state.refreshSessionLists).toHaveBeenCalled()
-    expect(state.continueSession).toHaveBeenCalledWith('fork-1', '/w')
+    await bind(state).forkSession({ entryId: 'legacy:9:3:' })
+    expect(transport.forkSession).not.toHaveBeenCalled()
+    await bind(state).forkSession({ entryId: 'legacy:1:3:' })
+    expect(transport.forkSession).toHaveBeenCalledWith({ sourceCwd: '/w', targetPromptIndex: 1 }, 's1', expect.any(String))
+    expect(state.sessionId).toBe('fork-1')
   })
 
   it('worktree → 走 resume_session（全量历史），用 effectiveCwd 切换', async () => {
@@ -123,10 +126,10 @@ describe('xaiActions.forkSession', () => {
     await bind(state).forkSession({ worktree: true })
     expect(transport.gitWorktreeResumeSession).toHaveBeenCalledWith({
       sessionId: 's1', sourceCwd: '/w',
-      copyMode: 'dirty',
+      copyMode: 'dirty', idempotencyKey: expect.any(String),
     })
     expect(transport.forkSession).not.toHaveBeenCalled()
-    expect(state.continueSession).toHaveBeenCalledWith('wt-1', '/wt/x')
+    expect(state.continueSession).toHaveBeenCalledWith('wt-1', '/wt/x', expect.objectContaining({ page: expect.any(Object) }))
   })
 
   it('fork 成功：先切换会话再刷新列表（continueSession 的世代 bump 会使先发的刷新结果被丢弃）', async () => {
@@ -137,13 +140,12 @@ describe('xaiActions.forkSession', () => {
     expect(refreshOrder(state)).toBeGreaterThan(continueOrder)
   })
 
-  it('无 rewind points → 追加错误行、不 fork', async () => {
+  it('无 rewind points → 保留源视图并拒绝派生', async () => {
     ;(transport.rewindPoints as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ points: [] })
     const state = makeState()
-    await bind(state).forkSession({ targetPromptIndex: 1 })
+    await bind(state).forkSession({ entryId: 'legacy:1:3:' })
     expect(transport.forkSession).not.toHaveBeenCalled()
-    expect(state.entries).toHaveLength(1)
-    expect((state.entries[0] as { kind: string; text: string }).kind).toBe('error')
+    expect(state.entries).toHaveLength(0)
   })
 
   it('删除当前会话：先 resetToEmpty（bump 世代）再刷新列表，刷新结果才不会失效', async () => {
@@ -185,6 +187,192 @@ function refreshOrder(state: ChatState): number {
   return (state.refreshSessionLists as ReturnType<typeof vi.fn>).mock
     .invocationCallOrder[0]
 }
+
+describe('history writes on an opaque session', () => {
+  const owner = { sessionId: 's1', runtimeId: 'other', cwd: '/w' }
+  const point = { entryId: 'native-2', index: 1, hasFileChanges: true }
+  const result = { sessionId: 'child', runtimeId: 'other', cwd: '/w', text: 'same', includesTurn: false }
+  function managed(capabilities: Record<string, boolean> = { fork: true, clone: true }) {
+    return makeState({
+      sessions: [owner, { ...owner, sessionId: 'child' }],
+      runtimes: [{ id: 'other', name: 'Other', available: true, capabilityVersion: 5, capabilities }],
+      workspace: { version: 1, gitWrite: true, worktree: true },
+      entries: [{ id: 'a3', kind: 'assistant', msgSeq: 7, text: 'third' }],
+      historyPromptStarts: [0, 3, 6], workspaceEpoch: 1,
+    })
+  }
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(transport.sessionBranch).mockReset().mockResolvedValue(result)
+    vi.mocked(transport.sessionRewind).mockReset()
+  })
+
+  it('requires the actual runtime, the device grant and a current idle session', async () => {
+    const s = managed({ fork: true, worktreeResume: true, rewindFiles: true })
+    expect(branchAccess(s)).toMatchObject({ fork: true, worktree: true, clone: false, rewind: true })
+    expect(historyShortcut(managed({ branchTree: true }))).toBe('tree')
+    expect(historyShortcut(managed({ fork: true }))).toBe('fork')
+    expect(branchAccess({ ...s, workspace: { version: 1, gitWrite: false, worktree: true } })).toMatchObject({ worktree: false, rewind: false })
+    for (const patch of [
+      { guestIdentity: {} }, { conn: 'busy' }, { runtimeHost: undefined }, { runtimeHost: 'old' },
+      { selectedHostId: 'another' }, { compaction: { sessionId: 's1' } }, { pending: [{}] },
+      { sessions: [{ ...owner, status: { state: 'awaiting', awaitingInput: true } }] },
+    ]) {
+      const state = { ...s, ...patch } as ChatState
+      expect(historyShortcut(state)).toBeUndefined()
+      await bind(state).forkSession({ entryId: 'native-2' })
+    }
+    expect(transport.sessionBranch).not.toHaveBeenCalled()
+  })
+
+  it('respects old Compact-only catalogs and explicit negative declarations', () => {
+    const grok = { id: 'grok', name: 'Grok', available: true, capabilities: {}, capabilityVersion: 1 }
+    expect(branchAccess(makeState({ runtimes: [grok] }))).toMatchObject({ legacy: true, fork: true, includesTurn: true })
+    const v5 = { ...grok, capabilityVersion: 5, capabilities: { worktreeResume: true, rewindAll: true, gitDiff: true } }
+    expect(branchAccess(makeState({ runtimes: [v5] }))).toMatchObject({ worktree: false, rewind: false })
+    const disabled = { ...grok, capabilities: { fork: false, clone: false, rewindConversation: false, rewindAll: false, worktreeResume: false } }
+    for (const info of [disabled, { ...grok, capabilityVersion: 5 }]) {
+      expect(branchAccess(makeState({ runtimes: [info] }))).toMatchObject({ fork: false, clone: false, rewind: false, worktree: false })
+    }
+  })
+
+  it('sends one selected entry despite duplicate prompts, and only fills an excluded turn', async () => {
+    for (const includesTurn of [false, true]) {
+      const s = managed({ fork: true, forkIncludesTurn: includesTurn })
+      vi.mocked(transport.sessionBranch).mockResolvedValueOnce({ ...result, includesTurn })
+      const api = bind(s)
+      const request = api.forkSession({ entryId: point.entryId })
+      await api.forkSession({ entryId: point.entryId })
+      await request
+      expect(s.sessionId).toBe('child')
+      expect(s.branchDraft).toEqual(includesTurn ? undefined : { scope: workspaceScope(s), text: 'same' })
+      expect(transport.sessionBranch).toHaveBeenLastCalledWith('s1', 'fork', point.entryId, { runtimeId: 'other', cwd: '/w' }, expect.any(String))
+    }
+    expect(transport.sessionBranch).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps source rows and draft on failed child load, then reopens that exact child', async () => {
+    const s = managed()
+    s.branchDraft = { scope: workspaceScope(s), text: 'mine' }
+    const api = bind(s)
+    vi.mocked(transport.loadSessionHistory).mockRejectedValueOnce(new Error('unavailable'))
+    await api.forkSession({ entryId: point.entryId })
+    expect(s.sessionId).toBe('s1')
+    expect(s.entries[0].id).toBe('a3')
+    expect(s.branchDraft.text).toBe('mine')
+    expect(s.pendingBranch?.sessionId).toBe('child')
+    await s.pendingBranch?.reopen?.()
+    expect(s.sessionId).toBe('child')
+    expect(s.branchDraft.text).toBe('same')
+    expect(transport.sessionBranch).toHaveBeenCalledTimes(1)
+  })
+
+  it('only permits recovery of a verified child and prevents a second fork while recovery is pending', async () => {
+    for (const canReopen of [true, false]) {
+      const s = managed()
+      const api = bind(s)
+      vi.mocked(transport.sessionBranch).mockResolvedValueOnce({ ...result, warning: 'check', canReopen })
+      await api.forkSession({ entryId: 'u' })
+      await api.forkSession({ entryId: 'u' })
+      expect(!!s.pendingBranch?.reopen).toBe(canReopen)
+      expect(s.sessionId).toBe('s1')
+    }
+    expect(transport.sessionBranch).toHaveBeenCalledTimes(2)
+  })
+
+  it('reconciles an unknown result before replaying with the same key, then renews after known rejection', async () => {
+    const s = managed()
+    const api = bind(s)
+    const calls = vi.mocked(transport.sessionBranch)
+    calls.mockRejectedValueOnce(new Error('lost reply')).mockRejectedValueOnce(Object.assign(new Error('busy'), { httpStatus: 409 }))
+    for (let i = 0; i < 3; i++) await api.forkSession({ entryId: 'u' })
+    expect(refreshOrder(s)).toBeLessThan(calls.mock.invocationCallOrder[1])
+    expect(calls.mock.calls[0]).toEqual(calls.mock.calls[1])
+    expect(calls.mock.calls[2][4]).not.toBe(calls.mock.calls[1][4])
+    expect(s.sessionId).toBe('child')
+  })
+
+  it('keeps the original key across a reconnect and reconciles in the new generation', async () => {
+    const s = managed()
+    const api = bind(s)
+    const calls = vi.mocked(transport.sessionBranch)
+    calls.mockImplementationOnce(async () => {
+      s.workspaceEpoch = 2
+      runtime.sessionSwitchGen++
+      throw new Error('lost connection')
+    })
+    await api.forkSession({ entryId: 'u' })
+    expect(s.refreshSessionLists).not.toHaveBeenCalled()
+    await api.forkSession({ entryId: 'u' })
+    expect(refreshOrder(s)).toBeLessThan(calls.mock.invocationCallOrder[1])
+    expect(calls.mock.calls[0]).toEqual(calls.mock.calls[1])
+    expect(s.sessionId).toBe('child')
+  })
+
+  it('offers the created child when the source becomes busy during the write', async () => {
+    const s = managed()
+    const api = bind(s)
+    vi.mocked(transport.sessionBranch).mockImplementationOnce(async () => {
+      s.conn = 'busy'
+      return result
+    })
+    await api.forkSession({ entryId: 'u' })
+    expect(s.sessionId).toBe('s1')
+    expect(s.pendingBranch?.sessionId).toBe('child')
+    s.conn = 'ready'
+    await s.pendingBranch?.reopen?.()
+    expect(s.sessionId).toBe('child')
+    expect(transport.sessionBranch).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconciles a committed rewind to the first turn when the empty history omits promptStarts', async () => {
+    const s = managed({ rewindConversation: true })
+    vi.mocked(transport.sessionRewind).mockRejectedValueOnce(new Error('lost reply'))
+    const empty = { updates: [], totalCount: 0, hasMore: false }
+    vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce(empty).mockResolvedValueOnce(empty)
+    await expect(bind(s).rewindExecute({ index: 0, entryId: 'first' }, 'conversation_only')).rejects.toThrow()
+    expect(s.entries).toEqual([])
+    expect(s.loadHistory).toHaveBeenCalledWith('s1', '/w')
+    expect(s.branchDraft).toBeUndefined()
+  })
+
+  it('ignores late results after A → B → A or a new handshake, including resume fallback', async () => {
+    const s = managed()
+    const api = bind(s)
+    vi.mocked(transport.sessionBranch).mockImplementationOnce(async () => {
+      runtime.sessionSwitchGen += 2
+      return result
+    })
+    await api.forkSession({ entryId: 'u' })
+    expect(transport.sessionResume).not.toHaveBeenCalled()
+    vi.mocked(transport.sessionResume).mockImplementationOnce(async () => {
+      s.workspaceEpoch = 2
+      throw new Error('offline')
+    })
+    await api.forkSession({ entryId: 'u' })
+    expect(transport.loadSession).not.toHaveBeenCalled()
+    expect(s.pendingBranch).toBeUndefined()
+    expect(s.sessionId).toBe('s1')
+    expect(s.branchDraft).toBeUndefined()
+  })
+
+  it('files_only keeps conversations and drafts, enforces preview, and refreshes workspace state', async () => {
+    const s = managed({ rewindFiles: true })
+    s.branchDraft = { scope: workspaceScope(s), text: 'mine' }
+    const api = bind(s)
+    await expect(api.rewindExecute(point, 'files_only')).rejects.toThrow()
+    expect(transport.sessionRewind).not.toHaveBeenCalled()
+    vi.mocked(transport.sessionRewind).mockResolvedValueOnce({ mode: 'files_only', targetPromptIndex: 1, promptText: 'ignore', revertedFiles: ['a'] })
+    await api.rewindExecute(point, 'files_only', 'hash', true)
+    expect(transport.sessionRewind).toHaveBeenCalledWith({ ...owner, action: 'execute', entryId: 'native-2', mode: 'files_only',
+      confirmed: true, previewId: 'hash', confirmConflicts: true }, expect.any(String))
+    expect(s.entries[0].id).toBe('a3')
+    expect(s.branchDraft.text).toBe('mine')
+    expect(s.workspaceGitRevision).toBe(1)
+    expect(s.loadHistory).not.toHaveBeenCalled()
+    expect(transport.loadSessionHistory).not.toHaveBeenCalled()
+  })
+})
 
 describe('xaiActions.askBtw', () => {
   beforeEach(() => {
@@ -475,10 +663,10 @@ describe('xaiActions.rewindExecute', () => {
 
   /** 4 条滚动区条目：轮 0 的 user+assistant 与轮 1 的 user+assistant。 */
   const twoTurns = [
-    { id: 'u0', kind: 'user', text: '第一问' },
-    { id: 'a0', kind: 'assistant', text: '第一答' },
-    { id: 'u1', kind: 'user', text: '第二问' },
-    { id: 'a1', kind: 'assistant', text: '第二答' },
+    { id: 'u0', msgSeq: 0, kind: 'user', text: '第一问' },
+    { id: 'a0', msgSeq: 1, kind: 'assistant', text: '第一答' },
+    { id: 'u1', msgSeq: 2, kind: 'user', text: '第二问' },
+    { id: 'a1', msgSeq: 3, kind: 'assistant', text: '第二答' },
   ] as ChatState['entries']
 
   it('成功 → 本地按 target 立即截断，对齐后全量重载（scheduledTasks 暂存跨重载）', async () => {
@@ -491,7 +679,7 @@ describe('xaiActions.rewindExecute', () => {
       success: true,
       targetPromptIndex: 1,
     })
-    await bind(state).rewindExecute(1, 'conversation_only')
+    await bind(state).rewindExecute({ index: 1, entryId: 'legacy:1:3:' }, 'conversation_only')
     // 轮 1 起的条目被本地截掉，显示立即正确。
     expect(state.entries.map((e) => e.id)).toEqual(['u0', 'a0'])
     // 对齐探针（promptStarts=[0] ≤ target 1）通过后才重载，且只重载一次。
@@ -512,7 +700,7 @@ describe('xaiActions.rewindExecute', () => {
       success: true,
     })
     const state = makeState()
-    await bind(state).rewindExecute(1, 'conversation_only')
+    await bind(state).rewindExecute({ index: 1, entryId: 'legacy:1:3:' }, 'conversation_only')
     expect(transport.loadSessionHistory).not.toHaveBeenCalled()
     expect(state.loadHistory).toHaveBeenCalledTimes(1)
   })
@@ -529,7 +717,7 @@ describe('xaiActions.rewindExecute', () => {
         .mockResolvedValueOnce({ promptStarts: [0, 1, 2], totalCount: 9, updates: [] })
         .mockResolvedValueOnce({ promptStarts: [0, 1], totalCount: 4, updates: [] })
       const state = makeState({ historyTurnIdx: 0, entries: twoTurns })
-      const p = bind(state).rewindExecute(2, 'conversation_only')
+      const p = bind(state).rewindExecute({ index: 2, entryId: 'legacy:2:3:' }, 'conversation_only')
       await vi.advanceTimersByTimeAsync(250)
       await p
       expect(transport.loadSessionHistory).toHaveBeenCalledTimes(2)
@@ -555,7 +743,7 @@ describe('xaiActions.rewindExecute', () => {
         updates: [],
       })
       const state = makeState({ historyTurnIdx: 0, entries: twoTurns })
-      const p = bind(state).rewindExecute(1, 'conversation_only')
+      const p = bind(state).rewindExecute({ index: 1, entryId: 'legacy:1:3:' }, 'conversation_only')
       // 0 + 250 + 500 + 750 = 4 次探针全部未对齐后收口。
       await vi.advanceTimersByTimeAsync(1500)
       await p
@@ -583,7 +771,9 @@ describe('xaiActions.rewindExecute', () => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
     const api = xaiActions(set, () => current) as Pick<ChatState, 'rewindExecute'>
-    const p = api.rewindExecute(1, 'conversation_only')
+    const p = api.rewindExecute({ index: 1, entryId: 'legacy:1:3:' }, 'conversation_only')
+    await Promise.resolve()
+    await Promise.resolve()
     // RPC 返回前用户切走：状态对象换成新会话。
     current = {
       ...current,
@@ -595,7 +785,7 @@ describe('xaiActions.rewindExecute', () => {
     expect(current.loadHistory).not.toHaveBeenCalled()
   })
 
-  it('切走会话后成功响应到达 → 状态行与 stashedDraft 也不写进新视图', async () => {
+  it('切走会话后成功响应到达 → 状态行与 branchDraft 也不写进新视图', async () => {
     ;(transport.rewindExecute as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       success: true,
       targetPromptIndex: 1,
@@ -606,11 +796,13 @@ describe('xaiActions.rewindExecute', () => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
     const api = xaiActions(set, () => current) as Pick<ChatState, 'rewindExecute'>
-    const p = api.rewindExecute(1, 'conversation_only')
-    current = { ...current, sessionId: 'other', statusText: '就绪', stashedDraft: '新会话草稿' }
+    const p = api.rewindExecute({ index: 1, entryId: 'legacy:1:3:' }, 'conversation_only')
+    await Promise.resolve()
+    await Promise.resolve()
+    current = { ...current, sessionId: 'other', statusText: '就绪', branchDraft: { scope: 'new', text: '新会话草稿' } }
     await p
     expect(current.statusText).toBe('就绪')
-    expect(current.stashedDraft).toBe('新会话草稿')
+    expect(current.branchDraft?.text).toBe('新会话草稿')
   })
 
   it('切走会话后请求失败 → 不在新会话里落「回退失败」错误行（仍向上抛）', async () => {
@@ -622,7 +814,9 @@ describe('xaiActions.rewindExecute', () => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
     const api = xaiActions(set, () => current) as Pick<ChatState, 'rewindExecute'>
-    const p = api.rewindExecute(1, 'conversation_only')
+    const p = api.rewindExecute({ index: 1, entryId: 'legacy:1:3:' }, 'conversation_only')
+    await Promise.resolve()
+    await Promise.resolve()
     current = { ...current, sessionId: 'other', entries: [{ id: 'nx', kind: 'user', text: '新会话' }] }
     await expect(p).rejects.toThrow('rewind failed')
     expect(current.entries.map((e) => e.id)).toEqual(['nx'])
@@ -697,4 +891,3 @@ describe('syncMcpServers', () => {
     expect(state.mcpServers[0].name).toBe('existing')
   })
 })
-

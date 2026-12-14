@@ -400,7 +400,7 @@ export const sessionsRpc = {
       }),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
-    if (!res.ok || data.ok === false) throw new Error(data.error || 'fork failed')
+    assertRpcOk(res, data, 'fork failed')
     return data
   },
 
@@ -445,7 +445,7 @@ export const sessionsRpc = {
     return data
   },
 
-  async rewindPoints(this: TransportCore, 
+  async rewindPoints(this: TransportCore,
     sessionId: string,
     cwd: string,
   ): Promise<{ points: RewindPoint[] }> {
@@ -461,7 +461,7 @@ export const sessionsRpc = {
     const points = (findArrayField(data, 'points') as Record<string, unknown>[])
       .filter(
         (p): p is Record<string, unknown> & { index: number } =>
-          !!p && typeof p === 'object' && typeof p.index === 'number',
+          !!p && typeof p === 'object' && typeof p.index === 'number' && Number.isSafeInteger(p.index) && p.index >= 0,
       )
       .map((p) => ({
         index: p.index,
@@ -474,7 +474,7 @@ export const sessionsRpc = {
     return { points }
   },
 
-  async rewindExecute(this: TransportCore, 
+  async rewindExecute(this: TransportCore,
     sessionId: string,
     targetIndex: number,
     mode?: RewindMode,
@@ -492,16 +492,17 @@ export const sessionsRpc = {
       }),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
-    if (!res.ok || data.ok === false) throw new Error(data.error || 'rewind failed')
+    assertRpcOk(res, data, 'rewind failed')
     // The agent reports rewind failure inside `result.success` (TUI
     // RewindResponse.success) — e.g. when the host omits force/mode and
     // the agent declines the rollback. Treat `success: false` as an
     // error so the picker shows the failure instead of pretending the
     // history was rewound (which left the scrollback unchanged).
-    const result = data.result
-    if (result && typeof result === 'object' && result.success === false) {
+    const outer = data.result
+    const result = outer?.result ?? outer
+    if (outer?.success === false || outer?.ok === false || outer?.error || result?.success !== true || result.error || result.ok === false) {
       throw new Error(
-        (typeof result.error === 'string' && result.error) ||
+        (typeof result?.error === 'string' && result.error) ||
           `回退失败: 目标点 ${targetIndex} 未被接受`,
       )
     }
@@ -536,7 +537,11 @@ export const sessionsRpc = {
     let rawTarget: number | undefined
     if (typeof o.target_prompt_index === 'number') rawTarget = o.target_prompt_index
     else if (typeof o.targetPromptIndex === 'number') rawTarget = o.targetPromptIndex
+    if ((rawTarget != null && rawTarget !== targetIndex) || (o.mode != null && o.mode !== (mode ?? 'conversation_only'))) {
+      throw new Error('回退结果与所选目标不一致，请重新加载会话')
+    }
     return {
+      ...(typeof o.warning === 'string' ? { warning: o.warning } : {}),
       ...(rawTarget != null && Number.isFinite(rawTarget)
         ? { targetPromptIndex: rawTarget }
         : {}),

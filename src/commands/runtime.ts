@@ -1,24 +1,25 @@
 import { transport } from '../api/client'
 import type { ContentBlock } from '../api/types'
 import { useChatStore } from '../store/chat'
-import { canCycleMode, commandAccess, historyShortcut } from '../store/chat/commandAccess'
+import { branchAccess, canCycleMode, commandAccess } from '../store/chat/commandAccess'
 import { catalog } from '../store/chat/commandCatalog'
 import { activeModel, modelAccess, modelBusy } from '../store/chat/modelCatalog'
 import { sessionCapability, sessionCommand } from '../store/chat/runtimes'
-import { canResumeWorktree, workspaceCan, workspaceCwd, workspaceScope } from '../store/chat/workspace'
+import { workspaceCan, workspaceCwd, workspaceScope } from '../store/chat/workspace'
 import { usePromptQueue } from '../store/promptQueue'
 import { useUiStore } from '../store/ui'
 import type { SlashCommand } from './registry'
 
 export function openBranches(tab: 'list' | 'tree' = 'list') {
   const st = useChatStore.getState()
-  if (!st.sessionId || !commandAccess(st).idle || !sessionCapability(st, tab === 'tree' ? 'branchTree' : 'fork')) return
-  useUiStore.getState().openOverlay({ kind: 'branches', tab, sessionId: st.sessionId })
+  if (!st.sessionId || !branchAccess(st)[tab === 'tree' ? 'tree' : 'fork']) return
+  useUiStore.getState().openOverlay({ kind: 'branches', scope: workspaceScope(st), tab, sessionId: st.sessionId })
 }
 
 function localCommands(registered: SlashCommand[]) {
   const s = useChatStore.getState()
   const access = commandAccess(s)
+  const history = branchAccess(s)
   const models = modelAccess(s)
   const canSelectModel = access.ready && models.read && !modelBusy(s) && !s.modelWriting
   const visible = registered.filter(({ name }) => {
@@ -32,8 +33,8 @@ function localCommands(registered: SlashCommand[]) {
       }
       case 'search': return access.ready && workspaceCan(s, 'contentSearch') && !!workspaceCwd(s)
       case 'compact': return access.idle && sessionCapability(s, 'compact')
-      case 'rewind': return historyShortcut(s) === 'rewind'
-      case 'fork': return access.idle && sessionCapability(s, 'fork')
+      case 'rewind': return history.rewind
+      case 'fork': return history.fork || history.forkClones
       case 'delete': return access.idle && !!s.cwd
       case 'rename': case 'copy': case 'export': return access.session
       case 'context': case 'usage': case 'session-info': return access.session && !!sessionCommand(s, `/${name}`)
@@ -44,12 +45,16 @@ function localCommands(registered: SlashCommand[]) {
     }
   }).map((cmd): SlashCommand => {
     if (cmd.name !== 'fork') return cmd
-    if (!access.extensions) return { name: 'fork', description: '从历史提问创建分支', run: () => openBranches() }
-    if (canResumeWorktree(s)) return cmd
-    return { ...cmd, description: '派生当前会话', argHint: undefined, suggestArgs: undefined }
+    if (!history.forkClones && history.fork) {
+      return { ...cmd, description: history.includesTurn ? '选择提问，复制至该轮结束，共用目录' : '选择提问，复制此前对话并回填提问，共用目录',
+        ...(!history.worktree && { argHint: undefined, suggestArgs: undefined }),
+        run: args => !args.trim() || args.trim() === '--no-worktree' ? openBranches() : cmd.run(args) }
+    }
+    if (history.worktree) return cmd
+    return { ...cmd, description: '完整复制当前对话，共用目录', argHint: undefined, suggestArgs: undefined }
   })
-  if (access.idle && sessionCapability(s, 'clone')) visible.push({ name: 'clone', description: '复制当前分支的全部上下文', run: () => useChatStore.getState().forkSession() })
-  if (access.idle && sessionCapability(s, 'branchTree')) visible.push({ name: 'tree', description: '查看会话分支树', run: () => openBranches('tree') })
+  if (history.clone) visible.push({ name: 'clone', description: '完整复制当前分支，共用目录', run: () => useChatStore.getState().forkSession() })
+  if (history.tree) visible.push({ name: 'tree', description: '查看会话分支树', run: () => openBranches('tree') })
   if (access.session && !access.extensions && sessionCapability(s, 'queueClear')) visible.push({
     name: 'clear-queue', description: '清空等待中的消息', run: async () => {
       if (!s.sessionId) return

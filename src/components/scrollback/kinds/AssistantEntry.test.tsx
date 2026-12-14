@@ -1,3 +1,4 @@
+import { useUiStore } from '../../../store/ui'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { useChatStore } from '../../../store/chat'
@@ -52,28 +53,28 @@ const asAssistant = (e: ScrollEntry) => e as Extract<ScrollEntry, { kind: 'assis
 
 describe('AssistantEntry — 消息级 Fork', () => {
   beforeEach(() => {
-    useChatStore.setState({ forkSession: vi.fn().mockResolvedValue(undefined) })
+    useChatStore.setState({ hostId: 'h', runtimeHost: 'h', conn: 'ready', sessionId: 'opaque', cwd: '/ws', sessions: [{ sessionId: 'opaque', cwd: '/ws', runtimeId: 'test' }], runtimes: [{ id: 'test', name: 'test', available: true, capabilityVersion: 5, capabilities: { fork: true, forkIncludesTurn: true } }], forkSession: vi.fn().mockResolvedValue(undefined) })
   })
 
-  it('k = historyTurnIdx + 之前的 user 行数 − 1（排除 isShell 行）', () => {
+  it('重复提问及 shell 行只按原生标识分叉', () => {
     const entries: ScrollEntry[] = [
       entry({ id: 'u0', kind: 'user', text: 'first' }),
       entry({ id: 'a0', kind: 'assistant', text: 'reply 1' }),
       // shell `!` 直执行行不经 agent、不开新轮 → 不计数。
       entry({ id: 's0', kind: 'user', text: 'ls', isShell: true }),
-      entry({ id: 'u1', kind: 'user', text: 'second' }),
-      entry({ id: 'a1', kind: 'assistant', text: 'reply 2' }),
+      entry({ id: 'u1', kind: 'user', text: 'first' }),
+      entry({ id: 'a1', kind: 'assistant', text: 'reply 2', branchEntryId: 'native-2' }),
     ]
     const forkSession = useChatStore.getState().forkSession as ReturnType<typeof vi.fn>
     useChatStore.setState({ entries, historyTurnIdx: 3 })
 
     const a1 = entries[4]
     render(<AssistantEntry e={asAssistant(a1)} chrome={makeChrome(a1)} />)
-    fireEvent.click(screen.getByRole('button', { name: /Fork/ }))
-    expect(forkSession).toHaveBeenCalledWith({ targetPromptIndex: 4 })
+    fireEvent.click(screen.getByRole('button', { name: /分叉/ }))
+    expect(forkSession).toHaveBeenCalledWith({ entryId: 'native-2' })
   })
 
-  it('首条回复 → k = historyTurnIdx（窗口基轮本身）', () => {
+  it('缺失定位标识 → 打开分叉点列表', () => {
     const entries: ScrollEntry[] = [
       entry({ id: 'u0', kind: 'user', text: 'first' }),
       entry({ id: 'a0', kind: 'assistant', text: 'reply 1' }),
@@ -82,14 +83,15 @@ describe('AssistantEntry — 消息级 Fork', () => {
     useChatStore.setState({ entries, historyTurnIdx: 7 })
 
     render(<AssistantEntry e={asAssistant(entries[1])} chrome={makeChrome(entries[1])} />)
-    fireEvent.click(screen.getByRole('button', { name: /Fork/ }))
-    expect(forkSession).toHaveBeenCalledWith({ targetPromptIndex: 7 })
+    fireEvent.click(screen.getByRole('button', { name: /分叉/ }))
+    expect(forkSession).not.toHaveBeenCalled()
+    expect(useUiStore.getState().overlay).toMatchObject({ kind: 'branches', tab: 'list', sessionId: 'opaque' })
   })
 
   it('未选中行不显示操作行（悬停也不出「查看」）', () => {
     const e = entry({ id: 'a0', kind: 'assistant', text: 'reply' })
     render(<AssistantEntry e={asAssistant(e)} chrome={makeChrome(e, false)} />)
-    expect(screen.queryByRole('button', { name: /Fork/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /分叉/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /查看/ })).not.toBeInTheDocument()
   })
 
@@ -105,6 +107,6 @@ describe('AssistantEntry — 消息级 Fork', () => {
     const e = entry({ id: 'a0', kind: 'assistant', text: 'reply' })
     render(<AssistantEntry e={asAssistant(e)} chrome={makeChrome(e, false, true)} />)
     expect(screen.queryByRole('button', { name: /查看/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Fork/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /分叉/ })).not.toBeInTheDocument()
   })
 })

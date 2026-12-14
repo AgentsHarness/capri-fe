@@ -22,10 +22,10 @@ import { flushLiveStream, sealThought } from '../stream'
 import { nid } from '../ids'
 import { SILENT_EXT_NOTIFICATIONS } from '../followUps'
 import { dismissUrlWait } from '../../../lib/mcpElicitWait'
-import { truncateEntriesTo, waitRewindAligned } from '../actions/xai'
+import { applyConversationRewind } from '../rewind'
 import { applyModelIdentity } from '../sessionIdentity'
 import { applySessionInfoTitle } from './notifSessionMeta'
-import { loadHistoryWithTaskProbe } from '../loadHistory'
+import { workspaceScope } from '../workspace'
 
 /**
  * Cut the fuzzy-search root off an absolute match path. The engine returns
@@ -333,32 +333,11 @@ export function handleExtMiscEvent(
       case 'session_rewound': {
         const sid = ev.sessionId
         if (!sid) break
-        const currentCwd = get().cwd
-        // 若当前前端正在查看被回退的会话，截断视图并对齐重载，防止历史分叉与幽灵消息
-        if (sid === get().sessionId && currentCwd) {
+        if (sid === get().sessionId && get().cwd) {
+          if (get().historyWriteScope === workspaceScope(get())) break
           const p = (ev.params ?? {}) as Record<string, unknown>
-          const target = typeof (ev as { targetPromptIndex?: unknown }).targetPromptIndex === 'number'
-            ? (ev as { targetPromptIndex: number }).targetPromptIndex
-            : typeof p.targetPromptIndex === 'number'
-              ? p.targetPromptIndex
-              : undefined
-          if (target != null) {
-            truncateEntriesTo(target, set, get)
-          }
-          void waitRewindAligned(sid, currentCwd, target, get).then(async (aligned) => {
-            if (aligned && get().sessionId === sid && get().cwd === currentCwd) {
-              const keep = get().scheduledTasks
-              await loadHistoryWithTaskProbe(get, sid, currentCwd)
-              if (keep.length > 0 && get().sessionId === sid && get().cwd === currentCwd) {
-                set({ scheduledTasks: keep })
-              }
-              set({
-                statusText: target != null
-                  ? `会话已在另一端回退到第 ${target} 个提示`
-                  : '会话已在另一端回退',
-              })
-            }
-          })
+          const target = (ev as { targetPromptIndex?: unknown }).targetPromptIndex ?? p.targetPromptIndex
+          void applyConversationRewind(typeof target === 'number' && Number.isSafeInteger(target) && target >= 0 ? target : undefined, set, get, true)
         }
         void get().refreshSessionLists()
         break

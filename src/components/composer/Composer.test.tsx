@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { Composer } from './Composer'
 import { useChatStore } from '../../store/chat'
+import { workspaceScope } from '../../store/chat/workspace'
 import { useUiStore } from '../../store/ui'
 import { usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
@@ -608,6 +609,40 @@ describe('Composer prompt stash caption', () => {
       pending: [],
     })
     usePromptQueue.setState({ queue: [], sending: false })
+  })
+
+  it('分叉回填只消费当前会话的提问，已有草稿可在空输入框取回', () => {
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'existing draft' } })
+    act(() => useChatStore.setState({ branchDraft: { scope: 'stale', text: 'stale prompt' } }))
+    expect(input).toHaveValue('existing draft')
+    const scope = workspaceScope(useChatStore.getState())
+    act(() => useChatStore.setState({ branchDraft: { scope, text: 'selected prompt' } }))
+    expect(input).toHaveValue('selected prompt')
+    expect(useChatStore.getState().branchDraft).toBeUndefined()
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true })
+    expect(input).toHaveValue('existing draft')
+  })
+
+  it('已有暂存和草稿时延迟取回提问，两份内容都能恢复', () => {
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'previous stash' } })
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true })
+    fireEvent.change(input, { target: { value: 'existing draft' } })
+    const scope = workspaceScope(useChatStore.getState())
+    act(() => useChatStore.setState({ branchDraft: { scope, text: 'selected prompt' } }))
+    expect(input).toHaveValue('existing draft')
+    const take = screen.getByRole('button', { name: '在空输入框取回提问' })
+    expect(take).toBeDisabled()
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.click(take)
+    expect(input).toHaveValue('selected prompt')
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true })
+    expect(input).toHaveValue('previous stash')
   })
 
   it('Ctrl+S 把 Stashed 断在 composer 右上角边框上', () => {

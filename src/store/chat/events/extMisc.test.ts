@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleExtMiscEvent } from './extMisc'
+import { transport } from '../../../api/client'
 import type { AcpEvent, ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { markPlanExitApproved, resetPlanExitApprovedForTest, restorePlanMode } from '../modePersist'
@@ -201,19 +202,21 @@ describe('handleExtMiscEvent — model 与 session_rewound 跨会话同步', () 
     expect(target?.currentModelId).toBe('grok-4')
   })
 
-  it('session_rewound 事件：刷新会话列表并对当前会话执行截断', () => {
+  it('session_rewound 只在权威历史已对齐后重放，迟到的广播不能直接裁掉新消息', async () => {
     const refreshSessionLists = vi.fn()
     const entries = [
       { id: 'u0', kind: 'user' as const, text: 'q0' },
       { id: 'a0', kind: 'assistant' as const, text: 'a0' },
       { id: 'u1', kind: 'user' as const, text: 'q1' },
       { id: 'a1', kind: 'assistant' as const, text: 'a1' },
-    ]
+    ].map((row, msgSeq) => ({ ...row, msgSeq }))
+    const loadHistory = vi.fn(async () => {})
+    const probe = vi.spyOn(transport, 'loadSessionHistory').mockResolvedValue({ updates: [], totalCount: 2, promptStarts: [0] })
     const { set, get, state } = makeStore({
       sessionId: 's1',
       cwd: '/work',
-      entries,
-      refreshSessionLists,
+      entries, historyPromptStarts: [0, 2],
+      refreshSessionLists, scheduledTasks: [], loadHistory,
     })
 
     const ev: AcpEvent = {
@@ -225,8 +228,9 @@ describe('handleExtMiscEvent — model 与 session_rewound 跨会话同步', () 
     handleExtMiscEvent(set, get, ev)
 
     expect(refreshSessionLists).toHaveBeenCalled()
-    // 截断到 targetPromptIndex 1：保留 u0/a0，切除 u1/a1
-    expect(state().entries.map((e) => e.id)).toEqual(['u0', 'a0'])
+    expect(state().entries).toEqual(entries)
+    await vi.waitFor(() => expect(loadHistory).toHaveBeenCalledWith('s1', '/work'))
+    probe.mockRestore()
   })
 })
 
@@ -454,4 +458,3 @@ describe('handleExtMiscEvent — search_fuzzy_status（@ 文件选择器引擎�
     expect(closed.state().fileSearch).toBeNull()
   })
 })
-

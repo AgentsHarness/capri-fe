@@ -1,656 +1,198 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Circle, X } from 'lucide-react'
-import { loadBool, saveBool } from '../../lib/storage'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { History, X } from 'lucide-react'
+import type { RewindExecuteResult, RewindMode, RewindPoint } from '../../api/types/sessions'
 import { useChatStore } from '../../store/chat'
+import { branchAccess } from '../../store/chat/commandAccess'
+import { workspaceScope } from '../../store/chat/workspace'
 import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
-import type { RewindConflict, RewindExecuteResult, RewindMode, RewindPoint } from '../../api/types'
-import { KEY } from '../../lib/keys'
 
-/**
- * /rewind picker modal (TUI /rewind — views/rewind.rs state machine,
- * dispatch/rewind.rs flow).
- *
- * Phases:
- *   cancel-offer — the host is busy when the picker opens: ask whether to
- *     cancel the running turn before rewinding or let it finish.
- *   loading → picker (j/k or arrow move, Enter selects) → confirm →
- *     executing → modal closes on success; failures render the error
- *     phase with retry.
- *   warning — rewind succeeded but files conflicted with external edits
- *     (mode=all): they were overwritten from snapshots; the list is shown
- *     before the modal closes.
- */
-const CONFIRM_KEY = KEY.confirmBeforeRewind
-
-function confirmBeforeRewind(): boolean {
-  return loadBool(CONFIRM_KEY, true)
+const labels: Record<RewindMode, string> = { conversation_only: '仅对话', files_only: '仅文件', all: '对话和文件' }
+const conflicts: Record<string, string> = {
+  modified_externally: '外部修改', deleted_externally: '外部删除', created_externally: '外部新建',
+  unverified: '当前内容与原生快照无法核对',
 }
-
-function disableConfirmBeforeRewind(): void {
-  saveBool(CONFIRM_KEY, false)
-}
-
-type Phase = 'cancel-offer' | 'loading' | 'picker' | 'confirm' | 'executing' | 'error' | 'warning'
+const modes = Object.keys(labels) as RewindMode[]
+const button = 'min-h-8 rounded px-3 text-xs text-gn-fg2 hover:bg-gn-bg-highlight disabled:opacity-40'
+const close = () => useUiStore.getState().closeOverlay('rewind')
 
 export function RewindPicker() {
-  const open = useUiStore((s) => s.overlay?.kind === 'rewind')
-  const closeRewind = useUiStore((s) => s.closeOverlay)
-  const sessionId = useChatStore((s) => s.sessionId)
-  const rewindPoints = useChatStore((s) => s.rewindPoints)
-  const rewindExecute = useChatStore((s) => s.rewindExecute)
-  const cancelTurn = useChatStore((s) => s.cancelTurn)
-  const [phase, setPhase] = useState<Phase>('loading')
-  const [error, setError] = useState<string>()
+  const overlay = useUiStore(s => s.overlay)
+  const scope = useChatStore(workspaceScope)
+  const guest = useChatStore(s => !!s.guestIdentity)
+  const stale = overlay?.kind === 'rewind' && (guest || overlay.scope !== scope)
+  useEffect(() => { if (stale) close() }, [stale])
+  if (overlay?.kind !== 'rewind' || stale) return null
+  return <Picker key={scope} scope={scope} />
+}
+
+function Picker({ scope }: { scope: string }) {
+  const grants = useChatStore(useShallow(s => branchAccess(s).modes))
+  const available = modes.some(mode => grants[mode])
+  const standard = useChatStore(s => branchAccess(s).standard)
   const [points, setPoints] = useState<RewindPoint[]>([])
-  // Picker cursor / radio cursors (TUI RewindPhase cursors).
   const [cursor, setCursor] = useState(0)
-  const [offerCursor, setOfferCursor] = useState(0)
-  const [confirmCursor, setConfirmCursor] = useState(0)
-  // Point awaiting confirmation / execution + the confirm mode for retry.
-  const [pending, setPending] = useState<{
-    point: RewindPoint
-    mode: 'yes' | 'always'
-  }>()
-  // Rewind scope: conversation-only (default) or all (files too).
-  const [rewindMode, setRewindMode] = useState<RewindMode>('conversation_only')
-  const [executing, setExecuting] = useState(false)
-  // Last successful rewind outcome (warning phase / toast payload).
+  const [point, setPoint] = useState<RewindPoint>()
+  const [mode, setMode] = useState<RewindMode>('conversation_only')
+  const [preview, setPreview] = useState<RewindExecuteResult>()
+  const [confirmed, setConfirmed] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [writing, setWriting] = useState(false)
+  const [error, setError] = useState<string>()
+  const [attempt, setAttempt] = useState(0)
   const [outcome, setOutcome] = useState<RewindExecuteResult>()
-  const panelRef = useRef<HTMLDivElement>(null)
-  const rowRefs = useRef<(HTMLButtonElement | null)[]>([])
-  const reqSeq = useRef(0)
-  // One-shot open flow (busy check + initial fetch) per open.
-  const wasOpen = useRef(false)
-  // Re-entrancy guard for execute (double-Enter / double-click).
-  const executingRef = useRef(false)
+  const dialog = useRef<HTMLDivElement>(null)
+  const owner = useRef(useUiStore.getState().overlay)
+  const current = useCallback(() => useUiStore.getState().overlay === owner.current && workspaceScope(useChatStore.getState()) === scope, [scope])
+  const allowed = (p: RewindPoint) => modes.filter(m => grants[m] && (m === 'conversation_only' || p.hasFileChanges))
+  const files = mode !== 'conversation_only'
+  const needsPreview = files && standard
+  const conflict = !!preview?.conflicts?.length
+  const canExecute = !!point && available && allowed(point).includes(mode) && !writing && !error && !loading &&
+    (!needsPreview || !!preview?.previewId) && (!conflict || confirmed)
+  const readList = available && !writing && !outcome && !point && !error && !points.length
 
-  const fetchPoints = useCallback(async () => {
-    if (!sessionId) return
-    const seq = ++reqSeq.current
+  useEffect(() => {
+    if (!readList) return
+    let active = true
+    setPoint(undefined)
+    setPreview(undefined)
+    setLoading(true)
+    setCursor(0)
+    dialog.current?.focus()
+    void useChatStore.getState().rewindPoints().then(rows => {
+      if (!active || !current()) return
+      setLoading(false)
+      setPoints([...rows].sort((a, b) => b.index - a.index))
+    }).catch(e => {
+      if (!active || !current()) return
+      setLoading(false)
+      setError(String(e))
+    })
+    return () => { active = false }
+  }, [readList, attempt, current])
+
+  const chooseMode = (next: RewindMode) => {
+    setConfirmed(false)
+    setPreview(undefined)
+    setMode(next)
     setError(undefined)
-    try {
-      const list = await rewindPoints()
-      if (seq === reqSeq.current) {
-        setPoints(Array.isArray(list) ? list : [])
-        setCursor(0)
-        setPhase('picker')
-      }
-    } catch (e) {
-      if (seq === reqSeq.current) {
-        setPoints([])
-        setPhase('loading')
-        setError(e instanceof Error ? e.message : String(e))
-      }
-    }
-  }, [sessionId, rewindPoints])
-
-  /** Open flow: busy at open → cancel-offer layer; otherwise fetch. */
+  }
+  const choose = (p: RewindPoint) => {
+    const first = allowed(p)[0]
+    if (!first) return
+    chooseMode(first)
+    setPoint(p)
+  }
+  const back = () => {
+    setPoint(undefined)
+    chooseMode('conversation_only')
+  }
   useEffect(() => {
-    if (!open) {
-      wasOpen.current = false
-      return
+    if (point && !writing && !outcome && !grants[mode]) {
+      setPoint(undefined)
+      setConfirmed(false)
+      setPreview(undefined)
     }
-    if (wasOpen.current) return
-    wasOpen.current = true
-    setPoints([])
-    setError(undefined)
-    setPending(undefined)
-    setOutcome(undefined)
-    setRewindMode('conversation_only')
-    setExecuting(false)
-    executingRef.current = false
-    if (!sessionId) {
-      setPhase('loading')
-      return
-    }
-    if (useChatStore.getState().conn === 'busy') {
-      setPhase('cancel-offer')
-      setOfferCursor(0)
-    } else {
-      setPhase('loading')
-      void fetchPoints()
-    }
-    panelRef.current?.focus()
-  }, [open, sessionId, fetchPoints])
-
-  /** Execute the rewind (shared by confirm Yes / Always / direct). */
-  const execute = useCallback(
-    async (point: RewindPoint, mode: 'yes' | 'always') => {
-      if (executingRef.current) return
-      executingRef.current = true
-      if (mode === 'always') disableConfirmBeforeRewind()
-      setExecuting(true)
-      setError(undefined)
-      setPending({ point, mode })
-      setPhase('executing')
-      try {
-        const res = await rewindExecute(point.index, rewindMode)
-        if (res?.conflicts && res.conflicts.length > 0) {
-          setOutcome(res)
-          setPhase('warning')
-          return
-        }
-        const reverted = res?.revertedFiles?.length ?? 0
-        if (rewindMode === 'all' && reverted > 0) {
-          pushToast(
-            `已回退到 #${point.index}：还原 ${reverted} 个文件${
-              res?.cleanFiles?.length ? `（${res.cleanFiles.length} 个未改动）` : ''
-            }`,
-          )
-        }
-        closeRewind()
-      } catch (e) {
-        executingRef.current = false
-        setExecuting(false)
-        setPhase('error')
-        setError(e instanceof Error ? e.message : String(e))
-      }
-    },
-    [rewindExecute, closeRewind, rewindMode],
-  )
-
-  /** Row click / Enter in the picker: confirm layer or direct execute. */
-  const selectPoint = useCallback(
-    (p: RewindPoint) => {
-      if (executingRef.current) return
-      setRewindMode('conversation_only')
-      if (confirmBeforeRewind()) {
-        setPending({ point: p, mode: 'yes' })
-        setConfirmCursor(0)
-        setPhase('confirm')
-      } else {
-        void execute(p, 'yes')
-      }
-    },
-    [execute],
-  )
-
-  /** Cancel-offer: cancel the running turn, then proceed to rewind. */
-  const cancelTurnThenProceed = useCallback(async () => {
-    setPhase('loading')
-    await cancelTurn({ cancelSubagents: true })
-    void fetchPoints()
-  }, [cancelTurn, fetchPoints])
-
-  // Newest first (倒序) — highest index on top.
-  const list = useMemo(
-    () => (Array.isArray(points) ? [...points].sort((a, b) => b.index - a.index) : []),
-    [points],
-  )
-
-  // 键盘移动光标时自动滚入视野
+  }, [point, writing, outcome, grants, mode])
   useEffect(() => {
-    if (phase === 'picker' && typeof rowRefs.current[cursor]?.scrollIntoView === 'function') {
-      rowRefs.current[cursor]?.scrollIntoView({ block: 'nearest' })
-    }
-  }, [cursor, phase])
+    if (!point || !needsPreview || writing || !grants[mode] || error || outcome) return
+    let active = true
+    setLoading(true)
+    void useChatStore.getState().rewindPreview(point, mode).then(result => {
+      if (active && current()) setPreview(result)
+    }).catch(e => { if (active && current()) setError(String(e)) }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false; setLoading(false) }
+  }, [point, mode, needsPreview, writing, grants, current, error, outcome])
 
   useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      const prevent = () => {
-        e.preventDefault()
-        e.stopPropagation()
-      }
-      if (e.key === 'Escape') {
-        if (phase === 'executing') return
-        prevent()
-        closeRewind()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        if (!writing) close()
         return
       }
-      switch (phase) {
-        case 'cancel-offer': {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            prevent()
-            setOfferCursor((c) => (c + 1) % 2)
-          } else if (e.key === 'Enter') {
-            prevent()
-            if (offerCursor === 0) {
-              void cancelTurnThenProceed()
-            } else {
-              closeRewind()
-            }
-          }
-          break
-        }
-        case 'confirm': {
-          if (e.key === 'Enter') {
-            prevent()
-            if (pending) void execute(pending.point, 'yes')
-          }
-          break
-        }
-        case 'picker': {
-          const max = list.length - 1
-          if (e.key === 'ArrowDown') {
-            prevent()
-            setCursor((c) => Math.min(max, c + 1))
-          } else if (e.key === 'ArrowUp') {
-            prevent()
-            setCursor((c) => Math.max(0, c - 1))
-          } else if (e.key === 'Enter') {
-            const p = list[cursor]
-            if (p) {
-              prevent()
-              selectPoint(p)
-            }
-          }
-          break
-        }
-        case 'error': {
-          if (e.key === 'Enter') {
-            prevent()
-            if (pending) void execute(pending.point, pending.mode)
-          }
-          break
-        }
-        case 'warning': {
-          if (e.key === 'Enter' || e.key === 'Escape') {
-            prevent()
-            closeRewind()
-          }
-          break
-        }
-        case 'loading':
-        case 'executing':
-          break
-      }
+      if (point || writing || loading || outcome || error || !available || !points.length) return
+      if (event.key === 'Enter' && !event.repeat) choose(points[cursor])
+      else if (event.key === 'ArrowDown' || event.key === 'j') setCursor(Math.min(cursor + 1, points.length - 1))
+      else if (event.key === 'ArrowUp' || event.key === 'k') setCursor(Math.max(cursor - 1, 0))
+      else return
+      event.preventDefault()
+      event.stopPropagation()
     }
     window.addEventListener('keydown', onKey, true)
-    panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [
-    open,
-    phase,
-    cursor,
-    offerCursor,
-    confirmCursor,
-    pending,
-    list,
-    closeRewind,
-    selectPoint,
-    execute,
-    cancelTurnThenProceed,
-    fetchPoints,
-  ])
+  })
+  useEffect(() => {
+    dialog.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [cursor])
 
-  if (!open) return null
+  const execute = async () => {
+    if (!canExecute || !point || !current()) return
+    setWriting(true)
+    try {
+      const result = await useChatStore.getState().rewindExecute(point, mode, preview?.previewId, confirmed)
+      if (!current()) return
+      if (result.warning || files) setOutcome(result)
+      else { pushToast('已回退对话'); close() }
+    } catch (e) {
+      if (current()) {
+        setError(String(e))
+        setPreview(undefined)
+        setConfirmed(false)
+      }
+    } finally { setWriting(false) }
+  }
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="rewind"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && phase !== 'executing') closeRewind()
-      }}
-    >
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="mt-8 flex w-full max-w-[480px] flex-col max-h-[82vh] overflow-hidden gn-modal-panel outline-none"
-      >
-        <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">/rewind</span>
-          <button
-            type="button"
-            onClick={() => closeRewind()}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
-
-        <div className="flex-1 min-h-0 overflow-y-auto">
-          {!sessionId ? (
-            <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
-              暂无活动会话
+  return <div role="dialog" aria-modal="true" aria-label="原地回退" className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
+    onMouseDown={e => { if (e.target === e.currentTarget && !writing) close() }}>
+    <div ref={dialog} tabIndex={-1} className="gn-modal-panel mt-8 flex max-h-[80dvh] w-full max-w-[540px] flex-col text-[13px] text-gn-fg2">
+      <header className="gn-modal-header">
+        <History size={15} className="text-gn-cyan" /><strong>原地回退</strong>
+        <button type="button" className={`${button} ml-auto`} aria-label="关闭" disabled={writing} onClick={close}><X size={15} /></button>
+      </header>
+      <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3">
+        {writing ? <p role="status">正在回退，请等待原生结果…</p> : outcome ? <>
+          <p role="status">{outcome.warning || `已完成${labels[mode]}回退，已核实 ${outcome.revertedFiles?.length ?? 0} 个文件。`}</p>
+          {outcome.revertedFiles?.map(path => <div key={path} className="break-all font-mono text-xs">{path}</div>)}
+          <button type="button" className={button} onClick={close}>知道了</button>
+        </> : !available ? <p>当前会话暂时无法回退，请等待会话空闲。</p> : <>
+          {error && <div role="alert" className="break-words text-gn-red">{error} <button className={button} onClick={() => { back(); setPoints([]); setAttempt(n => n + 1) }}>重新读取</button></div>}
+          {!point ? <>
+            <p>选择要回到哪一轮开始前。回退直接修改当前会话或工作区，无法自动撤销。</p>
+            {loading ? <p>正在读取回退点…</p> : !points.length ? <p>暂无回退点</p> : points.map((p, i) => <button
+              type="button" key={p.entryId ?? p.index} disabled={!allowed(p).length || !!error} aria-current={cursor === i}
+              className="flex w-full items-start gap-2 rounded p-2 text-left aria-current:bg-gn-bg-highlight hover:text-gn-cyan disabled:opacity-40"
+              onClick={() => choose(p)}>
+              <span className="text-gn-muted">#{p.index + 1}</span>
+              <span className="line-clamp-2 flex-1 break-words">{p.summary || '无文字预览'}</span>
+              <span className="text-xs text-gn-muted">{p.hasFileChanges ? '此轮起有快照' : '仅对话'}</span>
+            </button>)}
+          </> : <>
+            <p className="break-words">第 {point.index + 1} 轮开始前 · {point.summary}</p>
+            <fieldset className="flex flex-wrap gap-4">
+              <legend className="mb-2 font-bold">回退范围</legend>
+              {allowed(point).map(m => <label key={m}><input type="radio" name="rewind-mode" checked={m === mode} onChange={() => chooseMode(m)} /> {labels[m]}</label>)}
+            </fieldset>
+            <p>{mode === 'files_only' ? '保留全部对话和当前草稿。' : '移除所选轮及之后的对话，原生返回的提问将填回草稿。'}
+              {files ? '从所选轮起按快照覆盖或删除文件，影响共用目录中的其他会话。已使用的快照会被移除。' : '工作区文件保持当前内容。'}无法自动撤销。</p>
+            {files && <div className="space-y-1 break-all text-xs">
+              {!standard ? <p>旧版 Host 无法预览受影响的路径，外部修改也可能被覆盖。</p> : loading ? <p>正在核对工作区…</p> : <>
+                {preview?.cleanFiles?.map(path => <div key={path} className="font-mono">{path}</div>)}
+                {preview?.conflicts?.map(c => <div key={c.path} className="text-gn-yellow">{conflicts[c.conflictType] ?? c.conflictType} · {c.path}</div>)}
+                {conflict && <label className="block pt-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> 我确认覆盖以上外部变更</label>}
+              </>}
+            </div>}
+            <div className="flex justify-end gap-2">
+              <button type="button" className={button} onClick={back}>返回</button>
+              <button type="button" className={button} onClick={close}>取消</button>
+              <button type="button" className={`${button} bg-gn-bg-highlight text-gn-red`} disabled={!canExecute} onClick={() => void execute()}>确认回退</button>
             </div>
-          ) : phase === 'cancel-offer' ? (
-            <div className="p-4 space-y-3">
-              <div className="rounded border border-gn-warning/30 bg-gn-warning/10 p-3 text-[12px]">
-                <div className="font-semibold text-gn-warning">当前有回合正在运行</div>
-                <div className="mt-1 text-[11.5px] leading-snug text-gn-fg2">
-                  执行回退将截断正在运行的回合。你可以选择取消当前回合立即回退，或等待它完成。
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => void cancelTurnThenProceed()}
-                  className={`flex w-full items-center justify-between rounded border px-3 py-2 text-left text-[12px] transition-colors ${
-                    offerCursor === 0
-                      ? 'bg-gn-bg-highlight border-gn-cyan/50 text-gn-fg'
-                      : 'border-gn-prompt-border/50 text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg'
-                  }`}
-                >
-                  <div>
-                    <div className="font-medium">取消当前回合并回退</div>
-                    <div className="text-[11px] text-gn-muted mt-0.5">立即终止当前回合，载入历史回退点</div>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => closeRewind()}
-                  className={`flex w-full items-center justify-between rounded border px-3 py-2 text-left text-[12px] transition-colors ${
-                    offerCursor === 1
-                      ? 'bg-gn-bg-highlight border-gn-cyan/50 text-gn-fg'
-                      : 'border-gn-prompt-border/50 text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg'
-                  }`}
-                >
-                  <div>
-                    <div className="font-medium">等它完成</div>
-                    <div className="text-[11px] text-gn-muted mt-0.5">关闭弹窗，等待任务执行完毕后再回退</div>
-                  </div>
-                </button>
-              </div>
-            </div>
-          ) : phase === 'loading' ? (
-            error ? (
-              <div className="px-4 py-5 text-center">
-                <div className="text-[12px] text-gn-red">{error}</div>
-                <button
-                  type="button"
-                  onClick={() => void fetchPoints()}
-                  className="mt-2 rounded px-3 py-1 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-                >
-                  重试
-                </button>
-              </div>
-            ) : (
-              <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
-                加载回退点…
-              </div>
-            )
-          ) : phase === 'confirm' && pending ? (
-            <div className="p-4 space-y-3.5">
-              {/* 目标检查点摘要卡片 */}
-              <div className="rounded border border-gn-prompt-border/70 bg-gn-bg-dark/60 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="rounded border border-gn-cyan/40 bg-gn-cyan/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-gn-cyan">
-                    #{pending.point.index}
-                  </span>
-                  <span className="font-mono text-[10.5px] text-gn-muted">
-                    {formatPointTime(pending.point.timestamp)}
-                  </span>
-                </div>
-                <div className="mt-1.5 text-[12px] leading-snug text-gn-fg break-words">
-                  {pending.point.summary || `第 #${pending.point.index} 轮历史检查点`}
-                </div>
-              </div>
-
-              {/* 回退范围 */}
-              <div>
-                <div className="text-[11px] font-semibold text-gn-muted mb-1.5">
-                  回退范围
-                </div>
-                <div className="space-y-1">
-                  <RadioRow
-                    label="仅对话"
-                    description="仅回退聊天记录，保留工作区中的文件修改"
-                    active={confirmCursor === 0}
-                    checked={rewindMode === 'conversation_only'}
-                    onClick={() => setRewindMode('conversation_only')}
-                  />
-                  <RadioRow
-                    label="对话 + 文件"
-                    description="同时将工作区文件还原至该检查点的快照状态"
-                    disabled={pending.point.hasFileChanges === false}
-                    active={confirmCursor === 1}
-                    checked={rewindMode === 'all'}
-                    onClick={() => setRewindMode('all')}
-                  />
-                  {pending.point.hasFileChanges === false && (
-                    <div className="pl-2 pt-0.5 text-[10.5px] text-gn-gutter">
-                      该回退点无文件快照，仅支持对话回退
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* 操作按钮栏 */}
-              <div className="pt-2 border-t border-gn-prompt-border/40 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPending(undefined)
-                    setPhase('picker')
-                  }}
-                  className={`rounded border border-gn-prompt-border/60 px-3 py-1.5 text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg transition-colors ${
-                    confirmCursor === 4 ? 'bg-gn-bg-highlight text-gn-fg ring-1 ring-gn-prompt-border' : ''
-                  }`}
-                >
-                  返回列表
-                </button>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void execute(pending.point, 'always')}
-                    className={`rounded px-2.5 py-1.5 text-[11.5px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg transition-colors ${
-                      confirmCursor === 3 ? 'bg-gn-bg-highlight text-gn-fg ring-1 ring-gn-prompt-border' : ''
-                    }`}
-                    title="确认并以后不再弹出确认提示"
-                  >
-                    不再询问并回退
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void execute(pending.point, 'yes')}
-                    className={`rounded bg-gn-cyan/15 border border-gn-cyan/50 px-4 py-1.5 text-[12px] font-semibold text-gn-cyan hover:bg-gn-cyan/25 transition-colors ${
-                      confirmCursor === 2 ? 'ring-2 ring-gn-cyan/50' : ''
-                    }`}
-                  >
-                    确认回退
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : phase === 'executing' ? (
-            <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
-              回退中{rewindMode === 'all' ? '（含文件）' : ''}…
-            </div>
-          ) : phase === 'warning' && outcome ? (
-            <div className="px-4 py-5">
-              <div className="text-[12px] leading-snug text-gn-fg">
-                回退成功，但{' '}
-                <span className="font-mono text-gn-yellow">
-                  {outcome.conflicts?.length ?? 0}
-                </span>{' '}
-                个文件与外部修改冲突，已按快照覆盖：
-              </div>
-              <div className="mt-2 max-h-40 overflow-y-auto rounded border border-gn-prompt-border/50">
-                {(outcome.conflicts ?? []).map((c) => (
-                  <div
-                    key={c.path}
-                    className="flex items-start gap-2 border-b border-gn-prompt-border/40 px-2.5 py-1.5 last:border-b-0"
-                  >
-                    <span className="shrink-0 rounded bg-gn-bg-highlight px-1 font-mono text-[10px] leading-[16px] text-gn-yellow">
-                      {conflictLabel(c)}
-                    </span>
-                    <span className="min-w-0 break-all font-mono text-[11px] leading-snug text-gn-fg">
-                      {c.path}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div className="mt-2 text-[11px] leading-snug text-gn-muted">
-                这些文件在你回退前被外部修改过（编辑器/终端等），快照已还原为 agent
-                当时的状态。
-                {outcome.revertedFiles?.length
-                  ? ` 另有 ${outcome.revertedFiles.length} 个文件正常还原。`
-                  : ''}
-              </div>
-              <button
-                type="button"
-                onClick={() => closeRewind()}
-                className="mt-3 w-full rounded px-3 py-1.5 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg"
-              >
-                知道了
-              </button>
-            </div>
-          ) : phase === 'error' ? (
-            <div className="px-4 py-5 text-center">
-              <div className="text-[12px] text-gn-red">回退失败 · {error}</div>
-              {pending && (
-                <div className="mt-2 flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void execute(pending.point, pending.mode)}
-                    className="rounded px-3 py-1 text-[11px] text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg"
-                  >
-                    重试
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPending(undefined)
-                      setPhase('picker')
-                    }}
-                    className="rounded px-3 py-1 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-                  >
-                    返回列表
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : list.length === 0 ? (
-            <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
-              没有可用的回退点
-            </div>
-          ) : (
-            <div className="divide-y divide-gn-prompt-border/40">
-              {list.map((p, i) => (
-                <button
-                  key={p.index}
-                  ref={(el) => {
-                    rowRefs.current[i] = el
-                  }}
-                  type="button"
-                  disabled={executing}
-                  onClick={() => selectPoint(p)}
-                  className={`flex w-full items-start gap-3 px-4 py-2.5 text-left transition-colors ${
-                    i === cursor
-                      ? 'bg-gn-bg-highlight text-gn-fg'
-                      : 'hover:bg-gn-bg-highlight/60 text-gn-fg2'
-                  } disabled:opacity-50`}
-                  title={`回退到索引 #${p.index} — 删除该点之后的对话内容`}
-                >
-                  <span
-                    className={`shrink-0 rounded border px-1 font-mono text-[10.5px] leading-[16px] ${
-                      i === cursor
-                        ? 'border-gn-cyan/60 bg-gn-cyan/15 text-gn-cyan'
-                        : 'border-gn-prompt-border text-gn-cyan'
-                    }`}
-                  >
-                    #{p.index}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    {p.summary ? (
-                      <span className="block break-words text-[12px] leading-snug text-gn-fg">
-                        {p.summary}
-                      </span>
-                    ) : (
-                      <span className="block text-[12px] leading-snug text-gn-fg2">
-                        第 #{p.index} 轮历史检查点
-                      </span>
-                    )}
-                    <span className="block pt-0.5 font-mono text-[10px] text-gn-muted">
-                      {formatPointTime(p.timestamp)}
-                      {p.hasFileChanges === false
-                        ? ' · 仅对话'
-                        : p.hasFileChanges === true
-                          ? ' · 对话+文件'
-                          : ''}
-                      {pending?.point.index === p.index && executing ? ' · 回退中…' : ''}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+          </>}
+        </>}
       </div>
     </div>
-  )
-}
-
-/** 单选行组件（纯粹的图形化选项，不展示键盘符号） */
-function RadioRow({
-  label,
-  description,
-  active,
-  checked,
-  disabled,
-  onClick,
-}: {
-  label: string
-  description?: string
-  active: boolean
-  checked?: boolean
-  disabled?: boolean
-  onClick: () => void
-}) {
-  const isChecked = checked ?? active
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={`group relative flex w-full items-start gap-2.5 rounded px-3 py-1.5 text-left text-[12px] transition-colors border ${
-        active
-          ? 'bg-gn-bg-highlight border-gn-prompt-border-active text-gn-fg'
-          : isChecked
-            ? 'bg-gn-bg-highlight/40 border-gn-prompt-border/60 text-gn-fg'
-            : 'border-transparent text-gn-fg2 hover:bg-gn-bg-highlight/30 hover:text-gn-fg'
-      } ${disabled ? 'cursor-not-allowed opacity-40 hover:bg-transparent hover:border-transparent hover:text-gn-fg2' : ''}`}
-    >
-      <span className={`mt-0.5 flex shrink-0 ${isChecked ? 'text-gn-cyan' : 'text-gn-muted'}`} aria-hidden>
-        <Circle size={11} className={isChecked ? 'fill-current' : ''} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="leading-snug">{label}</div>
-        {description && (
-          <div className="text-[10.5px] text-gn-muted leading-tight mt-0.5">
-            {description}
-          </div>
-        )}
-      </div>
-    </button>
-  )
-}
-
-/** Rewind conflict type → short Chinese label (agent RewindConflictInfo). */
-function conflictLabel(c: RewindConflict): string {
-  switch (c.conflictType) {
-    case 'modified_externally':
-      return '外部修改'
-    case 'deleted_externally':
-      return '外部删除'
-    case 'created_externally':
-      return '外部新建'
-    default:
-      return c.conflictType || '冲突'
-  }
-}
-
-/** Rewind point timestamp → "YYYY/MM/DD HH:MM" (epoch s / ms / ISO all accepted). */
-function formatPointTime(ts: number | string | undefined): string {
-  if (ts == null || ts === '') return ''
-  const n = Number(ts)
-  if (Number.isFinite(n) && n > 0) {
-    const d = new Date(n < 1e12 ? n * 1000 : n)
-    if (!Number.isNaN(d.getTime())) return fmtStamp(d)
-  }
-  const d = new Date(String(ts))
-  if (!Number.isNaN(d.getTime())) return fmtStamp(d)
-  return String(ts)
-}
-
-function fmtStamp(d: Date): string {
-  return `${d.toLocaleDateString()} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+  </div>
 }

@@ -1,5 +1,5 @@
 import { commandAccess } from '../commandAccess'
-import { canResumeWorktree, workspaceScope } from '../workspace'
+import { workspaceScope } from '../workspace'
 import { transport, type McpListServer } from '../../../api/client'
 import type { TaskKillSource } from '../../../api/rpc/tasks'
 import type { ScrollEntry } from '../../../api/types'
@@ -11,14 +11,11 @@ import {
   settleUntrackedTask,
   TASK_KILL_STATUS_TEXT,
 } from '../tasks'
-import { INITIAL_TURNS } from '../historyPage'
 import { formatTurnDuration } from '../format'
 import { memoryFlushOutcome } from '../../../lib/memory'
-import { noteHistoryProjection } from '../historyFill'
-import { loadHistoryWithTaskProbe } from '../loadHistory'
 import { usePins } from '../../historyPins'
 import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
-import { sessionCapability, viewRuntime } from '../runtimes'
+import { branchActions } from './branches'
 import { clearPlanMode } from '../modePersist'
 import { pushToast } from '../../toast'
 import { blockGuestWrite } from '../guestMode'
@@ -27,86 +24,6 @@ import { blockGuestWrite } from '../guestMode'
 const FLUSH_STATUS = 'Flushing memory…'
 /** Composer status while a /remember note is being rewritten (no TUI label). */
 const REWRITE_STATUS = '正在改写记忆笔记…'
-
-/**
- * 按 target 轮次本地截断当前滚动区（TUI dispatch_rewind_success 的
- * remove_from 等价）：保留轮次 0..=target-1 的条目，删掉第 target 个计数
- * 用户轮起点及其后的全部条目。轮次映射与 fork 同款：窗口最老用户行的
- * 轮次 = historyTurnIdx，往后逐行 +1；shell 直执行行（!cmd）不经 agent、
- * 不算轮次。定位不到（target 落在窗口外）→ 不截断，交给对齐重载收敛。
- */
-export function truncateEntriesTo(target: number, set: SetState, get: () => ChatState): void {
-  const st = get()
-  const entries = st.entries
-  if (entries.length === 0) return
-  let cut = -1
-  let run = st.historyTurnIdx ?? 0
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i]
-    if (e.kind === 'user' && !e.isShell) {
-      if (run >= target) {
-        cut = i
-        break
-      }
-      run++
-    }
-  }
-  if (cut < 0) return
-  set({
-    entries: entries.slice(0, cut),
-    // 被截掉的尾部若持有打开态（选中 / 查看器 / 已完成回合），一并清掉
-    // ——对齐重载的成功路径也会重置这些字段，这里只是提前收敛。
-    selectedId: null,
-    openAssistantId: undefined,
-    openThoughtId: undefined,
-    lastCompletedTurn: undefined,
-  })
-}
-
-/** 对齐轮询窗口：最多 4 次探测（0/250/500/750ms），总计约 1.5s。 */
-const REWIND_ALIGN_MAX_ATTEMPTS = 4
-const REWIND_ALIGN_BACKOFF_MS = 250
-
-/**
- * 等待 host 的 session-updates 视图反映回退截断。host 本地视图按
- * updates.jsonl 里的 rewind_marker 截断死分支，而标记由 agent 异步落盘
- * （persist_xai_update_only 只入队不等待）——RPC 返回时可能尚未写入。
- * 截断成立 ⟺ 存活计数用户轮数（promptStarts.length）≤ target；页面本身
- * 取最新一轮（与 loadHistory 同参数），promptStarts 恒为全量存活列表。
- * 无 promptStarts（旧 agent / offset 页）无法验证 → 视为已对齐，恢复老
- * 行为直接重载。探测失败（网络瞬断）不阻塞，继续下一轮，最终由调用方
- * 收口。返回 false = 重试窗口内仍未对齐，调用方保留本地截断视图。
- */
-export async function waitRewindAligned(
-  sessionId: string,
-  cwd: string,
-  target: number | undefined,
-  get: () => ChatState,
-): Promise<boolean> {
-  if (target == null) return true
-  for (let attempt = 0; attempt < REWIND_ALIGN_MAX_ATTEMPTS; attempt++) {
-    if (attempt > 0) {
-      await new Promise((resolve) => setTimeout(resolve, REWIND_ALIGN_BACKOFF_MS * attempt))
-    }
-    if (get().sessionId !== sessionId || get().cwd !== cwd) return false
-    try {
-      // 探针只要 promptStarts（回合起点索引），恒传 detail=meta：与 lite
-      // 开关无关——没有工具正文可拉，整页 updates 是纯浪费。旧 host 不认识
-      // 该档 → 回 full 页 + 不回 projected，顺手把这个 host 标记为不支持
-      // 投影（lite 就此停用）。
-      const page = await transport.loadSessionHistory(sessionId, cwd, {
-        turnIndex: INITIAL_TURNS,
-        detail: 'meta',
-      })
-      noteHistoryProjection(get, true, page)
-      const ps = page.promptStarts
-      if (ps == null || ps.length <= target) return true
-    } catch {
-      // 探针失败：继续下一轮（最后一次失败由调用方按未对齐收口）。
-    }
-  }
-  return false
-}
 
 export function xaiActions(set: SetState, get: () => ChatState) {
   let mcpRead: { key: string; pending: Promise<McpListServer[]> } | undefined
@@ -129,6 +46,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   }
 
   return {
+  ...branchActions(set, get),
   requestRecap: async () => {
     try {
       await transport.recap(false, get().sessionId)
@@ -296,110 +214,6 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     }
   },
 
-  /**
-   * Fork the current session. Shared by the /fork command (full copy, TUI
-   * /fork parity incl. --worktree) and the per-message Fork button
-   * (targetPromptIndex = clicked message's turn → agent-side truncation).
-   * On success the FE refreshes the session lists and switches to the
-   * forked session (TUI switches to the peer agent).
-   */
-  forkSession: async (opts) => {
-    if (blockGuestWrite(get())) return
-    const { worktree, targetPromptIndex, entryId, ...rest } = opts ?? {}
-    const st = get()
-    const sid = st.sessionId
-    const cwd = st.cwd
-    if (!sid || !cwd) {
-      appendEntry(set, { kind: 'error', text: 'fork 失败: 无活动会话' })
-      return
-    }
-    // Forking mid-turn would snapshot the session without the in-flight
-    // turn's output — same busy rule as the /rewind picker (cancel-offer
-    // there; a toast here, fork is restartable).
-    if (st.conn === 'busy') {
-      pushToast('会话运行中：等回合结束或先取消当前回合再 fork')
-      return
-    }
-    const scope = captureAsyncScope(get, sid, cwd)
-    try {
-      let newId: string | undefined
-      let draft: string | undefined
-      let newCwd = cwd
-      if (viewRuntime(st) !== 'grok') {
-        const action = entryId ? 'fork' : 'clone'
-        if (!sessionCapability(st, action) || worktree || targetPromptIndex != null) throw new Error('当前会话不支持此分支方式')
-        if (st.historyLoading || st.historyLoadingMore || st.compaction?.sessionId === sid) throw new Error('会话处理中，请稍候')
-        const r = await transport.sessionBranch(sid, action, entryId)
-        newId = r.sessionId
-        draft = r.text
-      } else if (worktree) {
-        // TUI /fork --worktree (effects.rs CreateWorktreeSession): derive the
-        // session into a fresh git worktree (full history, no truncation).
-        // {sessionId, worktreePath, effectiveCwd}.
-        if (!canResumeWorktree(st)) throw new Error('当前会话不支持在工作树中派生')
-        const origin = workspaceScope(st)
-        const r = await transport.gitWorktreeResumeSession({ sessionId: sid, sourceCwd: cwd, copyMode: 'dirty' })
-        if (workspaceScope(get()) !== origin) return
-        const o = (r ?? {}) as Record<string, unknown>
-        newId =
-          (typeof o.sessionId === 'string' && o.sessionId) ||
-          (typeof o.session_id === 'string' && o.session_id) ||
-          undefined
-        const wt =
-          (typeof o.effectiveCwd === 'string' && o.effectiveCwd) ||
-          (typeof o.worktreePath === 'string' && o.worktreePath) ||
-          ''
-        if (wt) newCwd = wt
-      } else {
-        const params: Record<string, unknown> = { ...rest }
-        if (targetPromptIndex != null) {
-          // Clamp against the agent's own turn numbering: rewind points cover
-          // every prompt 0..N-1, and the FE's window-relative count can
-          // diverge from counted turns (mid-turn phantom user rows).
-          const pts = await transport.rewindPoints(sid, cwd)
-          if (pts.points.length === 0) throw new Error('没有可截断的回合')
-          params.targetPromptIndex = Math.min(
-            Math.max(0, Math.floor(targetPromptIndex)),
-            pts.points.length - 1,
-          )
-        }
-        const r = await transport.forkSession(params, sid)
-        newId =
-          (r.result as Record<string, unknown> | undefined)?.newSessionId as
-            | string
-            | undefined
-      }
-      if (!newId) throw new Error('fork 响应缺少新会话 id')
-      if (!isAsyncScopeCurrent(get, scope)) return
-      // Switch FIRST, then refresh the lists: continueSession bumps
-      // sessionSwitchGen, so refreshes dispatched before it capture the
-      // pre-switch generation and get their results dropped by
-      // isAsyncScopeCurrent — the forked session never showed up in the
-      // sidebar. After the switch the generation is stable and both
-      // refreshes land.
-      await get().continueSession(newId, newCwd)
-      void get().refreshSessionLists()
-      if (viewRuntime(st) !== 'grok') {
-        if (get().sessionId === newId && get().hostId === st.hostId) {
-          if (draft) set({ branchDraft: { sessionId: newId, text: draft } })
-          pushToast(entryId ? '已创建分支，原会话保留' : '已复制当前会话')
-        }
-        return
-      }
-      set({
-        statusText: worktree
-          ? `已在 worktree 中派生新会话 ${newId.slice(0, 8)}…`
-          : `已 fork 新会话 ${newId.slice(0, 8)}…`,
-      })
-    } catch (e) {
-      if (!isAsyncScopeCurrent(get, scope)) return
-      const msg = e instanceof Error ? e.message : String(e)
-      set({
-        entries: [...get().entries, { id: nid(), kind: 'error', text: `fork 失败: ${msg}` }],
-      })
-    }
-  },
-
   renameSession: async (title) => {
     const scope = captureAsyncScope(get, get().sessionId)
     try {
@@ -516,96 +330,6 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       set({
         entries: [...get().entries, { id: nid(), kind: 'error', text: `删除会话失败: ${msg}` }],
       })
-    }
-  },
-
-  rewindPoints: async () => {
-    const s = get()
-    if (!s.sessionId || !s.cwd) throw new Error('无活动会话')
-    try {
-      const r = await transport.rewindPoints(s.sessionId, s.cwd)
-      return r.points
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      // Audit row (same style as fork 失败); the picker rethrows so it
-      // can render the inline error too.
-      set({
-        entries: [...get().entries, { id: nid(), kind: 'error', text: `获取回退点失败: ${msg}` }],
-      })
-      throw e
-    }
-  },
-
-  rewindExecute: async (targetIndex, mode) => {
-    const s = get()
-    if (!s.sessionId || !s.cwd) {
-      set({ statusText: '回退失败: 无活动会话' })
-      return undefined
-    }
-    const stillCurrent = () =>
-      get().sessionId === s.sessionId && get().cwd === s.cwd
-    try {
-      const r = await transport.rewindExecute(s.sessionId, targetIndex, mode)
-      // 请求期间已切换会话/Host：这份结果只属于发起时的会话，绝不写进
-      // 当前视图（状态行、草稿、截断、重载全部跳过）。
-      if (!stillCurrent()) return r
-      set({
-        statusText: `已回退到索引 ${targetIndex}${
-          mode === 'all' ? '（含文件）' : ''
-        }，重新加载历史…`,
-      })
-      // The rewind landed on a point whose prompt the agent echoes back
-      // (RewindResponse.prompt_text). Park it in stashedDraft so the
-      // composer restores it on picker close — replacing the pre-picker
-      // draft with the rewound prompt, ready to edit / resend. No
-      // promptText → the user's original draft comes back untouched.
-      if (r.promptText) set({ stashedDraft: r.promptText })
-      // 先按响应自带的 target_prompt_index 本地截断（TUI
-      // dispatch_rewind_success 的 remove_from 同款）：agent 落
-      // rewind_marker 是异步的（只入队 persistence 通道，不等待落盘），
-      // RPC 返回时 updates.jsonl 里可能还没有标记——紧跟其后的
-      // loadHistory 会读到未截断的整段旧历史（被回退的回合重新画
-      // 出来），且标记落盘后没有 live 事件通知前端再刷新。本地截断
-      // 让显示立即正确、不依赖磁盘；随后只在对齐（host 历史视图已
-      // 按标记截断）后才全量重载收敛状态，过期页绝不覆盖本地截断。
-      const target = r.targetPromptIndex
-      if (target != null && stillCurrent()) {
-        truncateEntriesTo(target, set, get)
-      }
-      const aligned = await waitRewindAligned(s.sessionId, s.cwd, target, get)
-      if (aligned && stillCurrent()) {
-        // The rewind truncates the conversation tail — reload the current
-        // session's history so the scrollback reflects the rewound state.
-        // Scheduled tasks belong to the same session, so stash them across
-        // the loadHistory reset (which clears per-session state).
-        const keep = get().scheduledTasks
-        await loadHistoryWithTaskProbe(get, s.sessionId, s.cwd)
-        // 重载期间可能已切走：旧会话的调度任务不能塞进新视图。
-        if (keep.length > 0 && stillCurrent()) set({ scheduledTasks: keep })
-      } else if (aligned === false && stillCurrent()) {
-        // 重试窗口内标记仍未落盘（或该会话走 agent 透传、宿主不过滤）：
-        // 保留本地截断视图，不拿过期页覆盖；重进会话后显示完整回退结果。
-        set({
-          statusText: `已回退到索引 ${targetIndex}${
-            mode === 'all' ? '（含文件）' : ''
-          }，历史刷新未就绪（重进会话后将显示完整回退结果）`,
-        })
-      }
-      // Outcome details (reverted files / conflicts) ride back to the
-      // picker so it can surface file-revert feedback (toast / warning).
-      return r
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      // 错误行只属于发起回退的那个会话；throw 照旧（picker 要渲染失败原因）。
-      if (stillCurrent()) {
-        set({
-          entries: [
-            ...get().entries,
-            { id: nid(), kind: 'error', text: `回退失败: ${msg}` },
-          ],
-        })
-      }
-      throw e
     }
   },
 

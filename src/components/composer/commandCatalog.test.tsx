@@ -389,7 +389,7 @@ describe('catalog lifecycle', () => {
     expect(commandAccess(get()).status).toBe('stale')
     select()
     get().openRewind()
-    expect(useUiStore.getState().overlay).toEqual({ kind: 'branches', sessionId: sid, tab: 'list' })
+    expect(useUiStore.getState().overlay).toMatchObject({ kind: 'branches', sessionId: sid, tab: 'list', scope: expect.any(String) })
     useUiStore.setState({ overlay: null })
     set({ guestIdentity: {} as never })
     get().openRewind()

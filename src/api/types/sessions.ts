@@ -180,8 +180,9 @@ export type ScheduledTask = {
   nextFireAt?: string
 }
 
-/** One /rewind candidate (POST /api/rewind-points → points[]). */
+/** Opaque v5 locator, or a legacy checkpoint revalidated on submission. */
 export type RewindPoint = {
+  entryId?: string
   index: number
   timestamp?: number | string
   summary?: string
@@ -206,6 +207,9 @@ export type RewindConflict = {
  * wire: reverted_files / clean_files / conflicts / prompt_text).
  */
 export type RewindExecuteResult = {
+  previewId?: string
+  mode?: RewindMode
+  warning?: string
   /**
    * 回退目标轮次（agent RewindResponse.target_prompt_index：保留
    * 0..=target-1 轮）。前端用它做本地即时截断（TUI dispatch_rewind_success
@@ -216,18 +220,17 @@ export type RewindExecuteResult = {
   promptText?: string
   /** 实际还原（写回或删除）的文件。 */
   revertedFiles?: string[]
-  /** 本就干净、未被动过的文件。 */
+  /** 预演中可按快照恢复、未检测到外部冲突的路径。 */
   cleanFiles?: string[]
-  /** 与外部修改冲突的文件（mode=all 时已被快照覆盖）。 */
+  /** 预演时需用户单独确认覆盖的外部变更。 */
   conflicts?: RewindConflict[]
 }
 
 /**
- * Rewind scope (POST /api/rewind-execute `mode`, TUI RewindExecute mode):
- * "conversation_only" rolls back the conversation only (TUI /rewind
- * default); "all" also reverts the point's file snapshots.
+ * The legacy endpoint accepts conversation_only and all. Only the standard
+ * endpoint supports files_only with a verified preview.
  */
-export type RewindMode = 'conversation_only' | 'all'
+export type RewindMode = 'conversation_only' | 'files_only' | 'all'
 
 /**
  * POST /api/session-info response — authoritative live details of the

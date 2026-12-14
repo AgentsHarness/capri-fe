@@ -173,7 +173,13 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // 访客：侧栏不挂载，工作区分组没有消费者。
     if (isGuestState(get())) return
     const scope = captureAsyncScope(get)
-    const isCurrent = () => isAsyncScopeCurrent(get, scope)
+    const epoch = get().workspaceEpoch
+    const isCurrent = () => {
+      if (!isAsyncScopeCurrent(get, scope)) return false
+      if (epoch === get().workspaceEpoch) return true
+      if (get().conn === 'ready' || get().conn === 'busy') void refreshWorkspaces(0)
+      return false
+    }
     // hub 模式未选中 host：同上（refreshSessions），跳过并复位 loading，
     // 避免无效 404 请求与转圈卡死。
     if (transport.getConnectionMode() === 'hub' && !transport.getHost()) {
@@ -194,7 +200,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           : {}),
         workspaceLoading: false,
       })
-      if (retry > 0) retryLater(() => void refreshWorkspaces(0), scope)
+      if (retry > 0) retryLater(() => { if (epoch === get().workspaceEpoch) void refreshWorkspaces(0) }, scope)
     }
     // 本地记忆的展示模式偏好：full → 直接全量；recent（默认）→ 分页。
     if (loadStr(WORKSPACE_MODE_KEY) === 'full') {

@@ -11,5 +11,5 @@
   "src/scrollback/toolDetail.ts": 1672,
   "src/store/chat/envelopeParse.ts": 895,
   "src/store/chat/historyFill.ts": 972,
-  "src/store/chat/types.ts": 1171
+  "src/store/chat/types.ts": 1146
 }
