@@ -1,6 +1,8 @@
+import { cancelBeforeSend, queueAccess, rowActions } from '../../store/chat/queueAccess'
+import { workspaceScope } from '../../store/chat/workspace'
 import type { ContentBlock } from '../../api/types'
 import { useChatStore } from '../../store/chat'
-import { queueRowLocked, usePromptQueue } from '../../store/promptQueue'
+import { mutateQueue, usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
 import { transport } from '../../api/client'
 import { escapeSlash } from '../../commands/registry'
@@ -12,7 +14,7 @@ type SendQueuedOptions = {
     opts?: { promptId?: string },
   ) => Promise<unknown>
   pushHistory: (text: string, isShell?: boolean) => void
-  setInterjectTarget: (target: { id?: string } | null) => void
+  setInterjectTarget: (target: { id: string; scope: string; version?: number } | null) => void
 }
 
 /**
@@ -44,82 +46,35 @@ export function useSendQueuedItem({
       return null
     }
     const item = id ? q.queue.find((x) => x.id === id) : q.queue[0]
-    if (!item || queueRowLocked(item)) return null
+    if (!item || !rowActions(item, queueAccess(st, q.steerAvailable), q.snapshotReady).promote) return null
+    const scope = workspaceScope(st)
+    const current = () => scope === workspaceScope(useChatStore.getState()) && q.generation === usePromptQueue.getState().generation
     if (!skipConfirm && (st.xaiRequests.length > 0 || st.pending.length > 0)) {
-      setInterjectTarget({ id: item.id })
+      setInterjectTarget({ id: item.id, scope, version: item.version })
       return null
     }
     q.setSending(true)
     return (async () => {
       try {
         if (!item.degraded) {
-          // agent-owned 行（乐观回显 / 已确认）→ send-now via interject
-          // （提升为下一个运行；运行中回合可能被 agent 取消、该行立即
-          // 开跑）。
-          //
-          // 失败不能静默：正常情况下 queue_changed 广播会校正镜像，但链路
-          // 断了广播也来不了——行会一直显示"已发"，实际 agent 从没收到。
-          // 失败即标 degraded（FE-owned，带失败原因），用户可以手动重发。
-          try {
-            await transport.queueInterject(
-              {
-                id: item.id,
-                ...(item.version != null ? { expectedVersion: item.version } : {}),
-              },
-              activeSession,
-            )
-          } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e)
-            if (item.behavior) {
-              // The host still owns the original row, even on a stale-version error.
-              pushToast(`立即发送失败：${msg}`)
-              return
-            }
-            usePromptQueue.getState().markDegraded(item.id, msg)
-            pushToast(`立即发送失败（未送达）：${msg}`)
-          }
+          await mutateQueue('立即发送', [item], () => transport.queueInterject(
+            { id: item.id, expectedVersion: item.version }, activeSession,
+          ))
           return
         }
-        // RPC 失败降级行（FE-owned，agent 从没见过）→ cancel-then-send
-        // 兜底：取消运行中回合（后台任务继续），然后发送该行。
-        if (useChatStore.getState().conn === 'busy') {
-          await useChatStore.getState().cancel()
-          for (
-            let i = 0;
-            i < 50 && useChatStore.getState().conn === 'busy';
-            i++
-          ) {
-            await new Promise((r) => setTimeout(r, 10))
-          }
-        }
-        if (!usePromptQueue.getState().queue.some((x) => x.id === item.id)) return
+        if (!await cancelBeforeSend(useChatStore.getState) || !current()) return
+        if (!usePromptQueue.getState().queue.includes(item)) return
         q.removeAt(item.id)
         try {
-          // Resend the wire text from the blocks (an image-only row's text
-          // block is empty — the images ride along in blocks[1..]).
-          const firstBlock = item.blocks[0]
-          // ContentBlock has an open `{ type: string; … }` arm — cast after
-          // the discriminant check to get the string-typed text.
-          const resendText =
-            firstBlock && firstBlock.type === 'text'
-              ? (firstBlock as { type: 'text'; text: string }).text
-              : item.text
-          const sendPromise = sendLocal(resendText, item.blocks, {
-            promptId: item.id,
-          })
-          q.setSending(false)
-          await sendPromise
-          // Re-arm the `\/` escape in history (queued text is already
-          // unescaped; a leading `/` here can only be a literal prompt).
-          if (useChatStore.getState().conn !== 'error') pushHistory(escapeSlash(item.text))
+          // The display text may differ from the wire blocks (literal slash,
+          // command metadata, images). Preserve the full original payload.
+          await sendLocal(item.text, item.blocks, item.behavior === 'steer' ? {} : { promptId: item.id })
+          if (current() && useChatStore.getState().conn !== 'error') pushHistory(escapeSlash(item.text))
         } catch {
-          const active = useChatStore.getState().sessionId
-          if (active) usePromptQueue.getState().requeueFront(active, item)
-        } finally {
-          q.setSending(false)
+          if (current()) q.requeueFront(activeSession, item)
         }
       } finally {
-        q.setSending(false)
+        if (current()) q.setSending(false)
       }
     })()
   }

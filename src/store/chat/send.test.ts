@@ -40,7 +40,7 @@ describe('sendPrompt 切换会话守卫', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      sessionId: 'sess-test-1',
+      sessionId: 'sess-test-1', hostId: 'h', runtimeHost: 'h',
       cwd: '/workspace',
       entries: [],
       pending: [],
@@ -108,7 +108,7 @@ describe('无会话发送：建会话与 prompt 复用同一次操作身份', ()
   it('重发沿用同一个 promptId（以及同一个 newSession 键）', async () => {
     const { AgentTurnError } = await import('../../api/transport')
     vi.mocked(transport.prompt).mockRejectedValueOnce(
-      new AgentTurnError('unreachable', 'host 离线', 503),
+      new AgentTurnError('unreachable', 'host 离线', 503, 'not_delivered'),
     )
     await useChatStore.getState().send('会失败的一条')
 
@@ -133,7 +133,6 @@ describe('忙时入队复用调用方 promptId', () => {
       queues: {},
       queue: [],
       sending: false,
-      drainedIds: new Set(),
       deletedRows: new Map(),
       editIndex: null,
       editDraft: '',
@@ -143,7 +142,7 @@ describe('忙时入队复用调用方 promptId', () => {
     useChatStore.setState({
       sessionId: 'sess-busy',
       cwd: '/workspace',
-      conn: 'busy',
+      conn: 'busy', hostId: 'h', runtimeHost: 'h',
       turnStartedAt: Date.now(),
       historyLoading: false,
       entries: [],
@@ -179,14 +178,13 @@ describe('纯图片 prompt（正文为空，图片只在 blocks 里）', () => {
       queues: {},
       queue: [],
       sending: false,
-      drainedIds: new Set(),
       deletedRows: new Map(),
       editIndex: null,
       editDraft: '',
       sessionId: undefined,
     })
     useChatStore.setState({
-      sessionId: 'sess-test-1',
+      sessionId: 'sess-test-1', hostId: 'h', runtimeHost: 'h',
       cwd: '/workspace',
       entries: [],
       pending: [],

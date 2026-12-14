@@ -10,7 +10,7 @@ export const queueRpc = {
   ): Promise<void> {
     const { idempotencyKey, ...params } = opts
     const body: Record<string, unknown> = { id: params.id }
-    if (params.expectedVersion !== undefined && params.expectedVersion !== 0) {
+    if (params.expectedVersion !== undefined) {
       body.expectedVersion = params.expectedVersion
     }
     if (sessionId) body.sessionId = sessionId
@@ -38,11 +38,11 @@ export const queueRpc = {
   },
 
   async queueEdit(this: TransportCore,
-    opts: { id: string; newText: string; idempotencyKey?: string },
+    opts: { id: string; newText: string; expectedVersion?: number; idempotencyKey?: string },
     sessionId?: string,
   ): Promise<void> {
     const { idempotencyKey, ...params } = opts
-    const body: Record<string, unknown> = { id: params.id, newText: params.newText }
+    const body: Record<string, unknown> = { id: params.id, newText: params.newText, expectedVersion: params.expectedVersion }
     if (sessionId) body.sessionId = sessionId
     await xaiCall(this, '/api/queue/edit', body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
@@ -61,7 +61,7 @@ export const queueRpc = {
     const { idempotencyKey, ...params } = opts
     const body: Record<string, unknown> = { id: params.id }
     if (params.newText) body.newText = params.newText
-    if (params.expectedVersion !== undefined && params.expectedVersion !== 0) {
+    if (params.expectedVersion !== undefined) {
       body.expectedVersion = params.expectedVersion
     }
     if (sessionId) body.sessionId = sessionId

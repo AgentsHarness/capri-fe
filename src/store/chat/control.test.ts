@@ -17,7 +17,7 @@ vi.mock('../promptQueue', () => ({
 }))
 
 describe('sendControlPrompt', () => {
-  it('忙时入队 + 排队提示', () => {
+  it('忙时通过队列统一处理', () => {
     mocks.enqueue.mockClear()
     const send = vi.fn()
     const state = { conn: 'busy', sessionId: 's1', send } as unknown as ChatState
@@ -43,14 +43,11 @@ describe('sendControlPrompt', () => {
     expect(set).toHaveBeenCalledWith({ statusText: 'GO' })
   })
 
-  it('无 sessionId 时入队标签为空串', () => {
+  it('无 sessionId 时不投递控制消息', () => {
     mocks.enqueue.mockClear()
     const send = vi.fn()
     const state = { conn: 'busy', send } as unknown as ChatState
     sendControlPrompt(() => state, vi.fn() as never, 'x', 'f')
-    expect(mocks.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'x' }),
-      '',
-    )
+    expect(mocks.enqueue).not.toHaveBeenCalled()
   })
 })

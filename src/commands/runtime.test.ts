@@ -1,3 +1,4 @@
+import { applyQueueChanged } from '../store/promptQueue'
 import { applyCatalog } from '../store/chat/modelCatalog'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../api/client'
@@ -70,6 +71,7 @@ describe('runtime command routing', () => {
   })
 
   it('routes clear and compact to the selected session and never starts compact while busy', async () => {
+    applyQueueChanged({ hostQueue: true, entries: [{ id: 'q', text: 'queued', behavior: 'followUp' }] }, sessionId)
     await matchSlash('/clear-queue')!.cmd.run('')
     expect(transport.queueClear).toHaveBeenCalledWith(sessionId)
     await useChatStore.getState().compactSession('keep names')

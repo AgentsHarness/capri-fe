@@ -1,8 +1,11 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { ContentBlock } from '../../api/types'
 import { useChatStore } from '../../store/chat'
-import { canCycleMode, commandAccess } from '../../store/chat/commandAccess'
-import { sessionCapability } from '../../store/chat/runtimes'
+import { canCycleMode } from '../../store/chat/commandAccess'
+import { queueAccess } from '../../store/chat/queueAccess'
+import { canUseImages } from '../../store/chat/modelCatalog'
+import { blockSessionSend } from '../../store/chat/send'
+import { workspaceScope } from '../../store/chat/workspace'
 import { usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
 import { transport } from '../../api/client'
@@ -196,28 +199,26 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                         pushToast('没有活跃会话，无法插话')
                         return
                       }
-                      if (st.historyLoading) {
-                        pushToast('正在切换会话，请稍候再发送')
-                        return
-                      }
-                      if (!shellMode && (text.startsWith('/') || isSlashLiteral(text))) {
-                        void onSubmit()
+                      if (blockSessionSend(st)) return
+                      const access = queueAccess(st, usePromptQueue.getState().steerAvailable)
+                      const images = chips.some(chip => chip.image)
+                      if (!access.writable || shellMode || (images && !canUseImages(st)) || text.startsWith('/') || isSlashLiteral(text)) {
+                        pushToast('当前输入无法插话，请检查命令、图片和会话状态')
                         return
                       }
                       const { expandedText, blocks } = buildBlocks(text, chips)
-                      if (sessionCapability(st, 'steer')) {
-                        void st.send(expandedText, blocks, { steer: true })
-                      } else if (commandAccess(st).extensions && expandedText.trim()) {
-                        void transport.interject({ text: expandedText, sessionId: st.sessionId })
-                          .catch(() => pushToast('插话发送失败'))
+                      if (access.steer) {
+                        usePromptQueue.getState().enqueue({ text: expandedText, blocks }, st.sessionId, { steer: true })
+                      } else if (access.interject && !images && expandedText.trim()) {
+                        const scope = workspaceScope(st)
+                        void transport.interject({ text: expandedText, sessionId: st.sessionId }).catch(() => {
+                          if (workspaceScope(useChatStore.getState()) === scope) pushToast('插话未确认，请核对会话')
+                        })
                       } else {
                         pushToast('当前会话不支持此类插话')
                         return
                       }
                       consumeDraftForSend()
-                      useChatStore.setState({
-                        statusText: '插话已发送，将在安全间隙注入当前回合',
-                      })
                     }
                     return
                   }

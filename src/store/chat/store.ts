@@ -1,8 +1,12 @@
+import { turnIsLive } from './turnStatus'
+import { adoptTurn } from './turnLifecycle'
+import { registerQueueView } from './queueAccess'
+import { viewRuntime } from './runtimes'
 import { workspaceScope } from './workspace'
 import { loadStr, saveBool } from '../../lib/storage'
 import { create } from 'zustand'
 import { transport } from '../../api/client'
-import { usePromptQueue } from '../promptQueue'
+import { registerQueueAdoption, usePromptQueue } from '../promptQueue'
 import { pushToast } from '../toast'
 import { useUiStore } from '../ui'
 import type { ChatState, SetState } from './types'
@@ -46,6 +50,11 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
     })
   }
   registerHistoryFillStore(set, get)
+  registerQueueView(get)
+  registerQueueAdoption(row => {
+    if (turnIsLive(get()) && get().currentPromptId !== row.id) set({ pendingRunningAdoption: row })
+    else adoptTurn(set, get, row)
+  })
   return {
     entries: [],
   liveStream: null,
@@ -277,17 +286,14 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   ...guestActions(set, get),
 }})
 
-// ── prompt-queue session tracking ──────────────────────────────────
-// The prompt queue is per-session widget state: every sessionId change
-// swaps the queue store's active queue (stash the old session's queue
-// under its id, restore the new session's). This single hook covers
-// newSession, continueSession, resetToEmpty, hello/ready re-anchors and
-// any future path — a queued prompt can never be delivered into another
-// session, and it is still there (visible, auto-sendable) when its own
-// session becomes active again.
 useChatStore.subscribe((state, prev) => {
+  const reset = state.hostId !== prev.hostId || state.selectedHostId !== prev.selectedHostId ||
+    state.guestIdentity !== prev.guestIdentity || (state.sessionId && state.sessionId === prev.sessionId &&
+      (state.cwd !== prev.cwd || viewRuntime(state) !== viewRuntime(prev)))
+  if (reset || state.sessionId !== prev.sessionId || state.workspaceEpoch !== prev.workspaceEpoch) {
+    usePromptQueue.getState().switchSession(state.sessionId, !!reset)
+  }
   if (state.sessionId !== prev.sessionId) {
-    usePromptQueue.getState().switchSession(state.sessionId)
     // 在线订阅者面板上的「正在查看」列：只有本端会知道当前视图锚在哪个
     // 会话（hub 收到的是页面主动声明）。访客走 sendGuestSubscribe 那条
     // 带白名单校验的路径，这里只在管理员身份下上报。

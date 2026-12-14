@@ -23,8 +23,10 @@ import {
   type PermissionModeLabel,
 } from '../../../store/chat/modePersist'
 import { commandAccess } from '../../../store/chat/commandAccess'
-import { sessionCapability, runtimeFollowUp, setRuntimeFollowUp } from '../../../store/chat/runtimes'
-import { applyUiSettings, applyToolsetSettings, uiString } from '../../../store/settings'
+import { queueAccess } from '../../../store/chat/queueAccess'
+import { usePromptQueue } from '../../../store/promptQueue'
+import { setRuntimeFollowUp } from '../../../store/chat/runtimes'
+import { applyUiSettings, applyToolsetSettings } from '../../../store/settings'
 import { pushToast } from '../../../store/toast'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
@@ -100,7 +102,6 @@ const PERM_CHOICES: { id: PermissionModeLabel; label: string }[] = [
   { id: 'always-approve', label: '始终允许' },
 ]
 
-/** TUI [ui].follow_up_behavior choices (queue default; steer = mid-turn). */
 const FOLLOW_UP_CHOICES: { id: 'queue' | 'steer'; label: string }[] = [
   { id: 'queue', label: '排队' },
   { id: 'steer', label: '引导' },
@@ -341,6 +342,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     setSavingKey(key)
     try {
       const next = await transport.updateSettings(p)
+      if (scope !== workspaceScope(useChatStore.getState())) return
       setData(next)
       const ui = next.ui ?? {}
       applyUiSettings(ui)
@@ -357,8 +359,6 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     }
   }
 
-  // 用户管理与账号面板是 hub 级数据，不依赖当前 host 的 settings 应答。
-  // hub 还没配对任何 host 时，管理员仍必须能创建第一个用户。
   const needsHostSettings =
     grok && (current.key === 'session' || current.key === 'display' || current.key === 'custom' || current.key === 'advanced')
 
@@ -366,7 +366,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     switch (current.key) {
       case 'session':
         return (
-          <SessionSettings
+          <SessionSettings key={scope}
             ui={data?.ui}
             toolset={data?.toolset}
             savingKey={savingKey}
@@ -694,14 +694,14 @@ function SessionSettings({
 }) {
   const perm = effectivePermissionLabelFromUi(ui)
   const grok = useChatStore((s) => commandAccess(s).extensions)
-  const canSteer = useChatStore((s) => sessionCapability(s, 'steer'))
-  const [followUp, setFollowUp] = useState<'queue' | 'steer'>(() => runtimeFollowUp(useChatStore.getState(), uiString('follow_up_behavior')))
-  const preferred = grok ? ui?.follow_up_behavior === 'steer' ? 'steer' : 'queue' : followUp
+  const available = usePromptQueue(s => s.steerAvailable)
+  const canSteer = useChatStore(s => queueAccess(s, available).toggle)
+  const native = useChatStore(s => queueAccess(s, available).nativePreference)
+  const [followUp, setFollowUp] = useState(() => queueAccess(useChatStore.getState(), available).preference)
+  const preferred = native ? ui?.follow_up_behavior === 'steer' ? 'steer' : 'queue' : followUp
   const autoTodoNewSession = useFePrefs((s) => s.fePrefs.autoTodoNewSession)
   const setFePrefs = useFePrefs((s) => s.setFePrefs)
-  const [defaultSelectedPermission, setDefaultSelectedPermission] = useState<
-    DefaultSelectedPermission
-  >(() => loadDefaultSelectedPermission())
+  const [defaultSelectedPermission, setDefaultSelectedPermission] = useState<DefaultSelectedPermission>(() => loadDefaultSelectedPermission())
   return (
     <section>
       {grok && <SettingsGroup title="权限与审批">
@@ -755,7 +755,7 @@ function SessionSettings({
         })}
       </SettingsGroup>}
       <SettingsGroup title="会话行为">
-        {(grok || canSteer) && <SettingRow
+        {canSteer && <SettingRow
           label="忙时处理"
           code="follow_up_behavior"
           hint="引导：工具调用完成后注入（不取消回合）；排队：等当前回合结束后发送。"
@@ -767,7 +767,7 @@ function SessionSettings({
             disabled={disabled}
             busyId={savingKey === 'follow_up_behavior' ? preferred : undefined}
             onPick={(id) => {
-              if (grok) void onPatch({ follow_up_behavior: id })
+              if (native) void onPatch({ follow_up_behavior: id })
               else {
                 setRuntimeFollowUp(useChatStore.getState(), id)
                 setFollowUp(id)

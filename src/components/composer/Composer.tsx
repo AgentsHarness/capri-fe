@@ -1,6 +1,9 @@
+import { useShallow } from 'zustand/react/shallow'
+import { cancelBeforeSend, queueAccess } from '../../store/chat/queueAccess'
+import { turnIsLive } from '../../store/chat/turnStatus'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
-import { runtimeFollowUp, sessionCapability, setRuntimeFollowUp, viewRuntime } from '../../store/chat/runtimes'
+import { sessionCapability, setRuntimeFollowUp, viewRuntime } from '../../store/chat/runtimes'
 import { workspaceScope } from '../../store/chat/workspace'
 import { pushToast } from '../../store/toast'
 import { blockSessionSend } from '../../store/chat/send'
@@ -9,7 +12,6 @@ import {
   applyUiSettings,
   onUiSettingsChange,
   onUiSettingsReady,
-  uiString,
 } from '../../store/settings'
 import { transport } from '../../api/client'
 import type { ContentBlock } from '../../api/types'
@@ -98,7 +100,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     useChatStore.setState({ composerDraftLen: text.length })
   }, [text])
   // 立即发送确认拦截（若有未决提问或权限审批，需弹窗确认才抢占）
-  const [interjectTarget, setInterjectTarget] = useState<{ id?: string } | null>(null)
+  const [interjectTarget, setInterjectTarget] = useState<{ id: string; scope: string; version?: number } | null>(null)
   // Keep focus in sync with store focusMode (Tab toggles on desktop) — but skip
   // initial mount & StrictMode remounts so page enter/refresh never steals focus.
   const focusMode = useChatStore((s) => s.focusMode)
@@ -153,15 +155,18 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     onUiSettingsReady(() => forceQueueBadgeRender())
     return onUiSettingsChange(() => forceQueueBadgeRender())
   }, [])
-  const headSteer = busy && runtimeFollowUp(useChatStore.getState(), uiString('follow_up_behavior')) === 'steer'
+  const steerAvailable = usePromptQueue(s => s.steerAvailable)
+  const access = useChatStore(useShallow(s => queueAccess(s, steerAvailable)))
+  const headSteer = busy && (access.nativePreference ? access.preference === 'steer' : access.useSteer)
 
   const [togglingFollowUp, setTogglingFollowUp] = useState(false)
   const toggleFollowUpBehavior = useCallback(async () => {
     if (togglingFollowUp) return
     const st = useChatStore.getState()
-    const current = runtimeFollowUp(st, uiString('follow_up_behavior'))
-    const next = current === 'steer' ? 'queue' : 'steer'
-    if (viewRuntime(st) !== 'grok') {
+    const current = queueAccess(st, usePromptQueue.getState().steerAvailable)
+    if (!current.toggle) return
+    const next = current.preference === 'steer' ? 'queue' : 'steer'
+    if (!current.nativePreference) {
       setRuntimeFollowUp(st, next)
       forceQueueBadgeRender()
       return
@@ -169,7 +174,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     setTogglingFollowUp(true)
     try {
       const res = await transport.updateSettings({ follow_up_behavior: next })
-      applyUiSettings(res.ui ?? {})
+      if (workspaceScope(st) === workspaceScope(useChatStore.getState())) applyUiSettings(res.ui ?? {})
     } catch (e) {
       pushToast(e instanceof Error ? e.message : String(e))
     } finally {
@@ -189,9 +194,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   // ── TUI mid-turn send queue (Enter during a turn → queued) —
   // 选择/焦点/拖拽/键盘操作状态机 — composer/useQueueNav.ts ──
-  const queueWritable = useChatStore((s) => sessionCapability(s, 'queueEdit'))
-  const canClearQueue = useChatStore((s) => sessionCapability(s, 'queueClear'))
-  const queueReadonly = guest || !queueWritable
+  const queueReadonly = guest || !access.writable
   const queueNav = useQueueNav({ readonly: queueReadonly })
   const {
     queue,
@@ -416,13 +419,12 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       if (!isTouch) taRef.current?.focus()
       return
     }
-    if (st.conn === 'busy') {
-      await st.cancel()
-      // Let the cancelled SSE land first so it can't clobber the new
-      // turn's busy state (bounded wait; no-op when already idle).
-      for (let i = 0; i < 50 && useChatStore.getState().conn === 'busy'; i++) {
-        await new Promise((r) => setTimeout(r, 10))
-      }
+    if (!trimmed && !chips.some(chip => chip.image)) return
+    if (chips.some(chip => chip.image) && !canUseImages(st)) return submitCurrent()
+    if (turnIsLive(st)) {
+      const started = workspaceScope(st)
+      if (!await cancelBeforeSend(useChatStore.getState)) return
+      if (started !== workspaceScope(useChatStore.getState()) || taRef.current?.value !== text || latestChips.current !== chips) return
     }
     await submitCurrent()
   }
@@ -441,7 +443,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       pushToast('当前会话暂时无法执行命令')
       return
     }
-    if (runtimeId !== 'grok' && (state.conn === 'busy' || chips.length > 0)) {
+    if (chips.some(chip => chip.image) || (turnIsLive(state) && (!commandAccess(state).extensions || !queueAccess(state).followUp))) {
       pushToast('请在会话空闲时单独输入命令')
       return
     }
@@ -492,17 +494,11 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       return
     }
     if (chips.some((chip) => chip.image) && !canUseImages(st)) return submitCurrent()
-    if (st.conn === 'busy' && st.sessionId) {
-      if (!sessionCapability(st, 'followUp')) {
+    if (turnIsLive(st) && st.sessionId) {
+      if (!queueAccess(st, q.steerAvailable).enqueue) {
         pushToast('请等当前回合结束后再发送')
         return
       }
-      // TUI: Enter during a running turn → server-authoritative enqueue。
-      // 走 send() 的忙分支（共享实现）：只入 agent 权威队列，不进
-      // transcript——排队消息本身由 composer 上方的内联队列区展示
-      // （默认展开，可收起为 "N queued"）；回合收口后 agent pop 队首，
-      // 收养广播把该条渲染为用户行。RPC 失败 → 行保留 degraded（队列
-      // 区红点 + 失败徽标，可手动重发）。
       const { expandedText, blocks } = promptContent()
       // 队列行的正文就是真正文（纯图片 prompt 为空串）——图片由 blocks
       // 说话：队列条按每张图渲染一个可点的 `[image]` 标记（QueueStrip）。
@@ -664,6 +660,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
             （顶栏 +N 芯片照常展开/收起这一块）。 */}
         <QueueStrip
           nav={queueNav}
+          access={access}
           sendQueuedItem={(id) => {
             const target = id ?? usePromptQueue.getState().queue[0]?.id
             if (!target) return
@@ -678,21 +675,24 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           }}
           sendingId={queueSendingId ?? undefined}
           headSteer={headSteer}
-          onToggleMode={() => void toggleFollowUpBehavior()}
+          onToggleMode={access.toggle ? () => void toggleFollowUpBehavior() : undefined}
           togglingMode={togglingFollowUp}
           readonly={queueReadonly}
-          canClear={canClearQueue}
+          canClear={access.clear}
         />
         {/* 排队消息正文的编辑弹窗（store 的 editIndex 打开它）。 */}
         <QueueEditModal />
         {/* 立即发送确认拦截弹窗（有未决提问或权限时二次确认） */}
         <InterjectConfirmModal
-          open={interjectTarget != null}
+          open={interjectTarget?.scope === scope}
           onClose={() => setInterjectTarget(null)}
           onConfirm={() => {
             const target = interjectTarget
             setInterjectTarget(null)
-            if (target) void sendQueuedItem(target.id, true)
+            if (target && target.scope === workspaceScope(useChatStore.getState()) &&
+              usePromptQueue.getState().queue.some(row => row.id === target.id && row.version === target.version)) {
+              void sendQueuedItem(target.id, true)
+            }
           }}
           hasQuestions={useChatStore.getState().xaiRequests.length > 0}
           hasPermissions={useChatStore.getState().pending.length > 0}

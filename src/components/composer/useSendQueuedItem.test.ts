@@ -5,10 +5,10 @@ import { useToastStore } from '../../store/toast'
 import { useSendQueuedItem } from './useSendQueuedItem'
 
 const chat = vi.hoisted(() => ({
-  sessionId: 's', conn: 'busy', xaiRequests: [] as unknown[], pending: [] as unknown[], cancel: vi.fn(),
+  sessionId: 's', conn: 'busy', hostId: 'host', runtimeHost: 'host', xaiRequests: [] as unknown[], pending: [] as unknown[], cancel: vi.fn(),
 }))
 vi.mock('../../store/chat', () => ({ useChatStore: { getState: () => chat } }))
-vi.mock('../../api/client', () => ({ transport: { queueInterject: vi.fn(async () => undefined) } }))
+vi.mock('../../api/client', () => ({ transport: { onEvent: vi.fn(), queueInterject: vi.fn(async () => undefined) } }))
 vi.mock('../../commands/registry', () => ({ escapeSlash: (t: string) => t }))
 
 const row = { id: 'a', text: 'first', blocks: [], version: 2, ts: 1, behavior: 'followUp' as const }
@@ -17,13 +17,13 @@ const options = { sendLocal: vi.fn(async () => undefined), pushHistory: vi.fn(),
 beforeEach(() => {
   vi.clearAllMocks()
   chat.pending = []
-  usePromptQueue.setState({ sessionId: chat.sessionId, queue: [row], sending: false })
+  usePromptQueue.setState({ sessionId: chat.sessionId, queue: [row], sending: false, snapshotReady: true })
   useToastStore.setState({ toasts: [] })
 })
 
 describe('立即发送 Host 队列行', () => {
   it('版本冲突保留主机所有权，不会变成取消回合后重发的本地行', async () => {
-    vi.mocked(transport.queueInterject).mockRejectedValueOnce(new Error('conflict'))
+    vi.mocked(transport.queueInterject).mockRejectedValueOnce(Object.assign(new Error('conflict'), { httpStatus: 409 }))
     const send = useSendQueuedItem(options)
     await send()
     expect(transport.queueInterject).toHaveBeenCalledWith({ id: 'a', expectedVersion: 2 }, 's')
@@ -38,7 +38,7 @@ describe('立即发送 Host 队列行', () => {
     const send = useSendQueuedItem(options)
     expect(send()).toBeNull()
     const target = options.setInterjectTarget.mock.calls[0]?.[0]
-    expect(target).toEqual({ id: 'a' })
+    expect(target).toMatchObject({ id: 'a', version: 2 })
     usePromptQueue.setState({ queue: [{ ...row, id: 'b' }] })
     expect(send(target.id, true)).toBeNull()
     usePromptQueue.setState({ queue: [{ ...row, behavior: 'steer' }] })

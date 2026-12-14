@@ -1,4 +1,4 @@
-import { transport } from '../api/client'
+import { queueAccess } from '../store/chat/queueAccess'
 import type { ContentBlock } from '../api/types'
 import { useChatStore } from '../store/chat'
 import { branchAccess, canCycleMode, commandAccess } from '../store/chat/commandAccess'
@@ -55,12 +55,12 @@ function localCommands(registered: SlashCommand[]) {
   })
   if (history.clone) visible.push({ name: 'clone', description: '完整复制当前分支，共用目录', run: () => useChatStore.getState().forkSession() })
   if (history.tree) visible.push({ name: 'tree', description: '查看会话分支树', run: () => openBranches('tree') })
-  if (access.session && !access.extensions && sessionCapability(s, 'queueClear')) visible.push({
+  const scope = workspaceScope(s)
+  if (access.session && queueAccess(s).clear) visible.push({
     name: 'clear-queue', description: '清空等待中的消息', run: async () => {
-      if (!s.sessionId) return
+      if (workspaceScope(useChatStore.getState()) !== scope) return
       const queue = usePromptQueue.getState()
-      if (queue.sessionId === s.sessionId && queue.queue.length) queue.clear()
-      else await transport.queueClear(s.sessionId)
+      if (queue.sessionId === s.sessionId) queue.clear()
     },
   })
   return visible

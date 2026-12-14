@@ -1,3 +1,5 @@
+import { reconcileQueue, usePromptQueue } from '../../promptQueue'
+import { queueAccess } from '../queueAccess'
 import { loadStr, removeKey, saveStr } from '../../../lib/storage'
 import { transport } from '../../../api/client'
 import type { HostInfo } from '../../../api/types'
@@ -113,17 +115,9 @@ function handleHostOfflineTurn(
   const msg = `消息送达状态未知，Host「${hostName}」已断开。请先核对会话记录。`
   const after = sealThought(s)
   clearStreamBuf()
-  // 用户行本身也要能重试：错误行在时间线末尾，用户回头看的是自己那条
-  // prompt。标记跟随 lastSentPromptId（send() 写的是同一条），重发成功后
-  // send() 重新画行，标记自然消失。
   const marked = markPromptDelivery(after.entries, s.lastSentPromptId, 'unknown')
   set({
     ...after,
-    // 用户行与 currentPromptId 保留：线上那条"我发的没出去"还在，重发入口
-    // 按 currentPromptId 复用同一身份。pendingOptimisticUserId 必须清掉：
-    // turnLiveLocally / busyPlausibleForView 把它当作"回合在飞"，下一个
-    // ready/hello 会据此把刚判死的回合又顶回 busy（重发时 send() 会重新
-    // 点亮它，见 send.ts 的 pendingOptimisticUserId: userId）。
     conn: 'error',
     statusText: '',
     pendingOptimisticUserId: undefined,
@@ -131,7 +125,7 @@ function handleHostOfflineTurn(
     turnStartedAt: undefined,
     entries: [
       ...marked,
-      { id: nid(), kind: 'error', text: msg, action: 'resend', retryUserId: s.lastSentPromptId },
+      { id: nid(), kind: 'error', text: msg },
     ],
   })
 }
@@ -147,7 +141,12 @@ export function resendUndeliveredPrompt(
   const row = s.entries.find((e) => e.id === s.lastSentPromptId)
   if (!promptId || !row || row.kind !== 'user') return false
   if (userId && row.id !== userId) return false
-  if (row.delivery !== 'not_delivered' && row.delivery !== 'unknown') return false
+  if (row.delivery === 'unknown') {
+    void reconcileQueue()
+    pushToast('送达状态待确认，请核对会话记录')
+    return false
+  }
+  if (row.delivery !== 'not_delivered' || (turnIsLive(s) && !queueAccess(s).followUp)) return false
   if (s.historyLoading) return false
   const kept = s.entries.filter((e) =>
     e.id !== row.id && !(e.kind === 'error' && e.retryUserId === row.id),
@@ -307,6 +306,12 @@ export function hostActions(set: SetState, get: () => ChatState) {
     // localStorage capri-fe.host，避免残留状态）。
     if (transport.getConnectionMode() !== 'hub') return
     if (hostId === get().selectedHostId) return
+    const queue = usePromptQueue.getState()
+    if (queue.editLock) {
+      const from = get().selectedHostId
+      await queue.cancelEdit()
+      if (get().selectedHostId !== from || get().guestIdentity) return
+    }
     clearContinueSessionTimer()
     clearPeerSessionLoad()
     get().stopTopTaskPolling()

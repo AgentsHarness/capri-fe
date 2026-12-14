@@ -553,7 +553,7 @@ describe('refreshHosts 选中 host 掉线时的在途回合', () => {
     return state
   }
 
-  it('本回合零 live 事件 → 标记送达未知，并给一条可重发的错误行', async () => {
+  it('本回合零 live 事件 → 送达未知，只提示核对', async () => {
     ;(transport.listHosts as ReturnType<typeof vi.fn>).mockResolvedValue({
       hosts: [host('a', { online: false })],
     })
@@ -564,7 +564,7 @@ describe('refreshHosts 选中 host 掉线时的在途回合', () => {
     expect(state.turnStartedAt).toBeUndefined()
     expect(state.statusText).toBe('')
     const err = state.entries.find((e) => e.kind === 'error')
-    expect(err).toMatchObject({ action: 'resend' })
+    expect(err?.action).toBeUndefined()
     expect(err && 'text' in err ? err.text : '').toContain('消息送达状态未知')
   })
 
@@ -757,19 +757,24 @@ describe('未送达重试挂在用户行上', () => {
     ])
   })
 
-  it('host 恢复 ready 后行内重试仍可用（连接状态清掉了，标记还在）', async () => {
+  it('host 恢复 ready 后交付未知仍须核对', async () => {
     const state = await offlineState()
     // 重连成功：conn 回到 ready，layerErrors 清空。
     state.conn = 'ready'
     state.send = vi.fn().mockResolvedValue(undefined)
-    expect(resendUndeliveredPrompt(() => {}, () => state)).toBe(true)
-    expect(state.send).toHaveBeenCalledTimes(1)
+    expect(resendUndeliveredPrompt(() => {}, () => state)).toBe(false)
+    expect(state.send).not.toHaveBeenCalled()
   })
 
   it('重发收走用户行与未送达错误行，避免时间线出现两遍', async () => {
     const state = await offlineState()
     state.conn = 'ready'
     state.send = vi.fn().mockResolvedValue(undefined)
+    state.entries = state.entries.map(e => {
+      if (e.kind === 'user' && e.id === 'u-1') return { ...e, delivery: 'not_delivered' }
+      if (e.kind === 'error') return { ...e, action: 'resend', retryUserId: 'u-1' }
+      return e
+    })
     const before = state.entries.length
     resendUndeliveredPrompt(
       (partial) => {

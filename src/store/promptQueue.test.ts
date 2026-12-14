@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { registerQueueView } from './chat/queueAccess'
+import type { ChatState } from './chat/types'
 import type { ContentBlock } from '../api/types'
 import { transport } from '../api/client'
 import {
@@ -37,11 +39,14 @@ const row = (id: string, text: string, over: Partial<QueuedPrompt> = {}): Queued
 })
 
 beforeEach(() => {
+  registerQueueView(() => ({
+    hostId: 'test', runtimeHost: 'test', conn: 'busy', sessionId: usePromptQueue.getState().sessionId ?? 's1',
+  } as ChatState))
   usePromptQueue.setState({
+    snapshotReady: true, revision: undefined, editLock: undefined,
     queues: {},
     queue: [],
     sending: false,
-    drainedIds: new Set(),
     deletedRows: new Map(),
     editIndex: null,
     editDraft: '',
@@ -64,6 +69,7 @@ describe('队列基础操作', () => {
 
   it('enqueue 插入乐观回显行并 fire-and-forget 发 prompt RPC', () => {
     const blocks: ContentBlock[] = [{ type: 'text', text: 'hi' }]
+    usePromptQueue.getState().switchSession('sess-1')
     usePromptQueue.getState().enqueue({ text: 'hi', blocks }, 'sess-1')
     const st = usePromptQueue.getState()
     expect(st.queue).toHaveLength(1)
@@ -79,7 +85,6 @@ describe('队列基础操作', () => {
   it('enqueue 指定 promptId 时解除同 id 的 drain 登记（重发行不被广播滤掉）', () => {
     usePromptQueue.setState({
       sessionId: 's1',
-      drainedIds: new Set(['pid-1']),
       deletedRows: new Map([['pid-1', row('pid-1', 'old')]]),
     })
     const blocks: ContentBlock[] = [{ type: 'text', text: 'again' }]
@@ -89,7 +94,6 @@ describe('队列基础操作', () => {
 
     const st = usePromptQueue.getState()
     expect(st.queue[0]?.id).toBe('pid-1')
-    expect(st.drainedIds.has('pid-1')).toBe(false)
     expect(st.deletedRows.has('pid-1')).toBe(false)
     expect(transport.prompt).toHaveBeenCalledWith(blocks, {
       sessionId: 's1',
@@ -97,12 +101,13 @@ describe('队列基础操作', () => {
     })
   })
 
-  it('removeAt 删除指定行并 drain（stale 广播不得复活）', () => {
+  it('removeAt 等待快照确认删除', () => {
     usePromptQueue.setState({ queue: [row('p1', 'a'), row('p2', 'b')], sessionId: 's' })
     usePromptQueue.getState().removeAt('p1')
     const st = usePromptQueue.getState()
-    expect(st.queue.map((q) => q.id)).toEqual(['p2'])
-    expect(st.drainedIds.has('p1')).toBe(true)
+    expect(st.queue.map((q) => q.id)).toEqual(['p1', 'p2'])
+    applyQueueChanged({ entries: [row('p2', 'b')] }, 's')
+    expect(usePromptQueue.getState().queue.map(q => q.id)).toEqual(['p2'])
     expect(transport.queueRemove).toHaveBeenCalledWith({ id: 'p1' }, 's')
   })
 
@@ -122,12 +127,13 @@ describe('队列基础操作', () => {
     expect(transport.queueRemove).toHaveBeenLastCalledWith({ id: 'p2' }, 's')
   })
 
-  it('clear 清空全部行、全部 drain、保留会话标签并通知 host', () => {
+  it('clear 等待所有者确认并保留会话标签', () => {
     usePromptQueue.setState({ queue: [row('p1', 'a'), row('p2', 'b')], sessionId: 's' })
     usePromptQueue.getState().clear()
     const st = usePromptQueue.getState()
-    expect(st.queue).toEqual([])
-    expect([...st.drainedIds].sort()).toEqual(['p1', 'p2'])
+    expect(st.queue).toHaveLength(2)
+    applyQueueChanged({ entries: [] }, 's')
+    expect(usePromptQueue.getState().queue).toEqual([])
     expect(st.sessionId).toBe('s')
     expect(transport.queueClear).toHaveBeenCalledWith('s')
   })
@@ -136,17 +142,15 @@ describe('队列基础操作', () => {
     usePromptQueue.setState({
       queue: [row('a', '1')],
       sessionId: 's1',
-      drainedIds: new Set(['r']),
     })
     usePromptQueue.getState().requeueFront('s1', row('r', 'again'))
     const st = usePromptQueue.getState()
     expect(st.queue.map((q) => q.id)).toEqual(['r', 'a'])
-    expect(st.drainedIds.has('r')).toBe(false)
   })
 })
 
 describe('行编辑（TUI queue_edit 对齐）', () => {
-  it('startEdit 锁行、saveEdit 保存文本与首块并通知 host', () => {
+  it('startEdit 锁行、saveEdit 保存文本与首块并通知 host', async () => {
     usePromptQueue.setState({ queue: [row('p1', 'old')], sessionId: 's' })
     const q = usePromptQueue.getState()
     q.startEdit(0)
@@ -157,10 +161,12 @@ describe('行编辑（TUI queue_edit 对齐）', () => {
     q.saveEdit()
     const st = usePromptQueue.getState()
     expect(st.editIndex).toBeNull()
-    expect(st.queue[0]).toMatchObject({ text: 'new' })
-    expect(st.queue[0]?.blocks[0]).toEqual({ type: 'text', text: 'new' })
+    expect(st.queue[0]).toMatchObject({ text: 'old' })
+    await vi.waitFor(() => expect(transport.queueEdit).toHaveBeenCalledTimes(1))
+    applyQueueChanged({ entries: [row('p1', 'new')] }, 's')
+    expect(usePromptQueue.getState().queue[0]?.blocks[0]).toEqual({ type: 'text', text: 'new' })
     expect(transport.queueEdit).toHaveBeenCalledWith({ id: 'p1', newText: 'new' }, 's')
-    expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'p1' }, 's')
+    await vi.waitFor(() => expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'p1' }, 's'))
   })
 
   it('saveEdit 空白草稿不得清空行（保留原文）', () => {
@@ -187,9 +193,9 @@ describe('行编辑（TUI queue_edit 对齐）', () => {
     expect(edited?.id).not.toBe('old-id')
     expect(edited).toMatchObject({ text: 'new text', degraded: true, errorText: 'net' })
     expect(edited?.blocks[0]).toEqual({ type: 'text', text: 'new text' })
-    // agent 从没见过旧 id：不发 queueEdit；编辑锁按旧 id 释放。
+
     expect(transport.queueEdit).not.toHaveBeenCalled()
-    expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'old-id' }, 's1')
+    expect(transport.queueHoldEdit).not.toHaveBeenCalled()
   })
 
   it('degraded 行只改附图也换新 id', () => {
@@ -241,7 +247,7 @@ describe('行编辑（TUI queue_edit 对齐）', () => {
     expect(usePromptQueue.getState().deletedRows.has('old-id')).toBe(false)
   })
 
-  it('cancelEdit 丢弃草稿并释放编辑锁', () => {
+  it('cancelEdit 丢弃草稿并释放编辑锁', async () => {
     usePromptQueue.setState({ queue: [row('p1', 'a')], sessionId: 's' })
     const q = usePromptQueue.getState()
     q.startEdit(0)
@@ -249,16 +255,16 @@ describe('行编辑（TUI queue_edit 对齐）', () => {
     const st = usePromptQueue.getState()
     expect(st.editIndex).toBeNull()
     expect(st.editDraft).toBe('')
-    expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'p1' }, 's')
+    await vi.waitFor(() => expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'p1' }, 's'))
   })
 
-  it('删除正在编辑的行会释放编辑锁', () => {
+  it('删除正在编辑的行会释放编辑锁', async () => {
     usePromptQueue.setState({ queue: [row('p1', 'a'), row('p2', 'b')], sessionId: 's' })
     const q = usePromptQueue.getState()
     q.startEdit(0)
     q.removeAt('p1')
     expect(usePromptQueue.getState().editIndex).toBeNull()
-    expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'p1' }, 's')
+    await vi.waitFor(() => expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'p1' }, 's'))
     expect(transport.queueRemove).toHaveBeenCalledWith({ id: 'p1' }, 's')
   })
 })
@@ -274,8 +280,11 @@ describe('moveUp / moveDown', () => {
     q.moveDown(2) // 尾部越界
     expect(usePromptQueue.getState().queue.map((x) => x.id)).toEqual(['a', 'b', 'c'])
     q.moveUp(2)
+    expect(transport.queueReorder).toHaveBeenCalledWith({ ids: ['a', 'c', 'b'] }, 's')
+    applyQueueChanged({ entries: [row('a', '1'), row('c', '3'), row('b', '2')] }, 's')
     expect(usePromptQueue.getState().queue.map((x) => x.id)).toEqual(['a', 'c', 'b'])
     q.moveDown(0)
+    applyQueueChanged({ entries: [row('c', '3'), row('a', '1'), row('b', '2')] }, 's')
     expect(usePromptQueue.getState().queue.map((x) => x.id)).toEqual(['c', 'a', 'b'])
     expect(transport.queueReorder).toHaveBeenCalledWith({ ids: ['c', 'a', 'b'] }, 's')
   })
@@ -287,6 +296,7 @@ describe('moveUp / moveDown', () => {
       editIndex: 2,
     })
     usePromptQueue.getState().moveTo(2, 0)
+    applyQueueChanged({ entries: [row('c', '3'), row('a', '1'), row('b', '2')] }, 's')
     const st = usePromptQueue.getState()
     expect(st.queue.map((x) => x.id)).toEqual(['c', 'a', 'b'])
     expect(st.editIndex).toBe(0)
@@ -342,8 +352,9 @@ describe('applyQueueChanged（权威快照广播）', () => {
   })
 
   it('已 drain 的行不被 stale 广播复活', () => {
-    usePromptQueue.setState({ queue: [], sessionId: 's1', drainedIds: new Set(['p1']) })
-    applyQueueChanged({ entries: [{ id: 'p1', text: 'zombie' }] }, 's1')
+    usePromptQueue.setState({ queue: [], sessionId: 's1' })
+    applyQueueChanged({ entries: [], queueRevision: 3 }, 's1')
+    applyQueueChanged({ entries: [{ id: 'p1', text: 'zombie' }], queueRevision: 2 }, 's1')
     expect(usePromptQueue.getState().queue).toEqual([])
   })
 
@@ -357,14 +368,15 @@ describe('applyQueueChanged（权威快照广播）', () => {
     expect(usePromptQueue.getState().queue).toEqual([])
   })
 
-  it('id 未命中时按 text 认领乐观行（host 丢 promptId 兜底），不产生重复行', () => {
+  it('同文不同 id 不得认领乐观行', () => {
     usePromptQueue.setState({
       queue: [row('local-1', 'same text', { optimistic: true })],
       sessionId: 's1',
     })
     applyQueueChanged({ entries: [{ id: 'server-9', text: 'same text', version: 1 }] }, 's1')
     const q = usePromptQueue.getState().queue
-    expect(q).toHaveLength(1)
+    expect(q).toHaveLength(2)
+    expect(q[1]).toMatchObject({ id: 'local-1', optimistic: true })
     expect(q[0]).toMatchObject({ id: 'server-9', optimistic: false, version: 1 })
   })
 
@@ -539,7 +551,6 @@ describe('删除晚于出队的竞态（remove/clear 没赶上 agent pop 队首�
   it('无删除登记的 drain（旧 host 已跑完的 settlePromptRow）不得被复活收养', () => {
     usePromptQueue.setState({
       queue: [],
-      drainedIds: new Set(['p1']),
       sessionId: 's1',
     })
     expect(applyQueueChanged({ runningPromptId: 'p1' }, 's1')).toBeNull()
@@ -557,6 +568,7 @@ describe('删除晚于出队的竞态（remove/clear 没赶上 agent pop 队首�
   it('requeueFront 放回镜像即撤销登记，之后开跑不误报', () => {
     usePromptQueue.setState({ queue: [row('p1', 'a')], sessionId: 's1' })
     usePromptQueue.getState().removeAt('p1')
+    usePromptQueue.setState({ queue: [] })
     usePromptQueue.getState().requeueFront('s1', row('p1', 'a'))
     expect(usePromptQueue.getState().deletedRows.has('p1')).toBe(false)
     const adoption = applyQueueChanged({ runningPromptId: 'p1' }, 's1')
@@ -588,6 +600,10 @@ describe('Host 托管队列', () => {
 
   beforeEach(() => {
     useToastStore.setState({ toasts: [] })
+    registerQueueView(() => ({
+      sessionId: sid, conn: 'busy', hostId: 'test', runtimeHost: 'test',
+      runtimes: [{ id: 'pi', name: 'test', available: true, capabilities: { queueEdit: true, queueClear: true } }],
+    } as unknown as ChatState))
     state().switchSession(sid)
   })
 
@@ -624,7 +640,7 @@ describe('Host 托管队列', () => {
     state().setEditDraft('changed')
     state().setEditImages([])
     state().saveEdit()
-    expect(transport.queueEdit).toHaveBeenCalledWith({ id: 'a', newText: 'changed' }, sid)
+    expect(transport.queueEdit).toHaveBeenCalledWith({ id: 'a', newText: 'changed', expectedVersion: 1 }, sid)
     expect(transport.queueHoldEdit).not.toHaveBeenCalled()
     expect(transport.queueReleaseEdit).not.toHaveBeenCalled()
     expect(transport.queueRemove).not.toHaveBeenCalled()
@@ -643,11 +659,11 @@ describe('Host 托管队列', () => {
     state().removeAt('b')
     expect(transport.queueRemove).toHaveBeenCalledWith({ id: 'b', expectedVersion: 1 }, sid)
     expect(state().queue.map((q) => q.id)).toEqual(['b', 'a'])
+    snapshot([second, first])
     vi.mocked(transport.queueClear).mockRejectedValueOnce(new Error('offline'))
     state().clear()
     await Promise.resolve()
     expect(useToastStore.getState().toasts.at(-1)?.text).toContain('offline')
-    expect(state().drainedIds.size).toBe(0)
     expect(state().queue).toHaveLength(2)
     expect(snapshot([first], 'b')?.id).toBe('b')
     state().clear()

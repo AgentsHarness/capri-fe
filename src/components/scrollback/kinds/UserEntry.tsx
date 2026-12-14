@@ -115,13 +115,13 @@ export function UserEntry({
       {/* 重试按钮必须是外层 <button> 的兄弟：嵌在按钮里是非法嵌套，浏览器
           会重排 DOM 把两者拆开。放在行下方左对齐正文列——右上角是时间戳，
           右下角是 ViewButton，两个角落都已占用。 */}
-      {(e.delivery === 'not_delivered' || e.delivery === 'unknown') && !readonly && (
+      {e.delivery === 'not_delivered' && !readonly && (
         <div className="pb-1.5 pl-[22px]">
           <InlineAction
             label="重试"
             busyLabel="重试"
             busy={resending}
-            title={e.delivery === 'unknown' ? '送达状态未知，请先核对会话记录，再用原消息 ID 重试' : '消息未送达，使用原消息 ID 重试'}
+            title="消息未送达，使用原消息 ID 重试"
             onRun={onResend}
           />
         </div>

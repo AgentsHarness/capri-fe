@@ -2,7 +2,7 @@ import { canUseImages, modelAccess, readModels } from './modelCatalog'
 import { workspaceCan, workspaceMode, workspaceScope } from './workspace'
 import type { ContentBlock } from '../../api/types'
 import { transport, AgentTurnError } from '../../api/client'
-import { qid, isBashBlocks, userRowText, usePromptQueue } from '../promptQueue'
+import { qid, isBashBlocks, userRowText, usePromptQueue, reconcileQueue } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 import { createEmptyStateWorktree } from './emptyWorktree'
 import { nid } from './ids'
@@ -17,8 +17,7 @@ import { turnIsLive } from './turnStatus'
 import { pushToast } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
-import { runtimeFollowUp, sessionCapability } from './runtimes'
-import { uiString } from '../settings'
+import { queueAccess } from './queueAccess'
 
 export function blockSessionSend(state: ChatState): boolean {
   if (state.modelWriting) { pushToast('正在确认模型，请稍候'); return true }
@@ -179,12 +178,18 @@ export async function sendPrompt(
       if (blockSessionSend(live)) return
     }
     if (hasImages && !canUseImages(get())) { pushToast('当前模型不支持图片输入'); return }
+    if (opts?.steer && !turnIsLive(live)) { pushToast('原回合已结束，请重新确认发送方式'); return }
     if (live.sessionId && turnIsLive(live)) {
       // 忙时发送（TUI queue 语义）：只入 agent 权威队列——transcript 不
       // 插乐观行，排队消息由 composer 上方的内联队列区展示（可收起为
       // "N queued"）。回合收口后 agent pop 队首，queue_changed 带
       // running_prompt_id → adoptTurn 渲染该条的用户行。
-      const steer = sessionCapability(live, 'steer') && (opts?.steer || runtimeFollowUp(live, uiString('follow_up_behavior')) === 'steer')
+      const access = queueAccess(live, usePromptQueue.getState().steerAvailable)
+      const steer = opts?.steer ?? (!opts?.promptId && access.useSteer)
+      if (!access.enqueue || !(steer ? access.steer : access.followUp)) {
+        pushToast('请等当前回合结束后再发送')
+        return
+      }
       usePromptQueue.getState().enqueue(
         {
           text: t,
@@ -194,7 +199,7 @@ export async function sendPrompt(
         live.sessionId,
         // 重发（resendUndeliveredPrompt 带 promptId）走忙时入队也要沿用
         // 同一身份：队列行 id = promptId = Idempotency-Key。
-        { promptId, ...(steer ? { steer: true } : {}) },
+        { promptId, steer },
       )
       return
     }
@@ -315,8 +320,9 @@ export async function sendPrompt(
         promptAcceptedAt: undefined,
         entries: duplicate ? entries : [...entries, {
           id: nid(), kind: 'error', text,
-          ...(delivery ? { action: 'resend' as const, retryUserId: userId } : {}),
+          ...(delivery === 'not_delivered' ? { action: 'resend' as const, retryUserId: userId } : {}),
         }],
       })
+      if (delivery === 'unknown') void reconcileQueue()
     }
   }

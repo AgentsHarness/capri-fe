@@ -115,6 +115,24 @@ describe('Composer 插话会话隔离', () => {
       { sessionId, promptId: expect.any(String) })
   })
 
+  it('仅支持引导时 Enter 使用实际能力，未握手时保留草稿', () => {
+    const sessionId = 'opaque'
+    useChatStore.setState({ sessionId, sessions: [{ sessionId, runtimeId: 'custom' }], runtimeHost: undefined,
+      runtimes: [{ id: 'custom', name: 'custom', available: true, capabilityVersion: 6,
+        capabilities: { hostQueue: true, steer: true, followUp: false } }] })
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '单次引导' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input).toHaveValue('单次引导')
+    expect(transport.prompt).not.toHaveBeenCalled()
+    act(() => useChatStore.setState({ runtimeHost: 'h' }))
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text: '单次引导' }],
+      expect.objectContaining({ sessionId, steer: true }))
+    expect(usePromptQueue.getState().queue[0].behavior).toBe('steer')
+  })
+
   it('Pi 显式关闭忙时追加能力时 Enter 不清空草稿', () => {
     useChatStore.setState({
       sessionId: `pi_${'c'.repeat(32)}`,
@@ -417,7 +435,7 @@ describe('Composer 立即发送拦截确认', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      sessionId: 'test-sess-1',
+      sessionId: 'test-sess-1', hostId: 'host', runtimeHost: 'host', runtimes: undefined,
       cwd: '/test/cwd',
       conn: 'ready',
       historyLoading: false,
@@ -428,7 +446,7 @@ describe('Composer 立即发送拦截确认', () => {
     })
     usePromptQueue.setState({
       queue: [],
-      sending: false,
+      sending: false, snapshotReady: true, sessionId: 'test-sess-1',
     })
   })
 
@@ -470,7 +488,7 @@ describe('Composer 立即发送拦截确认', () => {
     )
   })
 
-  it('立即发送失败（链路断）→ 行标 degraded，不再是静默 no-op', async () => {
+  it('立即发送链路断开后保留所有权，等待权威快照', async () => {
     ;(transport.queueInterject as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       new Error('host mba 已断开'),
     )
@@ -481,11 +499,11 @@ describe('Composer 立即发送拦截确认', () => {
     render(<Composer />)
     fireEvent.click(screen.getByTitle('立即发送这条'))
 
-    // 行留在镜像里，但被标成 FE-owned 失败行（可手动重发），并说明原因。
+
     await waitFor(() => {
       const row = usePromptQueue.getState().queue.find((q) => q.id === 'q1')
-      expect(row?.degraded).toBe(true)
-      expect(row?.errorText).toContain('已断开')
+      expect(row?.degraded).toBeFalsy()
+      expect(row?.pending).toBe('立即发送')
     })
     expect(pushToast).toHaveBeenCalledWith(expect.stringContaining('立即发送失败'))
   })
@@ -521,7 +539,7 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      sessionId: 'test-sess-1',
+      sessionId: 'test-sess-1', hostId: 'host', runtimeHost: 'host', runtimes: undefined,
       cwd: '/test/cwd',
       conn: 'busy',
       historyLoading: false,
@@ -533,7 +551,7 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
     useUiStore.setState({ overlay: null, queuePanelOpen: true })
     usePromptQueue.setState({
       queue: [promptRow],
-      sending: false,
+      sending: false, snapshotReady: true, sessionId: 'test-sess-1',
     } as never)
   })
 

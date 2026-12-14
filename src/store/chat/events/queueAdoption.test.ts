@@ -86,8 +86,7 @@ beforeEach(() => {
   usePromptQueue.setState({
     queues: {},
     queue: [],
-    sending: false,
-    drainedIds: new Set(),
+    sending: false, revision: undefined, snapshotReady: false,
     deletedRows: new Map(),
     editIndex: null,
     editDraft: '',
@@ -225,5 +224,24 @@ describe('send_now 取消后的队列收养', () => {
         (state().liveStream?.entryId === assistant.id ? state().liveStream?.text ?? '' : '')
       : ''
     expect(rendered).toContain('answer text')
+  })
+})
+
+describe('队列事件按身份和修订号去重', () => {
+  it('旧回合的取消和失败不得收口下一个回合', () => {
+    const { set, get } = makeStore({ currentPromptId: 'next' })
+    for (const type of ['cancelled', 'error']) {
+      handleChatEvent(set, get, { type, sessionId: 's1', message: 'old', meta: { promptId: 'old' } } as AcpEvent)
+    }
+    expect(get().currentPromptId).toBe('next')
+    expect(get().conn).toBe('busy')
+  })
+
+  it('同 ID 引导只展示一次，同文的另一条仍然独立', () => {
+    const { set, get } = makeStore()
+    for (const interjectionId of ['i1', 'i1', 'i2']) {
+      handleChatEvent(set, get, { type: 'session_interjection', sessionId: 's1', params: { interjectionId, text: 'same' } } as AcpEvent)
+    }
+    expect(get().entries.filter(row => row.kind === 'user')).toHaveLength(2)
   })
 })

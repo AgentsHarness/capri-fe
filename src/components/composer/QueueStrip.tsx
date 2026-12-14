@@ -1,3 +1,4 @@
+import { rowActions, type QueueAccess } from '../../store/chat/queueAccess'
 import { useState } from 'react'
 import { GripVertical } from 'lucide-react'
 import { usePromptQueue, imageMarkerLabels, queueRowLocked, queueRowText, queuedImages } from '../../store/promptQueue'
@@ -8,6 +9,7 @@ import type { QueuedPrompt } from '../../store/promptQueue'
 import type { useQueueNav } from './useQueueNav'
 
 type QueueStripProps = {
+  access?: QueueAccess
   /** useQueueNav() 的返回（选择/焦点/拖拽状态与整行拖拽事件）。 */
   nav: ReturnType<typeof useQueueNav>
   /** 行内「立即发送」/ 双 Enter 队首发送（见 Composer.sendQueuedItem）。 */
@@ -40,7 +42,7 @@ type QueueStripProps = {
  * text blocks 拼成，纯图片行的 text 恒为空），点开即全屏预览。
  */
 export function QueueStrip({
-  nav,
+  nav, access,
   sendQueuedItem,
   headSteer,
   onToggleMode,
@@ -67,18 +69,19 @@ export function QueueStrip({
     onQueueGripPointerMove,
     onQueueGripPointerUp,
   } = nav
+  const ready = usePromptQueue(s => s.snapshotReady)
   if (queue.length === 0 || !queuePanelOpen) return null
-  const hosted = queue.some((row) => row.behavior)
-  const canReorder = !readonly && (!hosted || !queue.some((row) => row.optimistic || row.degraded))
+  const hosted = access?.hosted ?? queue.some((row) => row.behavior)
+  const canReorder = !readonly && !queue.some(row => row.optimistic || row.degraded || row.uncertain || row.pending)
   return (
     <div
       ref={queuePanelRef}
       className="select-none pb-2 pr-0.5 font-ui text-[13.5px] leading-[1.4]"
       style={{ paddingLeft: COMPOSER_BODY_PAD_LEFT_PX }}
     >
-      {hosted && !readonly ? (
+      {(canClear || (hosted && onToggleMode)) && !readonly ? (
         <div className="mb-1 flex items-center gap-3 text-xs text-gn-gray">
-          {onToggleMode ? (
+          {hosted && onToggleMode ? (
             <button
               type="button"
               disabled={togglingMode}
@@ -93,7 +96,7 @@ export function QueueStrip({
             <button
               type="button"
               title="清空尚未送达的引导和排队消息，不中止当前回合"
-              disabled={queue.some((row) => row.optimistic)}
+              disabled={!ready || queue.some(row => row.optimistic || row.uncertain || row.pending)}
               onClick={() => usePromptQueue.getState().clear()}
               className="ml-auto rounded px-1.5 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-red disabled:opacity-40"
             >
@@ -106,7 +109,8 @@ export function QueueStrip({
       <div className="gn-no-scrollbar flex max-h-40 flex-col gap-1 overflow-y-auto touch-pan-y overscroll-contain">
         {queue.map((q: QueuedPrompt, i: number) => {
           const locked = readonly || queueRowLocked(q)
-          const draggable = !locked && canReorder
+          const actions = access && rowActions(q, access, ready)
+          const draggable = !locked && canReorder && actions?.reorder !== false
           const editing = queueEditIndex === i
           const selected = queueFocus && queueSel === i
           const actionClass =
@@ -194,7 +198,7 @@ export function QueueStrip({
                 className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-gn-gray"
                 title={q.degraded ? `发送失败：${q.errorText ?? ''}` : rowText}
                 onDoubleClick={() => {
-                  if (locked) return
+                  if (locked || actions?.edit === false) return
                   setQueueSel(i)
                   setQueueFocus(true)
                   usePromptQueue.getState().startEdit(i)
@@ -230,7 +234,7 @@ export function QueueStrip({
                   </span>
                 ) : null}
               </div>
-              {!hosted && !readonly && i === 0 && !q.degraded ? (
+              {onToggleMode && !hosted && !readonly && i === 0 && !q.degraded ? (
                 <button
                   type="button"
                   disabled={togglingMode}
@@ -254,14 +258,14 @@ export function QueueStrip({
               ) : null}
               {/* 访客只读：队首模式 / 立即发送 / 编辑 / 删除都是写操作，
                   只保留正文与附图预览。 */}
-              {!readonly && !q.degraded && q.behavior && locked ? (
+              {!readonly && !q.degraded && locked ? (
                 <span className="shrink-0 px-1.5 text-xs text-gn-muted">
-                  {q.optimistic ? '发送中' : '等待引导'}
+                  {q.uncertain ? '交付待核对' : q.optimistic || q.pending ? '等待确认' : '等待引导'}
                 </span>
               ) : null}
               {locked ? null : (
                 <>
-                  <button
+                  {actions?.promote !== false && <button
                     type="button"
                     disabled={sendingId === q.id}
                     onClick={() => sendQueuedItem(q.id)}
@@ -273,8 +277,8 @@ export function QueueStrip({
                     {sendingId === q.id ? <Spinner size={10} /> : null}
                     <span className="hidden sm:inline">立即发送</span>
                     <span className="sm:hidden">发送</span>
-                  </button>
-                  <button
+                  </button>}
+                  {actions?.edit !== false && <button
                     type="button"
                     disabled={sendingId === q.id}
                     onClick={() => {
@@ -286,8 +290,8 @@ export function QueueStrip({
                     title="弹窗编辑这条排队消息"
                   >
                     编辑
-                  </button>
-                  <button
+                  </button>}
+                  {actions?.remove !== false && <button
                     type="button"
                     disabled={sendingId === q.id}
                     onClick={() => usePromptQueue.getState().removeAt(q.id)}
@@ -296,7 +300,7 @@ export function QueueStrip({
                     title="删除"
                   >
                     删除
-                  </button>
+                  </button>}
                 </>
               )}
             </div>

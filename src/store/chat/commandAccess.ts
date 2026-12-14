@@ -1,3 +1,4 @@
+import { queueAccess } from './queueAccess'
 import { sessionCapability, viewRuntime } from './runtimes'
 import { canResumeWorktree, workspaceCan, workspaceScope } from './workspace'
 import { turnIsLive } from './turnStatus'
@@ -23,7 +24,7 @@ export function commandAccess(s: ChatState) {
   const discovery = !ready || !s.sessionId ? 'none' : declared === true ? 'session'
     : declared == null && legacy && extensions ? 'legacy' : 'none'
   const idle = session && !turnIsLive(s) && !s.compaction && !s.modelWriting && !s.historyLoadingMore
-  const prompt = session && !s.compaction && !s.modelWriting && (!turnIsLive(s) || sessionCapability(s, 'followUp'))
+  const prompt = session && !s.compaction && !s.modelWriting && (!turnIsLive(s) || queueAccess(s).enqueue)
   return { status, ready, session, idle, prompt, discovery, extensions }
 }
 

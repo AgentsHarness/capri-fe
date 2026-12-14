@@ -1,6 +1,6 @@
 import type { ScrollEntry } from '../../api/types'
 import { transport } from '../../api/client'
-import { applyQueueChanged } from '../promptQueue'
+import { reconcileQueue } from '../promptQueue'
 import { useUiStore } from '../ui'
 import type { ChatState, SetState } from './types'
 import { nid } from './ids'
@@ -522,35 +522,8 @@ export async function loadHistory(
           ],
         })
       }
-      // 队列状态不随历史回放（agent 不持久化 pending_inputs、load 不
-      // 回放 queue_changed）：主动向 host 拉最近一次广播快照对齐镜像
-      // （覆盖断线期间错过的 pop/adoption 广播）。静默失败 —— 拉取只是
-      // 尽力纠偏，host 无缓存（agent 重启过）或请求失败时保持现状，
-      // 后续 live 广播仍会纠正。拉取发出后若有更新的 live 广播到达
-      // （runtime.lastLiveQueueChangedAt > 发出时刻），说明状态已前进，丢弃
-      // 旧快照等下一次广播。adoption 返回值忽略：历史回放已渲染过该
-      // 回合的用户行，这里只应用镜像更新，绝不重复 adoptTurn。
-      //
-      // 访客跳过：队列属于写路径（hub 的访客白名单不含该接口），只读视图
-      // 也没有队列消费者。
-      const queuePullSentAt = Date.now()
-      // 访客判定读 store（transport 的方法面在测试里未必有桩）。
-      const guestView = get().guestIdentity != null
-      // 精简回放的正文补全（契约 [E]）：首屏**不**自动拉 full。lite 页就是
-      // 首屏时间线，欠正文的行由「展开这一行」按需补、或点顶部进度图标
-      // （flushLiteFills）一次并发补齐整轮。
-      if (!guestView)
-        void transport
-          .queueStatus(sessionId, cwd)
-          .then((qr) => {
-            if (staleLoad()) return
-            if (runtime.lastLiveQueueChangedAt > queuePullSentAt) return
-            const qsnap = qr.queue
-            if (qsnap && typeof qsnap === 'object') {
-              applyQueueChanged(qsnap, sessionId)
-            }
-          })
-          .catch(() => {})
+      // History already rendered the running turn. Only reconcile the mirror.
+      void reconcileQueue(true)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       if (staleLoad()) {

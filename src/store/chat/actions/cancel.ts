@@ -1,3 +1,4 @@
+import { workspaceScope } from '../workspace'
 import { transport } from '../../../api/client'
 import { usePromptQueue } from '../../promptQueue'
 import { useUiStore } from '../../ui'
@@ -21,6 +22,7 @@ export function cancelActions(set: SetState, get: () => ChatState) {
    */
   cancelTurn: async (opts) => {
     if (blockGuestWrite(get())) return
+    const scope = workspaceScope(get())
     useUiStore.getState().setCancelPanelOpen(false)
     // TUI turn_status.rs: (TurnCancelling | CommandCancelling, _) →
     // "Cancelling…" in accent_error — shown until the host's `done`
@@ -33,11 +35,13 @@ export function cancelActions(set: SetState, get: () => ChatState) {
       // (Ctrl+C / "Always continue" preference / send-now).
       await transport.cancel({ cancelSubagents: opts?.cancelSubagents === true }, get().sessionId)
     } catch (e) {
+      if (workspaceScope(get()) !== scope) return
       appendEntry(set, {
         kind: 'error',
         text: `取消失败: ${e instanceof Error ? e.message : String(e)}`,
       })
     }
+    if (workspaceScope(get()) !== scope) return
     if (opts?.stopTasks) {
       // Bulk stop-all is the agent's `teardown` case (TUI dashboard stop-all
       // sends it too): one turn-cancel must not stack up a "killed by the

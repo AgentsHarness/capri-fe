@@ -135,6 +135,7 @@ describe('QueueStrip', () => {
         ])}
         sendQueuedItem={vi.fn()}
         headSteer={true}
+        onToggleMode={vi.fn()}
       />,
     )
     // 只有一个「引导」按钮

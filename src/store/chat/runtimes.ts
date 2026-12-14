@@ -77,6 +77,36 @@ export function legacyCompact(state: RuntimeView): boolean {
   return runtime.available && runtime.capabilityVersion == null && runtime.capabilities.compact == null
 }
 
+// Compact, models, commands, metrics and history were negotiated separately.
+// Only v6 makes every queue operation opt-in. Older Pi catalogs described
+// editing as a group. ACP's native text interjection is distinct from steer.
+export function queueCapabilities(state: RuntimeView) {
+  const id = viewRuntime(state)
+  const runtime = state.runtimes?.find(item => item.id === id)
+  const status = !state.hostId || !state.runtimeHost ? 'pending'
+    : state.hostId !== state.runtimeHost || (state.selectedHostId && state.selectedHostId !== state.hostId) ? 'stale'
+    : state.runtimes && !runtime?.available ? 'unavailable' : 'ready'
+  const ready = status === 'ready'
+  const standard = (runtime?.capabilityVersion ?? 0) >= 6
+  const oldNative = !standard && id === 'grok'
+  const oldHost = !standard && id === 'pi'
+  const caps = runtime?.capabilities ?? {}
+  const allowed = (key: string, fallback = false) => ready && (caps[key] ?? (!standard && fallback))
+  const edit = allowed('queueEdit', oldNative)
+  const followUp = allowed('followUp', oldNative || oldHost)
+  const steer = allowed('steer', oldHost && caps.followUp !== false)
+  const nativePreference = allowed('nativeFollowUpPreference', oldNative)
+  return {
+    status, standard, followUp, steer, nativePreference, edit,
+    hosted: allowed('hostQueue', oldHost || (!oldNative && edit)),
+    interject: allowed('interject', oldNative && caps.grokExtensions !== false),
+    toggle: followUp && (steer || nativePreference),
+    clear: allowed('queueClear', oldNative),
+    remove: allowed('queueRemove', edit), reorder: allowed('queueReorder', edit),
+    promote: allowed('queueInterject', edit), lock: edit && allowed('queueEditLock', oldNative),
+  }
+}
+
 export function sessionCapability(state: RuntimeView, capability: 'sessionStats' | 'billing' | 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
   | 'compact' | 'queueClear' | 'queueEdit'
   | 'fileSearch' | 'gitDiff' | 'shell' | 'permissions'): boolean {
@@ -94,9 +124,10 @@ export function sessionCapability(state: RuntimeView, capability: 'sessionStats'
     if (!state.runtimeHost || state.runtimeHost !== state.hostId) return false
     return advertised == null ? legacyCompact(state) : !!runtime?.available && advertised === true
   }
+  if (capability === 'steer' || capability === 'followUp') return queueCapabilities(state)[capability]
+  if (capability === 'queueEdit') return queueCapabilities(state).edit
+  if (capability === 'queueClear') return queueCapabilities(state).clear
   if (advertised != null) return advertised
-  if (capability === 'steer') return id === 'pi'
-  if (capability === 'followUp') return id === 'pi' || id === 'grok'
   return id === 'grok'
 }
 
@@ -137,7 +168,7 @@ export function setRuntimeDefault(hostId: string, id: string, choice?: ModelChoi
 }
 
 export function runtimeFollowUp(state: RuntimeView, fallback?: string): 'steer' | 'queue' {
-  if (viewRuntime(state) === 'grok') return fallback === 'steer' ? 'steer' : 'queue'
+  if (queueCapabilities(state).nativePreference) return fallback === 'steer' ? 'steer' : 'queue'
   const value = loadStr(KEY.runtimeFollowUp + runtimeScope(state.hostId, viewRuntime(state)))
   return (value ?? fallback) === 'steer' ? 'steer' : 'queue'
 }

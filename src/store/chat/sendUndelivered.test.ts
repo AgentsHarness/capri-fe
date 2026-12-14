@@ -31,7 +31,6 @@ describe('host 离线时发出的消息可重试', () => {
       queues: {},
       queue: [],
       sending: false,
-      drainedIds: new Set(),
       deletedRows: new Map(),
       editIndex: null,
       editDraft: '',
@@ -39,7 +38,7 @@ describe('host 离线时发出的消息可重试', () => {
       sessionId: undefined,
     })
     useChatStore.setState({
-      sessionId: 's1',
+      sessionId: 's1', hostId: 'h', runtimeHost: 'h',
       cwd: '/repo',
       conn: 'ready',
       entries: [],
@@ -102,10 +101,9 @@ describe('host 离线时发出的消息可重试', () => {
 
   it.each([
     [503, 'unknown'], [503, undefined], [504, undefined], [409, 'idempotency_outcome_unknown'],
-  ] as const)('回执丢失 %s %s 只标未知，重试保留图片块和身份', async (status, code) => {
+  ] as const)('回执丢失 %s %s 只标未知，保留图片块并禁止猜测重试', async (status, code) => {
     const { AgentTurnError } = await import('../../api/transport')
     vi.mocked(transport.prompt).mockRejectedValueOnce(new AgentTurnError('rejected', '断线', status, code))
-      .mockResolvedValueOnce(undefined)
     const blocks = [{ type: 'image', data: 'AA==', mimeType: 'image/png' }]
     await useChatStore.getState().send('', blocks)
     const state = useChatStore.getState()
@@ -113,8 +111,9 @@ describe('host 离线时发出的消息可重试', () => {
     expect(row).toMatchObject({ delivery: 'unknown' })
     expect(state.statusText).toContain('送达状态未知')
     expect(state.resendUndeliveredPrompt('older')).toBe(false)
-    expect(state.resendUndeliveredPrompt(row?.id)).toBe(true)
-    expect(vi.mocked(transport.prompt).mock.calls[1]).toEqual(vi.mocked(transport.prompt).mock.calls[0])
+    expect(state.resendUndeliveredPrompt(row?.id)).toBe(false)
+    expect(row?.retryBlocks).toEqual(blocks)
+    expect(transport.prompt).toHaveBeenCalledTimes(1)
   })
 
   it('网络超时只标未知，迟到的 503 不能覆盖已结束的回合', async () => {

@@ -1,9 +1,11 @@
+import { registerQueueView } from '../../store/chat/queueAccess'
+import type { ChatState } from '../../store/chat/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { act } from 'react'
 import { QueueEditModal } from './QueueEditModal'
 import { QueueStrip } from './QueueStrip'
-import { usePromptQueue, type QueuedPrompt } from '../../store/promptQueue'
+import { usePromptQueue, applyQueueChanged, type QueuedPrompt } from '../../store/promptQueue'
 import type { useQueueNav } from './useQueueNav'
 
 vi.mock('../../api/client', () => ({
@@ -57,15 +59,16 @@ const ta = () => screen.getByRole('textbox') as HTMLTextAreaElement
 /** store 直调（非用户手势）要过 act，否则弹窗不会重渲染。 */
 const q = () => usePromptQueue.getState()
 const edit = (i: number) => act(() => q().startEdit(i))
-const stopEdit = () => act(() => q().cancelEdit())
+const stopEdit = () => act(() => { void q().cancelEdit() })
 
 beforeEach(() => {
+  registerQueueView(() => ({ hostId: 'host', runtimeHost: 'host', conn: 'busy', sessionId: 'sess-1' } as ChatState))
   usePromptQueue.setState({
+    snapshotReady: true, editLock: undefined, revision: undefined,
     queues: {},
     queue: [row('q1', '第一条'), row('q2', '第二条很长很长')],
     sessionId: 'sess-1',
     sending: false,
-    drainedIds: new Set(),
     deletedRows: new Map(),
     editIndex: null,
     editDraft: '',
@@ -98,12 +101,15 @@ describe('QueueEditModal', () => {
     expect(container.querySelectorAll('textarea')).toHaveLength(1)
   })
 
-  it('改正文后保存 → queueEdit + 释放编辑锁，行文本与 blocks 更新', () => {
+  it('改正文后保存 → queueEdit + 释放编辑锁，行文本与 blocks 更新', async () => {
     usePromptQueue.getState().startEdit(0)
     render(<QueueEditModal />)
     fireEvent.change(ta(), { target: { value: ' 改成这样 ' } })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(usePromptQueue.getState().editIndex).toBeNull()
+    expect(usePromptQueue.getState().queue[0]?.text).toBe('第一条')
+    await waitFor(() => expect(transport.queueReleaseEdit).toHaveBeenCalledTimes(1))
+    act(() => { applyQueueChanged({ entries: [row('q1', '改成这样')] }, 'sess-1') })
     expect(usePromptQueue.getState().queue[0]?.text).toBe('改成这样')
     expect(usePromptQueue.getState().queue[0]?.blocks).toEqual([
       { type: 'text', text: '改成这样' },
@@ -115,7 +121,7 @@ describe('QueueEditModal', () => {
     expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'q1' }, 'sess-1')
   })
 
-  it('Enter 保存；Shift+Enter 换行不保存', () => {
+  it('Enter 保存；Shift+Enter 换行不保存', async () => {
     usePromptQueue.getState().startEdit(0)
     render(<QueueEditModal />)
     fireEvent.change(ta(), { target: { value: 'a\nb' } })
@@ -124,10 +130,10 @@ describe('QueueEditModal', () => {
     expect(transport.queueEdit).not.toHaveBeenCalled()
     fireEvent.keyDown(ta(), { key: 'Enter' })
     expect(usePromptQueue.getState().editIndex).toBeNull()
-    expect(transport.queueEdit).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(transport.queueEdit).toHaveBeenCalledTimes(1))
   })
 
-  it('Esc 取消：丢弃草稿并释放编辑锁，行文本不变', () => {
+  it('Esc 取消：丢弃草稿并释放编辑锁，行文本不变', async () => {
     usePromptQueue.getState().startEdit(1)
     render(<QueueEditModal />)
     fireEvent.change(ta(), { target: { value: '不该被保存' } })
@@ -136,7 +142,7 @@ describe('QueueEditModal', () => {
     expect(usePromptQueue.getState().editDraft).toBe('')
     expect(usePromptQueue.getState().queue[1]?.text).toBe('第二条很长很长')
     expect(transport.queueEdit).not.toHaveBeenCalled()
-    expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'q2' }, 'sess-1')
+    await waitFor(() => expect(transport.queueReleaseEdit).toHaveBeenCalledWith({ id: 'q2' }, 'sess-1'))
   })
 
   it('正文与附图都清空：禁用保存并提示；取消按钮与 backdrop 点击走 cancelEdit', () => {
@@ -171,8 +177,7 @@ describe('QueueEditModal', () => {
     })
     edit(0)
     const { container } = render(<QueueEditModal />)
-    // agent-owned 行：改附图的后果写在提示里（保存会重新入队）。
-    expect(screen.getByText(/改附图会把这条重新排队/)).not.toBeNull()
+    expect(screen.getByText(/原附图由主机保留/)).not.toBeNull()
     const thumb = container.querySelector('img') as HTMLImageElement
     expect(thumb?.src).toBe('data:image/png;base64,AA')
     // 单张图不带序号，与队列条上的标记一致。
@@ -239,7 +244,7 @@ describe('QueueEditModal', () => {
       ...over,
     })
 
-  it('缩略图固定宽高；agent-owned 行改图后保存 = 删旧行 + 新 blocks 重新入队', () => {
+  it('缩略图固定宽高；已受理行保留原始 ID 和图片', () => {
     usePromptQueue.setState({ queue: [imgRow('q1', '带图', ['AA', 'BB'], { version: 2 })] })
     edit(0)
     const { container } = render(<QueueEditModal />)
@@ -249,25 +254,12 @@ describe('QueueEditModal', () => {
     // 缩略图铺满整格（裁切），不留 letterbox 黑边。
     expect(thumb.className).toContain('object-cover')
 
-    fireEvent.click(screen.getByRole('button', { name: '移除 [image 2]' }))
-    expect(container.querySelectorAll('img')).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '移除 [image 2]' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
-
-    // agent 手里那份删掉（带 version），换新的 promptId 重新排队。
-    expect(transport.queueRemove).toHaveBeenCalledWith(
-      { id: 'q1', expectedVersion: 2 },
-      'sess-1',
-    )
-    const st = usePromptQueue.getState()
-    expect(st.queue).toHaveLength(1)
-    expect(st.queue[0]?.id).not.toBe('q1')
-    expect(st.queue[0]?.blocks.filter((b) => b.type === 'image')).toHaveLength(1)
-    expect(transport.prompt).toHaveBeenCalledWith(
-      st.queue[0]?.blocks,
-      expect.objectContaining({ sessionId: 'sess-1' }),
-    )
-    expect(st.editIndex).toBeNull()
-    expect(st.editImages).toEqual([])
+    expect(q().queue[0]?.id).toBe('q1')
+    expect(q().queue[0]?.blocks.filter(b => b.type === 'image')).toHaveLength(2)
+    expect(transport.queueRemove).not.toHaveBeenCalled()
+    expect(transport.prompt).not.toHaveBeenCalled()
   })
 
   it('degraded 行改附图：就地更新 blocks 并换新 promptId，不重新入队', () => {
@@ -318,14 +310,12 @@ describe('QueueEditModal', () => {
     expect(q().queue[0]?.blocks.filter((b) => b.type === 'image')).toHaveLength(1)
   })
 
-  it('乐观回显行（prompt RPC 在飞）：不给改附图的控件，提示等它进队', () => {    usePromptQueue.setState({ queue: [imgRow('q1', '带图', ['AA'], { optimistic: true })] })
+  it('乐观回显行等待确认时不能编辑', () => {
+    usePromptQueue.setState({ queue: [imgRow('q1', '带图', ['AA'], { optimistic: true })] })
     edit(0)
-    const { container } = render(<QueueEditModal />)
-    // 缩略图照常展示（能看不能改）
-    expect(container.querySelectorAll('img')).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: /^移除 / })).toBeNull()
-    expect(screen.queryByRole('button', { name: '添加' })).toBeNull()
-    expect(screen.getByText(/这条正在发送，进队后即可增删附图/)).not.toBeNull()
+    render(<QueueEditModal />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(transport.queueHoldEdit).not.toHaveBeenCalled()
   })
 })
 
@@ -354,10 +344,11 @@ describe('Host 托管队列操作', () => {
     expect(screen.queryByRole('button', { name: /移除|添加/ })).toBeNull()
     fireEvent.change(ta(), { target: { value: 'changed' } })
     fireEvent.keyDown(ta(), { key: 'Enter' })
-    expect(transport.queueEdit).toHaveBeenCalledWith({ id: 'f', newText: 'changed' }, 'sess-1')
+    expect(transport.queueEdit).toHaveBeenCalledWith({ id: 'f', newText: 'changed', expectedVersion: 1 }, 'sess-1')
+    act(() => { applyQueueChanged({ hostQueue: true, entries: [notes[0], { ...notes[1], text: 'changed', version: 2 }] }) })
     fireEvent.click(screen.getByRole('button', { name: '清空队列' }))
     expect(transport.queueClear).toHaveBeenCalledWith('sess-1')
-    expect(q().queue).toEqual(notes)
+    expect(q().queue.map(row => row.id)).toEqual(['s', 'f'])
   })
 
   it('访客和未获清空能力的视图不暴露清空按钮', () => {

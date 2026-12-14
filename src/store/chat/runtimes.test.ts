@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chooseRuntime, newRuntime, runtimeCatalog, runtimeOf, sessionCapability, sessionCommand, viewRuntime } from './runtimes'
+import { queueCapabilities, chooseRuntime, newRuntime, runtimeCatalog, runtimeOf, sessionCapability, sessionCommand, viewRuntime } from './runtimes'
 
 const runtimes = ['grok', 'pi', 'codex'].map((id) => ({
   id, name: id, available: id !== 'codex', capabilities: {},
@@ -44,5 +44,26 @@ describe('runtime routing', () => {
     expect(viewRuntime({ ...selection, sessionId: 'legacy' })).toBe('grok')
     expect(viewRuntime({ ...selection, sessionId: `codex_${'4'.repeat(32)}` })).toBe('codex')
     expect(runtimeOf('pi_legacy')).toBe('grok')
+  })
+})
+
+describe('queue capability version', () => {
+  const state = { sessionId: 'opaque', hostId: 'h', runtimeHost: 'h' }
+  it('distinguishes unnegotiated, stale, legacy and explicit false', () => {
+    expect(queueCapabilities({}).status).toBe('pending')
+    expect(queueCapabilities({ ...state, selectedHostId: 'other' }).status).toBe('stale')
+    expect(queueCapabilities(state)).toMatchObject({ followUp: true, interject: true, lock: true })
+    const catalog = (capabilityVersion: number) => ({ ...state, runtimes: [{
+      id: 'grok', name: 'Native', available: true, capabilityVersion, capabilities: { queueEdit: false, followUp: false },
+    }] })
+    expect(queueCapabilities(catalog(1))).toMatchObject({ edit: false, lock: false, followUp: false, clear: true })
+    expect(queueCapabilities(catalog(6))).toMatchObject({ edit: false, lock: false, followUp: false, clear: false, interject: false })
+  })
+  it.each([[true, false], [false, true], [true, true], [false, false]])('custom driver followUp=%s steer=%s', (followUp, steer) => {
+    const view = { ...state, sessions: [{ sessionId: state.sessionId, runtimeId: 'custom' }], runtimes: [{
+      id: 'custom', name: 'custom', available: true, capabilityVersion: 6,
+      capabilities: { hostQueue: true, followUp, steer, queueEdit: true, queueRemove: false },
+    }] }
+    expect(queueCapabilities(view)).toMatchObject({ followUp, steer, hosted: true, toggle: followUp && steer, edit: true, remove: false, lock: false })
   })
 })

@@ -1,3 +1,4 @@
+import { reconcileQueue } from '../../promptQueue'
 import type { AcpEvent, PendingReq } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
@@ -188,6 +189,7 @@ export function handleConnEvent(
               ? { level: 'error', message: ev.error, at: Date.now() }
               : undefined,
           )
+          void reconcileQueue()
           break
         }
         const modelSnap = applySessionModelState(ev.models, ev.agentInfo)
@@ -315,6 +317,8 @@ export function handleConnEvent(
           !get().historyLoading
         ) {
           void loadHistoryWithTaskProbe(get, ev.sessionId, ev.cwd || '')
+        } else if (!suppressAnchor && !get().historyLoading) {
+          void reconcileQueue()
         }
         break
       }

@@ -1,8 +1,9 @@
+import { viewRuntime } from '../runtimes'
 import { modelAccess } from '../modelCatalog'
 import { applyCommandUpdate } from '../commandCatalog'
 import type { AcpEvent } from '../../../api/types'
 import type { FileSearchMatch } from '../typesPublic'
-import { applyQueueChanged } from '../../promptQueue'
+import { applyQueueChanged, usePromptQueue } from '../../promptQueue'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import { extractModeFlags, sessionModesPatch } from '../modeApply'
@@ -436,6 +437,7 @@ export function handleExtMiscEvent(
         break
       }
       case 'session_interjection': {
+        if ('runtimeId' in ev && ev.runtimeId && ev.runtimeId !== viewRuntime(get())) break
         // x.ai/session/interjection (typed carrier for interjection.rs's
         // broadcast_interjection): the agent injected a queued follow-up
         // (or an explicit x.ai/interject) into the running turn at a safe
@@ -444,9 +446,12 @@ export function handleExtMiscEvent(
         // their steer inline like any other user message.
         const p = (ev.params ?? {}) as Record<string, unknown>
         const text = typeof p.text === 'string' ? p.text.trim() : ''
-        if (!text) break
-        const sid = (ev as { sessionId?: string }).sessionId
+        const pid = typeof p.interjectionId === 'string' ? p.interjectionId : undefined
+        const id = pid ? `interjection:${pid}` : nid()
+        if (!text || get().entries.some(e => e.id === id)) break
+        const sid = ev.sessionId ?? (typeof p.sessionId === 'string' ? p.sessionId : undefined)
         if (!sid || sid === get().sessionId) {
+          if (pid) usePromptQueue.setState(q => ({ queue: q.queue.filter(row => row.id !== pid) }))
           const flushed = flushLiveStream(get())
           const sealed = sealThought(flushed)
           set({
@@ -456,7 +461,7 @@ export function handleExtMiscEvent(
             entries: [
               ...sealed.entries,
               {
-                id: nid(),
+                id,
                 kind: 'user',
                 text,
                 isInterjection: true,
@@ -469,6 +474,7 @@ export function handleExtMiscEvent(
         break
       }
       case 'queue_changed': {
+        if ('runtimeId' in ev && ev.runtimeId && ev.runtimeId !== viewRuntime(get())) break
         // x.ai/queue/changed (host bridge.go broadcasts the TYPED carrier)
         // — the agent's authoritative prompt-queue snapshot. The FE's
         // local queue mirrors the host (see store/promptQueue.ts sync
@@ -481,7 +487,6 @@ export function handleExtMiscEvent(
         // has auto-drained it into the running slot — adopt it: render
         // the user row (server-authoritative turn start, no prompt RPC).
         if (!ev.sessionId || ev.sessionId === get().sessionId) {
-          runtime.lastLiveQueueChangedAt = Date.now()
           const adopted = applyQueueChanged(ev.params, ev.sessionId)
           if (adopted) {
             const s = get()

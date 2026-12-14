@@ -14,6 +14,7 @@ import {
   cancellationContextText,
   cancelTriggerOf,
   promptIdMismatch,
+  eventPromptId,
   tailHasCancellationDetail,
   turnEndMarkerText,
   turnIsLive,
@@ -255,6 +256,7 @@ export function handleTurnEndEvent(
         break
       }
       case 'cancelled': {
+        if (eventPromptId(ev) && promptIdMismatch(ev, get().currentPromptId)) break
         // 多会话广播（host withSid 约定）：非当前会话的 cancelled 直接忽略。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
         // 无 sid 的 cancelled + 当前无 live 回合 = 别的会话的取消（host
@@ -342,6 +344,7 @@ export function handleTurnEndEvent(
         break
       }
       case 'error': {
+        if (eventPromptId(ev) && promptIdMismatch(ev, get().currentPromptId)) break
         if (ev.runtimeId && !ev.sessionId && ev.runtimeId !== viewRuntime(get())) break
         // 多会话广播（host withSid 约定）：非当前会话的 error 直接忽略。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break

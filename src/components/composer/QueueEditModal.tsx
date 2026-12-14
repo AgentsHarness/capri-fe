@@ -21,10 +21,7 @@ import { ImageLightbox } from '../ui/ImageLightbox'
  * （queueHoldEdit）、保存与取消全部在 promptQueue store——这里只是它的
  * 视图：Enter 保存、Shift+Enter 换行、Esc 取消（含 backdrop 点击）。
  *
- * 附图在这里编辑（缩略图与 composer 同款固定尺寸，点击放大）：删除 / 追加
- * 都写进 store 的 editImages 草稿，保存时由 store 决定后果——本端真身
- * （degraded）就地改，agent 那份则删旧行重新入队。正文与附图都为空的行
- * 没有可保存的东西（store 语义是保留原文），禁用保存。
+ * 已受理消息只编辑正文，原始附图由队列所有者保留。
  */
 export function QueueEditModal() {
   const editIndex = usePromptQueue((s) => s.editIndex)
@@ -97,7 +94,7 @@ export function QueueEditModal() {
     if (imgs.length === 0) return
     setReading(true)
     // 读文件是异步的：草稿从 store 现读，连贴两张不会互相覆盖。
-    const next: ContentBlock[] = [...usePromptQueue.getState().editImages]
+    const next: ContentBlock[] = []
     for (const f of imgs) {
       try {
         const { data, mimeType } = await fileToDataUrl(f)
@@ -106,9 +103,11 @@ export function QueueEditModal() {
         // 读不出来的文件跳过（与 composer 一致）。
       }
     }
-    setPreview(null)
-    q.setEditImages(next)
     setReading(false)
+    const current = usePromptQueue.getState()
+    if (current.generation !== q.generation || current.queue[current.editIndex ?? -1] !== row) return
+    setPreview(null)
+    q.setEditImages([...current.editImages, ...next])
   }
 
   return (
