@@ -1,3 +1,4 @@
+import { activityAccess, activityScope } from '../activity'
 import { commandAccess } from '../commandAccess'
 import { workspaceScope } from '../workspace'
 import { transport, type McpListServer } from '../../../api/client'
@@ -231,10 +232,15 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   },
 
   cancelSubagent: async (subagentId) => {
+    if (!activityAccess(get()).cancel) return
+    const scope = activityScope(get())
     try {
       await transport.cancelSubagent(subagentId, get().sessionId)
+      if (scope !== activityScope(get())) return
       set({ phaseText: '正在取消子代理…' })
     } catch (e) {
+      if (scope !== activityScope(get())) return
+      if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
       const msg = e instanceof Error ? e.message : String(e)
       set({
         entries: [...get().entries, { id: nid(), kind: 'error', text: `取消子代理失败: ${msg}` }],
@@ -243,12 +249,16 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   },
 
   sendSubagentMessage: async (agentAddress, text, opts) => {
+    if (!activityAccess(get()).message) return
+    const scope = activityScope(get())
     try {
       await transport.sendSubagentMessage(agentAddress, text, {
         queue: opts?.queue,
         sessionId: get().sessionId,
       })
     } catch (e) {
+      if (scope !== activityScope(get())) return
+      if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
       const msg = e instanceof Error ? e.message : String(e)
       set({
         entries: [...get().entries, { id: nid(), kind: 'error', text: `向子代理发送消息失败: ${msg}` }],
@@ -257,6 +267,8 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   },
 
   killTask: async (taskId, opts) => {
+    if (!activityAccess(get()).kill) return
+    const scope = activityScope(get())
     // notifyAgent 决定 wire 上的 source：false → teardown（agent 收尾时不再
     // 为这条任务唤醒模型）；其余一律 clientUi，与 agent 自己的缺省一致。
     const source: TaskKillSource = opts?.notifyAgent === false ? 'teardown' : 'clientUi'
@@ -264,10 +276,11 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       // 结果必须读 outcome：agent 把 not_found 包在成功响应里返回，
       // 只看 HTTP ok 会把"这个进程里没有这条任务"演成"正在终止"。
       const outcome = await transport.killTask(taskId, get().sessionId, source)
+      if (scope !== activityScope(get())) return
       if (outcome === 'killed') {
         // task_completed 紧随其后，由它把行结算掉；phaseText 只在回合
         // 运行时可见，所以这里同时给一条 toast。
-        set({ phaseText: TASK_KILL_STATUS_TEXT })
+        if (!get().activityFinished?.has(taskId)) set({ phaseText: TASK_KILL_STATUS_TEXT })
         pushToast(
           source === 'teardown'
             ? '已请求静默终止后台任务（不通知 agent）'
@@ -287,11 +300,14 @@ export function xaiActions(set: SetState, get: () => ChatState) {
         // 本 agent 进程的注册表里没有这条任务（上一代进程残留，或由别的
         // 客户端持有）：这里杀不掉它，行就地摘除，别再挂个假的"运行中"。
         settleUntrackedTask(get, set, taskId)
-        pushToast('该任务不属于当前 Grok 进程，无法在此终止', { type: 'warning' })
+        pushToast('该任务不属于当前进程，无法在此终止', { type: 'warning' })
         return
       }
+      if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
       pushToast('已发送终止请求（未收到结果确认）', { type: 'info' })
     } catch (e) {
+      if (scope !== activityScope(get())) return
+      if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
       const msg = e instanceof Error ? e.message : String(e)
       set({
         entries: [...get().entries, { id: nid(), kind: 'error', text: `终止任务失败: ${msg}` }],

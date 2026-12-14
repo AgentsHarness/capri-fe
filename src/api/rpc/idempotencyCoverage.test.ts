@@ -42,6 +42,7 @@ const READ_ONLY = new Set([
   '/api/prompt-history',
   '/api/queue/status',
   '/api/runtime-models',
+  '/api/session/activity',
   '/api/session/commands',
   '/api/workspace/search',
   '/api/workspace/git/status',

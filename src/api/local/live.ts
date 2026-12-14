@@ -612,6 +612,7 @@ export const liveMixin = defineMixin({
     }
     es.onerror = () => {
       if (gen !== this.gen || this.es !== es) return
+      if (!trackSeq && !this.intentionalClose) this.emitLocal({ type: 'local_sse_disconnected' })
       // readyState CONNECTING = 浏览器自己在重连（网络级中断），不插手。
       // CLOSED 则是**永久失败**：按规范，服务端回非 200 / 非
       // text/event-stream（host 重启后要 token 的 401、反代 502/503）时

@@ -15,7 +15,8 @@ import { permissionSeedMeta, restorePlanMode } from './modePersist'
 import { sessionModesPatch } from './modeApply'
 import { applySessionModelState, parseConfigOptions } from './model'
 import { buildSessionRowIndex } from './sessionRows'
-import { runtimeOf } from './runtimes'
+import { activityAccess } from './activity'
+import { hasLiveRunningWork } from './topTasks'
 export type PreparedSession = {
   loaded: Awaited<ReturnType<typeof transport.sessionResume>>
   page: Awaited<ReturnType<typeof transport.loadSessionHistory>>
@@ -41,7 +42,7 @@ export async function continueSession(
   prepared?: PreparedSession,
 ): Promise<void> {
     if (get().historyLoading || get().historyLoadingMore) return
-    let isGrok = (prepared?.loaded.runtimeId ?? runtimeOf(sessionId, get())) === 'grok'
+    get().stopTopTaskPolling()
     // A previous session's grace-window callback must never fire after we
     // start switching again (it would re-anchor the OLD session's snapshot).
     clearContinueSessionTimer()
@@ -105,7 +106,9 @@ export async function continueSession(
       topTasks: [],
       detachedTasks: [],
       detachedHintKey: null,
-      runningProbeTaskIds: [],
+      runningProbeTaskIds: [], activityFinished: undefined,
+      viewerTask: undefined, viewerEntryId: null, subagentViews: {}, subagentChildIndex: {},
+      subagentIndex: {}, pendingSubagentFinishes: {}, bgTaskIndex: {},
     })
     // load 响应 models 的应用 + effort 兜底（立即应用与宽限窗口重放共用）：
     // agent 的 session/load 会把会话持久化的模型 id 映射到当前 catalog 键
@@ -144,14 +147,28 @@ export async function continueSession(
       // uses session/close), and a fresh actor does not inherit the global
       // mode. Re-seed the current global mode on every resume/load so the
       // agent actor matches the composer badge.
-      const resumeP = prepared ? Promise.resolve(prepared.loaded) : resumeTarget(get, sessionId, cwd)
+      const resumeP = (prepared ? Promise.resolve(prepared.loaded) : resumeTarget(get, sessionId, cwd)).then(loaded => {
+        if (!current() || epoch !== get().workspaceEpoch) return loaded
+        if (loaded.runtimeId) {
+          const runtimeId = loaded.runtimeId
+          const rows = get().sessions
+          const existing = rows.find((row) => row.sessionId === sessionId)
+          if (existing?.runtimeId !== runtimeId) {
+            set({ sessions: existing
+              ? rows.map((row) => row === existing ? { ...row, runtimeId } : row)
+              : [...rows, { sessionId, cwd, runtimeId }] })
+          }
+        }
+        return loaded
+      })
       // 运行中任务必须先于历史回放落地（replayUpdates 跳过仍在跑任务的
       // started 行）：作为 awaitBeforeReplay 传给 loadHistory，与快照的
       // 网络往返重叠，回放应用仍严格等它完成。
-      const tasksP = isGrok ? get().prefetchRunningTasks(sessionId, cwd) : Promise.resolve()
-      // 在跑子代理注册表只能取数（defer）：回放会整体替换 entries，
-      // 提前写的行会被覆盖——回放收口后再 apply（见下方 await historyP 之后）。
-      const subsP = isGrok ? get().syncLiveSubagents(sessionId, 'defer') : Promise.resolve([])
+      // A new provider needs the resident session before its registry is
+      // authoritative. Legacy probes still overlap resume and history.
+      const tasksP = activityAccess(get()).snapshot || prepared || get().runtimes?.some(info => (info.capabilityVersion ?? 0) >= 8)
+        ? resumeP.then(() => current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
+        : get().prefetchRunningTasks(sessionId, cwd)
       historyP = get().loadHistory(sessionId, cwd, { awaitBeforeReplay: tasksP, ...(prepared && { page: prepared.page }) })
 
       const loaded = await resumeP
@@ -161,17 +178,6 @@ export async function continueSession(
       // Apply the snapshot before replaying buffered events. A live terminal
       // during the history load wins over the older resume reply.
       if (loaded.compacting) set({ compaction: { sessionId }, statusText: '正在压缩上下文…' })
-      if (loaded.runtimeId) {
-        const runtimeId = loaded.runtimeId
-        isGrok = runtimeId === 'grok'
-        const rows = get().sessions
-        const existing = rows.find((row) => row.sessionId === sessionId)
-        if (existing?.runtimeId !== runtimeId) {
-          set({ sessions: existing
-            ? rows.map((row) => row === existing ? { ...row, runtimeId } : row)
-            : [...rows, { sessionId, cwd, runtimeId }] })
-        }
-      }
       if (loaded.models != null || loaded.modes != null || loaded.configOptions != null) {
         const modelSnap = applyLoadedModels(loaded.models)
         // configOptions 是本次 load/resume 的权威选择（模型 + 档位）；models
@@ -211,12 +217,11 @@ export async function continueSession(
       set({ ...restorePlanMode(sessionId) })
       // 回放可能含切模型前的旧窗口，结束后用运行时快照校正。
       void get().refreshSessionStats('ensure')
-      // 回放已收口：这时才把在跑子代理折进视图（defer 的原因见上方 subsP
-      // 的注释）。注册表行是「当前仍在跑」的权威，也是顶部条目的唯一来源。
-      const subs = await subsP
-      if (!current()) return
-      get().applyRunningSubagents(subs)
-      if (isGrok) get().startTopTaskPolling(sessionId, cwd)
+      void tasksP.then(rows => {
+        if (!current() || epoch !== get().workspaceEpoch) return
+        get().applyRunningSubagents(rows)
+        if (hasLiveRunningWork(get())) get().startTopTaskPolling(sessionId, cwd)
+      })
       // Rehydrate pending permission / ask_user_question cards for THIS
       // session. Live client_request SSE while another session was active
       // was filtered out at init — without this pull, the agent stays
@@ -288,15 +293,6 @@ export async function continueSession(
             awaitingNext: false,
           })
         }
-        // TUI rebuilds the tasks pane from the live registry after load —
-        // history page + the historyLoading SSE drop can miss a still-
-        // running task. Align bg_task rows with x.ai/task/list.
-        if (isGrok) void get().syncLiveTasks()
-        // 子代理同理，且这里必须再拉一次（不能只靠提交流程里那次 defer）：
-        // 那次请求与 session/load 并发发出，会话在 agent 侧可能还没 resident
-        // / 注册表还没就绪，会返回空表。宽限窗口结束时会话已加载完，这一次
-        // 拿到的是权威结果（折进视图是幂等的：已有行只合并进度）。
-        if (isGrok) void get().syncLiveSubagents(sessionId)
         // 方案 A：grace window 期间（快照后 500ms）缓冲的 live 内容
         // 事件在此回放——loadHistory 已回放过快照重建前的事件，这里
         // 补上窗口尾巴（resume 无重放，缓冲里只有真实 live 事件）。

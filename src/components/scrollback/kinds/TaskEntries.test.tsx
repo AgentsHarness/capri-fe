@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from 'vitest'
+import { useChatStore } from '../../../store/chat'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ScrollEntry } from '../../../api/types'
 import type { EntryChrome } from '../chrome'
 import { SubagentEntry, BgTaskEntry } from './TaskEntries'
+
+beforeEach(() => useChatStore.setState({ hostId: 'h', runtimeHost: 'h', sessionId: 's', historyLoading: false }))
 
 // AccentRail 依赖 ResizeObserver / matchMedia（jsdom 均未实现）。
 class ROStub {

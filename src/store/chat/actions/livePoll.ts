@@ -1,101 +1,127 @@
 import { transport } from '../../../api/client'
+import { parseTaskSnap } from '../../../api/rpc/tasks'
+import { activityAccess, activityScope } from '../activity'
+import { viewRuntime } from '../runtimes'
+import { parseRunningSubagents, type RunningSubagentRow } from '../subagentRegistry'
 import type { ChatState, SetState } from '../types'
-import {
-  captureAsyncScope,
-  isAsyncScopeCurrent,
-} from '../globals'
 import { applyDetachedProbe, clearTopTaskTimer, hasLiveRunningWork, setTopTaskTimer, TOP_TASK_POLL_MS, topTaskTimer } from '../topTasks'
 
-/** 探活存活集：只取 taskId，作为历史回放跳过悬空 started 行的依据。 */
-function aliveIds(events: { taskId?: string }[] | undefined): string[] {
-  return (events ?? []).map((e) => e.taskId ?? '').filter(Boolean)
-}
+type Read = { agents: RunningSubagentRow[]; retry?: boolean; forbidden?: boolean }
 
-/**
- * Running-task refresh. Two independent sources, deliberately split:
- *  - the top strip comes from the agent's live registry (syncLiveTasks) —
- *    only tasks this agent process owns, i.e. the only ones killable here;
- *  - the host's updates.jsonl + lsof probe feeds the DETACHED hint only
- *    (processes still running that this agent does not know).
- */
 export function livePollActions(set: SetState, get: () => ChatState) {
+  let pending: { scope: string; result: Promise<Read> } | undefined
+  let generation = 0
+  let failures = 0
+  let denied: string | undefined
+  const scope = () => `${generation}:${activityScope(get())}`
+
+  async function read(sessionId: string, cwd: string, key: string): Promise<Read> {
+    const access = activityAccess(get())
+    if (!access.available || denied === key) return { agents: [], forbidden: true }
+    if (!access.snapshot) {
+      // A legacy hub omits guestActivity. Choose its read-only surface once,
+      // before attempting any request. Never retry a denied snapshot here.
+      const [, agents, probe] = await Promise.all([
+        access.tasks && get().syncLiveTasks(sessionId),
+        access.subagents ? get().syncLiveSubagents(sessionId, 'defer') : [],
+        access.probe ? transport.sessionRunningTasks(sessionId, cwd).catch(() => undefined) : undefined,
+      ])
+      if (key === scope() && probe) {
+        const ids = (probe.events ?? []).map(row => row.taskId ?? '').filter(Boolean)
+        applyDetachedProbe(get, set, ids, probe.detached ?? [])
+      }
+      return { agents }
+    }
+    try {
+      const data = await transport.sessionActivity(sessionId, viewRuntime(get()), cwd)
+      if (key !== scope()) return { agents: [] }
+      const { tasks, subagents, probe } = data
+      if (access.tasks && tasks?.state === 'ok' && Array.isArray(tasks.items)) {
+        const rows = tasks.items.filter(row => row?.sessionId === sessionId && typeof row.running === 'boolean')
+        await get().syncLiveTasks(sessionId, rows.map(row => parseTaskSnap(row)))
+      }
+      if (key !== scope()) return { agents: [] }
+      if (access.probe && probe?.state === 'ok' && Array.isArray(probe.items)) {
+        const ids = probe.items.flatMap(row => typeof row?.taskId === 'string' && !get().activityFinished?.has(row.taskId) ? [row.taskId] : [])
+        const alive = probe.complete ? ids : [...new Set([...get().runningProbeTaskIds, ...ids])]
+        if (access.tasks && tasks?.state === 'ok' && tasks.complete && probe.complete && Array.isArray(data.detached)) {
+          const detached = data.detached.filter(row => typeof row?.taskId === 'string' && ids.includes(row.taskId))
+          // A complete positive detached verdict removes the control affordance.
+          const detachedIDs = new Set(detached.map(row => row.taskId))
+          if (detachedIDs.size) set({ topTasks: get().topTasks.filter(t => !detachedIDs.has(t.taskId)) })
+          applyDetachedProbe(get, set, alive, detached)
+        } else {
+          set({ runningProbeTaskIds: alive })
+        }
+      }
+      const liveIDs = new Set(get().runningProbeTaskIds)
+      if (liveIDs.size) {
+        const entries = get().entries.filter(e => e.kind !== 'bg_task' || e.running || e.status !== 'started' || !e.taskId || !liveIDs.has(e.taskId))
+        if (entries.length !== get().entries.length) set({ entries })
+      }
+      const agents = access.subagents && subagents?.state === 'ok'
+        ? parseRunningSubagents({ subagents: subagents.items }).filter(row => row.parentSessionId === sessionId)
+        : []
+      const retry = [access.tasks && tasks, access.subagents && subagents, access.probe && probe]
+        .some(part => part !== false && (!part || part.state === 'failed' || part.state === 'ok' && !part.complete))
+      return { agents, retry }
+    } catch (error) {
+      const status = (error as { httpStatus?: number })?.httpStatus
+      if (status === 403 || status === 422) {
+        if (scope() === key) denied = key
+        return { agents: [], forbidden: true }
+      }
+      return { agents: [], retry: true }
+    }
+  }
+
+  function refresh(sessionId: string, cwd: string, defer: boolean): Promise<Read> {
+    const key = scope()
+    if (sessionId !== get().sessionId || cwd !== (get().cwd ?? '')) return Promise.resolve({ agents: [] })
+    if (pending?.scope === key) return pending.result
+    const wasActive = hasLiveRunningWork(get())
+    const result = read(sessionId, cwd, key).then(value => {
+      if (scope() !== key) return { agents: [] }
+      if (value.forbidden) {
+        clearTopTaskTimer()
+        return value
+      }
+      if (!defer && !get().historyLoading) get().applyRunningSubagents(value.agents)
+      failures = value.retry ? failures + 1 : 0
+      if ((!defer && hasLiveRunningWork(get()) || value.retry && failures <= 2) && topTaskTimer == null) get().startTopTaskPolling(sessionId, cwd)
+      if (!defer && (!value.retry || failures > 2) && !wasActive && !hasLiveRunningWork(get())) get().stopTopTaskPolling()
+      return value
+    }).finally(() => {
+      if (pending?.result === result) pending = undefined
+    })
+    pending = { scope: key, result }
+    return result
+  }
+
   return {
-  prefetchRunningTasks: async (sessionId, cwd) => {
-    const scope = captureAsyncScope(get, sessionId, cwd)
-    // The registry is authoritative for the strip and must land BEFORE the
-    // history replay: replayUpdates skips the "Task started" row of any task
-    // the strip already shows (that state lives at the top only).
-    await get().syncLiveTasks(sessionId)
-    if (!isAsyncScopeCurrent(get, scope)) return
-    try {
-      const r = await transport.sessionRunningTasks(sessionId, cwd)
-      if (!isAsyncScopeCurrent(get, scope)) return
-      applyDetachedProbe(get, set, aliveIds(r.events), r.detached ?? [])
-    } catch {
-      // Offline / host without the endpoint — the registry view still stands.
-    }
-  },
-
-  refreshRunningTasks: async (sessionId, cwd) => {
-    const scope = captureAsyncScope(get, sessionId, cwd)
-    // 这一轮开始时是否有活可盯：收口只在「本轮开始和结束都没有活」时停。
-    // 只看结束态会把本轮注册表刚补出来的行算成"没有活"，而重启轮询的
-    // 三个钩子（subagent_spawned / task_backgrounded / background_tasks）
-    // 都要求事件先到、行已存在（handleTaskBackgrounded 对已跟踪的任务提前
-    // 返回），纯注册表路径就再也没有收口来源。
-    let sawLiveWork = hasLiveRunningWork(get())
-    await get().syncLiveTasks(sessionId)
-    if (!isAsyncScopeCurrent(get, scope)) return
-    if (hasLiveRunningWork(get())) sawLiveWork = true
-    // 轮询路径不在回放窗口内，拉到即折进（会话重建链路走 defer，见
-    // loadHistoryWithTaskProbe / continueSession）。
-    const subagentRows = await get().syncLiveSubagents(sessionId)
-    if (subagentRows.length > 0 || hasLiveRunningWork(get())) sawLiveWork = true
-    try {
-      const r = await transport.sessionRunningTasks(sessionId, cwd)
-      if (!isAsyncScopeCurrent(get, scope)) return
-      applyDetachedProbe(get, set, aliveIds(r.events), r.detached ?? [])
-    } catch {
-      // Transient offline — keep the last known state.
-    }
-    // 收口：这一轮开始和结束都没有可盯的活（任务收口、子代理 finish、
-    // 游离提示被清空）才停定时器——本轮刚发现或刚收口的活还留一轮观察
-    // 窗口。缺这一步的话，一个跑过后台任务的会话在空闲后仍会每 10 秒
-    // 同时问三个接口，直到用户切走会话为止；反过来，只看结束态会让
-    // 注册表补出的行失去唯一的收口来源。
-    if (!sawLiveWork && !hasLiveRunningWork(get())) get().stopTopTaskPolling()
-  },
-
-  startTopTaskPolling: (sessionId, cwd) => {
-    get().stopTopTaskPolling()
-    setTopTaskTimer(window.setInterval(() => {
-      void get().refreshRunningTasks(sessionId, cwd)
-    }, TOP_TASK_POLL_MS))
-  },
-
-  /**
-   * 有新活出现时确保轮询在跑（幂等）。
-   *
-   * 轮询会在没有可盯的活时自己停（见 refreshRunningTasks 的收口）。之后
-   * 来的任务 / 子代理必须把它重新点起来，否则第一次收口之后，这条会话的
-   * 运行态就再也没有收口来源了（finish 事件可能丢）。
-   */
-  ensureTopTaskPolling: () => {
-    const s = get()
-    if (topTaskTimer != null || !s.sessionId || !s.cwd) return
-    if (!hasLiveRunningWork(s)) return
-    s.startTopTaskPolling(s.sessionId, s.cwd)
-  },
-
-  stopTopTaskPolling: () => {
-    clearTopTaskTimer()
-  },
-
-  /** Dismiss the detached-process hint until that set changes again. */
-  dismissDetachedHint: () => {
-    // Keep detachedHintKey: the next probe reports the same set, which then
-    // counts as already accounted for and must not reopen the hint.
-    set({ detachedTasks: [] })
-  },
+    prefetchRunningTasks: async (sessionId, cwd) => (await refresh(sessionId, cwd, true)).agents,
+    refreshRunningTasks: async (sessionId, cwd) => {
+      await refresh(sessionId, cwd, false)
+    },
+    startTopTaskPolling: (sessionId, cwd) => {
+      clearTopTaskTimer()
+      const key = scope()
+      if (key === denied || !activityAccess(get()).available || typeof window === 'undefined') return
+      setTopTaskTimer(window.setInterval(() => {
+        if (scope() !== key) { clearTopTaskTimer(); return }
+        if (!get().historyLoading) void get().refreshRunningTasks(sessionId, cwd)
+      }, TOP_TASK_POLL_MS))
+    },
+    ensureTopTaskPolling: () => {
+      const s = get()
+      if (topTaskTimer == null && s.sessionId && s.cwd && hasLiveRunningWork(s)) s.startTopTaskPolling(s.sessionId, s.cwd)
+    },
+    stopTopTaskPolling: () => {
+      generation++
+      failures = 0
+      pending = undefined
+      clearTopTaskTimer()
+    },
+    dismissDetachedHint: () => set({ detachedTasks: [] }),
   } satisfies Partial<ChatState>
 }

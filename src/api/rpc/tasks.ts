@@ -1,5 +1,5 @@
 import type { TransportCore } from '../transport'
-import { assertRpcOk, findArrayField, readRpcJson } from './core'
+import { assertRpcOk, findArrayField, postResult, readRpcJson } from './core'
 import { newIdempotencyKey } from '../idempotency'
 
 /** 后台任务 / subagent 控制：取消、终止、查询输出。 */
@@ -13,7 +13,23 @@ import { newIdempotencyKey } from '../idempotency'
  */
 export type TaskKillSource = 'clientUi' | 'teardown'
 
+type ActivitySource = { state: 'ok' | 'failed' | 'unsupported'; complete: boolean; at: number; items: Record<string, unknown>[] }
+export type ActivitySnapshot = {
+  sessionId: string
+  runtimeId: string
+  tasks?: ActivitySource
+  subagents?: ActivitySource
+  probe?: ActivitySource
+  detached?: Record<string, unknown>[]
+}
+
 export const tasksRpc = {
+  async sessionActivity(this: TransportCore, sessionId: string, runtimeId: string, cwd: string) {
+    const result = await postResult(this, '/api/session/activity', { sessionId, runtimeId, cwd }, { timeoutMs: 8500 }) as ActivitySnapshot
+    if (result?.sessionId !== sessionId || result.runtimeId !== runtimeId) throw new Error('会话活动归属不匹配')
+    return result
+  },
+
   async cancelSubagent(this: TransportCore, subagentId: string, sessionId?: string, idempotencyKey?: string) {
     const res = await this.fetch(this.url('/api/subagent-cancel'), {
       method: 'POST',
@@ -148,7 +164,9 @@ export const tasksRpc = {
     })
     const data = await res.json()
     if (!res.ok || data.ok === false) throw new Error(data.error || 'task output failed')
-    return parseTaskSnap((data.task ?? {}) as Record<string, unknown>, taskId)
+    const snap = parseTaskSnap((data.task ?? {}) as Record<string, unknown>, taskId)
+    if (snap.taskId !== taskId || (snap.sessionId && snap.sessionId !== session?.sessionId)) throw new Error('任务归属不匹配')
+    return snap
   },
 }
 
@@ -174,7 +192,7 @@ export function parseKillOutcome(
   return 'unknown'
 }
 
-function parseTaskSnap(
+export function parseTaskSnap(
     t: Record<string, unknown>,
     fallbackId = '',
   ): {
@@ -235,7 +253,7 @@ function parseTaskSnap(
               ? true
               : undefined
     const failed =
-      t.failed === true ||
+      t.failed === true || t.status === 'failed' ||
       t.explicitly_killed === true ||
       t.explicitlyKilled === true ||
       (exitCode !== undefined && exitCode !== 0) ||

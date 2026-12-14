@@ -5,6 +5,7 @@ import type { ChatState } from './types'
 
 export type RuntimeSelection = {
   runtimeHost?: string
+  guestActivity?: boolean
   workspace?: import('../../api/types/events').WorkspaceCapabilities
   workspaceEpoch?: number
   workspaceGitRevision?: number

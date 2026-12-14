@@ -4,6 +4,7 @@ import type { ChatState, SetState } from '../types'
 import { resetSessionState } from '../reset'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
 import { runtime } from '../globals'
+import { runtimeCatalog } from '../runtimes'
 
 /**
  * 访客模式（只读）的 store 切片。
@@ -53,6 +54,13 @@ function applyGuestStatus(set: SetState, status: HostStatus, sessionId: string):
 
 export function guestActions(set: SetState, get: () => ChatState) {
   let statusRevision = 0
+  function installCatalog(status: HostStatus, sid: string) {
+    if (sid !== status.sessionId || status.hostId && status.hostId !== get().hostId) return
+    const runtimeId = status.runtimeId
+    const catalog = status.guestActivity && !runtimeId ? [] : status.runtimes
+    set({ ...runtimeCatalog(get().hostId, catalog), guestActivity: status.guestActivity === true,
+      sessions: runtimeId ? [{ sessionId: sid, runtimeId, cwd: get().cwd }] : [], workspaces: [] })
+  }
   return {
     /** 启动链写入访客身份（null = 管理员）。 */
     setGuestIdentity: (identity: GuestIdentity | null) => {
@@ -131,7 +139,7 @@ export function guestActions(set: SetState, get: () => ChatState) {
       // 加载代际：切换期间旧的 loadHistory 结果必须作废（resetSessionState
       // 已推进 sessionSwitchGen，这里拿新值做比对）。
       resetSessionState(set, {
-        sessionId: sid,
+        sessionId: sid, runtimeHost: undefined, runtimes: undefined,
         cwd: cwd || undefined,
         conn: 'ready',
         phaseText: '只读 · 历史',
@@ -139,13 +147,15 @@ export function guestActions(set: SetState, get: () => ChatState) {
       })
       transport.sendGuestSubscribe(item.hostId, sid)
       const myGen = runtime.sessionSwitchGen
-      // 状态快照与历史并行：模型/模式/分支这类状态栏数据来自 status，
-      // 历史有独立来源。失败不阻塞（离线时只剩历史）。
+      // status 决定本会话允许的活动读取链。失联时只读历史。
+      const epoch = get().workspaceEpoch
       const revision = ++statusRevision
-      const statusP = transport.status().catch(() => null)
-      const [, status] = await Promise.all([loadHistoryWithTaskProbe(get, sid, cwd), statusP])
-      if (myGen !== runtime.sessionSwitchGen) return
-      if (status) {
+      const status = await transport.status().catch(() => null)
+      if (myGen !== runtime.sessionSwitchGen || epoch !== get().workspaceEpoch) return
+      if (status && revision === statusRevision) installCatalog(status, sid)
+      await loadHistoryWithTaskProbe(get, sid, cwd)
+      if (myGen !== runtime.sessionSwitchGen || epoch !== get().workspaceEpoch) return
+      if (status && revision === statusRevision) {
         // 用 ready 事件走既有的状态应用路径（models/modes/configOptions/
         // 权限徽标 + refreshGitInfo）。ready 不会触发 session/load。
         transport.emitLocal({
@@ -176,11 +186,15 @@ export function guestActions(set: SetState, get: () => ChatState) {
       const myGen = runtime.sessionSwitchGen
       const revision = ++statusRevision
       const host = get().hostId
+      const epoch = get().workspaceEpoch
       try {
         const status = await transport.status()
-        if (myGen !== runtime.sessionSwitchGen || revision !== statusRevision || !get().guestIdentity || host !== get().hostId) return
+        if (myGen !== runtime.sessionSwitchGen || epoch !== get().workspaceEpoch || revision !== statusRevision || !get().guestIdentity || host !== get().hostId) return
         if (get().sessionId !== sid) return
+        const reconnect = get().runtimeHost !== host
+        installCatalog(status, sid)
         applyGuestStatus(set, status, sid)
+        if (reconnect && !get().historyLoading && get().cwd) void loadHistoryWithTaskProbe(get, sid, get().cwd!)
       } catch {
         /* 离线：保留上一次状态 */
       }

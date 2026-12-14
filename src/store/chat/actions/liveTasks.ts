@@ -1,20 +1,22 @@
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
-import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
+import { activityAccess, activityScope } from '../activity'
 import { topTaskFrom } from '../tasks'
 import { foldRunningSubagents, parseRunningSubagents } from '../subagentRegistry'
 
 export function liveTaskActions(set: SetState, get: () => ChatState) {
   return {
   refreshTaskOutput: async (taskId, sessionId, cwd) => {
-    if (!taskId) return
-    const scope = captureAsyncScope(get, sessionId, cwd)
+    sessionId ??= get().sessionId
+    cwd ??= get().cwd
+    if (!taskId || !sessionId || !cwd || sessionId !== get().sessionId || cwd !== get().cwd || !activityAccess(get()).output) return
+    const scope = activityScope(get())
     try {
       const snap = await transport.taskOutput(
         taskId,
-        sessionId || cwd ? { sessionId, cwd } : undefined,
+        { sessionId, cwd },
       )
-      if (!isAsyncScopeCurrent(get, scope)) return
+      if (scope !== activityScope(get())) return
       // 快照必须在 await 之后取：用请求前的旧 entries 整体回写，会把等待
       // 期间新追加的行（agent 正在流式输出）直接顶掉。
       const s = get()
@@ -38,7 +40,7 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
               ...(snap.completed && e.running
                 ? {
                     running: false,
-                    status: 'completed' as const,
+                    status: snap.failed ? 'failed' as const : 'completed' as const,
                     finishedAt: Date.now(),
                   }
                 : {}),
@@ -49,7 +51,7 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
       // Task-view target: no entry exists (top strip / history replay) —
       // update the open viewer's task state so the log flows in.
       const vt = get().viewerTask
-      if (vt && vt.taskId === taskId) {
+      if (vt && vt.taskId === taskId && (!vt.sessionId || vt.sessionId === sessionId) && (!vt.cwd || vt.cwd === cwd)) {
         const nextOut =
           snap.output != null && snap.output.length >= (vt.output?.length ?? 0)
             ? snap.output
@@ -60,9 +62,9 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
             command: snap.command || vt.command,
             outputFile: snap.outputFile || vt.outputFile,
             output: nextOut,
-            running: snap.running ?? (snap.completed ? false : vt.running),
-            completed: snap.completed ?? vt.completed,
-            failed: snap.failed ?? vt.failed,
+            running: s.activityFinished?.has(taskId) ? false : snap.running ?? (snap.completed ? false : vt.running),
+            completed: s.activityFinished?.has(taskId) || snap.completed === true || vt.completed,
+            failed: s.activityFinished?.has(taskId) ? vt.failed : snap.failed ?? vt.failed,
           },
         })
       }
@@ -77,12 +79,13 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
    * and an unscoped query answers for whichever session is active, which
    * would put another session's tasks in this strip.
    */
-  syncLiveTasks: async (sessionId) => {
-    const scope = captureAsyncScope(get)
+  syncLiveTasks: async (sessionId, rows) => {
+    const scope = activityScope(get())
     try {
       const targetSessionId = sessionId ?? get().sessionId
-      const tasks = await transport.listTasks(targetSessionId)
-      if (!isAsyncScopeCurrent(get, scope)) return
+      if (!targetSessionId || targetSessionId !== get().sessionId) return
+      const tasks = rows ?? await transport.listTasks(targetSessionId)
+      if (scope !== activityScope(get())) return
       // Empty list is not authoritative (parse race / session still
       // focusing). Never use absence to settle running rows — that caused
       // a flash: history shows ⠋N, then sync marks everything completed.
@@ -107,6 +110,7 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
       // complete tasks merely because they are missing from this response —
       // wait for task_completed SSE.
       for (const snap of sessionTasks) {
+        if (!snap.taskId || get().activityFinished?.has(snap.taskId)) continue
         const existingId = bgTaskIndex[snap.taskId]
         const title =
           snap.description ||
@@ -191,7 +195,11 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
         })
       }
 
-      if (changed) set({ entries, bgTaskIndex, topTasks })
+      if (changed) {
+        const active = new Set(topTasks.map(task => task.taskId))
+        entries = entries.filter(e => e.kind !== 'bg_task' || e.running || e.status !== 'started' || !e.taskId || !active.has(e.taskId))
+        set({ entries, bgTaskIndex, topTasks })
+      }
     } catch {
       // Offline / no session — leave history-only view.
     }
@@ -218,12 +226,12 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
    * defer 调用方使用；失败返回空数组。
    */
   syncLiveSubagents: async (sessionId, mode) => {
-    const scope = captureAsyncScope(get)
+    const scope = activityScope(get())
     try {
       const targetSessionId = sessionId ?? get().sessionId
       if (!targetSessionId) return []
       const raw = await transport.subagentListRunning({ sessionId: targetSessionId })
-      if (!isAsyncScopeCurrent(get, scope)) return []
+      if (scope !== activityScope(get())) return []
       const all = parseRunningSubagents(raw)
       // 归属过滤：agent 按 parent_session_id 过滤，但旧 agent / 直连可能
       // 不过滤——带归属且不是本会话的行一律丢弃（同 syncLiveTasks）。
@@ -247,7 +255,10 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
   /** 把已取到的注册表结果折进视图（defer 模式的收口点；见 syncLiveSubagents）。 */
   applyRunningSubagents: (rows) => {
     if (rows.length === 0) return
-    const patch = foldRunningSubagents(get, rows, Date.now())
+    const state = get()
+    const ended = new Set(state.entries.flatMap(entry =>
+      entry.kind === 'subagent' && !entry.running ? [entry.subagentId] : []))
+    const patch = foldRunningSubagents(get, rows.filter(row => !ended.has(row.subagentId)), Date.now())
     if (patch) set(patch)
   },
   } satisfies Partial<ChatState>

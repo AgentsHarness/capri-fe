@@ -19,6 +19,11 @@ export function handleSessionCtrlEvent(
         // 多会话广播（host withSid 约定）：非当前会话的任务回放行忽略
         // （缺 sid = 本会话历史回放，照常通过）。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
+        if (ev.kind === 'completed' && ev.taskId && get().historyLoading && !get().historyLoadingMore) {
+          const state = get()
+          set({ topTasks: state.topTasks.filter(task => task.taskId !== ev.taskId),
+            activityFinished: new Set(state.activityFinished).add(ev.taskId) })
+        }
         // History replay renders stored task lifecycle events with the
         // SAME look as live bg_task rows — but the entry is NOT captured
         // into the task system: no bgTaskIndex entry, never running, no

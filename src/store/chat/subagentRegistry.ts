@@ -161,7 +161,8 @@ export function foldRunningSubagents(
   let changed = false
 
   for (const row of rows) {
-    const existingId = s.subagentIndex[row.subagentId]
+    if (s.pendingSubagentFinishes?.[row.subagentId] || (row.parentSessionId && row.parentSessionId !== s.sessionId)) continue
+    const existingId = subagentIndex[row.subagentId]
     if (existingId) {
       // 已有行（回放或 live 建过）：只把注册表更新的进度合进去，不重建行
       // ——重建会丢掉回放拿到的 persona / role / 模型元信息。

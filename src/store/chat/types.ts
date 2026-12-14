@@ -553,6 +553,7 @@ export interface ChatAgentExtState {
    * (or the hint) represents that task instead.
    */
   runningProbeTaskIds: string[]
+  activityFinished?: Set<string>
   /**
    * Sessions that finished a turn while the user was viewing something else
    * (sessionId → completion epoch ms). Written by the `sessions` busy→idle
@@ -950,28 +951,8 @@ export interface ChatActions {
    * open task viewer otherwise. Used by the block viewer + openViewer.
    */
   refreshTaskOutput: (taskId: string, sessionId?: string, cwd?: string) => Promise<void>
-  /**
-   * Align bg_task entries with the host's live x.ai/task/list.
-   * TUI restores the live registry on session/load; history-only replay
-   * can miss still-running tasks (page boundary / SSE drop during load).
-   */
-  syncLiveTasks: (sessionId?: string) => Promise<void>
-  /**
-   * Align running subagents with the agent's live registry
-   * (x.ai/subagent/list_running). `subagent_spawned` only builds a row
-   * when its own turn is replayed, and the first page replays the newest
-   * turn only — a subagent spawned in an older turn is otherwise missing
-   * from the top strip after a switch/refresh. Returns the rows belonging
-   * to THIS session ([] on failure), which the poll gate consumes.
-   *
-   * `mode: 'defer'` fetches without applying: loadHistory replaces the
-   * entry list wholesale, so the session-rebuild path applies the result
-   * after the replay instead (applyRunningSubagents).
-   */
-  syncLiveSubagents: (
-    sessionId?: string,
-    mode?: 'apply' | 'defer',
-  ) => Promise<RunningSubagentRow[]>
+  syncLiveTasks: (sessionId?: string, rows?: Awaited<ReturnType<import('../../api/client').Transport['listTasks']>>) => Promise<void>
+  syncLiveSubagents: (sessionId?: string, mode?: 'apply' | 'defer') => Promise<RunningSubagentRow[]>
   /** Fold an already-fetched registry result into the view (defer path). */
   applyRunningSubagents: (rows: RunningSubagentRow[]) => void
   /**
@@ -1058,7 +1039,7 @@ export interface ChatActions {
   loadHistory: (
     sessionId: string,
     cwd: string,
-    opts?: { awaitBeforeReplay?: Promise<void>; page?: import('../../api/types/history').SessionHistoryPage },
+    opts?: { awaitBeforeReplay?: Promise<unknown>; page?: import('../../api/types/history').SessionHistoryPage },
   ) => Promise<void>
   /** Fetch the next older page of the active history and prepend it.
    *  chainedPages：内部续翻计数（零 user 页自动续翻，见实现），调用方
@@ -1078,7 +1059,7 @@ export interface ChatActions {
    * "Task started" row of any task the strip already shows, so the registry
    * must land first.
    */
-  prefetchRunningTasks: (sessionId: string, cwd: string) => Promise<void>
+  prefetchRunningTasks: (sessionId: string, cwd: string) => Promise<RunningSubagentRow[]>
   /** Periodic refresh of the strip (registry) and the detached hint. */
   refreshRunningTasks: (sessionId: string, cwd: string) => Promise<void>
   /** Start the periodic running-task poll (one per active session). */

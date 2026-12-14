@@ -14,7 +14,7 @@ import { transport } from '../../../api/client'
 
 function makeState(patch: Partial<ChatState> = {}): ChatState {
   return {
-    sessionId: 's1',
+    sessionId: 's1', hostId: 'h', runtimeHost: 'h',
     cwd: '/w',
     entries: [],
     bgTaskIndex: {},

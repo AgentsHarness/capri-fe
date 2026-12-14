@@ -183,7 +183,7 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
   })
 
   it('空时间线 + hello 带 sessionId → 探活先发起，loadHistory 拿到 awaitBeforeReplay', () => {
-    const probeP = Promise.resolve()
+    const probeP = Promise.resolve([])
     const loadHistory = vi.fn()
     const { set, get } = makeStore({
       entries: [],

@@ -297,15 +297,15 @@ export const toolsRpc = {
     return data
   },
 
-  async terminalBackground(this: TransportCore, terminalId: string, idempotencyKey?: string): Promise<void> {
+  async terminalBackground(this: TransportCore, terminalId: string, idempotencyKey?: string, sessionId?: string): Promise<void> {
     const res = await this.fetch(this.url('/api/terminal/background'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ terminalId }),
+      body: JSON.stringify({ terminalId, sessionId }),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `terminal background failed (${res.status})`)
+    const data = await res.json()
+    if (!res.ok || data?.ok !== true) {
+      throw new Error(data?.error || `terminal background failed (${res.status})`)
     }
   },
 

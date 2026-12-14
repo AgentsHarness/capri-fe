@@ -82,21 +82,8 @@ export function SubagentView({
         />
       )}
 
-      {/* 子代理 composer 暂不渲染（组件本体保留在下方 SubagentComposer，
-          供 agent 侧支持后直接接回）。原因：它走 x.ai/subagent/message，
-          该方法被 Feature::ActiveAgentMessages 门控（agent 侧
-          extensions/subagent_message.rs，默认 active_agent_messages =
-          false），不进注册表，调用必然返回 Method not found；即便开启，
-          它要的也是 coordinator 铸的不透明 agentAddress（aa1.<hex>），
-          而非 subagentId / childSessionId（本地子代理两者同为一个
-          UUIDv7），且 SubagentSpawned.agentAddress 被
-          without_live_agent_address 在 SessionUpdate 序列化与落盘两处
-          抹掉，客户端拿不到该地址。
-          重开条件：1) agent 默认启用 active_agent_messages；
-          2) 客户端能拿到子代理的 agent address（或改由 host 代持、提供
-          按 subagentId 寻址的通道）。届时在此处渲染
-          <SubagentComposer agentAddress={...} disabled={!entry.running} />，
-          地址用那时可得的真实值。 */}
+      {/* Grok 1.0.112 实时派生偶有 agentAddress，但调用 message 仍返回
+          Method not found。仅在驱动确认支持消息且提供有效地址后开放。 */}
     </div>
   )
 }

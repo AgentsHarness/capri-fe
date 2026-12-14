@@ -17,6 +17,8 @@ import { clearSuppressedTools } from './tools'
 import { clearStreamBuf, flushLiveStream, sealThought } from './stream'
 import { settleTurnEntries } from './turnLifecycle'
 import { hasLiveRunningWork } from './topTasks'
+import { topTaskFrom } from './tasks'
+import type { RunningSubagentRow } from './subagentRegistry'
 import { spliceBtwEntries } from './btwReplay'
 import {
   INITIAL_TURN_LIMIT,
@@ -94,7 +96,7 @@ export async function loadHistory(
   get: () => ChatState,
   sessionId: string,
   cwd: string,
-  opts: { awaitBeforeReplay?: Promise<void>; page?: import('../../api/types/history').SessionHistoryPage } = {},
+  opts: { awaitBeforeReplay?: Promise<unknown>; page?: import('../../api/types/history').SessionHistoryPage } = {},
 ): Promise<void> {
     const loadSid = sessionId
     const scope = captureAsyncScope(get, sessionId, cwd)
@@ -131,6 +133,21 @@ export async function loadHistory(
     if (staleLoad()) {
       abandon()
       return
+    }
+    // A same-session gap rebuild can replace a page that contained the only
+    // live evidence of a task. Preserve its ID until a positive terminal.
+    const knownTasks = [...get().topTasks]
+    const knownAgents: RunningSubagentRow[] = []
+    if (opts.awaitBeforeReplay && get().historySessionId === sessionId && get().historyCwd === cwd) {
+      for (const entry of get().entries) {
+        if (entry.kind === 'bg_task' && entry.running && entry.taskId && !get().activityFinished?.has(entry.taskId)) {
+          const row = topTaskFrom(entry)
+          if (row && !knownTasks.some(item => item.taskId === row.taskId)) knownTasks.push(row)
+        } else if (entry.kind === 'subagent' && entry.running && entry.subagentId) {
+          knownAgents.push({ ...entry, subagentId: entry.subagentId, parentSessionId: sessionId,
+            description: entry.title, startedAtMs: entry.startedAt })
+        }
+      }
     }
     // Join-gap detection is per load: disarm until this snapshot's
     // turnOpen is known. Load start is the subscribe wall clock for
@@ -179,6 +196,7 @@ export async function loadHistory(
       subagentChildIndex: {},
       subagentViews: {},
       bgTaskIndex: {},
+      topTasks: knownTasks,
       // NOTE: topTasks is NOT reset here — continueSession pulls the still
       // running set from the agent's registry BEFORE loadHistory, and
       // replayUpdates needs it populated to skip "Task started" rows of
@@ -482,6 +500,7 @@ export async function loadHistory(
       // the first live chunk/thought can toast if that prefix is missing.
       runtime.historyLiveJoinCheck = replayMeta.turnOpen
       replayHistoryWindowBuffer(get)
+      if (knownAgents.length) get().applyRunningSubagents(knownAgents.filter(row => !get().subagentIndex[row.subagentId]))
       // 会话级 recap 缓存回填：该会话最近一次摘要（display-only、不
       // 持久化）在跨会话期间到达时只进了 cache——这里在历史重建后
       // 按生成时间就近插回对应对话位置（会话中间生成的 recap 显示在
@@ -531,6 +550,7 @@ export async function loadHistory(
         abandon()
         return
       }
+      if (knownAgents.length) get().applyRunningSubagents(knownAgents)
       // 快照失败：无回放基准（continueSession 的 grace timer 会再触发
       // 一次回放，缓冲必须为空才不会误渲染）。重试由调用方重新缓冲。
       clearHistoryWindowBuffer()
@@ -573,31 +593,14 @@ export function loadHistoryWithTaskProbe(
   const scope = captureAsyncScope(get, sessionId, cwd)
   const epoch = get().workspaceEpoch
   const tasksP = get().prefetchRunningTasks(sessionId, cwd)
-  // 在跑子代理注册表：与探活并行发出，但**不能在回放前落地**——loadHistory
-  // 会先用 entries:[] 清空、再用回放结果整体替换，提前写的行会被覆盖。
-  // 这里只取数（defer），回放收口后补一次 apply。
-  const subsP = get().syncLiveSubagents(sessionId, 'defer')
   const historyP = get().loadHistory(sessionId, cwd, { awaitBeforeReplay: tasksP })
-  // prefetchRunningTasks 内部吞掉所有失败，这里不会 reject。
-  void tasksP.then(() => {
-    const s = get()
-    // 刷新期间会话被切走 / 复位：不开这条会话的轮询。
-    if (!isAsyncScopeCurrent(get, scope) || epoch !== s.workspaceEpoch) return
-    if (s.topTasks.length > 0 || s.detachedTasks.length > 0) {
-      s.startTopTaskPolling(sessionId, cwd)
-    }
-  })
-  // 回放收口后把注册表补回来，再补一次轮询门控：**只有子代理在跑**的会话
-  // 走不到上面那道门（topTasks / detached 都是空的），不补这一次就永远
-  // 没有轮询去收口子代理（finish 事件丢了就再也收敛不了）。
-  // startTopTaskPolling 幂等（内部先 stop），重复开不会有第二个定时器。
-  void Promise.all([historyP, subsP]).then(([, rows]) => {
+  // Preserve the existing first-paint timeout. A late response still repairs
+  // the strip and folds child rows only after history has replaced entries.
+  function apply(value: Awaited<typeof tasksP>) {
     const s = get()
     if (!isAsyncScopeCurrent(get, scope) || epoch !== s.workspaceEpoch) return
-    s.applyRunningSubagents(rows)
-    if (hasLiveRunningWork(get())) {
-      s.startTopTaskPolling(sessionId, cwd)
-    }
-  })
-  return historyP
+    if (value?.length) s.applyRunningSubagents(value)
+    if (hasLiveRunningWork(get())) s.startTopTaskPolling(sessionId, cwd)
+  }
+  return Promise.resolve(historyP).then(() => { void tasksP.then(apply) })
 }

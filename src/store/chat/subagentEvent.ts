@@ -127,11 +127,11 @@ function extractSpawnMeta(
   title?: string
   meta: Partial<Extract<ScrollEntry, { kind: 'subagent' }>>
 } {
-  const title = nonBlankStr(fields.description) ?? nonBlankStr(fields.subagent_type)
+  const title = nonBlankStr(fields.description) ?? nonBlankStr(fields.subagent_type ?? fields.subagentType)
   const { model, reasoningEffort } = resolveSubagentModelAndEffort(fields, state)
   const persona = nonBlankStr(fields.persona)
   const role = nonBlankStr(fields.role)
-  const subagentType = nonBlankStr(fields.subagent_type)
+  const subagentType = nonBlankStr(fields.subagent_type ?? fields.subagentType)
   return {
     ...(title ? { title } : {}),
     meta: {
@@ -151,7 +151,9 @@ export function handleSubagentEvent(
   tag: string,
   fields: Record<string, unknown>,
 ): void {
-  const id = String(fields.subagent_id ?? fields.child_session_id ?? '')
+  const parent = fields.parentSessionId ?? fields.parent_session_id
+  if (parent && parent !== get().sessionId) return
+  const id = String(fields.subagent_id ?? fields.subagentId ?? fields.child_session_id ?? fields.childSessionId ?? '')
   if (!id) return
   const entryId = get().subagentIndex[id]
 
@@ -162,7 +164,7 @@ export function handleSubagentEvent(
     // 必须补进去而不是丢弃（否则注册表补出的行永远缺 meta）。
     if (entryId) {
       const spawned = extractSpawnMeta(fields, get())
-      const childSid = nonBlankStr(fields.child_session_id)
+      const childSid = nonBlankStr(fields.child_session_id ?? fields.childSessionId)
       set((s) => {
         const cur = s.entries.find((e) => e.id === entryId)
         if (!cur || cur.kind !== 'subagent') return {}
@@ -170,6 +172,7 @@ export function handleSubagentEvent(
           ...cur,
           ...(spawned.title ? { title: cur.title || spawned.title } : {}),
           ...spawned.meta,
+          ...(childSid ? { childSessionId: childSid } : {}),
         }
         const patch: Partial<ChatState> = {
           entries: s.entries.map((e) => (e.id === entryId ? merged : e)),
@@ -197,7 +200,7 @@ export function handleSubagentEvent(
     // subagent_id per the host tests): the subagent session's own event
     // stream is broadcast with this id — the block viewer's mini
     // scrollback is keyed by it (TUI subagent_views 同款).
-    const childSid = nonBlankStr(fields.child_session_id)
+    const childSid = nonBlankStr(fields.child_session_id ?? fields.childSessionId)
     const { model, reasoningEffort } = resolveSubagentModelAndEffort(fields, get())
     // Spawn metadata (SubagentSpawned wire fields): the model the child
     // runs, its persona / role and agent type. Stored so the scrollback
@@ -231,7 +234,7 @@ export function handleSubagentEvent(
           reasoningEffort,
           persona: nonBlankStr(fields.persona),
           role: nonBlankStr(fields.role),
-          subagentType: nonBlankStr(fields.subagent_type),
+          subagentType: nonBlankStr(fields.subagent_type ?? fields.subagentType),
         },
       ],
     }))
@@ -312,7 +315,7 @@ export function handleSubagentEvent(
   )
   // 子代理结束兜底：迷你视图里还挂着的流式条目（streaming 思考/回答）
   // 立即收口——回放分页截断或终态事件缺失时，表头不再停留 "Thinking…"。
-  const childSid = nonBlankStr(fields.child_session_id)
+  const childSid = nonBlankStr(fields.child_session_id ?? fields.childSessionId)
   if (childSid) {
     set((s) => {
       const view = s.subagentViews[childSid]

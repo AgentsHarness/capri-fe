@@ -69,6 +69,11 @@ export function initChat(
 ): () => void {
     const unsub = transport.onEvent((ev) => {
       const s = get()
+      if (ev.type === 'local_sse_disconnected' && s.mode === 'local') {
+        s.stopTopTaskPolling()
+        set({ runtimeHost: undefined, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
+        return
+      }
       if (ev.type === 'client_request_resolved' && ev.requestId && !s.guestIdentity && ev.msgSeq == null &&
           ev.sessionId && ev.sessionId !== s.sessionId && (!ev.hostId || ev.hostId === s.hostId)) {
         set(resolvedPatch(s, ev.requestId, ev.receivedAt, ev.sessionId))
@@ -310,6 +315,7 @@ export function initChat(
       clearContinueSessionTimer()
       clearPeerSessionLoad()
       get().stopTopTaskPolling()
+      set({ runtimeHost: undefined, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
       transport.disconnect()
     }
   }

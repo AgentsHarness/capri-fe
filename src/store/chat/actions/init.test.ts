@@ -97,6 +97,16 @@ describe('initChat 多会话与双 FE 全局模式同步', () => {
     localStorage.clear()
   })
 
+  it('直连断线立即撤销目录和轮询，旧代次的请求不能在重连后写回', () => {
+    const cleanup = initChat(set, get, api)
+    set({ mode: 'local', runtimeHost: 'h', workspaceEpoch: 5, historyLoading: true })
+    eventHandler!({ type: 'local_sse_disconnected' })
+    expect(get().runtimeHost).toBeUndefined()
+    expect(get().workspaceEpoch).toBe(6)
+    expect(get().stopTopTaskPolling).toHaveBeenCalledTimes(1)
+    cleanup()
+  })
+
   it('全局事件族（yolo_mode_changed）即使携带非当前会话的 sessionId 也不得被过滤', () => {
     const cleanup = initChat(set, get, api)
     expect(eventHandler).toBeDefined()

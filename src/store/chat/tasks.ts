@@ -119,7 +119,7 @@ export function handleTaskBackgrounded(
   fields: Record<string, unknown>,
 ): void {
   const id = wireTaskId(fields.task_id, fields.taskId)
-  if (!id) return
+  if (!id || get().activityFinished?.has(id)) return
   // A LIVE task_backgrounded for a task already in the top strip (it came
   // from the registry sync): it is now a genuine live scrollback row — drop
   // the strip row and create the entry below.
@@ -189,6 +189,7 @@ export function settleUntrackedTask(
 ): void {
   if (!taskId) return
   const s = get()
+  set({ activityFinished: new Set(s.activityFinished).add(taskId) })
   const entryId = s.bgTaskIndex[taskId]
   const patch: Partial<ChatState> = {
     topTasks: s.topTasks.filter((t) => t.taskId !== taskId),
@@ -233,6 +234,7 @@ export function handleTaskCompleted(
   const snap = (fields.task_snapshot as Record<string, unknown> | undefined) ?? {}
   const id = wireTaskId(snap.task_id, snap.taskId, fields.task_id, fields.taskId)
   if (!id) return
+  const activityFinished = new Set(get().activityFinished).add(id)
   // 用户点的 kill 走到了终点：熄灭那条「正在终止后台任务…」瞬态
   // （见 actions/xai.ts killTask）。不清会把它当成一个新阶段持续计时。
   if (snap.explicitly_killed === true || snap.explicitlyKilled === true) {
@@ -251,6 +253,7 @@ export function handleTaskCompleted(
     nonBlankStr(snap.command)
   const snapDesc = nonBlankStr(snap.description)
   const failed =
+    snap.failed === true ||
     snap.explicitly_killed === true ||
     snap.explicitlyKilled === true ||
     (typeof snap.exit_code === 'number' && snap.exit_code !== 0) ||
@@ -266,7 +269,7 @@ export function handleTaskCompleted(
       snapDesc || snapCmd || `Task ${id.slice(0, 8)}`
     const eid = nid()
     set((s) => ({
-      bgTaskIndex: { ...s.bgTaskIndex, [id]: eid },
+      activityFinished, bgTaskIndex: { ...s.bgTaskIndex, [id]: eid },
       entries: [
         ...s.entries,
         {
@@ -288,7 +291,7 @@ export function handleTaskCompleted(
   }
 
   set({
-    entries: get().entries.map((e) =>
+    activityFinished, entries: get().entries.map((e) =>
       e.id === entryId && e.kind === 'bg_task'
         ? {
             ...e,
@@ -380,12 +383,16 @@ export function handleBackgroundTasks(
   set: SetState,
   fields: Record<string, unknown>,
 ): void {
-  const rawTasks = Array.isArray(fields.tasks) ? fields.tasks : []
-  const tasks: BackgroundTaskSnapshotRow[] = rawTasks.filter(
-    (t): t is BackgroundTaskSnapshotRow => typeof t === 'object' && t !== null,
-  )
-  const truncated = fields.truncated === true
+  if (!Array.isArray(fields.tasks)) return
+  const rawTasks = fields.tasks
+  const tasks: BackgroundTaskSnapshotRow[] = rawTasks.filter((t): t is BackgroundTaskSnapshotRow => {
+    if (typeof t !== 'object' || !t) return false
+    const owner = t.owner_session_id ?? t.ownerSessionId ?? t.sessionId ?? t.session_id
+    return !owner || owner === get().sessionId
+  })
+  const truncated = fields.truncated === true || tasks.length !== rawTasks.length || tasks.some(t => !wireTaskId(t.task_id, t.taskId))
   const state = get()
+  const finished = new Set(state.activityFinished)
 
   // 1. running 集合 → 顶栏。
   // 已有 bg_task 行（直播 task_backgrounded / 历史回放产生，索引在
@@ -408,7 +415,7 @@ export function handleBackgroundTasks(
       // 快照行带 kind（bash/monitor）；旧行/遗留前缀兜底。
       isMonitor: t.kind === 'monitor' || !!t.command?.startsWith('[monitor] '),
     })
-    if (!row) continue
+    if (!row || finished.has(row.taskId)) continue
     snapshotRunningIds.add(row.taskId)
     if (state.bgTaskIndex[row.taskId]) continue
     snapshotTop.push(row)
@@ -427,6 +434,7 @@ export function handleBackgroundTasks(
   for (const ft of tasks) {
     if (ft.status !== 'completed' && ft.status !== 'failed') continue
     const id = wireTaskId(ft.task_id, ft.taskId)
+    if (id) finished.add(id)
     const eid = id ? bgTaskIndex[id] : undefined
     if (!eid) continue
     entries = entries.map((e) =>
@@ -442,5 +450,5 @@ export function handleBackgroundTasks(
     delete bgTaskIndex[id]
   }
 
-  set({ topTasks, entries, bgTaskIndex })
+  set({ topTasks: topTasks.filter(row => !finished.has(row.taskId)), entries, bgTaskIndex, activityFinished: finished })
 }

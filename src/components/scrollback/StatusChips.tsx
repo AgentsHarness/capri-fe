@@ -1,3 +1,4 @@
+import { activityAccess } from '../../store/chat/activity'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Diamond, LoaderCircle, X } from 'lucide-react'
 import { SPINNER_FRAMES } from '../../theme/glyphs'
@@ -843,10 +844,7 @@ export function RunningTasksBar({
   entries: ScrollEntry[]
   topTasks: TopTask[]
   open: boolean
-  /**
-   * 访客（只读）：任务行照常可点开日志（只读），但行内的 kill / cancel /
-   * 调度任务 delete 一律不渲染。
-   */
+  /** 访客只读。 */
   readonly?: boolean
 }) {
   const running = filterRunningEntries(entries)
@@ -855,7 +853,8 @@ export function RunningTasksBar({
   const spinnerFrame = useSessionSpinner(count > 0 && open)
   const cancelSubagent = useChatStore((s) => s.cancelSubagent)
   const killTask = useChatStore((s) => s.killTask)
-  /** 当前在飞的取消（子代理 id）：行内 `[cancel]` 自己的转圈。 */
+  const canKill = useChatStore(s => activityAccess(s).kill)
+  const canCancel = useChatStore(s => activityAccess(s).cancel)
   const [cancellingId, setCancellingId] = useState<string | null>(null)
   const openViewer = useChatStore((s) => s.openViewer)
   const openTaskViewer = useChatStore((s) => s.openTaskViewer)
@@ -911,7 +910,7 @@ export function RunningTasksBar({
                 )}
                 <KillTaskAction
                   onKill={(notifyAgent) => void killTask(t.taskId, { notifyAgent })}
-                  hidden={readonly}
+                  hidden={readonly || !canKill}
                 />
               </div>
             ))}
@@ -951,7 +950,7 @@ export function RunningTasksBar({
                     {e.detail}
                   </span>
                 )}
-                {e.kind === 'subagent' && e.subagentId && !readonly && (
+                {e.kind === 'subagent' && e.subagentId && !readonly && canCancel && (
                   <InlineAction
                     label="cancel"
                     busyLabel="cancel"
@@ -976,7 +975,7 @@ export function RunningTasksBar({
                 {e.kind === 'bg_task' && e.taskId && (
                   <KillTaskAction
                     onKill={(notifyAgent) => void killTask(e.taskId!, { notifyAgent })}
-                    hidden={readonly}
+                    hidden={readonly || !canKill}
                   />
                 )}
               </div>

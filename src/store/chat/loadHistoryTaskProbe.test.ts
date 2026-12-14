@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
 import { loadHistoryWithTaskProbe } from './loadHistory'
-import { clearTopTaskTimer } from './topTasks'
+
 
 vi.mock('../../api/client', () => ({
   transport: {
     loadSessionHistory: vi.fn(),
+    sessionActivity: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
     sessionRunningTasks: vi.fn().mockResolvedValue({ events: [] }),
     // 顶栏的唯一来源：agent 的活动注册表（syncLiveTasks）
@@ -47,9 +48,10 @@ const snapshot = () => ({
 const get = () => useChatStore.getState()
 
 beforeEach(() => {
-  clearTopTaskTimer()
+  get().stopTopTaskPolling()
   useChatStore.setState({
-    sessionId: SID,
+    sessions: [], runtimes: undefined, historySessionId: undefined, historyCwd: undefined, activityFinished: undefined,
+    sessionId: SID, hostId: 'h', runtimeHost: 'h',
     cwd: CWD,
     entries: [],
     pending: [],
@@ -65,7 +67,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  clearTopTaskTimer()
+  get().stopTopTaskPolling()
   vi.useRealTimers()
 })
 
@@ -133,6 +135,28 @@ describe('loadHistoryWithTaskProbe', () => {
     expect(s.detachedTasks[0].pid).toBe(4242)
     // 提示本身也要有人刷新，否则它永远停在第一次探活的结果
     expect(startTopTaskPolling).toHaveBeenCalledWith(SID, CWD)
+  })
+
+  it('同一会话缺口重建时保留分页外已知任务和子代理，来源恢复后按显式终态结算', async () => {
+    useChatStore.setState({
+      historySessionId: SID, historyCwd: CWD,
+      sessions: [{ sessionId: SID, runtimeId: 'example', cwd: CWD }],
+      runtimes: [{ id: 'example', name: 'Example', available: true, capabilityVersion: 8, capabilities: { taskList: true, subagentList: true } }],
+      entries: [
+        { id: 'job', kind: 'bg_task', title: 'test', taskId: 'job', status: 'started', running: true },
+        { id: 'sa', kind: 'subagent', title: 'review', subagentId: 'job', childSessionId: 'child', status: 'started', running: true },
+      ],
+    })
+    vi.mocked(transport.sessionActivity).mockRejectedValueOnce(new Error('offline'))
+    await loadHistoryWithTaskProbe(get, SID, CWD)
+    expect(get().topTasks.map(t => t.taskId)).toEqual(['job'])
+    expect(get().entries).toContainEqual(expect.objectContaining({ kind: 'subagent', childSessionId: 'child', running: true }))
+    vi.mocked(transport.sessionActivity).mockResolvedValueOnce({ sessionId: SID, runtimeId: 'example',
+      tasks: { state: 'ok', at: T, complete: true, items: [{ sessionId: SID, taskId: 'job', running: false }] },
+      subagents: { state: 'ok', at: T, complete: true, items: [] } })
+    await get().refreshRunningTasks(SID, CWD)
+    expect(get().topTasks).toHaveLength(0)
+    expect(get().entries).toContainEqual(expect.objectContaining({ kind: 'subagent', running: true }))
   })
 
   it('没有在跑任务 → 不留 10s 轮询定时器', async () => {

@@ -291,6 +291,8 @@ export type AcpEvent =
       /** 该状态的恢复动作（host 侧标注；如进程退出/通道损坏 → 重启 agent）。 */
       action?: 'restart-agent'
     }
+  /** Local-only signal. A fresh hello restores the catalog on reconnect. */
+  | { type: 'local_sse_disconnected' }
   /** hub WS 连接状态（仅 hub 模式，localTransport 本地发出）。 */
   | { type: 'hub_conn'; online: boolean }
   /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
@@ -575,6 +577,8 @@ export type AcpEvent =
  * 版本演进，前端按需收紧）。
  */
 export type HostStatus = {
+  guestActivity?: boolean
+  runtimeId?: string
   workspace?: WorkspaceCapabilities
   runtimes?: import('../rpc/runtimes').RuntimeInfo[]
   defaultRuntimeId?: string

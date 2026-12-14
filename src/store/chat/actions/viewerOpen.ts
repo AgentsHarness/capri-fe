@@ -1,3 +1,4 @@
+import { activityScope } from '../activity'
 import type { ScrollEntry, ToolCall } from '../../../api/types'
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
@@ -120,6 +121,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
 
   fetchSubagentView: async (childSessionId) => {
     const s = get()
+    const scope = activityScope(s)
     const view = s.subagentViews[childSessionId]
     // 打开即回放完整历史：不再因“已有 live 条目”而跳过。磁盘 updates.jsonl
     // 是权威完整来源，live 只是流式尾巴——live 捕获非空只代表“正在输出”，
@@ -143,10 +145,12 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
       // 全是工具正文，是裁字节的大头）。
       const detail = historyDetailParam(get)
       const r = await transport.loadSessionHistory(childSessionId, cwd, {
+        ...(s.guestActivity && s.sessionId ? { parentSessionId: s.sessionId } : {}),
         offset: -SUBAGENT_VIEW_PAGE_SIZE,
         limit: SUBAGENT_VIEW_PAGE_SIZE,
         ...(detail ? { detail } : {}),
       })
+      if (scope !== activityScope(get())) return
       noteHistoryProjection(get, detail != null, r)
       // 先独立回放出一条基线（磁盘权威），再与现有 live 条目合并：
       // - 回放有内容 → 用它重建视图（丢弃 pre-loading 的 live 子集，避免重复/乱序）
@@ -206,6 +210,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
       // loaded 防止弹窗打开期间的重试风暴。
     } finally {
       set((st) => {
+        if (scope !== activityScope(st)) return {}
         const v = st.subagentViews[childSessionId]
         if (!v) return {}
         return {
@@ -220,6 +225,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
 
   loadMoreSubagentView: async (childSessionId): Promise<boolean> => {
     const s = get()
+    const scope = activityScope(s)
     const view = s.subagentViews[childSessionId]
     if (!view || view.fetchState === 'loading') return false
     const loaded = view.loadedCount ?? 0
@@ -247,10 +253,12 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
       const reqLimit = loadedStart - reqOffset
       const detail = historyDetailParam(get)
       const r = await transport.loadSessionHistory(childSessionId, cwd, {
+        ...(s.guestActivity && s.sessionId ? { parentSessionId: s.sessionId } : {}),
         offset: reqOffset,
         limit: reqLimit,
         ...(detail ? { detail } : {}),
       })
+      if (scope !== activityScope(get())) return false
       noteHistoryProjection(get, detail != null, r)
       // 旧页在隔离数组里回放（主 scrollback loadMoreHistory 的隔离切片同
       // 款）：不经过现存视图，user_chunk 聚合 / 流切换收口只看本页边界，
@@ -344,7 +352,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
           : loaded + fetched
       set({
         subagentViews: {
-          ...s.subagentViews,
+          ...get().subagentViews,
           [childSessionId]: {
             ...after,
             items: merged,
@@ -357,6 +365,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
       })
       return fetched > 0
     } catch {
+      if (scope !== activityScope(get())) return false
       // 加载失败静默：恢复 loaded，下次上滑/自动补页重试（返回 false 让
       // 自动补页停止，避免无滚动条时无限重试）。
       set((st) => {

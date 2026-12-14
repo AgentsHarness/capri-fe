@@ -110,6 +110,7 @@ export function handleConnEvent(
             emptyCwdByHost: previous.emptyCwdByHost,
           })
         }
+        get().stopTopTaskPolling?.()
         const catalog = ev.runtimes ?? (ev.hostId === get().runtimeHost ? get().runtimes : undefined)
         const selected = runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId)
         set({ ...selected, deviceAgent: { agentInfo: ev.agentInfo, authMeta: ev.authMeta },
@@ -161,7 +162,7 @@ export function handleConnEvent(
           const cwd = get().cwd
           if (cwd) void get().refreshGitInfo()
           if (!get().historyLoading && cwd) {
-            void get().loadHistory(localSession, cwd)
+            void loadHistoryWithTaskProbe(get, localSession, cwd)
           }
           break
         }
@@ -192,6 +193,7 @@ export function handleConnEvent(
               : undefined,
           )
           void reconcileQueue()
+          if (localSession && get().cwd && !get().historyLoading) void get().refreshRunningTasks?.(localSession, get().cwd!)
           break
         }
         const modelSnap = applySessionModelState(ev.models, ev.agentInfo)
@@ -318,6 +320,7 @@ export function handleConnEvent(
         ) {
           void loadHistoryWithTaskProbe(get, ev.sessionId, ev.cwd || '')
         } else if (!suppressAnchor && !get().historyLoading) {
+          if (target && get().cwd) void get().refreshRunningTasks?.(target, get().cwd!)
           void reconcileQueue()
         }
         break
@@ -461,6 +464,7 @@ export function handleConnEvent(
         } else {
           // 与 hub 断开后在线订阅数无从得知：清掉，别在 host 块旁边挂一个
           // 停在上次连接瞬间的陈旧数字（重连的 hello 会重新带回）。
+          get().stopTopTaskPolling?.()
           set({ feSubscribers: undefined, feSubscriberId: undefined, runtimeHost: undefined, pending: [], xaiRequests: [],
             workspace: undefined, emptyWorktreeBusy: false, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
           if (!get().layerErrors.hub) {

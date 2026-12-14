@@ -5,7 +5,7 @@ import {
   ShieldQuestion,
 } from 'lucide-react'
 import { formatTurnDuration, stillRunningCue, useChatStore } from '../../store/chat'
-import { viewRuntime } from '../../store/chat/runtimes'
+import { activityAccess, activityScope } from '../../store/chat/activity'
 import { useUiStore } from '../../store/ui'
 import { tailAlreadyTurnEnded } from '../../store/chat/turnLifecycle'
 import { transport } from '../../api/client'
@@ -34,7 +34,7 @@ const HEARTBEAT_REPROBE_MS = 1_000
 
 /** Composer 回合状态行：busy 活动 / 回放 / 建会话 / 访客等待 / 空闲回执。 */
 export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
-  const canBackground = useChatStore(viewRuntime) === 'grok'
+  const canBackground = useChatStore(s => activityAccess(s).background)
   const conn = useChatStore((s) => s.conn)
   const historyLoading = useChatStore((s) => s.historyLoading)
   const newSessionPending = useChatStore((s) => s.newSessionPending)
@@ -500,13 +500,18 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
                     disabled={bgSending}
                     onClick={() => {
                       const toolCallId = runningExecute.toolCallId!
+                      const state = useChatStore.getState()
+                      if (!state.sessionId || !activityAccess(state).background) return
+                      const scope = activityScope(state)
                       setBgSending(true)
                       void transport
-                        .terminalBackground(toolCallId)
+                        .terminalBackground(toolCallId, undefined, state.sessionId)
                         .then(() => {
-                          useChatStore.setState({ statusText: '已转入后台…' })
+                          if (scope === activityScope(useChatStore.getState())) useChatStore.setState({ statusText: '已转入后台…' })
                         })
                         .catch((e) => {
+                          if (scope !== activityScope(useChatStore.getState())) return
+                          if (state.cwd) void state.refreshRunningTasks(state.sessionId!, state.cwd)
                           useChatStore.getState().appendLocalEntry({
                             kind: 'error',
                             text: `转后台失败: ${e instanceof Error ? e.message : String(e)}`,

@@ -291,6 +291,7 @@ export const sessionsRpc = {
       offset?: number
       limit?: number
       turnIndex?: number
+      parentSessionId?: string
       detail?: SessionHistoryDetail
     } = {},
   ): Promise<SessionHistoryPage> {
@@ -303,6 +304,7 @@ export const sessionsRpc = {
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `history failed (${res.status})`)
     }
+    if (data.sessionId && data.sessionId !== sessionId) throw new Error('会话历史归属不匹配')
     // projected 是能力回显而非权威数据：非约定取值一律按「旧 host 不支持」
     // 处理（丢字段），调用方据此降级 full。原键先剥掉，免得非法值穿透进
     // 类型化结果。

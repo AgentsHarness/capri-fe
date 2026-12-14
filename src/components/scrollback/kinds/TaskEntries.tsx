@@ -1,3 +1,5 @@
+import { activityAccess } from '../../../store/chat/activity'
+import { useChatStore } from '../../../store/chat'
 import { useState } from 'react'
 import type { ScrollEntry } from '../../../api/types'
 import { subagentMeta } from '../../../format'
@@ -18,6 +20,7 @@ export function SubagentEntry({
    * 取消请求在飞：`[cancel]` 转圈并禁用。成功时行由 agent 的
    * subagent_finished 事件收口，这里的转圈在请求返回后落下。
    */
+  const canCancel = useChatStore(s => activityAccess(s).cancel)
   const [cancelling, setCancelling] = useState(false)
   // 整行单击直接弹全文查看器（原「先选中再点查看」的展开流程取消）。
   const rowShell = { ...shell, onSelect: () => openViewer(e.id) }
@@ -54,7 +57,7 @@ export function SubagentEntry({
         {e.detail && (
           <span className="text-[11px] text-gn-gutter truncate">{e.detail}</span>
         )}
-        {e.running && e.subagentId && !readonly && (
+        {e.running && e.subagentId && canCancel && !readonly && (
           <InlineAction
             label="cancel"
             busyLabel="cancel"
@@ -88,6 +91,7 @@ export function BgTaskEntry({
   e: Extract<ScrollEntry, { kind: 'bg_task' }>
   chrome: EntryChrome
 }) {
+  const canKill = useChatStore(s => activityAccess(s).kill)
   const { shell, bullet, openViewer, killTask, readonly = false } = chrome
   // 整行单击直接弹全文查看器（与 Agent 行同一形态，不需要先选中再点查看）。
   const rowShell = { ...shell, onSelect: () => openViewer(e.id) }
@@ -123,7 +127,7 @@ export function BgTaskEntry({
             {e.detail}
           </span>
         )}
-        {e.running && e.taskId && !readonly && (
+        {e.running && e.taskId && canKill && !readonly && (
           <KillTaskAction
             className="ml-auto"
             onKill={(notifyAgent) => killTask(e.taskId!, { notifyAgent })}

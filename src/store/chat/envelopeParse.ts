@@ -37,7 +37,7 @@ export function historicalTaskEvent(
       taskId: titleOf(snap.task_id) || undefined,
       title,
       command: titleOf(snap.display_command) || titleOf(snap.command) || undefined,
-      failed: code != null && code !== 0 || !!sig,
+      failed: snap.failed === true || code != null && code !== 0 || !!sig,
       output: typeof snap.output === 'string' ? snap.output : undefined,
     }
   }

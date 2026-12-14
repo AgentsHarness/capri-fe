@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ChatState, SetState } from '../types'
 import { livePollActions } from './livePoll'
 
+vi.mock('../../../api/client', () => ({ transport: { sessionRunningTasks: vi.fn().mockRejectedValue(new Error('offline')) } }))
+
 /**
  * 轮询收口：刷新一轮后如果没有可盯的活，定时器必须停下。
  *
@@ -16,7 +18,9 @@ describe('refreshRunningTasks 收口', () => {
     const syncLiveTasks = vi.fn().mockResolvedValue(undefined)
     const syncLiveSubagents = vi.fn().mockResolvedValue([])
     const st = {
-      sessionId: 's1',
+      sessionId: 's1', hostId: 'h', runtimeHost: 'h',
+      applyRunningSubagents: (rows: unknown[]) => { if (rows.length) st.entries = [{ kind: 'subagent', running: true }] as never },
+      startTopTaskPolling: vi.fn(),
       cwd: '/w',
       topTasks: [],
       detachedTasks: [],

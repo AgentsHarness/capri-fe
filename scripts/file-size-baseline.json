@@ -6,10 +6,10 @@
   "src/components/panels/settings/MemoryModal.tsx": 810,
   "src/components/panels/settings/SettingsModal.tsx": 1129,
   "src/components/panels/tools/ExtensionsModal.tsx": 906,
-  "src/components/scrollback/StatusChips.tsx": 1062,
+  "src/components/scrollback/StatusChips.tsx": 1061,
   "src/components/scrollback/ToolDetail.tsx": 903,
   "src/scrollback/toolDetail.ts": 1672,
   "src/store/chat/envelopeParse.ts": 895,
   "src/store/chat/historyFill.ts": 972,
-  "src/store/chat/types.ts": 1143
+  "src/store/chat/types.ts": 1124
 }

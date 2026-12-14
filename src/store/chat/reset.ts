@@ -1,4 +1,5 @@
 import type { ChatState } from './types'
+import { clearTopTaskTimer } from './topTasks'
 import { useUiStore } from '../ui'
 import { clearSubagentSettleTimer, clearTurnBlipTimer } from './turnLifecycle'
 import { runtime, clearHistoryWindowBuffer } from './globals'
@@ -18,6 +19,7 @@ export function resetSessionState(
   // Every reset invalidates async work even when it is not followed by a
   // session/new request (for example, the New button's empty state).
   clearHistoryWindowBuffer()
+  clearTopTaskTimer()
   runtime.sessionSwitchGen += 1
   useUiStore.getState().closeOverlay('diff-review')
   useUiStore.getState().closeOverlay('memory')
@@ -70,7 +72,7 @@ export function resetSessionState(
     xaiRequests: [],
     // 访客状态属于「当前会话」：切会话后必须重拉，不能把上一个会话的
     // 「在等审批」挂在新视图上。
-    guestSessionState: undefined,
+    guestSessionState: undefined, guestActivity: undefined,
     diffReview: undefined,
     memoryListing: undefined,
     memoryStatus: undefined,
@@ -85,7 +87,7 @@ export function resetSessionState(
     // 游离进程提示跟着会话走：清掉 key，下一个会话的探活才能重新判定"变了"。
     detachedTasks: [],
     detachedHintKey: null,
-    runningProbeTaskIds: [],
+    runningProbeTaskIds: [], activityFinished: undefined,
     gitInfo: undefined,
     // 权限模式是进程级全局状态（agent 客户端级广播），不随会话复位；
     // planMode 是会话态，复位清空（replay/current_mode_update 恢复）。

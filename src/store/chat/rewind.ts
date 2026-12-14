@@ -1,5 +1,5 @@
 import { transport } from '../../api/client'
-import { commandAccess } from './commandAccess'
+import { activityAccess } from './activity'
 import { INITIAL_TURNS } from './historyPage'
 import { noteHistoryProjection } from './historyFill'
 import { loadHistoryWithTaskProbe } from './loadHistory'
@@ -79,7 +79,7 @@ export async function applyConversationRewind(target: number | undefined, set: S
     return
   }
   if (fromBroadcast && (get().historyLoading || get().historyLoadingMore || get().conn === 'busy' || get().historyWriteScope === scope)) return
-  if (commandAccess(get()).extensions) await loadHistoryWithTaskProbe(get, sessionId, cwd)
+  if (activityAccess(get()).available) await loadHistoryWithTaskProbe(get, sessionId, cwd)
   else await get().loadHistory(sessionId, cwd)
   if (workspaceScope(get()) !== scope) return
   if (scheduledTasks.length) set({ scheduledTasks })

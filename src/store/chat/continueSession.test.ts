@@ -93,7 +93,7 @@ beforeEach(() => {
   useChatStore.setState({
     sessionId: SID,
     cwd: CWD,
-    hostId: 'h1',
+    hostId: 'h1', runtimeHost: 'h1',
     selectedHostId: undefined,
     entries: [],
     pending: [],

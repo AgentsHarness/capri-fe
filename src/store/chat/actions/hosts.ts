@@ -184,7 +184,8 @@ export function hostActions(set: SetState, get: () => ChatState) {
         const sel = hosts.find((h) => h.hostId === hostId)
         const err = get().layerErrors.hub
         if (sel && !sel.online && err?.id !== 'host-offline') {
-          // 访客只读，没有本端在途回合要收口，提示照旧就地设置。
+          get().stopTopTaskPolling?.()
+          set({ runtimeHost: undefined, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
           get().setLayerError('hub', {
             id: 'host-offline',
             level: 'error',
@@ -192,6 +193,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
             at: Date.now(),
           })
         } else if (sel && sel.online && err?.id === 'host-offline') {
+          void get().refreshGuestStatus?.()
           get().setLayerError('hub', undefined)
         }
       }
@@ -218,6 +220,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       const sel = hosts.find((h) => h.hostId === s.selectedHostId)
       const cur = s.layerErrors.hub
       if (sel && !sel.online && cur?.id !== 'host-offline') {
+        get().stopTopTaskPolling?.()
         set({ runtimeHost: undefined, pending: [], xaiRequests: [], workspace: undefined, emptyWorktreeBusy: false,
           workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         handleHostOfflineTurn(set, get, sel.hostName)
@@ -248,6 +251,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
           ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         void get().refreshGitInfo()
+        if (get().sessionId && get().cwd && !get().historyLoading) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
       }
       if (sel) return
       // 当前 host 已被外部删除（另一标签页 unpair / hub 侧清理）：它不在
@@ -319,7 +323,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     }
     clearContinueSessionTimer()
     clearPeerSessionLoad()
-    get().stopTopTaskPolling()
+    get().stopTopTaskPolling?.()
     transport.setHost(hostId)
     saveStr(KEY.host, hostId)
     const host = get().hosts.find((h) => h.hostId === hostId)
