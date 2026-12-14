@@ -257,6 +257,7 @@ export const sessionsRpc = {
     modes?: unknown
     configOptions?: unknown
     busy?: boolean
+    compacting?: boolean
   }> {
     const res = await this.fetch(this.url('/api/session-load'), {
       method: 'POST',
@@ -273,6 +274,7 @@ export const sessionsRpc = {
       modes: data.modes,
       configOptions: data.configOptions,
       busy: data.busy === true,
+      ...(data.compacting === true ? { compacting: true } : {}),
     }
   },
 
@@ -439,17 +441,6 @@ export const sessionsRpc = {
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `session delete failed (${res.status})`)
     }
-    return data
-  },
-
-  async compact(this: TransportCore, sessionId: string, note?: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/compact'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, ...(note ? { note } : {}) }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json()
-    if (!res.ok || data.ok === false) throw new Error(data.error || 'compact failed')
     return data
   },
 
@@ -620,6 +611,7 @@ export const sessionsRpc = {
     modes?: unknown
     configOptions?: unknown
     busy?: boolean
+    compacting?: boolean
   }> {
     const { body, idempotencyKey } = idempotentBody(opts)
     const res = (await unwrapExtResult(
@@ -631,6 +623,7 @@ export const sessionsRpc = {
       modes: res?.modes,
       configOptions: res?.configOptions,
       busy: res?.busy === true,
+      ...(res?.compacting === true ? { compacting: true } : {}),
     }
   },
 

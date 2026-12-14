@@ -12,7 +12,7 @@ export type RuntimeSelection = {
   runtimeModelRevision?: number
   runtimeMenuRequest?: number
   branchDraft?: { sessionId: string; text: string }
-  compactingSession?: string
+  compaction?: { sessionId: string }
 }
 
 type RuntimeState = RuntimeSelection & { hostId?: string }
@@ -56,11 +56,25 @@ export function viewRuntime(state: RuntimeView): string {
   return runtimeOf(state.sessionId, state)
 }
 
+// Before capabilityVersion 1 only Grok omitted compact and used the old
+// URI. Require a matching catalog or a completed pre-catalog handshake.
+export function legacyCompact(state: RuntimeView): boolean {
+  if (!state.runtimeHost || state.runtimeHost !== state.hostId || viewRuntime(state) !== 'grok') return false
+  const runtime = state.runtimes?.find((item) => item.id === 'grok')
+  if (!runtime) return state.runtimes == null
+  return runtime.available && runtime.capabilityVersion == null && runtime.capabilities.compact == null
+}
+
 export function sessionCapability(state: RuntimeView, capability: 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
   | 'commands' | 'compact' | 'clone' | 'fork' | 'branchTree' | 'queueClear' | 'queueEdit'
   | 'fileSearch' | 'gitDiff' | 'modelSwitch' | 'modelPreview' | 'modelPreference' | 'reasoningEffort' | 'shell' | 'permissions'): boolean {
   const id = viewRuntime(state)
-  const advertised = state.runtimes?.find((item) => item.id === id)?.capabilities[capability]
+  const runtime = state.runtimes?.find((item) => item.id === id)
+  const advertised = runtime?.capabilities[capability]
+  if (capability === 'compact') {
+    if (state.runtimeHost && state.runtimeHost !== state.hostId) return false
+    return advertised == null ? legacyCompact(state) : !!runtime?.available && advertised === true
+  }
   if (advertised != null) return advertised
   if (capability === 'steer') return id === 'pi'
   if (capability === 'followUp') return id === 'pi' || id === 'grok'

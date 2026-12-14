@@ -5,7 +5,7 @@ import { runtimeScope, runtimeDefault, setRuntimeDefault, runtimeFollowUp, setRu
 import { filterSlashArgs, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
 
 vi.mock('../api/client', () => ({ transport: {
-  onEvent: vi.fn(), setModel: vi.fn(), runtimeCompact: vi.fn(), sessionBranch: vi.fn(), queueClear: vi.fn(),
+  onEvent: vi.fn(), setModel: vi.fn(), compactSession: vi.fn(), sessionBranch: vi.fn(), queueClear: vi.fn(),
 } }))
 
 const sessionId = `pi_${'3'.repeat(32)}`
@@ -65,10 +65,10 @@ describe('runtime command routing', () => {
     await matchSlash('/clear-queue')!.cmd.run('')
     expect(transport.queueClear).toHaveBeenCalledWith(sessionId)
     await useChatStore.getState().compactSession('keep names')
-    expect(transport.runtimeCompact).toHaveBeenCalledWith(sessionId, 'keep names')
+    expect(transport.compactSession).toHaveBeenCalledWith(sessionId, 'keep names', false)
     useChatStore.setState({ conn: 'busy' })
     await useChatStore.getState().compactSession('busy')
-    expect(transport.runtimeCompact).toHaveBeenCalledTimes(1)
+    expect(transport.compactSession).toHaveBeenCalledTimes(1)
   })
 
   it('ignores a late fork reply after leaving its parent', async () => {

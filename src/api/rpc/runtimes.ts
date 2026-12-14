@@ -7,6 +7,7 @@ export type RuntimeInfo = {
   name: string
   available: boolean
   runningSessions?: number
+  capabilityVersion?: number
   capabilities: Record<string, boolean>
 }
 
@@ -34,10 +35,13 @@ export const runtimesRpc = {
     return commands.filter((c) => c && typeof c.name === 'string' && c.name.trim() && (c.description == null || typeof c.description === 'string'))
   },
 
-  async runtimeCompact(this: TransportCore, sessionId: string, customInstructions?: string) {
-    return postResult(this, '/api/session/compact', { sessionId, customInstructions }, {
-      timeoutMs: 0, idempotencyKey: newIdempotencyKey(),
-    })
+  async compactSession(this: TransportCore, sessionId: string, customInstructions?: string, legacy = false) {
+    // Choose once, before sending. An unknown outcome must keep its URI and key.
+    const result = await postResult(this, legacy ? '/api/compact' : '/api/session/compact',
+      legacy ? { sessionId, note: customInstructions } : { sessionId, customInstructions },
+      { timeoutMs: 0, idempotencyKey: newIdempotencyKey() })
+    if (result === undefined) throw new Error('未收到压缩结果，请检查会话状态')
+    return result
   },
 
   async sessionBranch(this: TransportCore, sessionId: string, action: 'clone' | 'fork' | 'list' | 'tree', entryId?: string): Promise<BranchResult> {

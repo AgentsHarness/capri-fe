@@ -976,8 +976,8 @@ export interface ChatActions {
   killTask: (taskId: string, opts?: { notifyAgent?: boolean }) => Promise<void>
   /** x.ai/session/delete — delete a session (TUI /delete). */
   deleteSession: (sessionId: string, cwd: string) => Promise<void>
-  /** x.ai/session/compact — compress the active session's context (TUI /compact). */
-  compactSession: (note?: string) => Promise<void>
+  /** Compress the current session using its runtime's optional capability. */
+  compactSession: (customInstructions?: string) => Promise<void>
   /** x.ai/session/rewind_points — candidate rewind targets for the /rewind picker. */
   rewindPoints: () => Promise<RewindPoint[]>
   /** x.ai/session/rewind — rewind the active session to a stored index (TUI /rewind). */

@@ -18,6 +18,12 @@ import { blockGuestWrite } from './guestMode'
 import { runtimeFollowUp, sessionCapability } from './runtimes'
 import { uiString } from '../settings'
 
+export function blockSessionSend(state: ChatState): boolean {
+  if (!state.compaction && !(state.sessionId && state.historyLoading)) return false
+  pushToast(state.compaction ? '正在压缩上下文，请稍候再发送' : '正在切换会话，请稍候再发送')
+  return true
+}
+
 export function markPromptDelivery(
   entries: ChatState['entries'],
   userId: string | undefined,
@@ -140,10 +146,7 @@ export async function sendPrompt(
     // slash 命令 / sendQueuedItem 竞态下忙时调用 send 也走这里。
     const live = get()
     sendScope = captureAsyncScope(get, live.sessionId, live.cwd)
-    if (live.sessionId && live.historyLoading) {
-      pushToast('正在切换会话，请稍候再发送')
-      return
-    }
+    if (blockSessionSend(live)) return
     if (live.sessionId && turnIsLive(live)) {
       // 忙时发送（TUI queue 语义）：只入 agent 权威队列——transcript 不
       // 插乐观行，排队消息由 composer 上方的内联队列区展示（可收起为

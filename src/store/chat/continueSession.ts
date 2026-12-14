@@ -58,6 +58,8 @@ export async function continueSession(
     // 失败"）。
     set({
       historyOpen: false,
+      compaction: undefined,
+      statusText: '',
       historyLoading: true,
       sessionId,
       cwd,
@@ -158,6 +160,9 @@ export async function continueSession(
       // The user may have switched host / opened another session while we
       // were loading — never write this session's data into that view.
       if (myGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, scope)) return
+      // Apply the snapshot before replaying buffered events. A live terminal
+      // during the history load wins over the older resume reply.
+      if (loaded.compacting) set({ compaction: { sessionId }, statusText: '正在压缩上下文…' })
       if (loaded.runtimeId) {
         const runtimeId = loaded.runtimeId
         isGrok = runtimeId === 'grok'
@@ -247,7 +252,9 @@ export async function continueSession(
         }
         // Focusing an in-flight session: busy SSE was likely dropped while
         // historyLoading; restore spinner from the HTTP busy flag.
-        if (loaded.busy) {
+        if (get().compaction || loaded.compacting) {
+          set({ historyLoading: false, conn: 'ready', phaseText: get().compaction ? 'Compacting…' : '就绪' })
+        } else if (loaded.busy) {
           // Anchor the turn timer so the composer shows "Worked for Xs"
           // instead of a dead spinner. Busy SSE was likely dropped while
           // historyLoading; turnStartedAt keeps the elapsed clock live.

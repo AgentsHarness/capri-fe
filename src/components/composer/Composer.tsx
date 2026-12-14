@@ -3,6 +3,7 @@ import { useChatStore } from '../../store/chat'
 import { runtimeFollowUp, sessionCapability, setRuntimeFollowUp, viewRuntime } from '../../store/chat/runtimes'
 import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
+import { blockSessionSend } from '../../store/chat/send'
 import { usePromptQueue } from '../../store/promptQueue'
 import {
   applyUiSettings,
@@ -325,8 +326,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     const trimmed = text.trim()
     if (!trimmed && !chips.some((c) => c.image)) return
     const st = useChatStore.getState()
-    if (st.sessionId && st.historyLoading) {
-      pushToast('正在切换会话，请稍候再发送')
+    if (blockSessionSend(st)) {
       if (!isTouch) taRef.current?.focus()
       return
     }
@@ -392,8 +392,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
    */
   const sendFollowUp = (label: string) => {
     const st = useChatStore.getState()
-    if (st.sessionId && st.historyLoading) {
-      pushToast('正在切换会话，请稍候再发送')
+    if (blockSessionSend(st)) {
       return
     }
     void sendLocal(label)
@@ -412,8 +411,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       return
     }
     const st = useChatStore.getState()
-    if (st.sessionId && st.historyLoading) {
-      pushToast('正在切换会话，请稍候再发送')
+    if (blockSessionSend(st)) {
       if (!isTouch) taRef.current?.focus()
       return
     }
@@ -438,7 +436,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const submitShell = async (cmd: string) => {
     if (!cmd.trim()) return
     const state = useChatStore.getState()
-    if (!sessionCapability(state, 'shell') || state.historyLoading || state.newSessionPending) {
+    if (!sessionCapability(state, 'shell') || state.historyLoading || state.compaction || state.newSessionPending) {
       pushToast('当前会话暂时无法执行命令')
       return
     }
@@ -487,8 +485,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       return
     }
     const st = useChatStore.getState()
-    if (st.sessionId && st.historyLoading) {
-      pushToast('正在切换会话，请稍候再发送')
+    if (blockSessionSend(st)) {
       if (!isTouch) taRef.current?.focus()
       return
     }

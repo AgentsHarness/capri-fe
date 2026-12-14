@@ -7,7 +7,7 @@ import { selectRuntimeModel } from '../store/chat/runtimeModel'
 import type { SlashArgItem, SlashCommand } from './registry'
 
 const common = new Set(['new', 'resume', 'theme', 'multiline', 'timestamps', 'help'])
-const session = new Set(['rename', 'copy', 'export', 'delete'])
+const session = new Set(['rename', 'copy', 'export', 'delete', 'compact'])
 
 function levels(prefix = ''): SlashArgItem[] {
   const { modelId, catalog, effort } = selectedRuntimeModel(useChatStore.getState())
@@ -73,7 +73,6 @@ export function runtimeSlashCommands(local: SlashCommand[]): SlashCommand[] {
       case 'context':
       case 'usage':
       case 'session-info': return !!sessionCommand(st, `/${name}`)
-      case 'compact': return available('compact')
       default: return session.has(name)
     }
   })
@@ -96,6 +95,7 @@ export function runtimeSlashCommands(local: SlashCommand[]): SlashCommand[] {
   } })
   if (!available('commands') || st.runtimeCommands?.key !== activeRuntimeScope(st)) return out
   const claimed = new Set(out.flatMap(({ name, aliases }) => [name, ...(aliases ?? [])]))
+  claimed.add('compact') // A disabled local action must not become a remote prompt.
   for (const item of st.runtimeCommands.items) {
     const name = item.name.trim()
     const key = name.toLowerCase()

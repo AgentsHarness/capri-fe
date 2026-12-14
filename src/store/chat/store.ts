@@ -2,6 +2,7 @@ import { loadStr, saveBool } from '../../lib/storage'
 import { create } from 'zustand'
 import { transport } from '../../api/client'
 import { usePromptQueue } from '../promptQueue'
+import { pushToast } from '../toast'
 import { useUiStore } from '../ui'
 import type { ChatState, SetState } from './types'
 import { CANCEL_SUBAGENTS_PREF_KEY, loadCancelSubagentsPref } from './cancelPref'
@@ -147,6 +148,14 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
     ),
   requestCancelTurn: async () => {
     const s = get()
+    if (s.compaction) {
+      try {
+        await s.cancel()
+      } catch (error) {
+        if (get().compaction === s.compaction) pushToast(`取消压缩失败：${String(error)}`)
+      }
+      return
+    }
     if (s.conn !== 'busy') return
     const pref = s.cancelSubagentsPref
     if (pref != null) {

@@ -29,6 +29,7 @@ export function resetSessionState(
     // Clear the session anchor: until the host's ready(newSessionId)
     // arrives, session-scoped events are dropped (no cross-session leak).
     sessionId: undefined,
+    compaction: undefined,
     cwd: undefined,
     emptyCwd: undefined,
     emptyCwdByHost: {},

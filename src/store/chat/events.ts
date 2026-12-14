@@ -70,6 +70,10 @@ export function handleChatEvent(
   // 必须在 flushStreamBufBeforeEvent 之前返回——否则它会误当成一次流边界
   // 把正在流式的文本切段。目标会话的正文由 loadHistory 从宿主历史重建。
   if (ev.type === 'trimmed') return
+  // Buffered events can outlive the transport's host selection.
+  const source = (ev as { hostId?: string }).hostId
+  const selected = get().selectedHostId
+  if (source && selected && source !== selected) return
   // Page refresh of a completed turn: hello → loadHistory paints the
   // snapshot, then hub gap-pull replays the same last-turn live events
   // after historyLoading drops. Those frames carry sessionId + the

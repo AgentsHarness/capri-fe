@@ -307,7 +307,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       if (viewRuntime(st) !== 'grok') {
         const action = entryId ? 'fork' : 'clone'
         if (!sessionCapability(st, action) || worktree || targetPromptIndex != null) throw new Error('当前会话不支持此分支方式')
-        if (st.historyLoading || st.historyLoadingMore || st.compactingSession === sid) throw new Error('会话处理中，请稍候')
+        if (st.historyLoading || st.historyLoadingMore || st.compaction?.sessionId === sid) throw new Error('会话处理中，请稍候')
         const r = await transport.sessionBranch(sid, action, entryId)
         newId = r.sessionId
         draft = r.text
@@ -493,46 +493,6 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       const msg = e instanceof Error ? e.message : String(e)
       set({
         entries: [...get().entries, { id: nid(), kind: 'error', text: `删除会话失败: ${msg}` }],
-      })
-    }
-  },
-
-  compactSession: async (note) => {
-    const s = get()
-    if (!s.sessionId || !s.cwd) {
-      set({ statusText: '压缩失败: 无活动会话' })
-      return
-    }
-    if (blockGuestWrite(s)) return
-    if (viewRuntime(s) !== 'grok') {
-      if (!sessionCapability(s, 'compact') || s.conn === 'busy' || s.compactingSession === s.sessionId || s.historyLoading) {
-        pushToast('请在会话空闲时压缩上下文')
-        return
-      }
-      const scope = captureAsyncScope(get, s.sessionId)
-      set({ compactingSession: s.sessionId, statusText: '正在压缩上下文…' })
-      try {
-        await transport.runtimeCompact(s.sessionId, note)
-        if (!isAsyncScopeCurrent(get, scope)) return
-        set({ statusText: '上下文已压缩', phaseText: '就绪' })
-        void get().refreshSessionStats()
-      } catch (e) {
-        if (isAsyncScopeCurrent(get, scope)) {
-          set({ statusText: '', phaseText: '就绪' })
-          pushToast(`压缩失败: ${e instanceof Error ? e.message : String(e)}`)
-        }
-      } finally {
-        if (get().compactingSession === s.sessionId) set({ compactingSession: undefined })
-      }
-      return
-    }
-    try {
-      await transport.compact(s.sessionId, note)
-      set({ statusText: note ? `已提交压缩「${note}」` : '已提交压缩' })
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      set({
-        entries: [...get().entries, { id: nid(), kind: 'error', text: `压缩失败: ${msg}` }],
       })
     }
   },

@@ -18,8 +18,10 @@ import { preserveLiveSessionSummary } from '../sessionIdentity'
 import { KEY } from '../../../lib/keys'
 import { usePins } from '../../historyPins'
 import { blockGuestWrite, isGuestState } from '../guestMode'
+import { turnIsLive } from '../turnStatus'
 import { createRefreshGate } from '../refreshGate'
-import { newRuntime, runtimeDefault, runtimeOf } from '../runtimes'
+import { pushToast } from '../../toast'
+import { legacyCompact, newRuntime, runtimeDefault, runtimeOf, sessionCapability } from '../runtimes'
 
 /** workspace-list-recent 每页条数（初始 limit，「加载更多」每次 +50）。 */
 const WORKSPACE_RECENT_PAGE = 50
@@ -326,6 +328,35 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // 切换失败（旧 agent 无 recent / 全量失败）：保持原模式与数据，
       // 恢复可重试。
       set({ workspaceLoading: false })
+    }
+  },
+
+  compactSession: async (customInstructions?: string) => {
+    const s = get()
+    if (blockGuestWrite(s)) return
+    if (!s.sessionId || !sessionCapability(s, 'compact')) {
+      pushToast('当前会话不支持压缩')
+      return
+    }
+    if (s.conn !== 'ready' || turnIsLive(s) || s.historyLoading || s.historyLoadingMore || s.compaction) {
+      pushToast('请在会话空闲时压缩上下文')
+      return
+    }
+    const scope = captureAsyncScope(get, s.sessionId)
+    const compaction = { sessionId: s.sessionId }
+    const legacy = legacyCompact(s)
+    const current = () => isAsyncScopeCurrent(get, scope) && get().compaction === compaction
+    set({ compaction, statusText: '正在压缩上下文…', phaseText: 'Compacting…' })
+    try {
+      await transport.compactSession(s.sessionId, customInstructions, legacy)
+      if (!current()) return
+      set({ compaction: undefined, statusText: '上下文已压缩', phaseText: '就绪' })
+      // New hosts always publish a manual terminal. Legacy hosts can reply silently.
+      if (legacy) void get().refreshSessionStats()
+    } catch (error) {
+      if (!current()) return
+      set({ compaction: undefined, statusText: '', phaseText: '就绪' })
+      pushToast(`压缩失败：${error instanceof Error ? error.message : String(error)}`)
     }
   },
 

@@ -62,6 +62,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
   const runningHook = useChatStore((s) => s.runningHook)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
   const busy = conn === 'busy'
+  const compacting = useChatStore((s) => !!s.compaction)
   // 这条请求是否绕 hub 中继。直连本机（纯 local / 本机近路）没有
   // hub→host 这一跳，host 按健康处理——「等回执」「等心跳」两件都只
   // 对中继有意义。
@@ -139,7 +140,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
   // not here. Braille spinner at ~7.5fps; the same cadence drives the
   // turn-timer re-renders and the monitor pulse (half speed).
   const idleCue = useMemo(() => stillRunningCue(entries, topTasks), [entries, topTasks])
-  const idleCueVisible = !busy && conn === 'ready' && awaitingNext && idleCue != null
+  const idleCueVisible = !busy && !compacting && conn === 'ready' && awaitingNext && idleCue != null
   // ── 访客状态（只读）──
   // 访客壳不挂审批/提问卡（他不是审批人），状态改由这一行承担：在跑 / 在等
   // 管理员 / 空闲。数据来自 hub 的 /api/status（按会话过滤过的摘要），刷新
@@ -273,6 +274,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
   const statusVisible =
     !historyLoading &&
     (busy ||
+      compacting ||
       conn === 'connecting' ||
       recapPending ||
       memoryCommand != null ||
@@ -518,7 +520,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
                     {bgSending ? <Spinner size={12} /> : <ArrowDownToLine size={12} aria-hidden />}
                   </button>
                 )}
-                {busy && !guest && (
+                {(busy || (compacting && conn === 'ready')) && !guest && (
                   <button
                     type="button"
                     disabled={cancelling}

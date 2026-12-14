@@ -11,11 +11,11 @@ import { InfoModalState } from './InfoModalShell'
 const actionClass = 'inline-flex min-h-7 items-center gap-1.5 rounded px-2 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-cyan disabled:opacity-50'
 
 export function SessionActions({ sessionId }: { sessionId?: string }) {
-  const active = useChatStore((s) => !!sessionId && s.sessionId === sessionId && !s.guestIdentity && viewRuntime(s) !== 'grok')
-  const fork = useChatStore((s) => sessionCapability(s, 'fork'))
+  const active = useChatStore((s) => !!sessionId && s.sessionId === sessionId && !s.guestIdentity)
+  const fork = useChatStore((s) => viewRuntime(s) !== 'grok' && sessionCapability(s, 'fork'))
   const clone = useChatStore((s) => sessionCapability(s, 'clone'))
   const compact = useChatStore((s) => sessionCapability(s, 'compact'))
-  const busy = useChatStore((s) => s.conn === 'busy' || s.historyLoading || s.compactingSession === sessionId)
+  const busy = useChatStore((s) => s.conn !== 'ready' || s.historyLoading || s.historyLoadingMore || s.compaction?.sessionId === sessionId)
   if (!active || !(fork || clone || compact)) return null
   const run = (action: 'clone' | 'compact') => {
     useUiStore.getState().closeOverlay()
@@ -39,7 +39,7 @@ export function SessionBranches() {
   const sessionId = useChatStore((s) => s.sessionId)
   const hostId = useChatStore((s) => s.hostId)
   const canTree = useChatStore((s) => sessionCapability(s, 'branchTree'))
-  const busy = useChatStore((s) => s.conn === 'busy' || s.historyLoading || s.compactingSession === sessionId)
+  const busy = useChatStore((s) => s.conn !== 'ready' || s.historyLoading || s.historyLoadingMore || s.compaction?.sessionId === sessionId)
   const tab = overlay?.kind === 'branches' && overlay.sessionId === sessionId ? overlay.tab : undefined
   const [items, setItems] = useState<(BranchMessage | BranchNode)[]>([])
   const [error, setError] = useState<string>()

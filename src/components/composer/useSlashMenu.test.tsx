@@ -30,6 +30,8 @@ type FakeChat = {
   reasoningEffort?: string
   conn: string
   selectedHostId: string | null
+  hostId: string
+  runtimeHost: string
   sessionId: string | null
   agentCommands: Array<{ name: string; description: string }>
   appendLocalEntry: ReturnType<typeof vi.fn>
@@ -42,6 +44,7 @@ const fakeChat: FakeChat = {
   modelName: '',
   conn: 'online',
   selectedHostId: null,
+  hostId: 'legacy', runtimeHost: 'legacy',
   sessionId: 's1',
   agentCommands: [],
   appendLocalEntry: vi.fn(),

@@ -604,6 +604,12 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                       setShellMode(false)
                       return
                     }
+                    if (useChatStore.getState().compaction) {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      void useChatStore.getState().requestCancelTurn()
+                      return
+                    }
                     // TUI Esc ladder, idle side (prompt.rs
                     // try_handle_esc_policy): first Esc arms — a draft
                     // shows "press again to clear", an empty draft arms the

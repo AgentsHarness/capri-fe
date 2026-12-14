@@ -10,7 +10,7 @@
  * argument (see `filterSlashArgs` / `isSlashInvocationComplete`).
  */
 import { runtimeSlashCommands } from './runtime'
-import { viewRuntime } from '../store/chat/runtimes'
+import { sessionCapability, viewRuntime } from '../store/chat/runtimes'
 import { loadBool, saveBool } from '../lib/storage'
 import { useChatStore, type ExtensionsTab } from '../store/chat'
 import { useUiStore } from '../store/ui'
@@ -665,9 +665,8 @@ export const slashCommands: SlashCommand[] = [
   {
     name: 'compact',
     description: '压缩当前会话上下文',
-    argHint: '[note]',
-    run: (args) =>
-      void useChatStore.getState().compactSession(args.trim() || undefined),
+    argHint: '[说明]',
+    run: (args) => useChatStore.getState().compactSession(args.trim() || undefined),
   },
   {
     name: 'rewind',
@@ -1246,14 +1245,17 @@ export const slashCommands: SlashCommand[] = [
 export function mergedSlashCommands(
   agentCommandsOverride?: AgentCommand[],
 ): SlashCommand[] {
-  if (viewRuntime(useChatStore.getState()) !== 'grok') return runtimeSlashCommands(slashCommands)
-  const agentCommands = agentCommandsOverride ?? useChatStore.getState().agentCommands
+  const state = useChatStore.getState()
+  const local = state.sessionId && !state.guestIdentity && sessionCapability(state, 'compact')
+    ? slashCommands : slashCommands.filter((cmd) => cmd.name !== 'compact')
+  if (viewRuntime(state) !== 'grok') return runtimeSlashCommands(local)
+  const agentCommands = agentCommandsOverride ?? state.agentCommands
   const claimed = new Set<string>()
   for (const c of slashCommands) {
     claimed.add(c.name.toLowerCase())
     for (const a of c.aliases ?? []) claimed.add(a.toLowerCase())
   }
-  const out: SlashCommand[] = [...slashCommands]
+  const out: SlashCommand[] = [...local]
   for (const ac of agentCommands) {
     const name = ac.name.trim()
     if (!name) continue
@@ -1265,8 +1267,6 @@ export function mergedSlashCommands(
       description: ac.description || name,
       argHint: ac.argHint,
       source: 'agent',
-      // TUI semantics: the raw `/name args` line is passed through to the
-      // agent as a user prompt — the agent parses the slash command itself.
       run: (args) => {
         const trimmed = args.trim()
         sendPrompt(trimmed ? `/${name} ${trimmed}` : `/${name}`)

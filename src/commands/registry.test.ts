@@ -47,6 +47,8 @@ interface FakeChat {
   modelName: string
   reasoningEffort?: string
   conn: string
+  hostId: string
+  runtimeHost: string
   sessionId: string | null
   cwd: string | null
   sessionTitle: string | null
@@ -101,6 +103,7 @@ beforeEach(() => {
     models: [],
     modelName: '',
     conn: 'idle',
+    hostId: 'legacy', runtimeHost: 'legacy',
     sessionId: 's1',
     cwd: '/tmp',
     sessionTitle: 'My Session',

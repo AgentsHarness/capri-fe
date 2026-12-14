@@ -95,21 +95,47 @@ export function handleConnEvent(
         // （models/modes/pending 都是会话级的——套用会把当前会话的
         // 模型/审批卡覆盖成别的会话的）。`ready` 事件有同款守卫；
         // hello 是唯一无条件重新锚定的入口。
-        set({ ...runtimeCatalog(ev.hostId, ev.runtimes, ev.defaultRuntimeId), runtimeCommands: undefined })
+        // A partial reconnect snapshot must not downgrade known capability declarations.
+        const catalog = ev.runtimes ?? (ev.hostId === get().runtimeHost ? get().runtimes : undefined)
+        set({ ...runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId), runtimeCommands: undefined })
         const localSession = get().sessionId
+        // 迟到的旧会话 hello：resetSessionState 清锚之后、newSession 响应
+        // 回填之前（runtime.newSessionInFlight = 建会话 POST 在飞；或空状态发消息
+        // 路径已过 newSession、pendingOptimisticUserId 非空），旧会话的
+        // hello 若照常回锚 sessionId/cwd，会把旧会话重新钉进视图并触发
+        // 下方 loadHistory 把旧历史灌入新会话的空白时间线；其 busy 快照
+        // 还会把 conn/turnStartedAt 打成忙——新会话第一条消息因此被
+        // turnIsLive 误判而错误排队（hub 双连接 SSE 重连 / WS 缺口回放
+        // 是主要触发源）。此窗口内 hello 只贡献 models/模式快照，不碰
+        // 会话锚、不套 busy、不触发 loadHistory（switchHost 的 hello 不受
+        // 影响——彼时两个条件均不成立，照常锚定宿主当前会话）。
+        const suppressAnchor =
+          get().sessionId == null &&
+          ev.sessionId != null &&
+          (get().pendingOptimisticUserId != null ||
+            (runtime.newSessionInFlight &&
+              runtime.newSessionInFlightGeneration === runtime.sessionSwitchGen))
+        const target = suppressAnchor ? undefined : localSession ?? ev.sessionId
+        const row = Array.isArray(ev.roster) && ev.roster.find((item) => item?.sessionId === target)
+        const compacting = target && row?.compacting === true
+        if (compacting) {
+          set({ compaction: { sessionId: target }, statusText: '正在压缩上下文…' })
+        } else if (get().compaction) {
+          set({ compaction: undefined, statusText: '' })
+        }
         if (localSession && runtimeOf(localSession, get()) !== 'grok') {
           const pending = partitionPendingRequests(ev.pendingRequests, localSession)
-          const busy = Array.isArray(ev.roster) && ev.roster.some((item) => item?.sessionId === localSession && item.busy)
+          const busy = row?.busy && !compacting
           set({
             ...pending,
             hostId: ev.hostId, hostName: ev.hostName, homeDir: ev.homeDir,
             conn: busy ? 'busy' : 'ready',
-            phaseText: busy ? get().phaseText : '就绪',
+            phaseText: compacting ? 'Compacting…' : busy ? get().phaseText : '就绪',
           })
           const cwd = get().cwd
           if (!get().historyLoading && cwd) {
             void get().loadHistory(localSession, cwd).then(() => {
-              if (get().sessionId === localSession) void get().refreshSessionStats()
+              if (get().hostId === ev.hostId && get().sessionId === localSession && !compacting) void get().refreshSessionStats()
             })
           }
           break
@@ -143,22 +169,6 @@ export function handleConnEvent(
         }
         const modelSnap = applySessionModelState(ev.models, ev.agentInfo)
         const reqs = ev.pendingRequests || []
-        // 迟到的旧会话 hello：resetSessionState 清锚之后、newSession 响应
-        // 回填之前（runtime.newSessionInFlight = 建会话 POST 在飞；或空状态发消息
-        // 路径已过 newSession、pendingOptimisticUserId 非空），旧会话的
-        // hello 若照常回锚 sessionId/cwd，会把旧会话重新钉进视图并触发
-        // 下方 loadHistory 把旧历史灌入新会话的空白时间线；其 busy 快照
-        // 还会把 conn/turnStartedAt 打成忙——新会话第一条消息因此被
-        // turnIsLive 误判而错误排队（hub 双连接 SSE 重连 / WS 缺口回放
-        // 是主要触发源）。此窗口内 hello 只贡献 models/模式快照，不碰
-        // 会话锚、不套 busy、不触发 loadHistory（switchHost 的 hello 不受
-        // 影响——彼时两个条件均不成立，照常锚定宿主当前会话）。
-        const suppressAnchor =
-          get().sessionId == null &&
-          ev.sessionId != null &&
-          (get().pendingOptimisticUserId != null ||
-            (runtime.newSessionInFlight &&
-              runtime.newSessionInFlightGeneration === runtime.sessionSwitchGen))
         // Pending is host-global (all sessions' clientReqs). Scope to the
         // session this hello is announcing so another conversation's
         // permission / question never paints on the active view.
@@ -215,7 +225,9 @@ export function handleConnEvent(
         // 抑制窗口内的 busy 快照：旧会话的忙态绝不能灌进刚创建的新会话
         // （turnIsLive 误判 → 第一条消息错误排队）。窗口外照常应用
         // （reconnect mid-turn 保留本端流式状态等语义不变）。
-        if (ev.busy && !suppressAnchor) {
+        if (compacting && !suppressAnchor) {
+          set({ phaseText: 'Compacting…' })
+        } else if (ev.busy && !suppressAnchor) {
           // 已锚定视图的 hello busy 走与 busy 事件相同的 plausibility 门
           // （busyPlausibleForView）：断线重连时 host 宣告的 busy 可能属于
           // 别的会话（sessionIdFrom active 回退错标）——已完成/空闲的当前
