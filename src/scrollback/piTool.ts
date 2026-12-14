@@ -1,5 +1,4 @@
 import type { ToolCall } from '../api/types/tools'
-import { formatTurnDuration } from '../store/chat/format'
 import type { DiffLine, SearchFile } from './toolDetail'
 import { toolImages } from './toolImages'
 
@@ -102,7 +101,6 @@ export function normalizePiTool(tc: ToolCall, output: string): ToolCall {
 
 /** In Pi display diffs, equal/deleted lines use old numbers, insertions use new ones. */
 export function piEditHunks(tc: ToolCall) {
-  if (tc.runtimeId !== 'pi') return undefined
   const details = record(record(tc.rawOutput).details)
   const diff = text(details.diff)
   if (!diff) return undefined
@@ -135,40 +133,4 @@ export function piEditHunks(tc: ToolCall) {
     ins: typeof raw.insertions === 'number' ? raw.insertions : ins,
     del: typeof raw.deletions === 'number' ? raw.deletions : del,
   }
-}
-
-export function toolResultSummary(tc: ToolCall, merged?: ToolCall[]): string {
-  let duration = 0
-  let timed = false
-  let truncated = false
-  for (const item of merged?.length ? [tc, ...merged] : [tc]) {
-    if (item.runtimeId !== 'pi') continue
-    const raw = record(item.rawOutput)
-    if (typeof raw.durationMs === 'number' && Number.isFinite(raw.durationMs) && raw.durationMs >= 0) {
-      duration += raw.durationMs
-      timed = true
-    }
-    if (raw.truncated === true) truncated = true
-  }
-  if (!timed && !truncated) return ''
-  const time = duration < 1000 ? `${Math.round(duration)}ms` : formatTurnDuration(duration)
-  return [timed && time, truncated && '已截断'].filter(Boolean).join(' · ')
-}
-
-export function toolResultNote(tc: ToolCall, hasImages: boolean): string {
-  if (tc.runtimeId !== 'pi') return ''
-  const raw = record(tc.rawOutput)
-  const details = record(raw.details)
-  const path = text(details.fullOutputPath) || text(raw.fullOutputPath)
-  const failure = text(details.fullOutputError) || text(raw.fullOutputError)
-  const unsupported = text(details.imageUnsupportedByModel)
-  const notes: string[] = []
-  const embedded = Array.isArray(tc.content) && tc.content.some((b) => {
-    const line = text(b?.content?.text)
-    return (path && line.includes(path)) || (failure && line.includes(failure))
-  })
-  if (path && !embedded) notes.push(`完整输出：${path}`)
-  if (failure && !embedded) notes.push(failure)
-  if (hasImages && unsupported) notes.push(`${unsupported} 不支持图片输入`)
-  return notes.join('\n')
 }

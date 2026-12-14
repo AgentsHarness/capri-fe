@@ -17,7 +17,8 @@ import {
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { workspaceCan } from '../../store/chat/workspace'
-import { commandAccess } from '../../store/chat/commandAccess'
+import { extension } from '../../store/chat/extensions'
+import { canManageExtensions } from '../../store/chat/commandAccess'
 import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
 import { useMinWidth } from '../../hooks/useMinWidth'
@@ -59,10 +60,8 @@ export function TopBar({
   onEnterGuest?: () => void
 }) {
   const canViewGit = useChatStore((s) => workspaceCan(s, 'gitRead'))
-  const extensions = useChatStore((s) => {
-    const access = commandAccess(s)
-    if (access.extensions) return access.session ? 'hooks' : 'plugins'
-  })
+  const mcp = useChatStore(s => extension(s, 'grok.mcp'))
+  const extensions = useChatStore(s => (['hooks', 'plugins', 'skills', 'workflows'] as const).find(tab => canManageExtensions(s, tab)))
   const gitTitle = useChatStore((s) => workspaceCan(s, 'gitWrite'))
     ? 'Git 面板 — 工作区状态 / diff / 提交'
     : 'Git 面板 — 工作区状态 / diff（只读）'
@@ -196,7 +195,7 @@ export function TopBar({
         {/* Desktop-only inline actions — on mobile they fold into the ⋮ menu below. */}
         <div className="hidden shrink-0 items-center gap-2 lg:flex">
           <ThemePicker />
-          {extensions && onOpenMcp && (
+          {mcp && onOpenMcp && (
             <button
               type="button"
               onClick={onOpenMcp}
@@ -415,7 +414,7 @@ export function TopBar({
                     />
                   </div>
                 )}
-                {extensions && onOpenMcp && (
+                {mcp && onOpenMcp && (
                   <button
                     type="button"
                     onClick={() => {

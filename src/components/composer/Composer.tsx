@@ -3,7 +3,7 @@ import { cancelBeforeSend, queueAccess } from '../../store/chat/queueAccess'
 import { turnIsLive } from '../../store/chat/turnStatus'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
-import { sessionCapability, setRuntimeFollowUp, viewRuntime } from '../../store/chat/runtimes'
+import { sessionCapability, setRuntimeFollowUp } from '../../store/chat/runtimes'
 import { workspaceScope } from '../../store/chat/workspace'
 import { pushToast } from '../../store/toast'
 import { blockSessionSend } from '../../store/chat/send'
@@ -16,7 +16,8 @@ import {
 import { transport } from '../../api/client'
 import type { ContentBlock } from '../../api/types'
 import { canUseImages } from '../../store/chat/modelCatalog'
-import { commandAccess, historyShortcut } from '../../store/chat/commandAccess'
+import { literalSlashPadding, inputOption } from '../../store/chat/extensions'
+import { historyShortcut } from '../../store/chat/commandAccess'
 import { escapeSlash, isSlashLiteral, literalSlashPayload } from '../../commands/registry'
 import {
   CONTENT_COLUMN_CLASS,
@@ -55,7 +56,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const isTouch = useTouchUi()
   const taRef = useRef<HTMLTextAreaElement>(null)
   const conn = useChatStore((s) => s.conn)
-  const runtimeId = useChatStore(viewRuntime)
   const busy = conn === 'busy'
 
   const draft = useComposerDraft({ taRef, guest, isTouch })
@@ -297,10 +297,10 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   }
 
   const promptContent = () => {
-    const content = buildBlocks(literalSlashPayload(text, runtimeId), chips)
+    const content = buildBlocks(literalSlashPayload(text, literalSlashPadding(useChatStore.getState())), chips)
     // ACP inspects the first text block after trimming it. Keep literal text
     // intact in the second block, including on the busy/queue path.
-    if (isSlashLiteral(text) && commandAccess(useChatStore.getState()).extensions) {
+    if (isSlashLiteral(text) && inputOption(useChatStore.getState(), 'literalSlashBlock')) {
       content.blocks.unshift({ type: 'text', text: '' })
     }
     return content
@@ -443,7 +443,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       pushToast('当前会话暂时无法执行命令')
       return
     }
-    if (chips.some(chip => chip.image) || (turnIsLive(state) && (!commandAccess(state).extensions || !queueAccess(state).followUp))) {
+    if (chips.some(chip => chip.image) || (turnIsLive(state) && (!inputOption(state, 'queueShell') || !queueAccess(state).followUp))) {
       pushToast('请在会话空闲时单独输入命令')
       return
     }

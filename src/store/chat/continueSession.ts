@@ -1,3 +1,4 @@
+import { extension } from './extensions'
 import { transport } from '../../api/client'
 import { usePromptQueue } from '../promptQueue'
 import type { ChatState, SetState } from './types'
@@ -25,7 +26,7 @@ export type PreparedSession = {
 export async function resumeTarget(get: () => ChatState, sessionId: string, cwd: string) {
   const scope = captureAsyncScope(get)
   const epoch = get().workspaceEpoch
-  const meta = permissionSeedMeta({ permissionMode: get().permissionMode })
+  const meta = extension({ ...get(), sessionId }, 'grok.mode') ? permissionSeedMeta({ permissionMode: get().permissionMode }) : undefined
   try {
     return await transport.sessionResume({ sessionId, cwd, ...(meta ? { meta } : {}) })
   } catch (error) {

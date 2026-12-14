@@ -197,7 +197,7 @@ describe('WorkspaceBar', () => {
   it('McpChip 回调 onOpenMcp；RunningChip 切换任务条', () => {
     const onOpenMcp = vi.fn()
     resetChat({
-      mcpServers: [{ name: 'a', status: 'ready' }],
+      conn: 'ready', hostId: 'test', runtimeHost: 'test',
       entries: [
         {
           id: 't1',
@@ -209,6 +209,7 @@ describe('WorkspaceBar', () => {
         },
       ],
     })
+    useChatStore.setState({ mcpServers: [{ name: 'a', status: 'ready' }] })
     render(<WorkspaceBar onOpenMcp={onOpenMcp} />)
     fireEvent.click(screen.getByTitle(/MCP 服务器/))
     expect(onOpenMcp).toHaveBeenCalled()

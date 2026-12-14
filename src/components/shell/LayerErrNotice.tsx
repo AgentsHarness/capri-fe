@@ -1,3 +1,4 @@
+import { extension } from '../../store/chat/extensions'
 import { useState } from 'react'
 import { LoaderCircle, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -33,6 +34,7 @@ export function LayerErrNotice({
   allowRestart?: boolean
 }) {
   const dismissNotice = useChatStore((s) => s.dismissNotice)
+  const restartAllowed = useChatStore(s => extension(s, 'grok.restart'))
   const restartAgent = useChatStore((s) => s.restartAgent)
   const [restarting, setRestarting] = useState(false)
 
@@ -67,7 +69,7 @@ export function LayerErrNotice({
       >
         {err.message}
       </span>
-      {allowRestart && err.action === 'restart-agent' && (
+      {restartAllowed && allowRestart && err.action === 'restart-agent' && (
         <button
           type="button"
           onClick={() => void onRestart()}

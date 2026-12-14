@@ -79,8 +79,9 @@ async function postJson(
 }
 
 export const agentsRpc = {
-  async agentsList(this: TransportCore, cwd?: string): Promise<{ agents: AgentRow[]; configuredDefault: string }> {
-    const q = cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''
+  async agentsList(this: TransportCore, cwd?: string, sessionId?: string): Promise<{ agents: AgentRow[]; configuredDefault: string }> {
+    const params = new URLSearchParams({ ...(cwd && { cwd }), ...(sessionId && { sessionId }) })
+    const q = params.size ? `?${params}` : ''
     const data = await getJson(this, `/api/agents${q}`)
     return {
       agents: Array.isArray(data.agents) ? (data.agents as AgentRow[]) : [],
@@ -93,19 +94,20 @@ export const agentsRpc = {
   async agentsToggle(this: TransportCore, name: string, enabled: boolean, idempotencyKey?: string) {
     await postJson(this, '/api/agents/toggle', { name, enabled }, idempotencyKey ?? newIdempotencyKey())
   },
-  async personasList(this: TransportCore, cwd?: string): Promise<PersonaRow[]> {
-    const q = cwd ? `?cwd=${encodeURIComponent(cwd)}` : ''
+  async personasList(this: TransportCore, cwd?: string, sessionId?: string): Promise<PersonaRow[]> {
+    const params = new URLSearchParams({ ...(cwd && { cwd }), ...(sessionId && { sessionId }) })
+    const q = params.size ? `?${params}` : ''
     const data = await getJson(this, `/api/personas${q}`)
     return Array.isArray(data.personas) ? (data.personas as PersonaRow[]) : []
   },
   async personasCreate(
     this: TransportCore,
-    body: { name: string; description: string; instructions: string; scope: 'user' | 'project'; cwd?: string },
+    body: { name: string; description: string; instructions: string; scope: 'user' | 'project'; cwd?: string; sessionId?: string },
     idempotencyKey?: string,
   ) {
     await postJson(this, '/api/personas', body, idempotencyKey ?? newIdempotencyKey())
   },
-  async personasDelete(this: TransportCore, path: string, idempotencyKey?: string) {
-    await postJson(this, '/api/personas/delete', { path }, idempotencyKey ?? newIdempotencyKey())
+  async personasDelete(this: TransportCore, path: string, idempotencyKey?: string, cwd?: string, sessionId?: string) {
+    await postJson(this, '/api/personas/delete', { path, cwd, sessionId }, idempotencyKey ?? newIdempotencyKey())
   },
 }

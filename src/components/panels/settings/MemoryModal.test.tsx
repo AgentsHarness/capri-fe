@@ -57,6 +57,7 @@ beforeEach(() => {
           : TOPIC_BODY,
   }))
   useChatStore.setState({
+    hostId: 'device', runtimeHost: 'device', conn: 'ready',
     sessionId: 'sess-1',
     memoryListing: undefined,
     memoryStatus: undefined,

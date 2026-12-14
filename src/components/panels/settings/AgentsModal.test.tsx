@@ -15,7 +15,7 @@ const transportMock = vi.hoisted(() => ({
 vi.mock('../../../api/client', () => ({ transport: transportMock }))
 
 vi.mock('../../../store/chat', () => ({
-  useChatStore: (sel: (s: { cwd: string }) => unknown) => sel({ cwd: '/ws' }),
+  useChatStore: Object.assign((sel: (s: unknown) => unknown) => sel({ cwd: '/ws', emptyCwd: '/ws', hostId: 'h', runtimeHost: 'h', conn: 'ready' }), { getState: () => ({ cwd: '/ws', emptyCwd: '/ws', hostId: 'h', runtimeHost: 'h', conn: 'ready' }) }),
 }))
 
 import { AgentsModal, openAgentsModal } from './AgentsModal'
@@ -237,7 +237,7 @@ describe('AgentsModal 人格页', () => {
     )!
     fireEvent.click(confirmBtn)
     await waitFor(() =>
-      expect(transportMock.personasDelete).toHaveBeenCalledWith('/home/.grok/personas/mine.toml'),
+      expect(transportMock.personasDelete).toHaveBeenCalledWith('/home/.grok/personas/mine.toml', undefined, '/ws', undefined),
     )
     await waitFor(() => expect(screen.queryByTestId('persona-detail')).toBeNull())
     expect(transportMock.personasList).toHaveBeenCalledTimes(2)

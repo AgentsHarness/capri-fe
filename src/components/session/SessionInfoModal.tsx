@@ -1,4 +1,4 @@
-import { commandAccess } from '../../store/chat/commandAccess'
+import { extension } from '../../store/chat/extensions'
 import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
@@ -48,7 +48,7 @@ export function SessionInfoModal() {
     setError(undefined)
     setLoading(false)
     if (!sid) return
-    const device = commandAccess(state).extensions ? state.deviceAgent : undefined
+    const device = extension(state, 'grok.sessions') ? state.deviceAgent : undefined
     setShellVersion(parseAgentVersion(device))
     setShowResolved(parseShowResolved(device))
     if (row && state.hostId) {

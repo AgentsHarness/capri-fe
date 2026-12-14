@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ToolCall } from '../api/types/tools'
 import { mergeToolCall } from '../store/chat/tools'
 import { toolHasExpandableBody } from './entryState'
-import { toolResultNote } from './piTool'
+import { toolResultNote } from './toolResult'
 import { extractToolDetail, toolBodyStillOwed } from './toolDetail'
 import { toolHeaderExtra } from './toolHeaderExtra'
 
@@ -38,6 +38,10 @@ describe('Pi tool calls', () => {
     })
     expect(extractToolDetail(cut)).toMatchObject({ path: '/ws/file', lineStart: 5, lineEnd: 6, totalLines: 99, content: 'five\nsix' })
     expect(extractToolDetail({ ...read, runtimeId: 'other' })).toMatchObject({ lineStart: 8 })
+    for (const runtimeId of ['east', 'west']) {
+      expect(extractToolDetail({ ...read, runtimeId, toolFormat: 'pi.text.v1' })).toEqual(extractToolDetail(read))
+    }
+    expect(extractToolDetail({ ...read, toolFormat: 'unknown' })).toMatchObject({ lineStart: 8 })
     expect(extractToolDetail({ ...read, status: 'failed', content: content('No such file') })).toMatchObject({ error: 'No such file' })
   })
 

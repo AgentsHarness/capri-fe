@@ -1,5 +1,6 @@
+import { extension, sessionExtension } from './extensions'
 import { queueAccess } from './queueAccess'
-import { sessionCapability, viewRuntime } from './runtimes'
+import { viewRuntime } from './runtimes'
 import { canResumeWorktree, workspaceCan, workspaceScope } from './workspace'
 import { turnIsLive } from './turnStatus'
 import type { ChatState } from './types'
@@ -19,23 +20,23 @@ export function commandAccess(s: ChatState) {
     : 'ready'
   const ready = status === 'ready'
   const extensions = ready && (info?.capabilities.grokExtensions ?? legacy)
+  const nativeCommands = extensions || Object.keys(info?.capabilities ?? {}).some(k => k.startsWith('grok.'))
   const session = ready && !!s.sessionId && !s.historyLoading && !s.newSessionPending
   const declared = info?.capabilities.commands
   const discovery = !ready || !s.sessionId ? 'none' : declared === true ? 'session'
     : declared == null && legacy && extensions ? 'legacy' : 'none'
   const idle = session && !turnIsLive(s) && !s.compaction && !s.modelWriting && !s.historyLoadingMore
   const prompt = session && !s.compaction && !s.modelWriting && (!turnIsLive(s) || queueAccess(s).enqueue)
-  return { status, ready, session, idle, prompt, discovery, extensions }
+  return { status, ready, session, idle, prompt, discovery, extensions, nativeCommands }
 }
 
 export function canManageExtensions(s: ChatState, tab: ExtensionsTab) {
   const access = commandAccess(s)
-  return access.extensions && (tab === 'plugins' || access.session)
+  return tab === 'plugins' ? extension(s, 'grok.plugins') : access.session && extension(s, `grok.${tab}`)
 }
 
 export function canCycleMode(s: ChatState) {
-  const access = commandAccess(s)
-  return access.extensions && access.session && sessionCapability(s, 'permissions') && !s.compaction
+  return sessionExtension(s, 'grok.mode') && !s.compaction
 }
 
 // Version 5 is the first complete history contract. Older ACP catalogs

@@ -926,8 +926,6 @@ export interface ChatActions {
   renameSession: (title: string) => Promise<void>
   /** x.ai/subagent/cancel. */
   cancelSubagent: (subagentId: string) => Promise<void>
-  /** x.ai/subagent/message — queue or steer literal text to an owned child subagent. */
-  sendSubagentMessage: (agentAddress: string, text: string, opts?: { queue?: boolean }) => Promise<void>
   /**
    * x.ai/task/kill — kill a background task. `notifyAgent: false` asks the
    * agent to do it silently (kill source `teardown`): it will not be woken

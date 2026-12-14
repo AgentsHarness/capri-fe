@@ -49,6 +49,7 @@ describe('loadHistory 从回放页恢复 goal 状态', () => {
     vi.mocked(transport.goalStatus).mockReset()
     vi.mocked(transport.goalStatus).mockResolvedValue({ ok: true, goal: null } as never)
     useChatStore.setState({
+      hostId: 'device', runtimeHost: 'device', conn: 'ready',
       sessionId: SID,
       cwd: CWD,
       entries: [],

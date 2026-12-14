@@ -1,3 +1,4 @@
+import { extension, extensionScope } from '../../../store/chat/extensions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Filter, Plus, Search, X, Zap } from 'lucide-react'
 import { transport } from '../../../api/client'
@@ -11,7 +12,6 @@ import { IconGlyph } from '../../ui/IconGlyph'
 import { QuickAddModelsModal } from './QuickAddModelsModal'
 import { ImportModelsFromHostModal } from './ImportModelsFromHostModal'
 
-import { workspaceScope } from '../../../store/chat/workspace'
 
 const EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 const API_BACKENDS = ['chat_completions', 'responses', 'messages'] as const
@@ -40,8 +40,9 @@ const isSet = (v: unknown): boolean => {
 }
 
 export function CustomModelsPanel() {
-  const scope = useChatStore(workspaceScope)
-  const current = () => scope === workspaceScope(useChatStore.getState())
+  const scope = useChatStore(extensionScope)
+  const writable = useChatStore(s => extension(s, 'grok.models', true))
+  const current = () => scope === extensionScope(useChatStore.getState()) && extension(useChatStore.getState(), 'grok.models')
   const invalidate = () => {
     if (current()) useChatStore.setState((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
   }
@@ -134,15 +135,12 @@ export function CustomModelsPanel() {
     setSaving(true)
     try {
       const isRename = Boolean(oldId && oldId !== cfg.id)
-      let defaultCleared = false
-      if (isRename && oldId) {
-        const delRes = await transport.deleteCustomModel(oldId)
-        if (!current()) return
-        defaultCleared = Boolean(delRes?.defaultCleared)
-      }
+      if (!current() || !extension(useChatStore.getState(), 'grok.models', true)) return
       await transport.upsertCustomModel(cfg)
       if (!current()) return
       invalidate()
+      const defaultCleared = isRename && oldId && (await transport.deleteCustomModel(oldId))?.defaultCleared
+      if (!current()) return
       if (defaultCleared) {
         try {
           await transport.setDefaultModel(cfg.id, cfg.reasoning_effort)
@@ -161,7 +159,10 @@ export function CustomModelsPanel() {
       setEditing(null)
       void refresh()
     } catch (e) {
-      if (current()) pushToast(e instanceof Error ? e.message : String(e))
+      if (current()) {
+        pushToast(e instanceof Error ? e.message : String(e))
+        void refresh()
+      }
     } finally {
       setSaving(false)
     }
@@ -228,7 +229,7 @@ export function CustomModelsPanel() {
         <span className="w-full min-w-0 text-[10px] uppercase tracking-wider text-gn-gutter sm:w-auto sm:flex-1">
           [model.*] 自定义模型<span className="hidden sm:inline">（BYOK）</span>
         </span>
-        <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto sm:shrink-0 sm:flex-nowrap sm:gap-1.5">
+        {writable && <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto sm:shrink-0 sm:flex-nowrap sm:gap-1.5">
           <button
             type="button"
             onClick={() => {
@@ -279,7 +280,7 @@ export function CustomModelsPanel() {
               </span>
             )}
           </button>
-        </div>
+        </div>}
       </div>
 
       {editing ? (
@@ -391,8 +392,7 @@ export function CustomModelsPanel() {
                         </div>
                       </div>
 
-                      {/* 右侧：操作按钮 */}
-                      <div className="flex shrink-0 items-center gap-1">
+                      {writable && <div className="flex shrink-0 items-center gap-1">
                         {confirmDelete === m.id ? (
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-gn-red">确定删除？</span>
@@ -439,7 +439,7 @@ export function CustomModelsPanel() {
                             </button>
                           </>
                         )}
-                      </div>
+                      </div>}
                     </div>
                   ))}
                 </div>
@@ -448,7 +448,7 @@ export function CustomModelsPanel() {
           )}
 
           {/* 仅当已有生效过滤规则时，在列表下方渲染单行摘要条；零规则不占位。 */}
-          {!loading && !error && !filtersIssue && savedFiltersCount > 0 && (
+          {writable && !loading && !error && !filtersIssue && savedFiltersCount > 0 && (
             <div className="flex items-center justify-between gap-2 rounded border border-gn-prompt-border/40 bg-gn-bg-dark/25 px-2.5 py-1.5 text-[11px]">
               <div className="min-w-0 flex-1 truncate text-gn-muted">
                 <span className="text-gn-fg2">目录过滤：</span>
@@ -509,12 +509,7 @@ export function CustomModelsPanel() {
   )
 }
 
-/**
- * 「目录过滤」二级视图 —— config.toml `[models]` 的 `hidden_models` /
- * `disabled_models`。与 `[model.*]` 表单不同，这两份名单作用在整个模型目录
- * 上：hidden 让命中的条目从模型列表/选择器消失（`-m` 仍可用），disabled 把
- * 命中的条目从目录里整条移除。条目按「目录键名或模型 id」做 glob 匹配。
- */
+/** 目录过滤作用于整个模型目录，支持 glob。 */
 function CatalogFilters({
   filters,
   issue,

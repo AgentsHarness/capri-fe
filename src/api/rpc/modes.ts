@@ -1,3 +1,4 @@
+import { assertRpcOk } from './core'
 import type { TransportCore } from '../transport'
 import { newIdempotencyKey } from '../idempotency'
 
@@ -15,7 +16,7 @@ export const modesRpc = {
       }),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
-    if (!res.ok || data.ok === false) throw new Error(data.error || 'set mode failed')
+    assertRpcOk(res, data, 'set mode failed')
     return data
   },
 
@@ -29,9 +30,7 @@ export const modesRpc = {
       body: JSON.stringify(sessionId ? { sessionId } : {}),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || 'toggle plan mode failed')
-    }
+    assertRpcOk(res, data, 'toggle plan mode failed')
     return data
   },
 

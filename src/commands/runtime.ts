@@ -1,3 +1,4 @@
+import { extension } from '../store/chat/extensions'
 import { queueAccess } from '../store/chat/queueAccess'
 import type { ContentBlock } from '../api/types'
 import { useChatStore } from '../store/chat'
@@ -39,9 +40,17 @@ function localCommands(registered: SlashCommand[]) {
       case 'rename': case 'copy': case 'export': return access.session
       case 'context': case 'usage': case 'session-info': return access.session && !!sessionCommand(s, `/${name}`)
       case 'plan': case 'always': case 'auto': case 'permissions-reset': return canCycleMode(s)
-      case 'plugins': case 'mcps': case 'agents': case 'personas': return access.extensions
-      case 'loop': case 'imagine': case 'imagine-video': case 'workflow': return access.extensions && access.prompt
-      default: return access.extensions && access.session
+      case 'plugins': case 'agents': case 'personas': return extension(s, `grok.${name}`)
+      case 'mcps': return extension(s, 'grok.mcp')
+      case 'hooks': case 'skills': case 'workflows': case 'memory': case 'btw': case 'recap':
+        return access.session && extension(s, `grok.${name}`)
+      case 'view-plan': return access.session && extension(s, 'grok.plan')
+      case 'goal': return access.session && extension(s, 'host.goal')
+      case 'dream': case 'flush': case 'remember': return access.idle && extension(s, 'grok.memory', true)
+      case 'loop': return access.prompt && extension(s, 'grok.loop')
+      case 'imagine': case 'imagine-video': return access.prompt && extension(s, 'grok.media')
+      case 'workflow': return access.prompt && extension(s, 'grok.workflows', true)
+      default: return false
     }
   }).map((cmd): SlashCommand => {
     if (cmd.name !== 'fork') return cmd
@@ -94,7 +103,7 @@ export function effectiveCommands(registered: SlashCommand[], send: (text: strin
   const scope = workspaceScope(state)
   const items = catalog(state, 'commands')?.data ?? []
   const claimed = reservedTokens(registered)
-  if (!access.extensions) for (const name of nativePrompts) claimed.delete(name)
+  if (!access.nativeCommands) for (const name of nativePrompts) claimed.delete(name)
   const skills = items.filter((item) => item.source === 'skill')
   const counts = new Map<string, number>()
   const qualifiedCounts = new Map<string, number>()

@@ -1,3 +1,4 @@
+import { extension, extensionScope } from './store/chat/extensions'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChatStore } from './store/chat'
 import { canRespond } from './store/chat/pending'
@@ -496,7 +497,14 @@ function AppShell({
   const init = useChatStore((s) => s.init)
   const interactive = useChatStore(canRespond)
   const readOnlyDiff = useChatStore(s => !s.xaiRequests.some(r => r.method === 'x.ai/diff_review'))
-  const [mcpOpen, setMcpOpen] = useState(false)
+  const privateScope = useChatStore(extensionScope)
+  const [mcpScope, setMcpScope] = useState<string>()
+  const mcpOpen = useChatStore(s => extension(s, 'grok.mcp')) && mcpScope === privateScope
+  const openMcp = () => setMcpScope(privateScope)
+  const closeMcp = useCallback(() => setMcpScope(undefined), [])
+  const memory = useChatStore(s => extension(s, 'grok.memory'))
+  const plan = useChatStore(s => extension(s, 'grok.plan'))
+  const workflows = useChatStore(s => extension(s, 'grok.workflows'))
   const [gitOpen, setGitOpen] = useState(false)
   useScrollbackKeys()
 
@@ -508,14 +516,14 @@ function AppShell({
   }, [])
   // /mcps opens the MCP panel — the opener lives in App (local state).
   useEffect(() => {
-    registerMcpPanelOpener(() => setMcpOpen(true))
+    registerMcpPanelOpener(() => setMcpScope(extensionScope(useChatStore.getState())))
     return () => registerMcpPanelOpener(null)
   }, [])
 
   return (
     <div className="flex h-full h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none bg-gn-bg-base text-gn-fg font-ui transition-colors duration-150">
       <TopBar
-        onOpenMcp={() => setMcpOpen((v) => !v)}
+        onOpenMcp={mcpOpen ? closeMcp : openMcp}
         onOpenGit={() => setGitOpen((v) => !v)}
         mcpOpen={mcpOpen}
         gitOpen={gitOpen}
@@ -527,7 +535,7 @@ function AppShell({
         <HistorySidebar />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Workspace + git — sticky scrollback header (TUI status-bar left). */}
-          <Scrollback onOpenMcp={() => setMcpOpen(true)} />
+          <Scrollback onOpenMcp={openMcp} />
           {/* Composer + strips stay in flow at the bottom of main — no
               overlay, so no bottom padding hacks. The composer wrapper is
               intentionally not a scroll container (its floating panels —
@@ -546,21 +554,21 @@ function AppShell({
       {interactive && <QuestionModal />}
       {interactive && <FolderTrustCard />}
       {(interactive || readOnlyDiff) && <DiffReviewModal />}
-      <MemoryModal />
-      <AgentsModal />
-      <McpPanel open={mcpOpen} onClose={() => setMcpOpen(false)} />
+      {memory && <MemoryModal key={privateScope} />}
+      <AgentsModal key={privateScope} />
+      {mcpOpen && <McpPanel key={privateScope} open onClose={closeMcp} />}
       <ExtensionsModal />
-      <SettingsModal role={role} />
+      <SettingsModal key={privateScope} role={role} />
       <GitPanel open={gitOpen} onClose={() => setGitOpen(false)} />
       <SessionInfoModal />
       <SessionBranches />
       <ContextModal />
       <SessionUsageModal />
-      <PlanViewerModal />
-      <UsageModal />
+      {plan && <PlanViewerModal key={privateScope} />}
+      <UsageModal key={privateScope} />
       <RewindPicker />
       <ContentSearchModal />
-      <WorkflowPanel />
+      {workflows && <WorkflowPanel key={privateScope} />}
       <ToastStack />
       {/* 本机近路的第二把钥匙：只在 hub 登录后、选中了本机 host 且那台确实
           要钥匙时弹出（见 components/HostKeyModal.tsx）。 */}

@@ -22,7 +22,9 @@ import {
   syncDefaultModeFlagsFromUi,
   type PermissionModeLabel,
 } from '../../../store/chat/modePersist'
-import { commandAccess } from '../../../store/chat/commandAccess'
+import { extension, extensionScope, hasAdvancedActions, currentExtension } from '../../../store/chat/extensions'
+import { setAlwaysApprove } from '../../../store/chat/modeWrite'
+import { AdvancedActions } from './AdvancedActions'
 import { queueAccess } from '../../../store/chat/queueAccess'
 import { usePromptQueue } from '../../../store/promptQueue'
 import { setRuntimeFollowUp } from '../../../store/chat/runtimes'
@@ -36,7 +38,6 @@ import {
 } from '../../../scrollback/groupHold'
 import { SettingRow, SettingsGroup } from './SettingsRows'
 import { modelAccess } from '../../../store/chat/modelCatalog'
-import { workspaceScope } from '../../../store/chat/workspace'
 import { CustomModelsPanel } from '../models/CustomModelsPanel'
 import { GuestTokensPanel } from '../host/GuestTokensPanel'
 import { UsersPanel } from './UsersPanel'
@@ -158,9 +159,11 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
 
 /** Grok owns config.toml. Other runtimes share browser preferences and host management. */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
-  const grok = useChatStore((s) => commandAccess(s).extensions)
+  const grok = useChatStore((s) => extension(s, 'grok.settings'))
+  const writable = useChatStore(s => extension(s, 'grok.settings', true))
+  const advanced = useChatStore(hasAdvancedActions)
   const modelConfig = useChatStore((s) => modelAccess(s).config)
-  const scope = useChatStore(workspaceScope)
+  const scope = useChatStore(extensionScope)
   const open = useUiStore((s) => s.overlay?.kind === 'settings')
   const openSettings = useUiStore((s) => s.openOverlay)
   const close = useUiStore((s) => s.closeOverlay)
@@ -298,15 +301,15 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
         shortLabel: '账号',
       })
     }
-    if (dumpSections.length > 0) {
+    if (advanced || dumpSections.length > 0) {
       list.push({
         key: 'advanced',
         label: '高级',
         shortLabel: '高级',
       })
     }
-    return list.filter((c) => c.key === 'custom' ? modelConfig : grok || c.key !== 'advanced')
-  }, [dumpSections.length, role, grok, modelConfig])
+    return list.filter((c) => c.key === 'custom' ? modelConfig : true)
+  }, [dumpSections.length, role, advanced, modelConfig])
 
   // 分类按数据动态增减；选中项找不到时落回首项。
   const current: Category = cats.find((c) => c.key === active) ?? cats[0]
@@ -338,11 +341,12 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   if (!open) return null
 
   const onPatch = async (p: SettingsPatch) => {
+    if (!writable || scope !== extensionScope(useChatStore.getState()) || (p.permission_mode && !extension(useChatStore.getState(), 'grok.mode'))) return
     const key = Object.keys(p)[0] ?? 'settings'
     setSavingKey(key)
     try {
       const next = await transport.updateSettings(p)
-      if (scope !== workspaceScope(useChatStore.getState())) return
+      if (scope !== extensionScope(useChatStore.getState())) return
       setData(next)
       const ui = next.ui ?? {}
       applyUiSettings(ui)
@@ -353,6 +357,8 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
         await applyLivePermission(p.permission_mode)
       }
     } catch (e) {
+      if (scope !== extensionScope(useChatStore.getState())) return
+      void fetchSettings()
       pushToast(e instanceof Error ? e.message : String(e))
     } finally {
       setSavingKey(undefined)
@@ -360,7 +366,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   }
 
   const needsHostSettings =
-    grok && (current.key === 'session' || current.key === 'display' || current.key === 'custom' || current.key === 'advanced')
+    grok && (current.key === 'session' || current.key === 'display')
 
   const pane = () => {
     switch (current.key) {
@@ -370,7 +376,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
             ui={data?.ui}
             toolset={data?.toolset}
             savingKey={savingKey}
-            disabled={!!savingKey}
+            disabled={!writable || !!savingKey}
             onPatch={onPatch}
           />
         )
@@ -379,7 +385,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
           <DisplaySettings
             ui={data?.ui}
             savingKey={savingKey}
-            disabled={!!savingKey}
+            disabled={!writable || !!savingKey}
             onPatch={onPatch}
           />
         )
@@ -395,7 +401,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
           </div>
         )
       case 'advanced':
-        return <AdvancedSettings dumpSections={dumpSections} />
+        return <><AdvancedActions />{grok && <AdvancedSettings dumpSections={dumpSections} />}</>
     }
   }
 
@@ -645,35 +651,19 @@ function readUiBool(
 async function applyLivePermission(mode: PermissionModeLabel): Promise<void> {
   bumpReseedGen()
   const sid = useChatStore.getState().sessionId
-  if (mode === 'always-approve') {
-    let ok = false
-    for (const id of ['always-approve', 'always_approve', 'yolo']) {
-      try {
-        await transport.setMode(id, sid)
-        ok = true
-        break
-      } catch {
-        /* try next host-build id */
-      }
-    }
-    if (!ok) throw new Error('默认已写入，但当前会话未能切到 always-approve')
-    useChatStore.setState({ permissionMode: 'always-approve' })
-    persistConfirmedPermission({ permissionMode: 'always-approve' })
-    markReseeded(currentAgentStamp())
-    return
-  }
+  if (!sid) return
+  const current = currentExtension(useChatStore.getState, 'grok.mode')
   try {
-    await transport.setMode(mode === 'auto' ? 'auto' : 'normal', sid)
+    if (mode === 'always-approve') {
+      if (!await setAlwaysApprove(sid, current)) throw new Error('unsupported')
+    } else {
+      await transport.setMode(mode === 'auto' ? 'auto' : 'normal', sid)
+    }
   } catch {
-    throw new Error(
-      mode === 'auto'
-        ? '默认已写入，但当前会话未能切到 auto'
-        : '默认已写入，但当前会话未能切到 ask',
-    )
+    throw new Error(`默认已写入，但当前会话未能切到 ${mode}，请核对状态`)
   }
-  useChatStore.setState({
-    permissionMode: mode === 'auto' ? 'auto' : undefined,
-  })
+  if (!current()) return
+  useChatStore.setState({ permissionMode: mode === 'ask' ? undefined : mode })
   persistConfirmedPermission({ permissionMode: mode })
   markReseeded(currentAgentStamp())
 }
@@ -693,7 +683,8 @@ function SessionSettings({
   onPatch: (patch: SettingsPatch) => Promise<void>
 }) {
   const perm = effectivePermissionLabelFromUi(ui)
-  const grok = useChatStore((s) => commandAccess(s).extensions)
+  const grok = useChatStore((s) => extension(s, 'grok.settings'))
+  const mode = useChatStore(s => extension(s, 'grok.mode'))
   const available = usePromptQueue(s => s.steerAvailable)
   const canSteer = useChatStore(s => queueAccess(s, available).toggle)
   const native = useChatStore(s => queueAccess(s, available).nativePreference)
@@ -704,7 +695,7 @@ function SessionSettings({
   const [defaultSelectedPermission, setDefaultSelectedPermission] = useState<DefaultSelectedPermission>(() => loadDefaultSelectedPermission())
   return (
     <section>
-      {grok && <SettingsGroup title="权限与审批">
+      {grok && mode && <SettingsGroup title="权限与审批">
         <SettingRow
           label="权限默认"
           code="permission_mode"
@@ -764,7 +755,7 @@ function SessionSettings({
           <ChoiceTabs
             choices={FOLLOW_UP_CHOICES}
             value={preferred}
-            disabled={disabled}
+            disabled={native && disabled}
             busyId={savingKey === 'follow_up_behavior' ? preferred : undefined}
             onPick={(id) => {
               if (native) void onPatch({ follow_up_behavior: id })
@@ -891,7 +882,7 @@ function DisplaySettings({
   disabled: boolean
   onPatch: (patch: SettingsPatch) => Promise<void>
 }) {
-  const grok = useChatStore((s) => commandAccess(s).extensions)
+  const grok = useChatStore((s) => extension(s, 'grok.settings'))
   const workspaceFullPath = useFePrefs((s) => s.fePrefs.workspaceFullPath)
   const entryFadeIn = useFePrefs((s) => s.fePrefs.entryFadeIn)
   const streamTextSmooth = useFePrefs((s) => s.fePrefs.streamTextSmooth)

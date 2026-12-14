@@ -1,3 +1,4 @@
+import { extension } from '../../../store/chat/extensions'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, Network, Pencil, RefreshCw, Trash2, X, Zap } from 'lucide-react'
@@ -46,6 +47,7 @@ export function HostActionsMenu({
   /** 切通路；`direct` 在近路钥匙没就绪时会走一遍「先试 hub 那把，再问这台」。 */
   onRoute: (h: HostInfo, choice: 'direct' | 'relay') => void
 }) {
+  const restartAllowed = useChatStore(s => extension(s, 'grok.restart'))
   // 菜单弹出即捕获焦点，Esc 关闭（与 TUI 菜单一致）。
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -132,7 +134,7 @@ export function HostActionsMenu({
           <Pencil size={13} strokeWidth={2} aria-hidden />
           修改名称
         </button>
-        {canRestart && (
+        {canRestart && restartAllowed && (
           <button
             type="button"
             role="menuitem"
@@ -463,17 +465,20 @@ export function RestartAgentModal({
   host: HostInfo
   onClose: () => void
 }) {
+  const restartAllowed = useChatStore(s => extension(s, 'grok.restart'))
   const restartAgent = useChatStore((s) => s.restartAgent)
   const [submitting, setSubmitting] = useState(false)
 
   const submit = async () => {
     if (submitting) return
     setSubmitting(true)
+    if (useChatStore.getState().hostId !== host.hostId) return
     const ok = await restartAgent()
     setSubmitting(false)
     if (ok) onClose()
   }
 
+  if (!restartAllowed) return null
   return (
     <ModalShell title="重启 Agent" onClose={onClose}>
       <div className="p-4">

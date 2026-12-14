@@ -1,3 +1,4 @@
+import { resultFields } from '../../scrollback/toolResult'
 import type { ToolCall } from '../../api/types'
 import type { ChatState } from './types'
 import { nonBlankStr, wireTaskId } from './util'
@@ -193,7 +194,7 @@ export function isWorkflowTool(tc: ToolCall): boolean {
  */
 export function shouldSuppressToolFromScrollback(tc: ToolCall): boolean {
   // Pi extensions can share these names without emitting Grok's replacement rows.
-  if (tc.runtimeId === 'pi') return false
+  if (resultFields(tc).preserveOutput) return false
   return (
     isBgPlumbingTool(tc) ||
     isBgExecuteTool(tc) ||

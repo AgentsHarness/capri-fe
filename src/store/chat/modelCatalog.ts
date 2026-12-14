@@ -6,7 +6,7 @@ import { activeContextWindow, contextWindowOptions, modelTitle, normalizeEffortO
 import { runtimeDefault, setRuntimeDefault, viewRuntime } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import type { ChatState, SetState } from './types'
-import { commandAccess } from './commandAccess'
+import { extension } from './extensions'
 import { workspaceScope } from './workspace'
 
 // v1 made only Compact authoritative. Older Grok clients read the ACP
@@ -27,7 +27,8 @@ export function modelAccess(s: ChatState) {
     read, write, snapshot, preview,
     effort: write && (caps?.reasoningEffort ?? snapshot),
     preference: change && caps?.modelPreference === true,
-    config: allowed && commandAccess(s).extensions,
+    config: allowed && extension(s, 'grok.models'),
+    manage: allowed && extension(s, 'grok.models', true),
   }
 }
 
@@ -62,10 +63,14 @@ export function activeModel(s: ChatState) {
 }
 
 export function canUseImages(s: ChatState) {
-  if (s.guestIdentity || (s.runtimes && (!s.runtimeHost || s.hostId !== s.runtimeHost))) return false
+  if (s.guestIdentity || !s.hostId || s.runtimeHost !== s.hostId || (s.selectedHostId && s.selectedHostId !== s.hostId) ||
+      (s.conn !== 'ready' && s.conn !== 'busy')) return false
   const info = s.runtimes?.find((r) => r.id === viewRuntime(s))
   const negotiated = s.modelCatalogScope === workspaceScope(s) ? s.modelImages : undefined
-  const allowed = negotiated ?? info?.capabilities.images ?? !s.runtimes
+  if (!info) return !s.runtimes && viewRuntime(s) === 'grok' && negotiated !== false
+  if (!info.available || info.capabilities.images === false || negotiated === false) return false
+  if (info.capabilities.imageHandshake && (!s.sessionId || negotiated !== true)) return false
+  const allowed = info.capabilities.images ?? ((info.capabilityVersion ?? 0) < 9 && info.id === 'grok')
   return allowed && activeModel(s)?.supportsImages !== false
 }
 

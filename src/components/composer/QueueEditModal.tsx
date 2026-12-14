@@ -1,3 +1,5 @@
+import { useChatStore } from '../../store/chat'
+import { canUseImages } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
 import {
@@ -24,6 +26,7 @@ import { ImageLightbox } from '../ui/ImageLightbox'
  * 已受理消息只编辑正文，原始附图由队列所有者保留。
  */
 export function QueueEditModal() {
+  const imagesAllowed = useChatStore(canUseImages)
   const editIndex = usePromptQueue((s) => s.editIndex)
   const draft = usePromptQueue((s) => s.editDraft)
   const draftImages = usePromptQueue((s) => s.editImages)
@@ -90,6 +93,7 @@ export function QueueEditModal() {
 
   /** 追加图片文件 → image blocks 草稿（与 composer 的贴图同一条读取路径）。 */
   const addFiles = async (files: File[]) => {
+    if (!imagesAllowed || !imagesEditable) return
     const imgs = files.filter((f) => f.type.startsWith('image/'))
     if (imgs.length === 0) return
     setReading(true)
@@ -105,7 +109,7 @@ export function QueueEditModal() {
     }
     setReading(false)
     const current = usePromptQueue.getState()
-    if (current.generation !== q.generation || current.queue[current.editIndex ?? -1] !== row) return
+    if (!canUseImages(useChatStore.getState()) || current.generation !== q.generation || current.queue[current.editIndex ?? -1] !== row) return
     setPreview(null)
     q.setEditImages([...current.editImages, ...next])
   }
@@ -121,7 +125,7 @@ export function QueueEditModal() {
       }}
       onPaste={(e) => {
         // 往弹窗里贴图 = 追加附图（纯文本粘贴照常进 textarea）。
-        if (!imagesEditable) return
+        if (!imagesEditable || !imagesAllowed) return
         const files = Array.from(e.clipboardData?.files ?? [])
         if (files.length === 0) return
         e.preventDefault()
@@ -209,7 +213,7 @@ export function QueueEditModal() {
                 ) : null}
               </div>
             ))}
-            {imagesEditable ? (
+            {imagesEditable && imagesAllowed ? (
               <button
                 type="button"
                 disabled={reading}

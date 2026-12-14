@@ -1,3 +1,5 @@
+import { extension, currentExtension } from '../../../store/chat/extensions'
+import { workspaceCwd } from '../../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { transport } from '../../../api/client'
@@ -40,7 +42,9 @@ const SCOPE_LABEL: Record<string, string> = {
 export function AgentsModal() {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<AgentsTab>('agents')
-  const cwd = useChatStore((s) => s.cwd)
+  const cwd = useChatStore(workspaceCwd)
+  const agents = useChatStore(s => extension(s, 'grok.agents'))
+  const personas = useChatStore(s => extension(s, 'grok.personas'))
   // A detail dialog owns Esc while it is up, so the tab panes report whether
   // one is open. A ref: this only gates the handler below, no repaint.
   const detailOpen = useRef(false)
@@ -73,7 +77,7 @@ export function AgentsModal() {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [open])
 
-  if (!open) return null
+  if (!open || !(tab === 'agents' ? agents : personas)) return null
 
   return (
     <div
@@ -90,8 +94,8 @@ export function AgentsModal() {
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="gn-modal-header">
-          <TabButton current={tab} id="agents" onPick={setTab} label="Agents" />
-          <TabButton current={tab} id="personas" onPick={setTab} label="Personas" />
+          {agents && <TabButton current={tab} id="agents" onPick={setTab} label="Agents" />}
+          {personas && <TabButton current={tab} id="personas" onPick={setTab} label="Personas" />}
           <button
             type="button"
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
@@ -245,6 +249,8 @@ function AgentsPane({
   cwd?: string
   onDetailOpenChange: (open: boolean) => void
 }) {
+  const writable = useChatStore(s => extension(s, 'grok.agents', true))
+  const sessionId = useChatStore(s => s.sessionId)
   const [rows, setRows] = useState<AgentRow[]>([])
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string>()
@@ -253,13 +259,13 @@ function AgentsPane({
   const { isPending, busy, run } = usePendingAction()
   const load = useCallback(async () => {
     try {
-      const res = await transport.agentsList(cwd)
+      const res = await transport.agentsList(cwd, sessionId)
       setRows(res.agents)
       setError(undefined)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [cwd])
+  }, [cwd, sessionId])
   useEffect(() => {
     void load()
   }, [load])
@@ -281,23 +287,33 @@ function AgentsPane({
 
   const setDefault = (row: AgentRow) =>
     run('default', async () => {
+      const current = currentExtension(useChatStore.getState, 'grok.agents', true)
+      if (!current()) return
       try {
         await transport.agentsSetDefault(row.isDefault ? '' : row.name)
+        if (!current()) return
         pushToast(row.isDefault ? '已取消默认，新会话回到 grok-build' : `新会话将使用 ${row.name}`)
         await load()
         closeDetail()
       } catch (e) {
+        if (!current()) return
+        void load()
         pushToast(e instanceof Error ? e.message : String(e))
       }
     })
   const toggle = (row: AgentRow) =>
     run('toggle', async () => {
+      const current = currentExtension(useChatStore.getState, 'grok.agents', true)
+      if (!current()) return
       try {
         await transport.agentsToggle(row.name, !row.enabled)
+        if (!current()) return
         pushToast(`${row.enabled ? '已停用' : '已启用'} ${row.name}，对新会话生效`)
         await load()
         closeDetail()
       } catch (e) {
+        if (!current()) return
+        void load()
         pushToast(e instanceof Error ? e.message : String(e))
       }
     })
@@ -336,7 +352,7 @@ function AgentsPane({
           scope={SCOPE_LABEL[selected.scope] ?? selected.scope}
           testId="agent-detail"
           onClose={closeDetail}
-          footer={
+          footer={writable && (
             // 两种操作都写 config.toml（[agent] name / [subagents.toggle]），
             // 内置行也一样：TUI 里 t 与 s 对内置 agent 同样生效。
             <>
@@ -359,7 +375,7 @@ function AgentsPane({
                 {selected.enabled ? '停用' : '启用'}
               </button>
             </>
-          }
+          )}
         >
           {selected.description ? (
             <p className="pb-1 text-[12px] text-gn-fg2">{selected.description}</p>
@@ -411,6 +427,8 @@ function PersonasPane({
   cwd?: string
   onDetailOpenChange: (open: boolean) => void
 }) {
+  const writable = useChatStore(s => extension(s, 'grok.personas', true))
+  const sessionId = useChatStore(s => s.sessionId)
   const [rows, setRows] = useState<PersonaRow[]>([])
   const [selected, setSelected] = useState<PersonaRow | null>(null)
   const [creating, setCreating] = useState(false)
@@ -423,11 +441,11 @@ function PersonasPane({
   const { isPending, busy, run } = usePendingAction()
   const load = useCallback(async () => {
     try {
-      setRows(await transport.personasList(cwd))
+      setRows(await transport.personasList(cwd, sessionId))
     } catch (e) {
       pushToast(e instanceof Error ? e.message : String(e))
     }
-  }, [cwd])
+  }, [cwd, sessionId])
   useEffect(() => {
     void load()
   }, [load])
@@ -446,8 +464,11 @@ function PersonasPane({
 
   const create = () =>
     run('create', async () => {
+      const current = currentExtension(useChatStore.getState, 'grok.personas', true)
+      if (!current()) return
       try {
-        await transport.personasCreate({ name, description, instructions, scope, cwd })
+        await transport.personasCreate({ name, description, instructions, scope, cwd, sessionId })
+        if (!current()) return
         setCreating(false)
         setName('')
         setDescription('')
@@ -455,6 +476,8 @@ function PersonasPane({
         pushToast('已创建人格')
         await load()
       } catch (e) {
+        if (!current()) return
+        void load()
         pushToast(e instanceof Error ? e.message : String(e))
       }
     })
@@ -462,12 +485,17 @@ function PersonasPane({
     const path = row.path
     if (!path) return
     return run('delete', async () => {
+      const current = currentExtension(useChatStore.getState, 'grok.personas', true)
+      if (!current()) return
       try {
-        await transport.personasDelete(path)
+        await transport.personasDelete(path, undefined, cwd, sessionId)
+        if (!current()) return
         pushToast(`已删除 ${row.name}`)
         await load()
         closeDetail()
       } catch (e) {
+        if (!current()) return
+        void load()
         pushToast(e instanceof Error ? e.message : String(e))
       }
     })
@@ -523,7 +551,7 @@ function PersonasPane({
 
   return (
     <div className="flex flex-col gap-2">
-      <button type="button" className="self-start text-[12px] text-gn-cyan hover:text-gn-fg" onClick={() => setCreating(true)}>
+      <button hidden={!writable} type="button" className="self-start text-[12px] text-gn-cyan hover:text-gn-fg" onClick={() => setCreating(true)}>
         新建人格
       </button>
       {rows.map((row) => (
@@ -547,7 +575,7 @@ function PersonasPane({
           scope={SCOPE_LABEL[selected.scope] ?? selected.scope}
           testId="persona-detail"
           onClose={closeDetail}
-          footer={
+          footer={writable && (
             // 打包进来的人格只读：删不了就不摆删除入口，确认框只属于真能删的那些。
             selected.deletable ? (
               confirm ? (
@@ -581,7 +609,7 @@ function PersonasPane({
                 </button>
               )
             ) : null
-          }
+          )}
         >
           {selected.description ? (
             <p className="pb-1 text-[12px] text-gn-fg2">{selected.description}</p>

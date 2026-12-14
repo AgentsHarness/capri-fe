@@ -67,6 +67,7 @@ const tools: McpToolInfo[] = [
 beforeEach(() => {
   for (const k of Object.keys(h.chatState)) delete h.chatState[k]
   setStore({
+    sessionId: 'target', hostId: 'mine', runtimeHost: 'mine', conn: 'ready',
     mcpServers: [],
     mcpInit: undefined,
     mcpVersion: 0,

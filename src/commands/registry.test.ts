@@ -278,7 +278,7 @@ describe('mergedSlashCommands', () => {
       { name: '  ', description: 'blank' },
     ])
     const merged = mergedSlashCommands()
-    expect(merged.filter(c => !slashCommands.includes(c)).map(c => c.name)).toEqual(['clone', 'deploy'])
+    expect(merged.filter(c => !slashCommands.includes(c)).map(c => c.name)).toEqual(['clone', 'clear-queue', 'deploy'])
     const deploy = merged.find((c) => c.name === 'deploy')
     expect(deploy).toMatchObject({ name: 'deploy', description: 'Deploy app', argHint: '[env]', source: 'agent' })
     expect(merged.filter((c) => c.name === 'model')).toHaveLength(1)
@@ -296,9 +296,14 @@ describe('mergedSlashCommands', () => {
 })
 
 describe('filterSlashCommands', () => {
-  it('空查询 → 全部 score 0', () => {
+  it('空查询收起高级操作，搜索和精确命令可用', () => {
     const out = filterSlashCommands('/')
-    expect(out.length).toBe(mergedSlashCommands().length)
+    const advanced = ['agents', 'personas', 'memory', 'dream', 'remember', 'flush', 'goal']
+    expect(out.map(m => m.cmd.name)).toEqual(mergedSlashCommands().map(c => c.name).filter(n => !advanced.includes(n)))
+    for (const name of advanced) {
+      expect(matchSlash(`/${name}`)?.cmd.name).toBe(name)
+      expect(filterSlashCommands(`/${name}`).some(m => m.cmd.name === name)).toBe(true)
+    }
     expect(out.every((m) => m.score === 0)).toBe(true)
   })
 

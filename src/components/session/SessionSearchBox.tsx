@@ -1,23 +1,12 @@
+import { extension, extensionScope } from '../../store/chat/extensions'
+import { buildSessionRowIndex } from '../../store/chat/sessionRows'
 import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { transport } from '../../api/client'
 
-/**
- * Session full-text search box for the history sidebars (TUI /history /
- * session-picker search; agent `x.ai/session/search` via the host's
- * `POST /api/session/search`).
- *
- * Empty input → inactive (the normal grouped list renders below; wire the
- * `onActive` callback to a flag that hides it). A non-empty query
- * debounces into a server full-text search across past sessions
- * (title / summary / content snippets) and renders a flat hit list
- * instead; clicking a hit (or Enter) opens the session via
- * `continueSession` and resets the search. Paging clamps live in the
- * transport (limit ≤ 100 / offset ≤ 1000 — the agent hard-validates the
- * window and answers invalid_params otherwise).
- */
-
+// Search the loaded roster immediately, supplement it with native full-text
+// hits only for the selected provider, and keep the roster title on overlap.
 type SessionSearchHit = {
   sessionId: string
   cwd: string
@@ -41,14 +30,30 @@ export function SessionSearchBox({
   onRequestClose?: () => void
 }) {
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<SessionSearchHit[]>([])
+  const [remote, setHits] = useState<SessionSearchHit[]>([])
+  const scope = useChatStore(extensionScope)
+  const fullText = useChatStore(s => extension(s, 'grok.historySearch'))
+  const sessions = useChatStore(s => s.sessions)
+  const workspaces = useChatStore(s => s.workspaces)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
   const [bootstrapping, setBootstrapping] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const reqSeq = useRef(0)
   const trimmed = query.trim()
   const active = trimmed.length > 0
+  const found = new Map<string, SessionSearchHit>()
+  const rows = buildSessionRowIndex(sessions ?? [], workspaces ?? [])
+  const needle = trimmed.toLowerCase()
+  if (active) for (const row of rows.values()) {
+    const { sessionId, title, lastTurnSummary, cwd, updatedAt } = row
+    if (![title, lastTurnSummary, cwd].some(value => value?.toLowerCase().includes(needle))) continue
+    found.set(sessionId, { sessionId, cwd, summary: title || lastTurnSummary || '', updatedAt: updatedAt ?? '' })
+  }
+  if (fullText) for (const hit of remote) {
+    const row = rows.get(hit.sessionId)
+    found.set(hit.sessionId, { ...hit, summary: row?.title || hit.summary || row?.lastTurnSummary || '', cwd: row?.cwd || hit.cwd })
+  }
+  const hits = [...found.values()]
 
   // 按钮化展开：挂载即聚焦，点开直接可打字。
   useEffect(() => {
@@ -62,22 +67,22 @@ export function SessionSearchBox({
   // Debounced server search per query change (seq guard: a newer query
   // supersedes in-flight responses, including after reset).
   useEffect(() => {
-    if (!active) {
-      reqSeq.current++
+    if (!active || !fullText) {
       setHits([])
       setLoading(false)
       setError(undefined)
       setBootstrapping(false)
       return
     }
-    const seq = ++reqSeq.current
+    setHits([])
+    let cancelled = false
     setLoading(true)
     setError(undefined)
     const t = window.setTimeout(() => {
       void (async () => {
         try {
           const raw = await transport.sessionSearch({ query: trimmed, limit: PAGE_LIMIT })
-          if (seq !== reqSeq.current) return
+          if (cancelled || scope !== extensionScope(useChatStore.getState())) return
           const o = (raw ?? {}) as Record<string, unknown>
           const list = Array.isArray(o.results) ? o.results : []
           const parsed: SessionSearchHit[] = []
@@ -88,7 +93,7 @@ export function SessionSearchBox({
             parsed.push({
               sessionId: ho.sessionId,
               cwd: typeof ho.cwd === 'string' ? ho.cwd : '',
-              summary: typeof ho.summary === 'string' ? ho.summary : '',
+              summary: typeof ho.title === 'string' ? ho.title : typeof ho.summary === 'string' ? ho.summary : '',
               updatedAt: typeof ho.updatedAt === 'string' ? ho.updatedAt : '',
               score: typeof ho.score === 'number' ? ho.score : undefined,
               matchedFields: Array.isArray(ho.matchedFields)
@@ -103,15 +108,15 @@ export function SessionSearchBox({
           setBootstrapping(o.bootstrapping === true)
           setLoading(false)
         } catch (e) {
-          if (seq !== reqSeq.current) return
+          if (cancelled || scope !== extensionScope(useChatStore.getState())) return
           setHits([])
           setLoading(false)
           setError(e instanceof Error ? e.message : String(e))
         }
       })()
     }, DEBOUNCE_MS)
-    return () => window.clearTimeout(t)
-  }, [active, trimmed])
+    return () => { cancelled = true; window.clearTimeout(t) }
+  }, [active, trimmed, fullText, scope])
 
   /** Open a hit — reset the search so the grouped list takes back over. */
   const openHit = (h: SessionSearchHit) => {
@@ -138,7 +143,7 @@ export function SessionSearchBox({
               inputRef.current?.blur()
             }
           }}
-          placeholder="全文搜索历史会话…"
+          placeholder={fullText ? '标题、目录及 Grok 全文…' : '搜索已加载的标题与目录…'}
           spellCheck={false}
           className="min-w-0 flex-1 bg-transparent text-[12px] text-gn-fg outline-none placeholder:text-gn-gutter"
         />
@@ -159,7 +164,7 @@ export function SessionSearchBox({
             <div className="py-3 text-center text-[12px] text-gn-muted">
               搜索「{trimmed}」…
             </div>
-          ) : error ? (
+          ) : error && !hits.length ? (
             <div className="py-3 text-center text-[12px] text-gn-red">
               搜索失败 · {error}
             </div>

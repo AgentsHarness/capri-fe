@@ -1,3 +1,5 @@
+import { extension, sessionExtension } from '../../../../store/chat/extensions'
+import { useChatStore } from '../../../../store/chat'
 import {
   Check,
   ChevronDown,
@@ -89,6 +91,9 @@ export function McpServerCard({
   onToggleTool,
   onQuickCallTool,
 }: McpServerCardProps) {
+  const manage = useChatStore(state => extension(state, 'grok.mcp', true))
+  const auth = useChatStore(state => extension(state, 'grok.mcp.auth'))
+  const call = useChatStore(state => sessionExtension(state, 'grok.mcp.call'))
               const busyThis = busy?.name === s.name
               const isBusy = (a: 'toggle' | 'remove' | 'auth') => busyThis && busy.action === a
               const enabled = s.enabled !== false
@@ -212,7 +217,7 @@ export function McpServerCard({
 
                     {/* 右上角服务器操作按钮组 */}
                     <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
-                      <button
+                      {manage && <button
                         type="button"
                         disabled={busy != null || toolBusy != null}
                         onClick={() => void onToggleServer(s.name, !enabled)}
@@ -224,9 +229,9 @@ export function McpServerCard({
                         title={enabled ? '禁用该服务器（/api/mcp-toggle）' : '启用该服务器（/api/mcp-toggle）'}
                       >
                         {isBusy('toggle') ? '…' : enabled ? '禁用' : '启用'}
-                      </button>
+                      </button>}
 
-                      <button
+                      {auth && <button
                         type="button"
                         disabled={busy != null || toolBusy != null}
                         onClick={() => void onAuthServer(s.name)}
@@ -238,9 +243,9 @@ export function McpServerCard({
                         title="触发 OAuth 认证（/api/mcp-auth-trigger）"
                       >
                         {isBusy('auth') ? '…' : '认证'}
-                      </button>
+                      </button>}
 
-                      <button
+                      {manage && <button
                         type="button"
                         disabled={busy != null || toolBusy != null}
                         onClick={() => onRemoveServer(s.name)}
@@ -249,7 +254,7 @@ export function McpServerCard({
                       >
                         {isBusy('remove') ? '…' : <Trash2 size={13} aria-hidden />}
                         <span className="sr-only">删除</span>
-                      </button>
+                      </button>}
                     </div>
                   </div>
 
@@ -377,7 +382,7 @@ export function McpServerCard({
                               </div>
 
                               <div className="flex shrink-0 items-center gap-1.5">
-                                <button
+                                {call && <button
                                   type="button"
                                   onClick={() => onQuickCallTool(s.name, t.name)}
                                   className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
@@ -385,8 +390,8 @@ export function McpServerCard({
                                 >
                                   <Play size={10} />
                                   <span>调试</span>
-                                </button>
-                                <button
+                                </button>}
+                                {manage && <button
                                   type="button"
                                   disabled={busy != null || toolBusy != null}
                                   onClick={() => void onToggleTool(s.name, t.name, !tEnabled)}
@@ -398,7 +403,7 @@ export function McpServerCard({
                                   title={`${tEnabled ? '禁用' : '启用'}工具 ${t.name}（/api/mcp/toggle-tool）`}
                                 >
                                   {isToolItemBusy ? '…' : tEnabled ? '禁用' : '启用'}
-                                </button>
+                                </button>}
                               </div>
                             </div>
                           )

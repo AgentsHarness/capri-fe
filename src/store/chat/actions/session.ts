@@ -1,3 +1,4 @@
+import { extension } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, modelAccess, readModels, validChoice } from '../modelCatalog'
 import { confirmSelection, selectRuntimeModel } from '../runtimeModel'
@@ -26,7 +27,7 @@ import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
 import { createRefreshGate } from '../refreshGate'
 import { pushToast } from '../../toast'
-import { legacyCompact, newRuntime, runtimeDefault, runtimeOf, sessionCapability } from '../runtimes'
+import { legacyCompact, newRuntime, runtimeDefault, sessionCapability } from '../runtimes'
 
 /** workspace-list-recent 每页条数（初始 limit，「加载更多」每次 +50）。 */
 const WORKSPACE_RECENT_PAGE = 50
@@ -475,7 +476,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           runtimeContextWindow: runtimeModel.contextWindow,
         } : {}),
         ...(startCwd ? { cwd: startCwd } : {}),
-        ...(inheritMeta && (!runtimeId || runtimeId === 'grok') ? { meta: inheritMeta } : {}),
+        ...(inheritMeta && extension(target, 'grok.mode') && extension(cur, 'grok.mode') ? { meta: inheritMeta } : {}),
         ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       })
       if (newSessionGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, hostScope) || workspaceScope(get()) !== creationScope) return
@@ -544,9 +545,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         // 丢弃——之后 done 不触发、空闲会话不发 git_head_changed、hello 只
         // 在重连时来，分支就一直缺失。与 continueSession 锚定后补拉同款。
         void get().refreshGitInfo()
-        if ((owner ?? runtimeOf(sid, get())) !== 'grok') {
-          void get().refreshSessions()
-        }
+        void get().refreshSessions()
         return sid
       }
       return undefined

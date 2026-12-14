@@ -1,3 +1,4 @@
+import { extension } from '../../../store/chat/extensions'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
@@ -24,9 +25,6 @@ const TABS = [
   { id: 'workflows', label: 'workflows' },
 ] as const
 
-// ── grouping / filtering helpers (TUI extensions_modal.rs) ─────────────
-
-/** TUI cmp_str_ci — case-insensitive order; original order as tiebreak. */
 function cmpStrCi(a: string, b: string): number {
   return a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b)
 }
@@ -39,11 +37,7 @@ const STATUS_FILTERS: ReadonlyArray<{ id: StatusFilter; label: string }> = [
   { id: 'disabled', label: 'Disabled' },
 ]
 
-/**
- * Only entries that CARRY the `enabled` field are filtered; entries with
- * unknown state stay visible under any filter (TUI StatusFilter::matches
- * gated on known state).
- */
+/** Unknown status remains visible under both filters. */
 function filterByStatus<T extends object>(items: T[], filter: StatusFilter): T[] {
   if (filter === 'all') return items
   return items.filter((x) => {
@@ -239,7 +233,8 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
   const [skillBusyName, setSkillBusyName] = useState<string>()
   const [agentSkillError, setAgentSkillError] = useState<string>()
   const entry = useChatStore((s) => catalog(s, tab))
-  const sessionTabs = useChatStore((s) => canManageExtensions(s, 'hooks'))
+  const tabs = useChatStore(s => TABS.filter(t => canManageExtensions(s, t.id)).map(t => t.id).join(','))
+  const writable = useChatStore(s => extension(s, `grok.${tab}`, true))
   const hooksMeta = useChatStore((s) => catalog(s, 'hooks')?.data)
   const skills = useChatStore((s) => catalog(s, 'skills')?.data)
   const workflows = useChatStore((s) => catalog(s, 'workflows')?.data)
@@ -269,6 +264,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
   }, [get, set, tab, missing])
 
   const toggleAgentSkill = async (skill: AgentSkill) => {
+    if (!extension(get(), 'grok.skills', true)) return
     const { sessionId, cwd } = get()
     if (!current() || !sessionId || skillBusyName) return
     setSkillBusyName(skill.name)
@@ -295,6 +291,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
 
   const reloadBusy = hookBusyName === 'reload'
   const changeHook = async (hook?: HookRow) => {
+    if (!extension(get(), 'grok.hooks', true)) return
     const { sessionId, hooksVersion } = get()
     if (!current() || !sessionId || hookBusyName || hook?.pinned || !catalog(get(), 'hooks')?.loaded) return
     const off = hook?.disabled === true || hook?.enabled === false
@@ -367,7 +364,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
 
         {/* Tab bar — 窄屏可横向滚动，避免 tab 溢出弹窗 */}
         <div className="gn-no-scrollbar flex gap-1 overflow-x-auto border-b border-gn-prompt-border px-2 pt-2">
-          {TABS.filter((t) => sessionTabs || t.id === 'plugins').map((t) => (
+          {TABS.filter(t => tabs.split(',').includes(t.id)).map((t) => (
             <button
               key={t.id}
               type="button"
@@ -410,7 +407,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
                 <button
                   type="button"
                   onClick={() => void changeHook()}
-                  disabled={!!hookBusyName || loading || !!error}
+                  disabled={!writable || !!hookBusyName || loading || !!error}
                   className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-50"
                   title="x.ai/hooks/action reload — 重新扫描 ~/.grok/hooks，无需重启"
                 >
@@ -482,6 +479,7 @@ function HookItem({
   busy?: boolean
   onToggle: (h: HookRow) => void
 }) {
+  const manageHooks = useChatStore(s => extension(s, 'grok.hooks', true))
   const badge =
     h.pinned === true ? '[policy]' : h.disabled === true || h.enabled === false ? '[disabled]' : null
   const isOff = h.disabled === true || h.enabled === false
@@ -512,7 +510,7 @@ function HookItem({
       <button
         type="button"
         onClick={() => onToggle(h)}
-        disabled={busy || h.pinned === true}
+        disabled={!manageHooks || busy || h.pinned === true}
         className="shrink-0 rounded px-2 py-0.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-50"
         title={h.pinned === true ? '托管策略强制，不可停用' : `x.ai/hooks/action ${isOff ? 'enable' : 'disable'}`}
       >
@@ -684,6 +682,7 @@ function SkillItem({
   busy?: string
   onToggle?: (s: SkillRow) => void
 }) {
+  const manageSkills = useChatStore(state => extension(state, 'grok.skills', true))
   return (
     <div
       className="flex items-start gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2"
@@ -732,7 +731,7 @@ function SkillItem({
       {s.fromAgent && onToggle && (
         <button
           type="button"
-          disabled={busy != null}
+          disabled={!manageSkills || busy != null}
           onClick={() => onToggle(s)}
           className={`shrink-0 rounded px-2 py-0.5 text-[11px] disabled:opacity-50 ${
  s.enabled === false

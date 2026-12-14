@@ -24,6 +24,18 @@ import { toolDefaultDisplay } from '../scrollback/toolDefault'
  */
 type UiSection = Record<string, unknown>
 
+let settingsScope: string | undefined
+
+export function selectSettingsScope(scope?: string) {
+  if (scope === settingsScope) return
+  settingsScope = scope
+  pending = null
+  cachedUi = undefined
+  cachedToolset = undefined
+  changeListeners.forEach(cb => cb())
+  notifyToolsetSettings()
+}
+
 let cachedUi: UiSection | undefined
 /** cachedUi 读自哪个端点（'' = 无法判定，等价于「只有单一端点」）。 */
 let cachedUiUrl = ''
@@ -35,7 +47,7 @@ const changeListeners = new Set<() => void>()
  * （?host= 或本机近路）变化，正是缓存该作废的信号。
  */
 function settingsUrl(): string {
-  return transport.apiUrl?.('/api/settings') ?? ''
+  return JSON.stringify([settingsScope, transport.apiUrl?.('/api/settings')])
 }
 
 /** hub 模式还没选中 host：host 级请求不带 ?host= 会打到 hub 根路径（404），
@@ -51,7 +63,7 @@ let pendingUrl = ''
  *  null（不留缓存，下次调用重试）。 */
 function loadSettings(): Promise<SettingsPayload | null> {
   const url = settingsUrl()
-  if (hostlessInHub()) return Promise.resolve(null)
+  if (!settingsScope || hostlessInHub()) return Promise.resolve(null)
   if (pending && pendingUrl === url) return pending
   const p = transport.settings().then(
     (payload) => {
@@ -76,7 +88,7 @@ function notifyUiSettings(): void {
 
 /** 把应答里的 `[ui]` 落进缓存；拉取失败（payload null）时保持现状并回 null。 */
 function applyUiPayload(payload: SettingsPayload | null, url: string): UiSection | null {
-  if (payload === null) return null
+  if (payload === null || url !== settingsUrl()) return null
   const ui = (
     payload.ui && typeof payload.ui === 'object' && !Array.isArray(payload.ui)
       ? payload.ui
@@ -93,7 +105,7 @@ function applyUiPayload(payload: SettingsPayload | null, url: string): UiSection
 export function ensureUiSettings(): Promise<UiSection> {
   const url = settingsUrl()
   if (cachedUi !== undefined && cachedUiUrl === url) return Promise.resolve(cachedUi)
-  return loadSettings().then((p) => applyUiPayload(p, url) ?? cachedUi ?? {})
+  return loadSettings().then((p) => applyUiPayload(p, url) ?? {})
 }
 
 /**
@@ -230,7 +242,7 @@ function applyToolsetPayload(
   payload: SettingsPayload | null,
   url: string,
 ): ToolsetSection | null {
-  if (payload === null) return null
+  if (payload === null || url !== settingsUrl()) return null
   const ts =
     payload.toolset && typeof payload.toolset === 'object' && !Array.isArray(payload.toolset)
       ? (payload.toolset as ToolsetSection)
@@ -248,7 +260,7 @@ export function ensureToolsetSettings(): Promise<ToolsetSection> {
   if (cachedToolset !== undefined && cachedToolsetUrl === url) {
     return Promise.resolve(cachedToolset)
   }
-  return loadSettings().then((p) => applyToolsetPayload(p, url) ?? cachedToolset ?? {})
+  return loadSettings().then((p) => applyToolsetPayload(p, url) ?? {})
 }
 
 /**

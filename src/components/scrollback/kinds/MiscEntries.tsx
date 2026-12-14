@@ -1,3 +1,4 @@
+import { extension } from '../../../store/chat/extensions'
 import { useState } from 'react'
 import { CornerDownLeft, TriangleAlert } from 'lucide-react'
 import type { ScrollEntry } from '../../../api/types'
@@ -61,6 +62,7 @@ export function ErrorEntry({
 }) {
   const { shell, openViewer, readonly = false } = chrome
   const showView = shell.selected
+  const restartAllowed = useChatStore(s => extension(s, 'grok.restart'))
   const restartAgent = useChatStore((s) => s.restartAgent)
   const resend = useChatStore((s) => s.resendUndeliveredPrompt)
   const [restarting, setRestarting] = useState(false)
@@ -92,7 +94,7 @@ export function ErrorEntry({
           {e.text}
         </div>
         <ViewButton visible={showView} onOpen={() => openViewer(e.id)} />
-        {e.action === 'restart-agent' && !readonly && (
+        {restartAllowed && e.action === 'restart-agent' && !readonly && (
           // 传输级失败：agent 不可达，唯一恢复动作是重启——行内直接可点。
           <InlineAction
             label="重启"

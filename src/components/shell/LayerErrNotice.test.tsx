@@ -4,6 +4,7 @@ import type { LayerErr } from '../../store/chat/types'
 
 // LayerErrNotice 只读 chat store 的 dismissNotice / restartAgent。
 const mockState = {
+  hostId: 'test', runtimeHost: 'test', conn: 'error',
   dismissNotice: vi.fn(),
   restartAgent: vi.fn(() => Promise.resolve(true)),
 }

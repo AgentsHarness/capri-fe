@@ -1,3 +1,4 @@
+import { setAlwaysApprove } from './modeWrite'
 import {
   loadJSON,
   loadStr,
@@ -219,8 +220,15 @@ export function syncDefaultModeFlagsFromUi(ui: Record<string, unknown>): void {
   cachedDefaultFlagsPromise = Promise.resolve(cachedDefaultModeFlags)
 }
 
+export function resetDefaultModeFlags() {
+  bumpReseedGen()
+  cachedDefaultModeFlags = undefined
+  cachedDefaultFlagsPromise = null
+}
+
 export function ensureDefaultModeFlags(): Promise<ModeFlags> {
-  cachedDefaultFlagsPromise ??= ensureUiSettings().then((ui) => {
+  const promise = cachedDefaultFlagsPromise ??= ensureUiSettings().then((ui): ModeFlags => {
+    if (promise !== cachedDefaultFlagsPromise) return {}
     if (uiSettingsLoaded()) {
       cachedDefaultModeFlags = permissionFlagsFromUi(ui)
       return cachedDefaultModeFlags
@@ -501,15 +509,7 @@ export async function maybeReseedPermissionMode(
   }
   try {
     if (seed.yoloMode) {
-      for (const modeId of ['always-approve', 'always_approve', 'yolo']) {
-        try {
-          await transport.setMode(modeId, get().sessionId)
-          paint(YOLO_FLAGS)
-          return
-        } catch {
-          /* try next host-build id */
-        }
-      }
+      if (await setAlwaysApprove(get().sessionId, () => gen === reseedGen)) paint(YOLO_FLAGS)
     } else {
       await transport.setMode('auto', get().sessionId)
       paint(AUTO_FLAGS)

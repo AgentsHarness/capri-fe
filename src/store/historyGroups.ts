@@ -163,9 +163,6 @@ export function sanitizeTitle(title: string, max = 100): string {
  * carry the same contextUsed / contextSize fields the session-info
  * endpoint returns (SessionInfoModal uses them); when absent there is
  * no gauge (TUI context_pct: Option<u8>).
- *
- * pi 行不画这条右侧 token 条：pi 侧报的是 token 用量而非可用上下文
- * 窗口，画成占比只会误导（见 SessionRowView 的迷你 gauge）。
  */
 
 /** 行归属的 runtime：live 行带 runtimeId，兜底按 sessionId 前缀（pi_…）。 */
@@ -184,7 +181,6 @@ export function sessionRuntimeId(s: SessionInfo): string {
   return rowRuntimeId(s) ?? 'grok'
 }
 export function sessionContextPct(s: SessionInfo): number | undefined {
-  if (rowRuntimeId(s) === 'pi') return undefined
   const w = s as SessionInfo & { contextUsed?: unknown; contextSize?: unknown }
   const used =
     typeof w.contextUsed === 'number' && Number.isFinite(w.contextUsed)

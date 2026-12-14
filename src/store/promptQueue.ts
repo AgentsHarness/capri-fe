@@ -1,3 +1,4 @@
+import { canUseImages } from './chat/modelCatalog'
 import { create } from 'zustand'
 import type { ContentBlock } from '../api/types'
 import { transport } from '../api/client'
@@ -221,6 +222,10 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
   enqueue: (item, sessionId, opts) => {
     const state = queueView()
     const access = queueAccess(state, get().steerAvailable)
+    if (item.blocks.some(block => block.type === 'image') && !canUseImages(state)) {
+      pushToast('当前模型不支持图片输入')
+      return
+    }
     const steer = opts?.steer ?? access.useSteer
     if (state.sessionId !== sessionId || !access.writable || !(steer ? access.steer : access.followUp)) {
       pushToast('当前会话暂时无法追加消息')

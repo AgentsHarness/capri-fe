@@ -1,5 +1,5 @@
 import { useChatStore } from '../../store/chat'
-import { sessionCapability } from '../../store/chat/runtimes'
+import { sessionExtension } from '../../store/chat/extensions'
 import { useMetricScope, useMetricRead } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
@@ -30,7 +30,7 @@ export function UsageModal() {
   const [usageLoading, setUsageLoading] = useState(false)
   const [usageError, setUsageError] = useState<string>()
 
-  const billingSid = useChatStore(s => sessionCapability(s, 'billing') ? s.sessionId : undefined)
+  const billingSid = useChatStore(s => sessionExtension(s, 'grok.billing') ? s.sessionId : undefined)
   const billingSeq = useRef(0)
   const readBilling = useMetricRead<BillingConfigResponse>()
   const readReport = useMetricRead<UsageReportData>()

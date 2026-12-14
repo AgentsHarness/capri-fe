@@ -103,7 +103,7 @@ describe('EmptyStatePicker', () => {
     expect(pres).toHaveLength(2)
     expect(pres[0].textContent).toContain('|___/')
     expect(pres[1].textContent).toContain('\\__,_|_|')
-    expect(screen.getByText('Grok Build')).toBeInTheDocument()
+    expect(screen.queryByText('Grok Build')).toBeNull()
     // 未选目录 → 引导提示
     expect(
       screen.getByText('发送消息即可从此工作目录开始新对话'),

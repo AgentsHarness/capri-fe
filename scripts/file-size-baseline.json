@@ -1,15 +1,15 @@
 {
-  "src/commands/registry.ts": 1335,
+  "src/commands/registry.ts": 1327,
   "src/components/approvals/ApprovalStrip.tsx": 1136,
   "src/components/panels/host/HostSettingsPage.tsx": 802,
-  "src/components/panels/models/CustomModelsPanel.tsx": 1286,
-  "src/components/panels/settings/MemoryModal.tsx": 810,
-  "src/components/panels/settings/SettingsModal.tsx": 1129,
-  "src/components/panels/tools/ExtensionsModal.tsx": 906,
+  "src/components/panels/models/CustomModelsPanel.tsx": 1281,
+  "src/components/panels/settings/MemoryModal.tsx": 802,
+  "src/components/panels/settings/SettingsModal.tsx": 1120,
+  "src/components/panels/tools/ExtensionsModal.tsx": 905,
   "src/components/scrollback/StatusChips.tsx": 1061,
   "src/components/scrollback/ToolDetail.tsx": 903,
-  "src/scrollback/toolDetail.ts": 1672,
+  "src/scrollback/toolDetail.ts": 1669,
   "src/store/chat/envelopeParse.ts": 895,
   "src/store/chat/historyFill.ts": 972,
-  "src/store/chat/types.ts": 1124
+  "src/store/chat/types.ts": 1122
 }

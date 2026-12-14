@@ -7,7 +7,7 @@
  */
 
 import type { ToolCall } from '../api/types'
-import { normalizePiTool, piEditHunks } from './piTool'
+import { normalizeResult, resultEdits, resultFields } from './toolResult'
 import { splitMcpToolName, uniqueDomains, workflowScriptName } from './toolPaths'
 
 /** Truncation windows matching TUI defaults. */
@@ -985,8 +985,8 @@ function diffLines(a: string[], b: string[]): DiffOp[] {
 }
 
 function extractEditHunks(tc: ToolCall): { lines: DiffLine[]; ins: number; del: number } {
-  const pi = piEditHunks(tc)
-  if (pi) return pi
+  const edits = resultEdits(tc)
+  if (edits) return edits
   const raw = tc.rawOutput ?? tc.raw_output
   const lines: DiffLine[] = []
   let ins = 0
@@ -1022,11 +1022,8 @@ function extractEditHunks(tc: ToolCall): { lines: DiffLine[]; ins: number; del: 
   if (!lines.length) {
     for (const d of contentDiffs(tc)) append(d.oldText, d.newText, d.newLine ?? 1)
   }
-  if (tc.runtimeId === 'pi' && isObj(raw)) {
-    if (typeof raw.insertions === 'number') ins = raw.insertions
-    if (typeof raw.deletions === 'number') del = raw.deletions
-  }
-  return { lines, ins, del }
+  const fields = resultFields(tc)
+  return { lines, ins: fields.insertions ?? ins, del: fields.deletions ?? del }
 }
 
 // ── search tool discovery (MCP) ──────────────────────────────────────
@@ -1262,7 +1259,8 @@ export function parseAskUserQaPairs(output: string): AskUserQaPair[] {
  */
 export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
   const kind = kindOf(tc, kindName)
-  if (tc.runtimeId === 'pi') tc = normalizePiTool(tc, contentText(tc))
+  const fields = resultFields(tc)
+  tc = normalizeResult(tc, contentText)
   const riRaw = tc.rawInput ?? (tc as { raw_input?: unknown }).raw_input
   const ri = isObj(riRaw) ? riRaw : undefined
   const raw = tc.rawOutput ?? (tc as { raw_output?: unknown }).raw_output
@@ -1286,7 +1284,7 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
     const bash = extractBash(raw)
     let error: string | undefined
     if (bash) {
-      if (tc.runtimeId === 'pi' && isObj(raw) && raw.cancelled === true) error = '已取消'
+      if (fields.cancelled) error = '已取消'
       else if (bash.signal) error = bash.signal
       else if (bash.exitCode != null && bash.exitCode !== 0) error = `exit code ${bash.exitCode}`
       else if (isFail) error = 'Command failed'
@@ -1468,9 +1466,9 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       fileCount:
         (grep?.fileMatches.length ?? 0) ||
         (grep?.filePaths.length ?? 0) ||
-        (tc.runtimeId === 'pi' && isObj(raw) && typeof raw.fileCount === 'number' ? raw.fileCount : 0) ||
+        fields.fileCount ||
         (liteFoldStats(tc)?.files ?? 0),
-      error: isFail ? (tc.runtimeId === 'pi' && contentText(tc)) || 'Search failed' : undefined,
+      error: isFail ? (fields.preserveOutput && contentText(tc)) || 'Search failed' : undefined,
     }
   }
 
@@ -1491,9 +1489,8 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       kind: 'list_dir',
       path,
       output,
-      entryCount: tc.runtimeId === 'pi' && isObj(tc.rawOutput) && typeof tc.rawOutput.entryCount === 'number'
-        ? tc.rawOutput.entryCount : entryCount,
-      error: isFail ? (tc.runtimeId === 'pi' && contentText(tc)) || 'List directory failed' : undefined,
+      entryCount: fields.entryCount ?? entryCount,
+      error: isFail ? (fields.preserveOutput && contentText(tc)) || 'List directory failed' : undefined,
     }
   }
 

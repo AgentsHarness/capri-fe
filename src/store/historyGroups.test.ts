@@ -142,20 +142,21 @@ describe('sessionContextPct', () => {
     expect(sessionContextPct(mk(150, 100))).toBe(100)
   })
 
-  it('pi 行不画右侧 token 条（不论 runtimeId 还是 sessionId 前缀）', () => {
+  it('上下文有明确分母才画占比，运行时标识不影响结果', () => {
     const withRuntime = {
       ...session({ sessionId: 'pi_0123456789abcdef0123456789abcdef' }),
       runtimeId: 'pi',
       contextUsed: 50_000,
       contextSize: 100_000,
     } as SessionInfo
-    expect(sessionContextPct(withRuntime)).toBeUndefined()
+    expect(sessionContextPct(withRuntime)).toBe(50)
     const prefixOnly = {
       ...session({ sessionId: 'pi_0123456789abcdef0123456789abcdef' }),
       contextUsed: 50_000,
       contextSize: 100_000,
     } as SessionInfo
-    expect(sessionContextPct(prefixOnly)).toBeUndefined()
+    expect(sessionContextPct(prefixOnly)).toBe(50)
+    expect(sessionContextPct({ ...prefixOnly, contextSize: undefined } as SessionInfo)).toBeUndefined()
   })
 })
 

@@ -128,13 +128,11 @@ export function EmptyStatePicker() {
           >
             {item.name}
           </button>
-        )) : <span>{runtimes?.[0]?.name ?? 'Grok Build'}</span>}
+        )) : <span>{runtimes?.[0]?.name ?? '等待运行时目录'}</span>}
       </div>
-      {runtimeId === 'pi' && (
+      {runtimes?.some(item => item.id === runtimeId && item.capabilities.permissions === false) && (
         <p className="mt-2 text-center text-[11px] text-gn-gutter">
-          {runtimes?.find((item) => item.id === 'pi')?.capabilities.permissions
-            ? 'Pi 将在调用工具前请求确认'
-            : 'Pi 使用主机权限执行工具，默认不会逐次询问'}
+          当前运行时未启用工具审批
         </p>
       )}
       <div className="mt-6 flex flex-col items-center text-center">

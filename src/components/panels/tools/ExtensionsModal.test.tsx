@@ -285,6 +285,8 @@ describe('ExtensionsModal', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: '禁用' }))[0])
     transportMock.skillsList.mockResolvedValue([{ name: 'next', enabled: true }])
     act(() => useChatStore.setState({ cwd: '/next' }))
+    expect(useUiStore.getState().overlay).toBeNull()
+    act(() => useUiStore.setState({ overlay: { kind: 'extensions', tab: 'skills' } }))
     await screen.findByText('next')
     await act(async () => { resolve() })
     expect(useChatStore.getState().statusText).toBe('')

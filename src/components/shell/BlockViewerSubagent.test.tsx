@@ -1,22 +1,18 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useChatStore } from '../../store/chat'
-import { BlockViewer, SubagentComposer } from './BlockViewer'
+import { BlockViewer } from './BlockViewer'
 import type { ScrollEntry } from '../../api/types'
 
 /**
  * 子代理弹窗不渲染 composer：x.ai/subagent/message 被 agent 的
  * Feature::ActiveAgentMessages 门控（默认关，二进制不注册 → Method not
  * found），且它要的是 coordinator 铸的 agentAddress，客户端拿不到。
- * 组件本体保留（下面单独测），接回时删掉「不渲染」那条断言即可。
  */
 describe('BlockViewer Subagent Composer', () => {
-  const sendSubagentMessageMock = vi.fn().mockResolvedValue({ ok: true })
-
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      sendSubagentMessage: sendSubagentMessageMock,
       viewerEntryId: 'sub-1',
       entries: [
         {
@@ -58,32 +54,6 @@ describe('BlockViewer Subagent Composer', () => {
     expect(screen.queryByPlaceholderText('子代理已结束')).toBeNull()
   })
 
-  // ── 以下为保留组件的自测：接回时保证它仍然可用 ──────────────────
-
-  it('组件保留：运行中即可输入，chrome 与主 prompt 同款', () => {
-    render(<SubagentComposer agentAddress="sa-456" disabled={false} />)
-    const input = screen.getByPlaceholderText('向子代理发送消息… (Enter 发送)')
-    expect(input).not.toBeDisabled()
-    // 圆角 1px 边框的 prompt chrome（非裸输入框）。
-    const chrome = input.closest('.rounded-\\[6px\\]')
-    expect(chrome).not.toBeNull()
-    expect(chrome).toHaveClass('border')
-  })
-
-  it('组件保留：按 Enter 调用 sendSubagentMessage', async () => {
-    render(<SubagentComposer agentAddress="sa-456" disabled={false} />)
-    const input = screen.getByPlaceholderText('向子代理发送消息… (Enter 发送)')
-    fireEvent.change(input, { target: { value: '请加快速度' } })
-    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
-
-    expect(sendSubagentMessageMock).toHaveBeenCalledWith('sa-456', '请加快速度')
-  })
-
-  it('组件保留：已结束（disabled）时输入框禁用', () => {
-    render(<SubagentComposer agentAddress="sa-456" disabled />)
-    const input = screen.getByPlaceholderText('子代理已结束')
-    expect(input).toBeDisabled()
-  })
 })
 
 describe('BlockViewer 子代理顶部信息汇总与去重', () => {

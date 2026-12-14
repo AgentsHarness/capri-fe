@@ -1,14 +1,4 @@
-/**
- * ── TUI slash command port (/help, /model, /theme, …) ─────────────────
- * The TUI's `/<command> [args]` system: input starting with "/" opens a
- * fuzzy command menu (SlashMenu); a full `/name args` line Enter also
- * executes. Unrecognized commands pass through as ordinary prompts.
- *
- * Commands can also offer a second level: `suggestArgs` mirrors TUI
- * `SlashCommand::suggest_args`, so a `/effort` Enter completes to
- * `/effort ` and lists the levels instead of erroring about a missing
- * argument (see `filterSlashArgs` / `isSlashInvocationComplete`).
- */
+/** Slash menu, exact invocation and second-level argument completion. */
 import { activeModel, findModel, modelAccess, modelBusy, modelRows, readModels } from '../store/chat/modelCatalog'
 import { modelTitle } from '../store/chat/model'
 import { workspaceScope } from '../store/chat/workspace'
@@ -907,7 +897,7 @@ export const slashCommands: SlashCommand[] = [
     name: 'help',
     description: '显示全部命令',
     run: () => {
-      const lines = mergedSlashCommands().map((c) => {
+      const lines = mergedSlashCommands().filter(c => !advanced.has(c.name)).map((c) => {
         const names = [c.name, ...(c.aliases ?? [])]
           .map((n) => `/${n}`)
           .join(' / ')
@@ -1109,6 +1099,8 @@ export const slashCommands: SlashCommand[] = [
   },
 ]
 
+const advanced = new Set(['agents', 'personas', 'goal', 'memory', 'dream', 'flush', 'remember'])
+
 export function mergedSlashCommands(): SlashCommand[] {
   return effectiveCommands(slashCommands, sendPrompt)
 }
@@ -1164,9 +1156,9 @@ export function isSlashLiteral(input: string): boolean {
 }
 
 /** 把「原文发送」的写法还原成真正要发给 agent 的文本。 */
-export function literalSlashPayload(input: string, runtimeId?: string): string {
+export function literalSlashPayload(input: string, padding = false): string {
   // Pi recognizes extensions/templates again on RPC input at column zero.
-  if (runtimeId === 'pi' && isSlashLiteral(input)) return ` ${unescapeSlash(input).trimStart()}`
+  if (padding && isSlashLiteral(input)) return ` ${unescapeSlash(input).trimStart()}`
   const unescaped = unescapeSlash(input)
   return isSlashLiteral(unescaped) ? unescaped.trimStart() : unescaped
 }
@@ -1200,7 +1192,7 @@ export function filterSlashCommands(input: string): SlashMatch[] {
     // then name. Stable sort with the list index as the final tiebreak so
     // never-used commands keep their registry order.
     const now = Date.now()
-    return commands
+    return commands.filter(cmd => !advanced.has(cmd.name))
       .map((cmd, idx) => ({ cmd, idx }))
       .sort((a, b) => {
         const aSkill = a.cmd.source === 'skill' ? 1 : 0

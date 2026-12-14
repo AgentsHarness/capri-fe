@@ -1,71 +1,47 @@
+import { sessionExtension, currentExtension } from '../extensions'
+import { commandAccess } from '../commandAccess'
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
 import { sendControlPrompt } from '../control'
 
 export function goalActions(set: SetState, get: () => ChatState) {
-  return {
-  goalSet: async (objective, tokenBudget) => {
-    const o = objective.trim()
-    if (!o) {
-      set({ statusText: '目标设定失败: 缺少目标描述' })
+  let sequence = 0
+  async function update(action: 'status' | 'set' | 'pause' | 'resume' | 'clear', objective = '', budget?: number) {
+    const state = get()
+    const write = action !== 'status'
+    if (!sessionExtension(state, 'host.goal', write) || !state.sessionId) {
+      set({ statusText: '当前会话未授权此目标操作' })
       return
     }
-    // Tolerate a trailing --budget in the objective for direct callers.
-    let budget = tokenBudget
-    const budgetMatch = o.match(/--budget\s+([\d.]+[kKmM]?)/i)
-    const clean = budgetMatch ? o.slice(0, budgetMatch.index).trim() : o
-    if (budgetMatch && budget == null) {
-      const n = Number(budgetMatch[1])
-      if (!Number.isNaN(n)) budget = Math.round(n)
+    if ((action === 'set' || action === 'resume') && !commandAccess(state).idle) {
+      set({ statusText: '请在当前回合结束后启动目标' })
+      return
     }
+    if (action === 'set' && (!objective.trim() || (budget != null && (!Number.isSafeInteger(budget) || budget <= 0)))) {
+      set({ statusText: '请填写目标描述和有效的 token 预算' })
+      return
+    }
+    const current = currentExtension(get, 'host.goal', write)
+    const id = state.sessionId
+    const request = ++sequence
     try {
-      const data = await transport.goalSet(clean, budget, get().sessionId)
-      if (data.goal) set({ goalState: data.goal, goalReceivedAt: Date.now() })
-      set({ statusText: '目标已设定，开始执行' })
+      const data = action === 'set' ? await transport.goalSet(objective.trim(), budget, id)
+        : await transport[({ pause: 'goalPause', resume: 'goalResume', clear: 'goalClear', status: 'goalStatus' } as const)[action]](id)
+      if (!current() || sequence !== request || get().goalReceivedAt !== state.goalReceivedAt) return
+      const goal = data.goal?.status === 'cleared' ? undefined : data.goal ?? undefined
+      set({ goalState: goal, goalReceivedAt: Date.now(), statusText: goal ? `目标状态：${String(goal.status)}` : '暂无进行中的目标' })
     } catch (e) {
-      set({ statusText: `目标设定失败: ${e instanceof Error ? e.message : e}` })
+      if (!current() || sequence !== request) return
+      if (write) await update('status')
+      if (current()) set({ statusText: `目标操作未确认，请核对当前状态。${e instanceof Error ? e.message : e}` })
     }
-  },
-  goalStatus: async () => {
-    try {
-      const data = await transport.goalStatus(get().sessionId)
-      if (data.goal) {
-        set({ goalState: data.goal, goalReceivedAt: Date.now() })
-        set({ statusText: `目标状态: ${String(data.goal.status)}` })
-      } else {
-        set({ statusText: '暂无目标状态（当前没有进行中的目标）' })
-      }
-    } catch (e) {
-      set({ statusText: `目标状态查询失败: ${e instanceof Error ? e.message : e}` })
-    }
-  },
-  goalPause: async () => {
-    try {
-      const data = await transport.goalPause(get().sessionId)
-      if (data.goal) set({ goalState: data.goal, goalReceivedAt: Date.now() })
-      set({ statusText: '目标已暂停' })
-    } catch (e) {
-      set({ statusText: `目标暂停失败: ${e instanceof Error ? e.message : e}` })
-    }
-  },
-  goalResume: async () => {
-    try {
-      const data = await transport.goalResume(get().sessionId)
-      if (data.goal) set({ goalState: data.goal, goalReceivedAt: Date.now() })
-      set({ statusText: '目标已恢复' })
-    } catch (e) {
-      set({ statusText: `目标恢复失败: ${e instanceof Error ? e.message : e}` })
-    }
-  },
-  goalClear: async () => {
-    try {
-      const data = await transport.goalClear(get().sessionId)
-      if (data.goal) set({ goalState: data.goal, goalReceivedAt: Date.now() })
-      set({ statusText: '目标已清除' })
-    } catch (e) {
-      set({ statusText: `目标清除失败: ${e instanceof Error ? e.message : e}` })
-    }
-  },
+  }
+  return {
+  goalSet: (objective, budget) => update('set', objective, budget),
+  goalStatus: () => update('status'),
+  goalPause: () => update('pause'),
+  goalResume: () => update('resume'),
+  goalClear: () => update('clear'),
 
   /**
    * Workflow pause/resume/stop — same protocol gap as goals: no wire
@@ -77,6 +53,7 @@ export function goalActions(set: SetState, get: () => ChatState) {
    */
   workflowControl: (runId, action) => {
     const st = get()
+    if (!sessionExtension(st, 'grok.workflows', true) || !commandAccess(st).prompt) return
     const run = st.workflowRuns[runId]
     if (!run) return
     const verb = action === 'pause' ? '暂停' : action === 'resume' ? '恢复' : '停止'

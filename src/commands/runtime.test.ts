@@ -36,10 +36,10 @@ beforeEach(() => {
 
 describe('runtime command routing', () => {
   it('keeps literal prompts out of the native slash dispatcher', () => {
-    expect(literalSlashPayload('\\/my-tool', 'pi')).toBe(' /my-tool')
-    expect(literalSlashPayload(' /my-tool', 'pi')).toBe(' /my-tool')
-    expect(literalSlashPayload('/my-tool', 'pi')).toBe('/my-tool')
-    expect(literalSlashPayload('\\/my-tool', 'grok')).toBe('/my-tool')
+    expect(literalSlashPayload('\\/my-tool', true)).toBe(' /my-tool')
+    expect(literalSlashPayload(' /my-tool', true)).toBe(' /my-tool')
+    expect(literalSlashPayload('/my-tool', true)).toBe('/my-tool')
+    expect(literalSlashPayload('\\/my-tool', false)).toBe('/my-tool')
   })
 
   it('filters before alias matching, prioritizes local controls and isolates workspaces', () => {

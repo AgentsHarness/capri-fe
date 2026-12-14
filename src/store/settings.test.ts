@@ -36,7 +36,9 @@ type SettingsModule = typeof import('./settings')
 let seq = 0
 async function freshSettings(): Promise<SettingsModule> {
   vi.resetModules()
-  return import(`./settings?fresh${++seq}`)
+  const settings = await import(`./settings?fresh${++seq}`)
+  settings.selectSettingsScope('device-1')
+  return settings
 }
 
 describe('ensureUiSettings / uiSettings', () => {

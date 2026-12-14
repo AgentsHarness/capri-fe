@@ -1,3 +1,4 @@
+import { resultFields } from './toolResult'
 /**
  * Per-entry fold / running / flash predicates.
  *
@@ -116,7 +117,7 @@ export function toolHasExpandableBody(
   // lite 裁掉的正文仍然是正文：占位行必须能展开 / 开查看器，否则「查看」
   // 按钮会在补全前消失（宿主只裁内容，不改行数与状态）。
   if ((liteOmitted ?? 0) > 0 || toolBodyOmitted(raw)) return true
-  if (toolImages(raw).length || (raw.runtimeId === 'pi' && raw.status === 'failed')) return true
+  if (toolImages(raw).length || (resultFields(raw).preserveOutput && raw.status === 'failed')) return true
   try {
     const d = extractToolDetail(raw, kindName)
     switch (d.kind) {

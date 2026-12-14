@@ -1,3 +1,4 @@
+import { currentExtension } from '../extensions'
 import { answerPending } from '../reply'
 import { canCycleMode } from '../commandAccess'
 import { transport } from '../../../api/client'
@@ -28,8 +29,8 @@ import {
 export function modeActions(set: SetState, get: () => ChatState) {
   const actions = {
   cycleMode: async () => {
-    if (blockGuestWrite(get())) return
-    if (!canCycleMode(get())) return
+    if (blockGuestWrite(get()) || !canCycleMode(get())) return
+    const live = currentExtension(get, 'grok.mode')
     const cycle = bumpReseedGen()
     const s = get()
     // 会话级 RPC：请求锁定发起时的会话（缺省 = host active，多 tab /
@@ -53,12 +54,14 @@ export function modeActions(set: SetState, get: () => ChatState) {
     ) => {
       try {
         await run()
+        if (!live()) return
         if (write === 'ask') persistConfirmedPermission({})
         else if (write === 'auto') persistConfirmedPermission({ permissionMode: 'auto' })
         else if (write === 'always-approve') {
           persistConfirmedPermission({ permissionMode: 'always-approve' })
         }
       } catch (e) {
+        if (!live()) return
         if (cycle !== currentReseedGen()) return
         set(prev)
         appendEntry(set, {
@@ -85,7 +88,9 @@ export function modeActions(set: SetState, get: () => ChatState) {
       })
       await persist(async () => {
         await transport.setMode('default', sid)
+        if (!live()) return
         await transport.setMode('auto', sid)
+        if (!live()) return
       }, 'auto')
     } else if (planOn && autoOn) {
       // plan·auto → always (leave plan)
@@ -96,7 +101,9 @@ export function modeActions(set: SetState, get: () => ChatState) {
       })
       await persist(async () => {
         await transport.setMode('default', sid)
+        if (!live()) return
         await transport.setMode('always-approve', sid)
+        if (!live()) return
       }, 'always-approve')
     } else if (planOn) {
       // plan·always → normal (leave plan)
@@ -107,7 +114,9 @@ export function modeActions(set: SetState, get: () => ChatState) {
       })
       await persist(async () => {
         await transport.setMode('default', sid)
+        if (!live()) return
         await transport.setMode('normal', sid)
+        if (!live()) return
       }, 'ask')
     } else if (autoOn) {
       // auto → always
@@ -129,7 +138,8 @@ export function modeActions(set: SetState, get: () => ChatState) {
   },
 
   selectMode: async (target: 'normal' | 'plan' | 'auto' | 'always-approve') => {
-    if (blockGuestWrite(get())) return
+    if (blockGuestWrite(get()) || !canCycleMode(get())) return
+    const live = currentExtension(get, 'grok.mode')
     const s = get()
     const sid = s.sessionId
     const planOn = inPlan(s)
@@ -159,11 +169,14 @@ export function modeActions(set: SetState, get: () => ChatState) {
       if (sid) savePlanMode(sid, false)
       try {
         if (planOn) {
-          await transport.togglePlanMode(sid).catch(() => {})
+          await transport.togglePlanMode(sid)
+          if (!live()) return
         }
         await transport.setMode('normal', sid)
+        if (!live()) return
         persistConfirmedPermission({})
       } catch (e) {
+        if (!live()) return
         set(prev)
         if (sid) savePlanMode(sid, prev.planMode)
         appendEntry(set, {
@@ -179,8 +192,10 @@ export function modeActions(set: SetState, get: () => ChatState) {
       })
       try {
         await transport.setMode('auto', sid)
+        if (!live()) return
         persistConfirmedPermission({ permissionMode: 'auto' })
       } catch (e) {
+        if (!live()) return
         set(prev)
         appendEntry(set, {
           kind: 'error',
@@ -194,9 +209,10 @@ export function modeActions(set: SetState, get: () => ChatState) {
         statusText: planOn ? '已切换到 plan·always-approve 模式' : '已切换到 always-approve 模式',
       })
       try {
-        const ok = await turnOnAlwaysApprove(set, planOn, sid)
+        const ok = await turnOnAlwaysApprove(set, planOn, sid, live)
         if (!ok) throw new Error('host 暂不支持切换 always-approve')
       } catch (e) {
+        if (!live()) return
         set(prev)
         appendEntry(set, {
           kind: 'error',
@@ -207,7 +223,8 @@ export function modeActions(set: SetState, get: () => ChatState) {
   },
 
   togglePlanMode: async () => {
-    if (blockGuestWrite(get())) return
+    if (blockGuestWrite(get()) || !canCycleMode(get())) return
+    const live = currentExtension(get, 'grok.mode')
     const s = get()
     const sid = s.sessionId
     const planOn = inPlan(s)
@@ -232,14 +249,20 @@ export function modeActions(set: SetState, get: () => ChatState) {
 
     try {
       await transport.togglePlanMode(sid)
-    } catch {
+      if (!live()) return
+    } catch (error) {
+      if (!live()) return
       try {
+        if ((error as { httpStatus?: number })?.httpStatus !== 405) throw error
         if (targetPlan) {
           await transport.setMode('plan', sid)
+          if (!live()) return
         } else {
-          await transport.setMode('default', sid).catch(() => {})
+          await transport.setMode('default', sid)
+          if (!live()) return
         }
       } catch (e) {
+        if (!live()) return
         set(prev)
         if (sid) {
           savePlanMode(sid, prev.planMode)
@@ -258,7 +281,8 @@ export function modeActions(set: SetState, get: () => ChatState) {
    * does not touch it, and planMode is kept so the composer shows plan·auto).
    */
   setAutoMode: async () => {
-    if (blockGuestWrite(get())) return
+    if (blockGuestWrite(get()) || !canCycleMode(get())) return
+    const live = currentExtension(get, 'grok.mode')
     const s = get()
     const planOn = inPlan(s)
     const autoOn = inAuto(s)
@@ -272,6 +296,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
           statusText: planOn ? '已退出 auto（plan 保持）' : '已切换到 normal 模式',
         })
         await transport.setMode('normal', s.sessionId)
+        if (!live()) return
         persistConfirmedPermission({})
       } else {
         set({
@@ -279,9 +304,11 @@ export function modeActions(set: SetState, get: () => ChatState) {
           statusText: planOn ? '已切换到 plan·auto 模式' : '已切换到 auto 模式',
         })
         await transport.setMode('auto', s.sessionId)
+        if (!live()) return
         persistConfirmedPermission({ permissionMode: 'auto' })
       }
     } catch (e) {
+      if (!live()) return
       set(prev)
       appendEntry(set, {
         kind: 'error',
@@ -296,7 +323,8 @@ export function modeActions(set: SetState, get: () => ChatState) {
    * order across host builds: always_approve → yolo → always-approve.
    */
   setAlwaysApproveMode: async () => {
-    if (blockGuestWrite(get())) return
+    if (blockGuestWrite(get()) || !canCycleMode(get())) return
+    const live = currentExtension(get, 'grok.mode')
     const s = get()
     const planOn = inPlan(s)
     const alwaysOn = inAlwaysApprove(s)
@@ -310,10 +338,12 @@ export function modeActions(set: SetState, get: () => ChatState) {
           statusText: planOn ? '已退出 always-approve（plan 保持）' : '已切换到 normal 模式',
         })
         await transport.setMode('normal', s.sessionId)
+        if (!live()) return
         persistConfirmedPermission({})
         return
       }
-      const ok = await turnOnAlwaysApprove(set, planOn, s.sessionId)
+      const ok = await turnOnAlwaysApprove(set, planOn, s.sessionId, live)
+      if (!live()) return
       if (!ok) {
         set(prev)
         appendEntry(set, {
@@ -322,6 +352,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
         })
       }
     } catch (e) {
+      if (!live()) return
       set(prev)
       appendEntry(set, {
         kind: 'error',
@@ -332,11 +363,14 @@ export function modeActions(set: SetState, get: () => ChatState) {
 
   /** Forget every remembered permission rule (always-allow patterns…). */
   resetPermissions: async () => {
-    if (blockGuestWrite(get())) return
+    if (blockGuestWrite(get()) || !canCycleMode(get())) return
+    const live = currentExtension(get, 'grok.mode')
     try {
       await transport.permissionsReset(get().sessionId)
+      if (!live()) return
       set({ statusText: '已重置已记忆的权限规则' })
     } catch (e) {
+      if (!live()) return
       appendEntry(set, {
         kind: 'error',
         text: `重置权限规则失败: ${e instanceof Error ? e.message : String(e)}`,
@@ -349,11 +383,11 @@ export function modeActions(set: SetState, get: () => ChatState) {
     if (!req) return
     const ok = await answerPending(set, get, req, target =>
       transport.respondPermission(requestId, optionId, cancelled, scope, followupMessage, undefined, target))
-    if (ok && optionId === ENABLE_ALWAYS_APPROVE_OPTION_ID && !cancelled && !inAlwaysApprove(get())) {
+    if (ok && canCycleMode(get()) && optionId === ENABLE_ALWAYS_APPROVE_OPTION_ID && !cancelled && !inAlwaysApprove(get())) {
       const s = get()
-      if (!await turnOnAlwaysApprove(set, inPlan(s), s.sessionId)) {
-        pushToast('已允许本次请求，但 host 不支持开启 always-approve 模式')
-      }
+      const current = currentExtension(get, 'grok.mode')
+      const enabled = await turnOnAlwaysApprove(set, inPlan(s), s.sessionId, current).catch(() => false)
+      if (!enabled && current()) pushToast('已允许本次请求，始终允许未确认，请核对当前模式')
     }
   },
 

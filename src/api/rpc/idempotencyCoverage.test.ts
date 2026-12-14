@@ -200,7 +200,6 @@ const MUTATIONS = new Set([
   '/api/settings',
   '/api/skills/toggle',
   '/api/subagent-cancel',
-  '/api/subagent/message',
   '/api/task-kill',
   '/api/terminal/background',
   '/api/toggle-plan-mode',

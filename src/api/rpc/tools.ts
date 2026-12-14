@@ -125,11 +125,12 @@ export const toolsRpc = {
     toolName: string,
     enabled: boolean,
     idempotencyKey?: string,
+    sessionId?: string,
   ): Promise<Record<string, unknown>> {
     const res = await this.fetch(this.url('/api/mcp/toggle-tool'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serverName, toolName, enabled }),
+      body: JSON.stringify({ serverName, toolName, enabled, sessionId }),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {
@@ -245,7 +246,7 @@ export const toolsRpc = {
     return unwrapExtResult(await xaiCall(this, '/api/mcp/read-resource', opts))
   },
 
-  async mcpSetup(this: TransportCore, opts: { serverName: string; values: Record<string, string>; idempotencyKey?: string }): Promise<unknown> {
+  async mcpSetup(this: TransportCore, opts: { serverName: string; values: Record<string, string>; sessionId?: string; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return unwrapExtResult(await xaiCall(this, '/api/mcp/setup', body, { idempotencyKey }))
   },

@@ -1,3 +1,5 @@
+import { sessionExtension } from '../../../store/chat/extensions'
+import { commandAccess } from '../../../store/chat/commandAccess'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Circle, Play, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
@@ -316,6 +318,7 @@ function RunRow({
 }) {
   const workflowControl = useChatStore((s) => s.workflowControl)
   const saveWorkflowScript = useChatStore((s) => s.saveWorkflowScript)
+  const manage = useChatStore(s => sessionExtension(s, 'grok.workflows', true) && commandAccess(s).prompt)
   const inFlight = !!run.pendingControl
   return (
     <div
@@ -373,7 +376,7 @@ function RunRow({
         </span>
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-1">
-        {canPause(run.status) && (
+        {manage && canPause(run.status) && (
           <button
             type="button"
             disabled={inFlight}
@@ -387,7 +390,7 @@ function RunRow({
             暂停
           </button>
         )}
-        {canResume(run.status) && (
+        {manage && canResume(run.status) && (
           <button
             type="button"
             disabled={inFlight}
@@ -401,7 +404,7 @@ function RunRow({
             恢复
           </button>
         )}
-        {canStop(run.status) && (
+        {manage && canStop(run.status) && (
           <button
             type="button"
             disabled={inFlight}
@@ -440,6 +443,7 @@ function RunRow({
 function RunDetail({ run }: { run: WorkflowRun }) {
   const workflowControl = useChatStore((s) => s.workflowControl)
   const saveWorkflowScript = useChatStore((s) => s.saveWorkflowScript)
+  const manage = useChatStore(s => sessionExtension(s, 'grok.workflows', true) && commandAccess(s).prompt)
   const inFlight = !!run.pendingControl
   const elapsed = runElapsedMs(run)
 
@@ -573,7 +577,7 @@ function RunDetail({ run }: { run: WorkflowRun }) {
 
       {/* Control buttons gated by status. */}
       <div className="mt-3 flex flex-wrap items-center gap-1 border-t border-gn-prompt-border/60 pt-2">
-        {canPause(run.status) && (
+        {manage && canPause(run.status) && (
           <button
             type="button"
             disabled={inFlight}
@@ -584,7 +588,7 @@ function RunDetail({ run }: { run: WorkflowRun }) {
             暂停
           </button>
         )}
-        {canResume(run.status) && (
+        {manage && canResume(run.status) && (
           <button
             type="button"
             disabled={inFlight}
@@ -595,7 +599,7 @@ function RunDetail({ run }: { run: WorkflowRun }) {
             恢复
           </button>
         )}
-        {canStop(run.status) && (
+        {manage && canStop(run.status) && (
           <button
             type="button"
             disabled={inFlight}

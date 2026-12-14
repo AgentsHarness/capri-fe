@@ -1,4 +1,4 @@
-import { transport } from '../../api/client'
+import { setAlwaysApprove } from './modeWrite'
 import type { ChatState, SetState } from './types'
 import { planOnWithinGrace } from './modePersist'
 import {
@@ -234,27 +234,17 @@ export function applyModeFlags(set: SetState, p: Record<string, unknown>): void 
   })
 }
 
-/** Turn always-approve ON (TUI set_yolo_mode(true) pipeline). Mode ids
- *  tried in order across host builds: always_approve → yolo →
- *  always-approve (host /api/set-mode → _x.ai/yolo_mode_changed; the
- *  agent echoes the flags back and the SSE handler refreshes the badge).
- *  Optimistic local permission mirrors the echo. Returns true on success. */
+/** Only mirror a confirmed permission change in the initiating session. */
 export async function turnOnAlwaysApprove(
   set: SetState,
   planning: boolean,
   sessionId?: string,
+  current = () => true,
 ): Promise<boolean> {
+  if (!await setAlwaysApprove(sessionId, current) || !current()) return false
   set({
     permissionMode: 'always-approve',
     statusText: planning ? '已切换到 plan·always-approve 模式' : '已切换到 always-approve 模式',
   })
-  for (const modeId of ['always-approve', 'always_approve', 'yolo']) {
-    try {
-      await transport.setMode(modeId, sessionId)
-      return true
-    } catch {
-      // try the next candidate id
-    }
-  }
-  return false
+  return true
 }

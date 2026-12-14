@@ -228,9 +228,9 @@ describe('turnOnAlwaysApprove — host 版本回退链', () => {
     vi.mocked(transport.setMode).mockReset()
   })
 
-  it('先置本地权限；always-approve 失败后继续尝试 always_approve，并保留 plan', async () => {
+  it('always-approve 拼法被拒后继续尝试 always_approve，并保留 plan', async () => {
     vi.mocked(transport.setMode)
-      .mockRejectedValueOnce(new Error('old host'))
+      .mockRejectedValueOnce(Object.assign(new Error('old host'), { httpStatus: 400 }))
       .mockResolvedValueOnce(undefined)
 
     const store = makeStore({ planMode: true, permissionMode: 'ask' })
@@ -245,7 +245,7 @@ describe('turnOnAlwaysApprove — host 版本回退链', () => {
   })
 
   it('三个 mode id 全部失败 → false', async () => {
-    vi.mocked(transport.setMode).mockRejectedValue(new Error('unsupported'))
+    vi.mocked(transport.setMode).mockRejectedValue(Object.assign(new Error('unsupported'), { httpStatus: 400 }))
 
     const store = makeStore()
     await expect(turnOnAlwaysApprove(store.set, false, 's1')).resolves.toBe(false)
@@ -255,4 +255,12 @@ describe('turnOnAlwaysApprove — host 版本回退链', () => {
       'yolo',
     ])
   })
+})
+
+it('模式结果未知时保留原权限，不改请求体重试', async () => {
+  vi.mocked(transport.setMode).mockReset().mockRejectedValue(new Error('timeout'))
+  const store = makeStore({ permissionMode: 'ask' })
+  await expect(turnOnAlwaysApprove(store.set, false, 's1')).rejects.toThrow('timeout')
+  expect(transport.setMode).toHaveBeenCalledTimes(1)
+  expect(store.state().permissionMode).toBe('ask')
 })

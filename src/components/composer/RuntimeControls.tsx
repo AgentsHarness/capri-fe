@@ -32,7 +32,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const [loading, setLoading] = useState(false)
   const [retry, setRetry] = useState(0)
   const state = useChatStore.getState()
-  const { write, snapshot, config, preference } = modelAccess(state)
+  const { write, snapshot, manage, preference } = modelAccess(state)
   const saved = preference && runtimeDefault(state.hostId, runtimeId)
   const models = modelRows(state)
   const canRead = !guest && access
@@ -68,7 +68,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   }
   const saveNative = async () => {
     const s = useChatStore.getState()
-    if (workspaceScope(s) !== scope || !modelAccess(s).config || !s.currentModelId || modelBusy(s)) return
+    if (workspaceScope(s) !== scope || !modelAccess(s).manage || !s.currentModelId || modelBusy(s)) return
     setModelOpen(false)
     try {
       const result = await transport.setDefaultModel(s.currentModelId, s.reasoningEffort)
@@ -103,7 +103,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       {canRead && !busy && modelOpen && modelMenuPos && (
         <ModelMenu models={models} menu={menu} pos={modelMenuPos} readOnly={!write}
           showAsDefault={preference && write} onResetDefault={saved ? reset : undefined}
-          onSaveNative={config && write && models.some(menu.modelActive) ? saveNative : undefined}
+          onSaveNative={manage && write && models.some(menu.modelActive) ? saveNative : undefined}
           onRetry={() => setRetry((n) => n + 1)} loading={loading} />
       )}
     </span>

@@ -1,3 +1,6 @@
+import { extension, extensionScope } from './extensions'
+import { selectSettingsScope } from '../settings'
+import { ensureDefaultModeFlags, resetDefaultModeFlags } from './modePersist'
 import { turnIsLive } from './turnStatus'
 import { adoptTurn } from './turnLifecycle'
 import { registerQueueView } from './queueAccess'
@@ -286,7 +289,22 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   ...guestActions(set, get),
 }})
 
+let privateView: string | undefined
 useChatStore.subscribe((state, prev) => {
+  const scope = extensionScope(state)
+  if (privateView !== scope) {
+    const hadView = privateView !== undefined
+    privateView = scope
+    const ui = useUiStore.getState()
+    if (ui.overlay && ['extensions', 'goal-panel', 'workflow-panel', 'memory', 'plan-viewer'].includes(ui.overlay.kind)) ui.closeOverlay()
+    const settings = extension(state, 'grok.settings') ? scope : undefined
+    resetDefaultModeFlags()
+    selectSettingsScope(settings)
+    if (settings && typeof transport.settings === 'function') void ensureDefaultModeFlags()
+    if (hadView) useChatStore.setState({ memoryListing: undefined, memoryError: undefined, memoryNotice: undefined,
+      memoryCommandPending: undefined, memoryStatus: 'idle', mcpServers: [], mcpInit: undefined,
+      ...(!extension(state, 'host.goal') && { goalState: undefined, goalReceivedAt: undefined }) })
+  }
   const reset = state.hostId !== prev.hostId || state.selectedHostId !== prev.selectedHostId ||
     state.guestIdentity !== prev.guestIdentity || (state.sessionId && state.sessionId === prev.sessionId &&
       (state.cwd !== prev.cwd || viewRuntime(state) !== viewRuntime(prev)))

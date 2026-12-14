@@ -1,3 +1,4 @@
+import { sessionExtension } from '../../store/chat/extensions'
 import { useCallback, useEffect, useState } from 'react'
 import { Repeat } from 'lucide-react'
 import type { ScheduledTask } from '../../api/types'
@@ -99,6 +100,7 @@ export function ScheduledTasksSection({
   readonly?: boolean
 }) {
   const tasks = useChatStore((s) => s.scheduledTasks)
+  const manage = useChatStore(s => sessionExtension(s, 'grok.scheduler'))
   const deleteScheduledTask = useChatStore((s) => s.deleteScheduledTask)
   const [openTaskId, setOpenTaskId] = useState<string | null>(null)
   const openTask = openTaskId
@@ -117,13 +119,13 @@ export function ScheduledTasksSection({
     <>
       <ScheduledTasksView
         tasks={tasks}
-        readonly={readonly}
+        readonly={readonly || !manage}
         onOpen={(task) => setOpenTaskId(task.taskId)}
         onDelete={(taskId) => void deleteScheduledTask(taskId)}
       />
       <ScheduledTaskDetailModal
         task={openTask}
-        readonly={readonly}
+        readonly={readonly || !manage}
         onClose={closeTask}
         onDelete={(taskId) => void deleteScheduledTask(taskId)}
       />

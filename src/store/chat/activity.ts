@@ -23,7 +23,6 @@ export function activityAccess(s: ChatState) {
     kill: writable && enabled('taskKill'),
     cancel: writable && enabled('subagentCancel'),
     background: writable && enabled('terminalBackground'),
-    message: ready && writable && caps.subagentMessage === true,
   }
 }
 

@@ -1,3 +1,5 @@
+import { currentExtension, sessionExtension } from '../extensions'
+import { commandAccess } from '../commandAccess'
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
 import type { MemoryListing } from '../../../lib/memory'
@@ -30,17 +32,21 @@ export function memoryActions(set: SetState, get: () => ChatState) {
       // The modal owns the refresh (it re-reads x.ai/memory/list on every open
       // and keeps the cached listing painted meanwhile), so opening does not
       // need to know whether a load is wanted.
+      if (!sessionExtension(get(), 'grok.memory')) return
       set({ memoryNotice: undefined })
       useUiStore.getState().openOverlay({ kind: 'memory' })
     },
 
     /** Reload the listing via x.ai/memory/list (modal open / refresh button). */
     refreshMemory: async () => {
+      if (!sessionExtension(get(), 'grok.memory')) return
+      const current = currentExtension(get, 'grok.memory')
       set({ memoryStatus: get().memoryListing ? 'ready' : 'loading' })
       try {
         const listing = await transport.memoryList(sessionOf(get))
-        applyListing(listing)
+        if (current()) applyListing(listing)
       } catch (e) {
+        if (!current()) return
         const msg = e instanceof Error ? e.message : String(e)
         set({
           memoryStatus: 'error',
@@ -57,7 +63,8 @@ export function memoryActions(set: SetState, get: () => ChatState) {
      * refusal reverts the optimistic flip instead of lying about it.
      */
     memoryToggle: async (enabled: boolean) => {
-      const sessionId = sessionOf(get)
+      const current = currentExtension(get, 'grok.memory', true)
+      const sessionId = sessionExtension(get(), 'grok.memory', true) ? sessionOf(get) : undefined
       if (!sessionId) {
         set({ memoryNotice: { text: '无活动会话，无法切换记忆开关', error: true } })
         return
@@ -66,6 +73,7 @@ export function memoryActions(set: SetState, get: () => ChatState) {
       if (previous) set({ memoryListing: { ...previous, enabled } })
       try {
         const res = await transport.memoryToggle(sessionId, enabled)
+        if (!current()) return
         const refused = res.enabled !== enabled
         if (res.listing) applyListing(res.listing)
         else if (previous) {
@@ -79,7 +87,9 @@ export function memoryActions(set: SetState, get: () => ChatState) {
         }
         set({ memoryNotice: { text: res.message, error: refused } })
       } catch (e) {
+        if (!current()) return
         if (previous) set({ memoryListing: previous })
+        void get().refreshMemory()
         const msg = e instanceof Error ? e.message : String(e)
         set({ memoryNotice: { text: `切换记忆失败: ${msg}`, error: true } })
       }
@@ -93,7 +103,9 @@ export function memoryActions(set: SetState, get: () => ChatState) {
      * automatic Dream and render nothing.
      */
     memoryDream: async () => {
-      const sessionId = sessionOf(get)
+      if (!commandAccess(get()).idle) return
+      const current = currentExtension(get, 'grok.memory', true)
+      const sessionId = sessionExtension(get(), 'grok.memory', true) ? sessionOf(get) : undefined
       if (!sessionId) {
         appendEntry(set, { kind: 'error', text: '记忆整合失败: 无活动会话' })
         return
@@ -114,7 +126,7 @@ export function memoryActions(set: SetState, get: () => ChatState) {
           await transport.memoryDream(sessionId),
         )
         // 会话在命令期间被切走：结果行属于发起它的那个视图，放弃追加。
-        if (get().sessionId === sessionId) {
+        if (current()) {
           appendEntry(set, {
             kind: 'session_event',
             text: `${summary}（${formatTurnDuration(Date.now() - startedAt)}）· /memory 查看`,
@@ -122,11 +134,13 @@ export function memoryActions(set: SetState, get: () => ChatState) {
           })
         }
       } catch (e) {
+        if (!current()) return
         const msg = e instanceof Error ? e.message : String(e)
-        if (get().sessionId === sessionId) {
+        if (current()) {
           appendEntry(set, { kind: 'error', text: `记忆整合失败: ${msg}` })
         }
       }
+      if (!current()) return
       set((s) => ({
         ...(s.statusText === DREAM_STATUS ? { statusText: prevStatus } : {}),
         ...(s.memoryCommandPending?.sessionId === sessionId
@@ -141,13 +155,15 @@ export function memoryActions(set: SetState, get: () => ChatState) {
      * edited after the preview survives with the agent's own explanation.
      */
     forgetMemoryNote: async (path: string, expectedContentHash: string) => {
-      const sessionId = sessionOf(get)
+      const current = currentExtension(get, 'grok.memory', true)
+      const sessionId = sessionExtension(get(), 'grok.memory', true) ? sessionOf(get) : undefined
       if (!sessionId) {
         set({ memoryNotice: { text: '无活动会话，无法删除记忆文件', error: true } })
         return { ok: false, message: '无活动会话' }
       }
       try {
         const res = await transport.memoryForget(sessionId, path, expectedContentHash)
+        if (!current()) return { ok: false, message: '会话已切换' }
         if (res.outcome === 'forgotten') {
           set({
             memoryNotice: {
@@ -164,6 +180,8 @@ export function memoryActions(set: SetState, get: () => ChatState) {
         set({ memoryNotice: { text: res.message, error: true } })
         return { ok: false, message: res.message }
       } catch (e) {
+        if (!current()) return { ok: false, message: '会话已切换' }
+        void get().refreshMemory()
         const msg = e instanceof Error ? e.message : String(e)
         set({ memoryNotice: { text: `删除记忆文件失败: ${msg}`, error: true } })
         return { ok: false, message: msg }

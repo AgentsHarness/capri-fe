@@ -1,7 +1,8 @@
+import { extension, sessionExtension } from '../../../store/chat/extensions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Plus, RefreshCw, Search, Sliders, Terminal, Wrench, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
-import { workspaceScope } from '../../../store/chat/workspace'
+import { extensionScope } from '../../../store/chat/extensions'
 import { mcpTone } from '../../../store/chat/mcpStatus'
 import { transport, type McpListServer } from '../../../api/client'
 import {
@@ -33,11 +34,14 @@ export function McpPanel({
   open: boolean
   onClose: () => void
 }) {
+  const manage = useChatStore(s => extension(s, 'grok.mcp', true))
+  const call = useChatStore(s => sessionExtension(s, 'grok.mcp.call'))
+  const read = useChatStore(s => sessionExtension(s, 'grok.mcp'))
   const mcpServers = useChatStore((s) => s.mcpServers)
   const mcpInit = useChatStore((s) => s.mcpInit)
   /** Bumped by mcp_tools_changed / mcp_servers_updated (no payload data). */
   const mcpVersion = useChatStore((s) => s.mcpVersion)
-  const scope = useChatStore(workspaceScope)
+  const scope = useChatStore(extensionScope)
   const mcpList = useChatStore((s) => s.mcpList)
   const syncMcpServers = useChatStore((s) => s.syncMcpServers)
   const mcpToggle = useChatStore((s) => s.mcpToggle)
@@ -88,12 +92,13 @@ export function McpPanel({
 
   /** GET /api/mcp/list — keep the previous list on failure, show error line. */
   const refreshList = useCallback(async () => {
+    if (extensionScope(useChatStore.getState()) !== scope) return
     const seq = ++reqSeq.current
     setListLoading(true)
     setListError(undefined)
     try {
       const servers = await mcpList()
-      if (seq === reqSeq.current) {
+      if (seq === reqSeq.current && extensionScope(useChatStore.getState()) === scope) {
         setList(servers)
         void syncMcpServers(servers)
       }
@@ -104,7 +109,7 @@ export function McpPanel({
     } finally {
       if (seq === reqSeq.current) setListLoading(false)
     }
-  }, [mcpList, syncMcpServers])
+  }, [mcpList, syncMcpServers, scope])
 
   useEffect(() => {
     if (!open) return
@@ -219,6 +224,7 @@ export function McpPanel({
     try {
       await fn()
     } catch (e) {
+      if (action !== 'auth') void refreshList()
       setActionError(`${actionLabel(action)}「${name}」失败: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setBusy(null)
@@ -229,6 +235,7 @@ export function McpPanel({
     void runAction(name, 'toggle', async () => {
       await mcpToggle(name, enabled)
       setList((prev) => prev.map((s) => (s.name === name ? { ...s, enabled } : s)))
+      if (extensionScope(useChatStore.getState()) !== scope) return
       useChatStore.setState({ statusText: `已${enabled ? '启用' : '禁用'} MCP 服务器 ${name}` })
     })
 
@@ -248,9 +255,11 @@ export function McpPanel({
             : s,
         ),
       )
+      if (extensionScope(useChatStore.getState()) !== scope) return
       useChatStore.setState({ statusText: `已${enabled ? '启用' : '禁用'}工具 ${tool}（${server}）` })
       void refreshList()
     } catch (e) {
+      void refreshList()
       setActionError(`工具启停「${tool}」失败: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setToolBusy(null)
@@ -263,6 +272,7 @@ export function McpPanel({
     void runAction(name, 'remove', async () => {
       await mcpRemove(name)
       setList((prev) => prev.filter((s) => s.name !== name))
+      if (extensionScope(useChatStore.getState()) !== scope) return
       useChatStore.setState({ statusText: `已删除 MCP 服务器 ${name}` })
     })
   }
@@ -284,11 +294,13 @@ export function McpPanel({
     setAdding(true)
     try {
       await mcpAdd(payload)
+      if (extensionScope(useChatStore.getState()) !== scope) return
       useChatStore.setState({ statusText: `已添加 MCP 服务器 ${payload.name}` })
       setAddOpen(false)
       setForm({ name: '', command: '', args: '', env: '', url: '', type: 'http', headers: '' })
       void refreshList()
     } catch (e) {
+      void refreshList()
       setFormError(`添加失败: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setAdding(false)
@@ -360,6 +372,7 @@ export function McpPanel({
     setCalling(true)
     try {
       const url = rows.find((r) => r.name === server)?.url
+      if (!sessionExtension(useChatStore.getState(), 'grok.mcp.call')) return
       const result = await transport.mcpCall({
         server,
         tool,
@@ -368,6 +381,7 @@ export function McpPanel({
         ...(args !== undefined ? { args } : {}),
       })
       setCallResult(formatResult(result))
+      if (extensionScope(useChatStore.getState()) !== scope) return
       useChatStore.setState({ statusText: `已调用 MCP 工具 ${server}__${tool}` })
     } catch (e) {
       setCallError(`调用失败: ${e instanceof Error ? e.message : String(e)}`)
@@ -387,12 +401,14 @@ export function McpPanel({
     setReadResult(undefined)
     setReading(true)
     try {
+      if (!sessionExtension(useChatStore.getState(), 'grok.mcp')) return
       const result = await transport.mcpReadResource({
         server,
         uri,
         ...(sessionId ? { sessionId } : {}),
       })
       setReadResult(formatResult(result))
+      if (extensionScope(useChatStore.getState()) !== scope) return
       useChatStore.setState({ statusText: `已读取 MCP 资源 ${uri}` })
     } catch (e) {
       setReadError(`读取失败: ${e instanceof Error ? e.message : String(e)}`)
@@ -617,7 +633,7 @@ export function McpPanel({
         <footer className="gn-modal-footer flex flex-col gap-2 bg-gn-bg-dark/40">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <button
+              {manage && <button
                 type="button"
                 onClick={() => {
                   setAddOpen((v) => {
@@ -638,9 +654,9 @@ export function McpPanel({
               >
                 <Plus size={12} className={addOpen ? 'rotate-45 transition-transform' : 'transition-transform'} />
                 <span>{addOpen ? '收起添加表单' : '添加服务器'}</span>
-              </button>
+              </button>}
 
-              <button
+              {call && <button
                 type="button"
                 onClick={() => {
                   setCallOpen((v) => {
@@ -662,9 +678,9 @@ export function McpPanel({
               >
                 <Play size={11} />
                 <span>{callOpen ? '收起调用工具' : '调用工具'}</span>
-              </button>
+              </button>}
 
-              <button
+              {read && <button
                 type="button"
                 onClick={() => {
                   setReadOpen((v) => {
@@ -686,7 +702,7 @@ export function McpPanel({
               >
                 <Terminal size={11} />
                 <span>{readOpen ? '收起读取资源' : '读取资源'}</span>
-              </button>
+              </button>}
             </div>
           </div>
 

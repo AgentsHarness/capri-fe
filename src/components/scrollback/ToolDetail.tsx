@@ -23,7 +23,7 @@ import {
   type ToolDetail as Detail,
 } from '../../scrollback/toolDetail'
 import { readImageSrc, toolImages } from '../../scrollback/toolImages'
-import { toolResultNote } from '../../scrollback/piTool'
+import { toolResultNote } from '../../scrollback/toolResult'
 import { makeRelativePath, mcpTitleizeSegment } from '../../scrollback/toolPaths'
 import { useChatStore } from '../../store/chat'
 import { IconGlyph } from '../ui/IconGlyph'

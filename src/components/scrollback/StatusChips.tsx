@@ -1,3 +1,4 @@
+import { sessionExtension } from '../../store/chat/extensions'
 import { activityAccess } from '../../store/chat/activity'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Diamond, LoaderCircle, X } from 'lucide-react'
@@ -424,6 +425,7 @@ export function GoalChip({
   // Panel visibility lives in the ui store so the GoalChip can toggle the
   // goal detail panel.
   const open = useUiStore((s) => s.overlay?.kind === 'goal-panel')
+  const workflows = useChatStore(s => sessionExtension(s, 'grok.workflows'))
   const goalStatus = useChatStore((s) => s.goalStatus)
   const goalPause = useChatStore((s) => s.goalPause)
   const goalResume = useChatStore((s) => s.goalResume)
@@ -612,8 +614,6 @@ export function GoalChip({
             </div>
           )}
         </div>
-        {/* ── goal controls — HOST ENGINE (capri-host goal.go /api/goal/*,
-            TUI /goal parity; see chat.ts goalSet docs). */}
         <div className="flex flex-wrap items-center gap-2 border-t border-gn-prompt-border px-3 py-1.5">
           <InlineAction
             label="状态"
@@ -640,7 +640,7 @@ export function GoalChip({
             title="清除当前自主目标"
             onRun={() => goalClear()}
           />
-          <InlineAction
+          {workflows && <InlineAction
             label={
               <span className="inline-flex items-center gap-0.5">
                 工作流
@@ -654,7 +654,7 @@ export function GoalChip({
               useUiStore.getState().closeOverlay('goal-panel')
               useUiStore.getState().openOverlay({ kind: 'workflow-panel' })
             }}
-          />
+          />}
         </div>
         {/* ── action feedback: live status line（hub/host 错误只在顶栏 host 提示）── */}
         <div className="border-t border-gn-prompt-border px-3 py-1.5 font-mono text-[10.5px]">

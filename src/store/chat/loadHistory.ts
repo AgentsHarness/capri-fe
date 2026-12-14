@@ -1,3 +1,4 @@
+import { currentExtension, extension } from './extensions'
 import type { ScrollEntry } from '../../api/types'
 import { transport } from '../../api/client'
 import { reconcileQueue } from '../promptQueue'
@@ -478,12 +479,13 @@ export async function loadHistory(
         if (liveAt != null && liveAt >= goalSnapAt) return
         set({ goalState: g, goalReceivedAt: Date.now() })
       }
-      if ('goal' in r) {
+      if ((get().guestIdentity || extension(get(), 'host.goal')) && 'goal' in r) {
         applyGoalSnapshot(r.goal)
-      } else if (get().guestIdentity == null) {
+      } else if (extension(get(), 'host.goal')) {
+        const current = currentExtension(get, 'host.goal')
         // 旧 host：响应没有 goal 键，回退到一次按会话查询。
         void transport.goalStatus(sessionId).then(
-          (data) => applyGoalSnapshot(data?.goal),
+          (data) => { if (current()) applyGoalSnapshot(data?.goal) },
           () => {},
         )
       }

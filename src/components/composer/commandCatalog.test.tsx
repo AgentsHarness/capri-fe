@@ -203,7 +203,7 @@ describe('command discovery through the composer', () => {
     expect(transport.prompt).not.toHaveBeenCalled()
   })
 
-  it('queues both qualified names and Pi skills with native spelling on busy Enter, Ctrl+Enter and Ctrl+L', async () => {
+  it('queues both qualified names and Pi skills with native spelling on busy Enter and Ctrl+Enter, refusing slash steering on Ctrl+L', async () => {
     select({ ...native, id: 'pi' })
     remote.mockResolvedValue([
       { name: 'verify', source: 'skill', qualifiedName: 'one:verify' },
@@ -219,6 +219,9 @@ describe('command discovery through the composer', () => {
     enter(true)
     input('/SKILL:检查 测试')
     await act(async () => { fireEvent.keyDown(screen.getByRole('textbox'), { key: 'l', ctrlKey: true }) })
+    expect(screen.getByRole('textbox')).toHaveValue('/SKILL:检查 测试')
+    expect(transport.prompt).toHaveBeenCalledTimes(2)
+    enter()
     expect(usePromptQueue.getState().queue.map((row) => row.text)).toEqual(['/one:verify --all', '/two:verify two', '/skill:检查 测试'])
     expect(transport.cancel).not.toHaveBeenCalled()
     expect(transport.interject).not.toHaveBeenCalled()

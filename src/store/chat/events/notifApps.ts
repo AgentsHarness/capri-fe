@@ -1,3 +1,4 @@
+import { extension } from '../extensions'
 import { workspaceScope } from '../workspace'
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
@@ -267,7 +268,7 @@ export function handleNotifApps(
             const objective = typeof f.objective === 'string' ? f.objective : ''
             // goalReceivedAt anchors the elapsed fallback chain (wire
             // elapsed_ms / started_at absent → receive time).
-            set({ goalState: f, goalReceivedAt: Date.now() })
+            if (extension(get(), 'host.goal')) set({ goalState: f.status === 'cleared' ? undefined : f, goalReceivedAt: Date.now() })
             // TUI turn_status.rs: goal completion verification window →
             // "Verifying…" (text_secondary); the status line returns to
             // the wait-for-token text once verification clears.

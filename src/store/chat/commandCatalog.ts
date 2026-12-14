@@ -1,3 +1,4 @@
+import { extension, extensionScope } from './extensions'
 import { transport } from '../../api/client'
 import { publicCommands, type RuntimeCommand } from '../../api/rpc/runtimes'
 import type { AcpEvent, AgentSkill, WorkflowInfo } from '../../api/types'
@@ -6,7 +7,6 @@ import { canManageExtensions, commandAccess } from './commandAccess'
 import { historyReplayActive } from './globals'
 import { viewRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
-import { workspaceScope } from './workspace'
 
 type Lists = {
   commands: RuntimeCommand[]
@@ -30,7 +30,7 @@ export type Catalogs = { [K in Kind]?: Entry<Lists[K]> }
 export function catalogKey(s: ChatState, kind: Kind) {
   const access = commandAccess(s)
   if (kind === 'commands' ? access.discovery === 'none' : !canManageExtensions(s, kind)) return
-  return JSON.stringify([workspaceScope(s), kind, kind === 'hooks' ? s.hooksVersion : access.discovery])
+  return JSON.stringify([extensionScope(s), kind, kind === 'hooks' ? s.hooksVersion : access.discovery])
 }
 
 export function catalog<K extends Kind>(s: ChatState, kind: K): Entry<Lists[K]> | undefined {
@@ -118,7 +118,7 @@ export function applyCommandUpdate(s: ChatState, set: SetState, ev: Extract<AcpE
   if (!key) return
   const current = catalog(s, 'commands')
   const active = publicCommands(rows)
-  const { extensions } = commandAccess(s)
+  const extensions = extension(s, 'grok.skills')
   const data = extensions ? withDisabled(active, current?.data ?? [], 'push') : active
   const commands = { ...current, key, data, live: true, loaded: current?.loaded || !extensions, error: undefined }
   const catalogs = { ...s.catalogs, commands }
@@ -154,7 +154,7 @@ export function readCatalog(get: () => ChatState, set: SetState, kind: Kind, ref
     let data = result
     if (kind === 'commands' && current.live) {
       const latest = catalog(get(), 'commands')?.data ?? []
-      data = commandAccess(get()).extensions ? withDisabled(latest, result as RuntimeCommand[], 'read') : latest
+      data = extension(get(), 'grok.skills') ? withDisabled(latest, result as RuntimeCommand[], 'read') : latest
     }
     set((state) => ({ catalogs: { ...state.catalogs, [kind]: { key, data, loaded: true } } }))
   }).catch((error) => {

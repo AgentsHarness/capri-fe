@@ -1,3 +1,5 @@
+import { extension } from '../../../store/chat/extensions'
+import { commandAccess } from '../../../store/chat/commandAccess'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, Copy, Diamond, FileText, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { transport } from '../../../api/client'
@@ -22,22 +24,9 @@ import {
   memoryFileLabel,
   memorySizeText,
 } from '../../../lib/memory'
-/**
- * /memory — the web counterpart of the TUI memory modal
- * (xai-grok-pager/views/memory_modal.rs).
- *
- * Left: the note list grouped Global / Workspace / Sessions, from
- * `x.ai/memory/list` via the host's /api/memory-list, with the generated
- * `MEMORY.md` indexes marked and session logs newest first. Right: the
- * selected note, read through the agent (/api/fs/read-file). Memory can be
- * turned on/off for the session and notes deleted; deletion needs the BLAKE3
- * of exactly the previewed bytes, so a note edited behind the user's back is
- * refused by the store instead of disappearing silently.
- *
- * The TUI renders ONLY the notice when memory is off or nothing but indexes
- * exists (`shows_notice`); that rule is kept here.
- */
 
+// Listing and preview are separate grants. Deletion requires the BLAKE3
+// digest of the full preview, so a changed note cannot be silently removed.
 /** Per-note read cap for the filter's content search (TUI MAX_SEARCH_BYTES_PER_NOTE). */
 const SEARCH_BYTES_PER_NOTE = 262_144
 /** Total read cap for the filter's content search (TUI MAX_SEARCH_BYTES_TOTAL). */
@@ -57,6 +46,9 @@ type Preview = {
 const NO_FILES: MemoryFileInfo[] = []
 
 export function MemoryModal() {
+  const writable = useChatStore(s => extension(s, 'grok.memory', true))
+  const previewAllowed = useChatStore(s => extension(s, 'grok.fs'))
+  const idle = useChatStore(s => commandAccess(s).idle)
   const open = useUiStore((s) => s.overlay?.kind === 'memory')
   const listing = useChatStore((s) => s.memoryListing)
   const status = useChatStore((s) => s.memoryStatus)
@@ -79,7 +71,7 @@ export function MemoryModal() {
   const listRef = useRef<HTMLDivElement>(null)
 
   const files = listing?.files ?? NO_FILES
-  const contents = useSearchContents(files, query, open)
+  const contents = useSearchContents(files, query, open && previewAllowed)
   const shown = useMemo(
     () => filterMemoryFiles(files, query, contents),
     [files, query, contents],
@@ -122,7 +114,7 @@ export function MemoryModal() {
 
   // Preview of the selected note.
   useEffect(() => {
-    if (!open || !activePath || stateNotice) {
+    if (!open || !previewAllowed || !activePath || stateNotice) {
       setPreview(undefined)
       return
     }
@@ -151,7 +143,7 @@ export function MemoryModal() {
     return () => {
       cancelled = true
     }
-  }, [open, activePath, stateNotice])
+  }, [open, activePath, stateNotice, previewAllowed])
 
   useEffect(() => {
     if (open) return
@@ -164,10 +156,10 @@ export function MemoryModal() {
   }, [open])
 
   const selectedFile = files.find((f) => f.path === activePath)
-  const deletable = Boolean(
+  const deletable = writable && Boolean(
     selectedFile && isMemoryFileDeletable(selectedFile) && preview?.hash && !preview.loading,
   )
-  const canToggle = Boolean(
+  const canToggle = writable && Boolean(
     listing && (listing.enabled || canEnableMemory(listing.disabledReason)),
   )
 
@@ -529,7 +521,7 @@ export function MemoryModal() {
           <button
             type="button"
             onClick={() => void memoryDream()}
-            disabled={!listing?.enabled || !listing.dreamEnabled}
+            disabled={!writable || !idle || !listing?.enabled || !listing.dreamEnabled}
             title={listing?.dreamEnabled ? '整理记忆为主题（/dream）' : '本会话不可用 /dream'}
             className="min-h-8 rounded px-3 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
           >

@@ -251,5 +251,3 @@ export function BlockViewer() {
     </div>
   )
 }
-
-export { SubagentComposer } from './SubagentComposer'

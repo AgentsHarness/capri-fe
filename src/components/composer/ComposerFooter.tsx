@@ -76,9 +76,9 @@ export function ComposerFooter({
     if (conn === 'offline' || conn === 'error')
       return { base: 'disconnected', effort: '' }
     if (conn === 'connecting') return { base: 'connecting…', effort: '' }
-    const base = (modelName && modelName.trim()) || 'grok'
+    const base = (modelName && modelName.trim()) || runtimeId
     return { base, effort: reasoningEffort || '' }
-  }, [conn, modelName, reasoningEffort])
+  }, [conn, modelName, reasoningEffort, runtimeId])
   const modelLabel = modelCaption.effort
     ? `${modelCaption.base} (${modelCaption.effort})`
     : modelCaption.base

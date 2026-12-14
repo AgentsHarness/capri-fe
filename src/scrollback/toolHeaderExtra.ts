@@ -17,7 +17,7 @@
  * drops the collapsed-only suffixes — matching TUI `tool_summary`.
  */
 import type { ToolCall } from '../api/types'
-import { toolResultSummary } from './piTool'
+import { resultFields, toolResultSummary } from './toolResult'
 import { extractToolDetail, toolBodyOmitted } from './toolDetail'
 import {
   makeRelativePath,
@@ -207,7 +207,7 @@ function headerForTool(
         return {
           ...pathTarget(d.path),
           suffix,
-          ...(d.creating ? { verb: raw.runtimeId === 'pi' && raw.status === 'completed' ? 'Wrote' : 'Creating' } : {}),
+          ...(d.creating ? { verb: resultFields(raw).completedWrite ? 'Wrote' : 'Creating' } : {}),
         }
       }
       case 'search': {
@@ -251,7 +251,7 @@ function headerForTool(
                 ? '(1 match)'
                 : `(${d.matchCount} matches)`
         }
-        if (raw.runtimeId === 'pi' && (failed || raw.status === 'in_progress')) summary = ''
+        if (resultFields(raw).preserveOutput && (failed || raw.status === 'in_progress')) summary = ''
         return { target, suffix: summary ? ` ${summary}` : undefined }
       }
       case 'list_dir': {

@@ -2,7 +2,8 @@ import { reconcileQueue } from '../../promptQueue'
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
-import { runtimeCatalog, runtimeOf } from '../runtimes'
+import { extension } from '../extensions'
+import { runtimeCatalog } from '../runtimes'
 import { resetSessionState } from '../reset'
 import {
   pendingSnapshot,
@@ -150,7 +151,7 @@ export function handleConnEvent(
         } else if (get().compaction) {
           set({ compaction: undefined, statusText: '' })
         }
-        if (localSession && runtimeOf(localSession, get()) !== 'grok') {
+        if (localSession && (row?.runtimeId || !ev.sessionId) && ev.sessionId !== localSession) {
           const pending = pendingSnapshot(get(), ev.pendingRequests, localSession, ev.hostId)
           const busy = row?.busy && !compacting
           set({
@@ -244,7 +245,7 @@ export function handleConnEvent(
             ? { level: 'error', message: ev.error, at: Date.now() }
             : undefined,
         )
-        void maybeReseedPermissionMode(set, get, {
+        if (extension(get(), 'grok.mode')) void maybeReseedPermissionMode(set, get, {
           saved: permSaved,
           snapshotMode: ev.permissionMode,
         })

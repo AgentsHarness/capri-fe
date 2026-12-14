@@ -1,5 +1,5 @@
+import { useChatStore } from '../../store/chat'
 import { registerQueueView } from '../../store/chat/queueAccess'
-import type { ChatState } from '../../store/chat/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { act } from 'react'
@@ -62,7 +62,8 @@ const edit = (i: number) => act(() => q().startEdit(i))
 const stopEdit = () => act(() => { void q().cancelEdit() })
 
 beforeEach(() => {
-  registerQueueView(() => ({ hostId: 'host', runtimeHost: 'host', conn: 'busy', sessionId: 'sess-1' } as ChatState))
+  useChatStore.setState({ hostId: 'host', runtimeHost: 'host', conn: 'busy', sessionId: 'sess-1' })
+  registerQueueView(useChatStore.getState)
   usePromptQueue.setState({
     snapshotReady: true, editLock: undefined, revision: undefined,
     queues: {},

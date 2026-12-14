@@ -48,6 +48,7 @@ vi.mock('../../../api/client', () => ({ transport: transportMock }))
 
 describe('CustomModelsPanel', () => {
   beforeEach(() => {
+    useChatStore.setState({ hostId: 'mine', selectedHostId: 'mine', runtimeHost: 'mine', conn: 'ready' })
     vi.clearAllMocks()
     vi.mocked(transportMock.listCustomModels).mockResolvedValue(sampleModels)
     vi.mocked(transportMock.listModelFilters).mockResolvedValue({ hidden: [], disabled: [] })

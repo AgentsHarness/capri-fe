@@ -602,7 +602,7 @@ describe('Host 托管队列', () => {
     useToastStore.setState({ toasts: [] })
     registerQueueView(() => ({
       sessionId: sid, conn: 'busy', hostId: 'test', runtimeHost: 'test',
-      runtimes: [{ id: 'pi', name: 'test', available: true, capabilities: { queueEdit: true, queueClear: true } }],
+      runtimes: [{ id: 'pi', name: 'test', available: true, capabilities: { images: true, queueEdit: true, queueClear: true } }],
     } as unknown as ChatState))
     state().switchSession(sid)
   })

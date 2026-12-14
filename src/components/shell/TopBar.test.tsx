@@ -598,7 +598,7 @@ describe('TopBar', () => {
     expect(searchBtn.textContent).toContain('搜索')
     expect(screen.getByTitle('刷新会话列表').textContent).toContain('刷新')
     fireEvent.click(searchBtn)
-    const input = screen.getByPlaceholderText('全文搜索历史会话…')
+    const input = screen.getByPlaceholderText(/标题.*目录/)
     // 查询生效 → 分组列表让位给命中列表（空结果文案来自搜索框）。
     fireEvent.change(input, { target: { value: 'foo' } })
     await vi.waitFor(
@@ -611,7 +611,7 @@ describe('TopBar', () => {
     // 收起下拉后重新打开：搜索归位为收起态（无输入框）。
     fireEvent.click(screen.getByRole('button', { name: 'close' }))
     fireEvent.click(screen.getByTitle('加载历史会话'))
-    expect(screen.queryByPlaceholderText('全文搜索历史会话…')).toBeNull()
+    expect(screen.queryByPlaceholderText(/标题.*目录/)).toBeNull()
     await vi.waitFor(
       () => {
         expect(screen.getByText('没有历史会话')).not.toBeNull()

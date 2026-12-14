@@ -53,6 +53,7 @@ async function openAt(name: string) {
 }
 
 beforeEach(() => {
+  vi.mocked(transport.settings).mockResolvedValue({ ui: { ...uiData }, session: {} })
   useChatStore.setState({
     sessionId: 'sess-1', hostId: 'test', runtimeHost: 'test', conn: 'ready',
     permissionMode: undefined,
@@ -226,7 +227,7 @@ describe('SettingsModal', () => {
     expect(screen.queryByText('timeout_secs')).toBeNull()
   })
 
-  it('只读键一个都没有时，「高级」分类不出现，精简回放在外观与显示里', async () => {
+  it('没有只读键时仍可通过「高级」访问私有操作，精简回放在外观与显示里', async () => {
     // [ui] 全是 consumed 键（在「会话与权限 / 外观与显示」里编辑）、[session] 空
     vi.mocked(transport.settings).mockResolvedValue({
       ui: {
@@ -242,7 +243,8 @@ describe('SettingsModal', () => {
     openModal()
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByText('权限默认')).not.toBeNull())
-    expect(screen.queryByRole('tab', { name: '高级' })).toBeNull()
+    fireEvent.click(tab('高级'))
+    expect(screen.getByText(/人格/)).toBeInTheDocument()
     fireEvent.click(tab('外观与显示'))
     expect(screen.getByText('精简回放')).toBeInTheDocument()
     expect(screen.queryByText('Host 配置（只读）')).toBeNull()
@@ -280,7 +282,7 @@ describe('SettingsModal', () => {
 
   it('always-approve：依次尝试三个 mode id，成功置 permissionMode', async () => {
     vi.mocked(transport.setMode)
-      .mockRejectedValueOnce(new Error('no'))
+      .mockRejectedValueOnce(Object.assign(new Error('no'), { httpStatus: 400 }))
       .mockResolvedValueOnce(undefined)
     openModal()
     render(<SettingsModal />)

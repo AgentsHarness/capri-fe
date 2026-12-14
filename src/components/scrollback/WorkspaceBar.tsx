@@ -1,9 +1,10 @@
+import { extension } from '../../store/chat/extensions'
 import { activeModel } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, type Ref } from 'react'
 import { GitBranch } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
-import { sessionCapability, viewRuntime } from '../../store/chat/runtimes'
+import { sessionCapability } from '../../store/chat/runtimes'
 import { activeContextWindow } from '../../store/chat/model'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import {
@@ -45,14 +46,15 @@ export function WorkspaceBar({
    *  无障碍树。 */
   fadeHidden?: boolean
 }) {
-  const grok = useChatStore(viewRuntime) === 'grok'
+  const mcp = useChatStore(s => extension(s, 'grok.mcp'))
+  const controlGoal = useChatStore(s => extension(s, 'host.goal', true))
   const gitInfo = useChatStore((s) => s.gitInfo)
   const cwd = useChatStore((s) => s.cwd)
   const homeDir = useChatStore((s) => s.homeDir)
   const usage = useChatStore((s) => s.usage)
   const canOpenContext = useChatStore(s => !!s.sessionId && (s.conn === 'ready' || s.conn === 'busy') && sessionCapability(s, 'contextUsage'))
   const sessionStatus = useChatStore((s) => s.sessionStatus)
-  const goalState = useChatStore((s) => s.goalState)
+  const goalState = useChatStore((s) => s.guestIdentity || extension(s, 'host.goal') ? s.goalState : undefined)
   const todos = useChatStore((s) => s.todos)
   const entries = useChatStore((s) => s.entries)
   const topTasks = useChatStore((s) => s.topTasks)
@@ -158,9 +160,9 @@ export function WorkspaceBar({
           />
           {/* 游离后台进程（本 agent 无法终止的那些）——只提示，不进任务列表 */}
           <DetachedChip readonly={guest} />
-          <GoalChip goalState={goalState} contextUsed={usage?.used} readonly={guest} />
+          <GoalChip goalState={goalState} contextUsed={usage?.used} readonly={!controlGoal} />
           {/* 访客没有 MCP 面板，但连接数照样是只读状态读数。 */}
-          {((grok && onOpenMcp) || guest) && <McpChip onOpen={onOpenMcp ?? (() => {})} readonly={guest} />}
+          {(guest || (mcp && onOpenMcp)) && <McpChip onOpen={onOpenMcp ?? (() => {})} readonly={guest} />}
           {/* 精简回放的正文补全进度（只在有 lite 行欠着正文时出现）。
               访客唯一保留可点的芯片：补全是只读拉取。 */}
           <LiteFillChip />

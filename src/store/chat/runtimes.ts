@@ -117,12 +117,19 @@ export function sessionCapability(state: RuntimeView, capability: 'sessionStats'
   if (['sessionStats', 'sessionInfo', 'contextUsage', 'sessionUsage', 'billing'].includes(capability)) {
     if (!state.hostId || state.runtimeHost !== state.hostId || (state.selectedHostId && state.selectedHostId !== state.hostId)) return false
     if (state.runtimes && !runtime?.available) return false
+    if (capability === 'billing') {
+      const caps = runtime?.capabilities
+      if (caps?.grokExtensions === false || caps?.billing !== true || caps?.['grok.billing'] === false) return false
+      return caps?.['grok.billing'] ?? ((runtime?.capabilityVersion ?? 0) < 9 && advertised === true)
+    }
     if (advertised != null) return advertised === true
-    if (capability === 'billing' || (runtime?.capabilityVersion ?? 0) >= 4) return false
+    if ((runtime?.capabilityVersion ?? 0) >= 4) return false
     return capability === 'sessionStats' || capability === 'sessionInfo' || id === 'grok'
   }
-  if (capability === 'compact') {
-    if (!state.runtimeHost || state.runtimeHost !== state.hostId) return false
+  if (capability === 'shell' || capability === 'permissions' || capability === 'compact') {
+    if (!state.hostId || state.runtimeHost !== state.hostId || (state.selectedHostId && state.selectedHostId !== state.hostId) ||
+      (state.runtimes && !runtime?.available)) return false
+    if (capability !== 'compact') return advertised ?? ((runtime?.capabilityVersion ?? 0) < 9 && id === 'grok')
     return advertised == null ? legacyCompact(state) : !!runtime?.available && advertised === true
   }
   if (capability === 'steer' || capability === 'followUp') return queueCapabilities(state)[capability]
