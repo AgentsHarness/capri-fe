@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
-import { applyToolsetSettings, ensureToolsetSettings } from '../../store/settings'
+import { applyToolsetSettings, ensureToolsetSettings, ensureUiSettings } from '../../store/settings'
 import type { PendingReq } from '../../api/types'
 import { QuestionModal } from './QuestionModal'
 
@@ -58,6 +58,7 @@ function renderCard(
 }
 
 afterEach(() => {
+  useChatStore.setState({ hostId: undefined, runtimeHost: undefined, sessionId: undefined, sessions: [], runtimes: undefined })
   applyToolsetSettings(undefined)
   transportMock.settings.mockReset()
   transportMock.settings.mockResolvedValue({})
@@ -65,7 +66,39 @@ afterEach(() => {
   document.body.querySelectorAll('input').forEach((el) => el.remove())
 })
 
+it('标准提问只按 Host 给出的绝对截止时间倒计时，无需读取原生设置', () => {
+  vi.useFakeTimers()
+  try {
+    useChatStore.setState({
+      conn: 'ready', hostId: 'device', runtimeHost: 'device', sessionId: 's1',
+      sessions: [{ sessionId: 's1', cwd: '/ws', runtimeId: 'worker' }],
+      runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9, capabilities: { clientResponse: true } }],
+    })
+    renderCard({ deadlineAt: Date.now() + 120_000 }, 'r-neutral', {
+      sessionId: 's1', interactionKind: 'question', receivedAt: Date.now() - 20_000, deadlineAt: Date.now() + 25_000,
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('提问倒计时 0:25')
+    act(() => { vi.advanceTimersByTime(25_000) })
+    expect(screen.getByRole('status')).toHaveTextContent('提问已超时')
+    expect(transportMock.settings).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 describe('QuestionModal timeout 呈现', () => {
+  beforeEach(async () => {
+    transportMock.settings.mockResolvedValue({})
+    useChatStore.setState({
+      conn: 'ready', hostId: 'device', runtimeHost: 'device', sessionId: 's1',
+      sessions: [{ sessionId: 's1', cwd: '/ws', runtimeId: 'grok' }],
+      runtimes: [{ id: 'grok', name: 'Grok', available: true, capabilityVersion: 8, capabilities: { grokExtensions: true } }],
+    })
+    // 握手时默认模式会预读 UI 配置，以下只统计旧提问触发的读取。
+    await ensureUiSettings()
+    transportMock.settings.mockClear()
+  })
+
   it('wire 无 deadline + 配置开启 → 按配置秒数实时倒计时并逐秒递减', async () => {
     vi.useFakeTimers()
     try {
