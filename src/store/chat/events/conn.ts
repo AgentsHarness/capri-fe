@@ -2,6 +2,7 @@ import type { AcpEvent, PendingReq } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import { runtimeCatalog, runtimeOf } from '../runtimes'
+import { resetSessionState } from '../reset'
 import {
   partitionPendingRequests,
 } from '../pending'
@@ -96,8 +97,20 @@ export function handleConnEvent(
         // 模型/审批卡覆盖成别的会话的）。`ready` 事件有同款守卫；
         // hello 是唯一无条件重新锚定的入口。
         // A partial reconnect snapshot must not downgrade known capability declarations.
+        if (ev.hostId && get().selectedHostId && ev.hostId !== get().selectedHostId) break
+        const previous = get()
+        if (ev.hostId && previous.hostId && ev.hostId !== previous.hostId && !previous.selectedHostId) {
+          // A direct URL can serve a different device after a restart.
+          resetSessionState(set, {
+            hostId: ev.hostId, sessions: [], workspaces: [],
+            emptyCwd: previous.emptyCwdByHost?.[ev.hostId],
+            emptyCwdByHost: previous.emptyCwdByHost,
+          })
+        }
         const catalog = ev.runtimes ?? (ev.hostId === get().runtimeHost ? get().runtimes : undefined)
-        set({ ...runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId), runtimeCommands: undefined })
+        set({ ...runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId), runtimeCommands: undefined,
+          workspace: ev.workspace ?? (!ev.runtimes && ev.hostId === get().runtimeHost ? get().workspace : undefined),
+          workspaceEpoch: (get().workspaceEpoch ?? 0) + 1, emptyWorktreeBusy: false })
         const localSession = get().sessionId
         // 迟到的旧会话 hello：resetSessionState 清锚之后、newSession 响应
         // 回填之前（runtime.newSessionInFlight = 建会话 POST 在飞；或空状态发消息
@@ -133,6 +146,7 @@ export function handleConnEvent(
             phaseText: compacting ? 'Compacting…' : busy ? get().phaseText : '就绪',
           })
           const cwd = get().cwd
+          if (cwd) void get().refreshGitInfo()
           if (!get().historyLoading && cwd) {
             void get().loadHistory(localSession, cwd).then(() => {
               if (get().hostId === ev.hostId && get().sessionId === localSession && !compacting) void get().refreshSessionStats()
@@ -436,7 +450,8 @@ export function handleConnEvent(
         } else {
           // 与 hub 断开后在线订阅数无从得知：清掉，别在 host 块旁边挂一个
           // 停在上次连接瞬间的陈旧数字（重连的 hello 会重新带回）。
-          set({ feSubscribers: undefined, feSubscriberId: undefined })
+          set({ feSubscribers: undefined, feSubscriberId: undefined, runtimeHost: undefined,
+            workspace: undefined, emptyWorktreeBusy: false, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
           if (!get().layerErrors.hub) {
             get().setLayerError('hub', {
               id: 'hub-ws',

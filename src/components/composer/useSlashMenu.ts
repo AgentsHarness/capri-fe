@@ -1,3 +1,4 @@
+import { workspaceScope } from '../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { activeRuntimeScope, sessionCapability, viewRuntime } from '../../store/chat/runtimes'
 import { useChatStore } from '../../store/chat'
@@ -88,6 +89,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const nativeCommands = useChatStore((s) => s.runtimeCommands)
   const catalog = useChatStore((s) => s.runtimeModels)
   const pendingModel = useChatStore((s) => s.pendingModel)
+  const workspace = useChatStore(workspaceScope)
   const runtimes = useChatStore((s) => s.runtimes)
   useEffect(() => {
     if (!eligible || !sessionId || !hasCommands || nativeCommands?.key === scope) return
@@ -155,7 +157,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const parts = useMemo(
     () => (eligible ? parseSlashLine(text, agentCommands) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, text, agentCommands, skillsTick, scope, nativeCommands, runtimes],
+    [eligible, text, agentCommands, skillsTick, scope, workspace, nativeCommands, runtimes],
   )
   /** 命令词后已有分隔符，且这条命令声明了参数候选。 */
   const inArgsPhase = !!parts?.cmd.suggestArgs && !parts.inCommand
@@ -165,12 +167,12 @@ export function useSlashMenu(opts: SlashMenuOpts) {
         ? filterSlashCommands(text, agentCommands)
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, inArgsPhase, text, agentCommands, skillsTick, scope, nativeCommands, runtimes],
+    [eligible, inArgsPhase, text, agentCommands, skillsTick, scope, workspace, nativeCommands, runtimes],
   )
   const slashArgMatches = useMemo(
     () => (eligible && inArgsPhase ? filterSlashArgs(text, agentCommands) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, inArgsPhase, text, agentCommands, workflowsTick, scope, nativeCommands, runtimes, catalog, pendingModel],
+    [eligible, inArgsPhase, text, agentCommands, workflowsTick, scope, workspace, nativeCommands, runtimes, catalog, pendingModel],
   )
   const phase: SlashPhase = inArgsPhase ? 'args' : 'command'
   const rowCount = inArgsPhase ? slashArgMatches.length : slashMatches.length

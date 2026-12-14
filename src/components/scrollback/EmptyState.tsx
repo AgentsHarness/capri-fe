@@ -1,3 +1,4 @@
+import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Folder, FolderOpen, FolderPlus } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -59,9 +60,7 @@ function WorktreeIcon() {
  *  「使用 Worktree」是状态开关而不是建目录动作：按下只记意图（按钮变成
  *  「关闭 Worktree」），首条消息发出时才为当前目录新建 git worktree 并把
  *  会话目录切到它上面（见 store/chat/send.ts）——与 TUI 的 worktree 模式
- *  一致。名称（可选）沿用 TUI New Worktree 弹窗的 label 语义：留空由 agent
- *  自动命名，填了交给 agent 做 slug 化（小写、非字母数字换成 `-`、重名加
- *  `-2`），前端不重复实现那套规则。 */
+ *  一致。可选名称交给工作树提供者处理，Host 将其用作目录名前缀。 */
 export function EmptyStatePicker() {
   const emptyCwd = useChatStore((s) => s.emptyCwd)
   const setEmptyCwd = useChatStore((s) => s.setEmptyCwd)
@@ -75,8 +74,11 @@ export function EmptyStatePicker() {
   const [picking, setPicking] = useState(false)
   const runtimeId = useChatStore(newRuntime)
   const runtimes = useChatStore((state) => state.hostId === state.runtimeHost ? state.runtimes : undefined)
-  const isGrok = !runtimeId || runtimeId === 'grok'
-  const gate = useWorktreeGate(isGrok ? emptyCwd : undefined)
+  const canWorktree = useChatStore((s) => workspaceCan(s, 'worktree'))
+  const canBrowse = useChatStore((s) => workspaceCan(s, 'dirs'))
+  const canCreate = useChatStore((s) => workspaceCan(s, 'mkdir'))
+  const scope = useChatStore(workspaceScope)
+  const gate = useWorktreeGate(canWorktree ? emptyCwd : undefined)
   const [cwdOpen, setCwdOpen] = useState(false)
   const cwdRef = useRef<HTMLDivElement>(null)
   const recentDirs = recentWorkspaceDirs(workspaces, sessions)
@@ -139,6 +141,7 @@ export function EmptyStatePicker() {
         <div ref={cwdRef} className="relative inline-flex">
           <button
             type="button"
+            disabled={!canBrowse || emptyWorktreeBusy}
             aria-label={currentDir ? `工作目录：${currentDir}` : '选择工作目录'}
             onClick={() => {
               // 没有已知目录时下拉里只剩「选择其他目录…」一项：直接开浏览
@@ -215,7 +218,7 @@ export function EmptyStatePicker() {
             {/* Worktree 开关：仅在已选目录时出现；非 git 仓库 / 探测中置灰。
                 按下只翻转意图，首条消息发出时才真正建 worktree。名称输入
                 只在开关打开时出现，避免空状态里多一行没有作用的输入框。 */}
-            {isGrok && <div className="mx-auto mt-3 flex w-full max-w-[320px] flex-col items-center gap-2">
+            {canWorktree && <div className="mx-auto mt-3 flex w-full max-w-[320px] flex-col items-center gap-2">
               {gate.status === 'ready' ? (
                 <button
                   type="button"
@@ -278,7 +281,9 @@ export function EmptyStatePicker() {
         )}
       </div>
       <DirectoryPickerModal
-        open={picking}
+        key={scope}
+        canCreate={canCreate}
+        open={picking && canBrowse}
         initial={emptyCwd}
         onClose={() => setPicking(false)}
         onPick={setEmptyCwd}

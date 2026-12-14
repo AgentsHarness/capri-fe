@@ -23,6 +23,7 @@ import { turnIsLive } from '../turnStatus'
 import { markPromptDelivery } from '../send'
 import { sealThought } from '../stream'
 import { nid } from '../ids'
+import { runtimeCatalog } from '../runtimes'
 
 /**
  * 直播静默探针：busy 且这么久没有任何 live 事件，就去查一次 host 心跳。
@@ -219,6 +220,8 @@ export function hostActions(set: SetState, get: () => ChatState) {
       const sel = hosts.find((h) => h.hostId === s.selectedHostId)
       const cur = s.layerErrors.hub
       if (sel && !sel.online && cur?.id !== 'host-offline') {
+        set({ runtimeHost: undefined, workspace: undefined, emptyWorktreeBusy: false,
+          workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         handleHostOfflineTurn(set, get, sel.hostName)
         if (!get().layerErrors.hub) {
           get().setLayerError('hub', {
@@ -230,6 +233,16 @@ export function hostActions(set: SetState, get: () => ChatState) {
         }
       } else if (sel && sel.online && cur?.id === 'host-offline') {
         get().setLayerError('hub', undefined)
+      }
+      // A Hub registry reconnect has no device capabilities. Re-negotiate
+      // without applying a foreign session snapshot to the current view.
+      if (sel?.online && !s.runtimeHost && s.conn !== 'connecting') {
+        const status = await transport.status()
+        if (get().selectedHostId !== sel.hostId || get().workspaceEpoch !== s.workspaceEpoch ||
+            status.hostId !== sel.hostId || !get().hosts.find((h) => h.hostId === sel.hostId)?.online) return
+        set({ ...runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId),
+          workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
+        void get().refreshGitInfo()
       }
       if (sel) return
       // 当前 host 已被外部删除（另一标签页 unpair / hub 侧清理）：它不在
@@ -314,6 +327,8 @@ export function hostActions(set: SetState, get: () => ChatState) {
       selectedHostId: hostId,
       hostId,
       runtimeHost: undefined,
+      workspace: undefined,
+      workspaceEpoch: (get().workspaceEpoch ?? 0) + 1,
       runtimes: undefined,
       runtimeChoice: undefined,
       hostName: host?.hostName,

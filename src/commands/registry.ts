@@ -9,8 +9,8 @@
  * `/effort ` and lists the levels instead of erroring about a missing
  * argument (see `filterSlashArgs` / `isSlashInvocationComplete`).
  */
-import { runtimeSlashCommands } from './runtime'
-import { sessionCapability, viewRuntime } from '../store/chat/runtimes'
+import { localSlashCommands, runtimeSlashCommands } from './runtime'
+import { viewRuntime } from '../store/chat/runtimes'
 import { loadBool, saveBool } from '../lib/storage'
 import { useChatStore, type ExtensionsTab } from '../store/chat'
 import { useUiStore } from '../store/ui'
@@ -809,7 +809,6 @@ export const slashCommands: SlashCommand[] = [
     description: '搜索工作区文件内容（结果按文件分组，复制 路径:行号）',
     argHint: '[pattern]',
     run: (args) => {
-      // With args: open the modal mid-search on the pattern (TUI /search).
       useChatStore.getState().openContentSearch(args.trim())
     },
   },
@@ -1246,8 +1245,7 @@ export function mergedSlashCommands(
   agentCommandsOverride?: AgentCommand[],
 ): SlashCommand[] {
   const state = useChatStore.getState()
-  const local = state.sessionId && !state.guestIdentity && sessionCapability(state, 'compact')
-    ? slashCommands : slashCommands.filter((cmd) => cmd.name !== 'compact')
+  const local = localSlashCommands(slashCommands)
   if (viewRuntime(state) !== 'grok') return runtimeSlashCommands(local)
   const agentCommands = agentCommandsOverride ?? state.agentCommands
   const claimed = new Set<string>()

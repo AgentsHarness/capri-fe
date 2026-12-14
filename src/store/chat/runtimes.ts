@@ -5,6 +5,9 @@ import type { ChatState } from './types'
 
 export type RuntimeSelection = {
   runtimeHost?: string
+  workspace?: import('../../api/types/events').WorkspaceCapabilities
+  workspaceEpoch?: number
+  workspaceGitRevision?: number
   runtimes?: RuntimeInfo[]
   runtimeChoice?: string
   runtimeCommands?: { key: string; items: RuntimeCommand[] }
@@ -43,7 +46,11 @@ export function runtimeCatalog(hostId?: string, runtimes?: RuntimeInfo[], prefer
 export function chooseRuntime(state: RuntimeState, id: string): Partial<ChatState> {
   if (state.hostId !== state.runtimeHost || !state.runtimes?.some((item) => item.id === id)) return {}
   if (state.hostId) saveStr(`capri.runtime.${state.hostId}`, id)
-  return { runtimeChoice: id, pendingModel: undefined, emptyWorktree: false }
+  return {
+    runtimeChoice: id, workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
+    pendingModel: undefined, emptyWorktreeBusy: false,
+    ...(state.workspace?.worktree ? {} : { emptyWorktree: false, emptyWorktreeLabel: undefined }),
+  }
 }
 
 export function newRuntime(state: RuntimeState): string | undefined {

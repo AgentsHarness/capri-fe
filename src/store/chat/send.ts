@@ -1,3 +1,4 @@
+import { workspaceCan, workspaceMode, workspaceScope } from './workspace'
 import type { ContentBlock } from '../../api/types'
 import { transport, AgentTurnError } from '../../api/client'
 import { qid, isBashBlocks, userRowText, usePromptQueue } from '../promptQueue'
@@ -79,29 +80,41 @@ export async function sendPrompt(
       let createdWorktree: string | undefined
       let startCwd = emptyCwd
       if (initial.emptyWorktree && emptyCwd) {
+        if (!workspaceCan(initial, 'worktree')) {
+          pushToast('当前设备无法创建工作树')
+          return
+        }
+        const scope = workspaceScope(initial)
         set({ emptyWorktreeBusy: true })
         try {
           startCwd = await createEmptyStateWorktree({
             sourcePath: emptyCwd,
+            local: workspaceMode(initial) === 'host',
+            idempotencyKey: `${promptId}:worktree`,
             ...(initial.emptyWorktreeLabel?.trim()
               ? { label: initial.emptyWorktreeLabel.trim() }
               : {}),
           })
           createdWorktree = startCwd
         } catch (e) {
-          if (get().hostId !== hostAtStart) return
+          if (workspaceScope(get()) !== scope) return
           const msg = e instanceof Error ? e.message : String(e)
           set({ emptyWorktreeBusy: false })
-          pushToast(`创建 worktree 失败：${msg}`)
+          const uncertain = e instanceof TypeError || /timeout|aborted|unknown|超时|未知|缺少 worktree 路径|断开/i.test(msg)
+          pushToast(uncertain ? `创建 worktree 结果待确认：${msg}。请先核对工作树列表。` : `创建 worktree 失败：${msg}`)
           return
         }
+        if (workspaceScope(get()) !== scope) return
         set({ emptyWorktreeBusy: false })
-        if (get().hostId !== hostAtStart) return
       }
+      let creationScope: string | undefined
       try {
-        const createdSessionId = await get().newSession(startCwd || undefined, {
+        const creating = get().newSession(startCwd || undefined, {
           idempotencyKey: `${promptId}:session`,
         })
+        // newSession synchronously resets the view before the first await.
+        creationScope = workspaceScope(get())
+        const createdSessionId = await creating
         // A new-session response is only usable by the request that created
         // it. A host switch can otherwise leave this prompt targeting the new
         // host's unrelated active session.
@@ -114,7 +127,7 @@ export async function sendPrompt(
         }
         sendScope = captureAsyncScope(get, createdSessionId, get().cwd)
       } catch (e) {
-        if (get().hostId !== hostAtStart) return
+        if (get().hostId !== hostAtStart || (creationScope && workspaceScope(get()) !== creationScope)) return
         const msg = e instanceof Error ? e.message : String(e)
         // worktree 建好了但会话没建起来：把它当成新的工作目录、关掉开关，
         // 重发时直接在它里面建会话——否则重试会再建一个 worktree，把刚建

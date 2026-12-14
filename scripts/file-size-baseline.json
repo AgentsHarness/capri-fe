@@ -1,5 +1,5 @@
 {
-  "src/commands/registry.ts": 1527,
+  "src/commands/registry.ts": 1525,
   "src/components/approvals/ApprovalStrip.tsx": 1152,
   "src/components/panels/host/HostSettingsPage.tsx": 802,
   "src/components/panels/models/CustomModelsPanel.tsx": 1290,

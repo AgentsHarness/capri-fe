@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
 import { EmptyStatePicker } from './EmptyState'
-import { resetWorktreeGateCache } from './useWorktreeGate'
 
 vi.mock('../../api/client', () => ({
   transport: {
@@ -63,13 +62,12 @@ describe('EmptyStatePicker', () => {
       emptyWorktree: false,
       emptyWorktreeLabel: undefined,
       emptyWorktreeBusy: false,
-      runtimeHost: undefined,
+      hostId: 'device', runtimeHost: 'device', workspace: undefined,
       runtimes: undefined,
       runtimeChoice: undefined,
       workspaces: [],
       sessions: [],
     })
-    resetWorktreeGateCache()
     repoRootMock.mockReset()
     branchesMock.mockReset()
     wtCreateMock.mockReset()
@@ -285,8 +283,8 @@ describe('EmptyStatePicker', () => {
     })
 
     it('非 git 仓库 → 开关置灰且不可点，title 说明原因', async () => {
-      useChatStore.setState({ emptyCwd: '/plain-dir' })
       repoRootMock.mockResolvedValue({} as never)
+      await act(async () => { useChatStore.setState({ emptyCwd: '/plain-dir' }) })
       render(<EmptyStatePicker />)
       const btn = await screen.findByRole('button', { name: '使用 Worktree' })
       expect(btn).toBeDisabled()
@@ -310,8 +308,8 @@ describe('EmptyStatePicker', () => {
       render(<EmptyStatePicker />)
       await screen.findByRole('button', { name: '关闭 Worktree' })
 
-      useChatStore.setState({ emptyCwd: '/plain-dir' })
       repoRootMock.mockResolvedValue({} as never)
+      await act(async () => { useChatStore.setState({ emptyCwd: '/plain-dir' }) })
       await waitFor(() => {
         const btn = screen.getByRole('button', { name: '使用 Worktree' })
         expect(btn).toBeDisabled()

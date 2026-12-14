@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useChatStore } from '../../store/chat'
-import { activeRuntimeScope, sessionCapability, viewRuntime } from '../../store/chat/runtimes'
+import { canReferenceFiles, workspaceCwd, workspaceMode, workspaceScope } from '../../store/chat/workspace'
 import type { FileSearchState } from '../../store/chat/typesPublic'
 import { transport } from '../../api/client'
 import { atTokenAt } from '../../lib/atToken'
@@ -33,11 +33,11 @@ type AtPickerOpts = {
 export function useAtPicker(opts: AtPickerOpts) {
   const { text, setText, setChips, setPendingCaret, taRef, composerChromeRef, shellMode, slashOpen } = opts
   const streamed = useChatStore((s) => s.fileSearch)
-  const local = useChatStore((s) => viewRuntime(s) !== 'grok')
-  const enabled = useChatStore((s) => sessionCapability(s, 'fileSearch'))
-  const scope = useChatStore(activeRuntimeScope)
+  const local = useChatStore((s) => workspaceMode(s) !== 'legacy-native')
+  const enabled = useChatStore(canReferenceFiles)
+  const scope = useChatStore(workspaceScope)
   const sessionId = useChatStore((s) => s.sessionId)
-  const cwd = useChatStore((s) => local && !s.sessionId ? s.emptyCwd : s.cwd)
+  const cwd = useChatStore((s) => workspaceCwd(s) ?? (local ? undefined : s.cwd))
   const [snapshot, setSnapshot] = useState<Pick<FileSearchState, 'matches' | 'done' | 'total'> | null>(null)
   const request = useRef<AbortController | null>(null)
   const [atOpen, setAtOpen] = useState(false)
@@ -66,13 +66,13 @@ export function useAtPicker(opts: AtPickerOpts) {
     const opening = (async () => {
       try {
         const st = useChatStore.getState()
-        const res = await transport.searchFuzzyOpen(st.cwd ? { cwd: st.cwd } : {})
+        const res = await transport.searchFuzzyOpen(cwd ? { cwd } : {})
         const sid =
           res && typeof res === 'object' && typeof res.searchId === 'string'
             ? res.searchId
             : undefined
         if (!sid) return null
-        if (generation.current !== current) {
+        if (generation.current !== current || workspaceScope(useChatStore.getState()) !== scope) {
           if (st.hostId === useChatStore.getState().hostId) void transport.searchFuzzyClose({ searchId: sid }).catch(() => {})
           return null
         }
@@ -83,7 +83,7 @@ export function useAtPicker(opts: AtPickerOpts) {
         useChatStore.setState({
           fileSearch: {
             searchId: sid,
-            ...(st.cwd ? { root: st.cwd } : {}),
+            ...(cwd ? { root: cwd } : {}),
             matches: [],
             done: true,
           },
@@ -115,22 +115,23 @@ export function useAtPicker(opts: AtPickerOpts) {
     // request spam while typing.
     atTimerRef.current = window.setTimeout(() => {
       atTimerRef.current = null
+      if (workspaceScope(useChatStore.getState()) !== scope) return
       if (local) {
         if (!cwd) return
         const controller = new AbortController()
         request.current = controller
         void transport.workspaceSearch({ cwd, sessionId, query, limit: 20 }, controller.signal)
           .then(({ matches, total, truncated }) => {
-            if (!controller.signal.aborted) setSnapshot({ matches, total: truncated ? undefined : total, done: true })
+            if (!controller.signal.aborted && workspaceScope(useChatStore.getState()) === scope) setSnapshot({ matches, total: truncated ? undefined : total, done: true })
           })
           .catch(() => {
-            if (!controller.signal.aborted) setSnapshot({ matches: [], done: true })
+            if (!controller.signal.aborted && workspaceScope(useChatStore.getState()) === scope) setSnapshot({ matches: [], done: true })
           })
         return
       }
       void (async () => {
         const searchId = await atSession()
-        if (!searchId) return
+        if (!searchId || workspaceScope(useChatStore.getState()) !== scope) return
         // open 期间又敲了字：那一发由新 keystroke 的定时器负责，旧 query 不追发。
         const q = atQueryRef.current
         if (!q || q !== query) return
@@ -204,7 +205,7 @@ export function useAtPicker(opts: AtPickerOpts) {
   const pickAtMatch = (path: string) => {
     const el = taRef.current
     const start = atTokenStartRef.current
-    if (start < 0) return
+    if (start < 0 || workspaceScope(useChatStore.getState()) !== scope) return
     const caret = el?.selectionStart ?? text.length
     const inserted = `@${path} `
     const next = text.slice(0, start) + inserted + text.slice(caret)

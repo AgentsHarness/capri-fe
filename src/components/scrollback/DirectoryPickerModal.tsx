@@ -27,6 +27,7 @@ import { isRootedLocalPath, joinLocalPath, parentOfLocalPath } from '../../lib/l
  */
 
 interface DirectoryPickerModalProps {
+  canCreate?: boolean
   open: boolean
   /** 优先起始目录（当前 emptyCwd，可空 → 宿主主目录）。 */
   initial?: string
@@ -37,6 +38,7 @@ interface DirectoryPickerModalProps {
 
 export function DirectoryPickerModal({
   open,
+  canCreate = true,
   initial,
   onClose,
   onPick,
@@ -71,6 +73,7 @@ export function DirectoryPickerModal({
   const load = useCallback(
     async (target: string): Promise<string | undefined> => {
       const id = ++req.current
+      setNewBusy(false)
       resetCreate()
       setLoading(true)
       setError(undefined)
@@ -96,11 +99,14 @@ export function DirectoryPickerModal({
   // 打开时初始化：优先 emptyCwd，空则让宿主给主目录。
   useEffect(() => {
     if (!open) return
-    req.current = 0
+    setNewBusy(false)
+    setDir('')
     setDirs([])
     setError(undefined)
     resetCreate()
     void load(initial?.trim() || '')
+    const requests = req
+    return () => { requests.current++ }
   }, [open, initial, load, resetCreate])
 
   // 进入/切换目录后聚焦并选中路径输入框，方便直接改写。
@@ -164,7 +170,7 @@ export function DirectoryPickerModal({
 
   const submitCreate = async () => {
     const name = newName.trim()
-    if (!dir || newBusy) return
+    if (!canCreate || !dir || newBusy) return
     if (!name) {
       setNewError('请输入文件夹名称')
       return
@@ -179,7 +185,9 @@ export function DirectoryPickerModal({
     }
     setNewBusy(true)
     setNewError(undefined)
+    const id = ++req.current
     const res = await createLocalDir(dir, name)
+    if (id !== req.current) return
     setNewBusy(false)
     if (!res.ok) {
       setNewError(res.error)
@@ -241,7 +249,7 @@ export function DirectoryPickerModal({
               placeholder="路径或 ~（回车跳转）"
               className="min-w-0 flex-1 rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1 font-mono text-[12px] text-gn-fg outline-none placeholder:text-gn-gutter/70 focus:border-gn-cyan/50"
             />
-            <button
+            {canCreate && <button
               type="button"
               onClick={() => {
                 if (creating) cancelCreate()
@@ -257,10 +265,10 @@ export function DirectoryPickerModal({
             >
               <FolderPlus size={12} aria-hidden />
               新建文件夹
-            </button>
+            </button>}
           </div>
 
-          {creating && (
+          {canCreate && creating && (
             <div className="mt-2 flex items-center gap-2">
               <input
                 ref={nameRef}

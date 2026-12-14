@@ -27,6 +27,8 @@ import type { PasteChip } from './pasteChips'
 import { useAtPicker } from './useAtPicker'
 
 const fakeChat = {
+  hostId: 'device', runtimeHost: 'device',
+  workspace: undefined as { version: number; pathSearch: boolean } | undefined,
   cwd: '/ws/acp-fe',
   runtimeChoice: undefined as string | undefined,
   emptyCwd: undefined as string | undefined,
@@ -73,6 +75,7 @@ beforeEach(() => {
   fakeChat.cwd = '/ws/acp-fe'
   fakeChat.fileSearch = null
   fakeChat.runtimeChoice = undefined
+  fakeChat.workspace = undefined
   fakeChat.emptyCwd = undefined
   fakeChat.sessionId = undefined
   fakeChat.runtimes[0].capabilities.fileSearch = true
@@ -188,6 +191,19 @@ describe('useAtPicker — @ 触发与 fuzzy 引擎', () => {
 describe('useAtPicker — 工作区搜索', () => {
   const sessionId = 'pi_' + 'a'.repeat(32)
   const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(150) })
+
+  it('已协商的 Grok 会话也用 Host 快照，带上原始会话 ID 和目录', async () => {
+    fakeChat.workspace = { version: 1, pathSearch: true }
+    fakeChat.sessionId = 'opaque'
+    mockedTransport.workspaceSearch.mockResolvedValue({ matches: [], total: 0 })
+    const { type } = harness()
+    type('@abc', 4)
+    await tick()
+    expect(mockedTransport.workspaceSearch).toHaveBeenCalledWith({
+      cwd: '/ws/acp-fe', sessionId: 'opaque', query: 'abc', limit: 20,
+    }, expect.any(AbortSignal))
+    expect(mockedTransport.searchFuzzyOpen).not.toHaveBeenCalled()
+  })
 
   it('空态只查明确选择的目录；复用相对路径插入，不开 Grok 引擎', async () => {
     fakeChat.runtimeChoice = 'pi'

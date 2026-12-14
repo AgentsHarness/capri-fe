@@ -1,3 +1,4 @@
+import { canResumeWorktree, workspaceCan, workspaceCwd } from '../store/chat/workspace'
 import { transport } from '../api/client'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
@@ -6,7 +7,7 @@ import { activeRuntimeScope, selectedRuntimeModel, sessionCapability, sessionCom
 import { selectRuntimeModel } from '../store/chat/runtimeModel'
 import type { SlashArgItem, SlashCommand } from './registry'
 
-const common = new Set(['new', 'resume', 'theme', 'multiline', 'timestamps', 'help'])
+const common = new Set(['search', 'new', 'resume', 'theme', 'multiline', 'timestamps', 'help'])
 const session = new Set(['rename', 'copy', 'export', 'delete', 'compact'])
 
 function levels(prefix = ''): SlashArgItem[] {
@@ -61,6 +62,15 @@ export function openBranches(tab: 'list' | 'tree' = 'list') {
   useUiStore.getState().openOverlay({ kind: 'branches', tab, sessionId: st.sessionId })
 }
 
+export function localSlashCommands(slashCommands: SlashCommand[]): SlashCommand[] {
+  const state = useChatStore.getState()
+  const actions = state.sessionId && !state.guestIdentity && sessionCapability(state, 'compact')
+    ? slashCommands : slashCommands.filter((cmd) => cmd.name !== 'compact')
+  return actions.filter((cmd) => cmd.name !== 'search' || (workspaceCan(state, 'contentSearch') && !!workspaceCwd(state)))
+    .map((cmd) => cmd.name === 'fork' && !canResumeWorktree(state)
+      ? { ...cmd, description: '派生当前会话', argHint: undefined, suggestArgs: undefined } : cmd)
+}
+
 // Filter before ranking, matching and accepting. A stale Grok skill or alias
 // must not win over a command supplied by the active workspace.
 export function runtimeSlashCommands(local: SlashCommand[]): SlashCommand[] {
@@ -95,6 +105,7 @@ export function runtimeSlashCommands(local: SlashCommand[]): SlashCommand[] {
   } })
   if (!available('commands') || st.runtimeCommands?.key !== activeRuntimeScope(st)) return out
   const claimed = new Set(out.flatMap(({ name, aliases }) => [name, ...(aliases ?? [])]))
+  claimed.add('search')
   claimed.add('compact') // A disabled local action must not become a remote prompt.
   for (const item of st.runtimeCommands.items) {
     const name = item.name.trim()

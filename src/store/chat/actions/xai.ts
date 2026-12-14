@@ -1,3 +1,4 @@
+import { canResumeWorktree, workspaceScope } from '../workspace'
 import { transport, type McpListServer } from '../../../api/client'
 import type { TaskKillSource } from '../../../api/rpc/tasks'
 import type { ScrollEntry } from '../../../api/types'
@@ -314,10 +315,11 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       } else if (worktree) {
         // TUI /fork --worktree (effects.rs CreateWorktreeSession): derive the
         // session into a fresh git worktree (full history, no truncation).
-        // resume_session keys on the host's ACTIVE session — the FE forks the
-        // session it is viewing, which is that one. Response wire keys:
         // {sessionId, worktreePath, effectiveCwd}.
-        const r = await transport.gitWorktreeResumeSession({ sourceCwd: cwd, copyMode: 'dirty' })
+        if (!canResumeWorktree(st)) throw new Error('当前会话不支持在工作树中派生')
+        const origin = workspaceScope(st)
+        const r = await transport.gitWorktreeResumeSession({ sessionId: sid, sourceCwd: cwd, copyMode: 'dirty' })
+        if (workspaceScope(get()) !== origin) return
         const o = (r ?? {}) as Record<string, unknown>
         newId =
           (typeof o.sessionId === 'string' && o.sessionId) ||

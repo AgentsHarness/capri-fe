@@ -172,6 +172,16 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
   ): AcpEvent =>
     ({ type: 'hello', hostId: 'h1', hostName: 'H1', ready: true, ...over }) as AcpEvent
 
+  it('同一直连地址换设备后只恢复新设备自己的目录和能力', () => {
+    const { set, get } = makeStore({ hostId: 'old', runtimeHost: 'old', emptyCwd: '/private',
+      emptyCwdByHost: { old: '/private', h1: '/project' }, workspace: { version: 1, gitWrite: true } })
+    handleConnEvent(set, get, { type: 'hello', hostId: 'h1', ready: true,
+      workspace: { version: 1, gitWrite: false } } as AcpEvent)
+    expect(get().emptyCwd).toBe('/project')
+    expect(get().workspace?.gitWrite).toBe(false)
+    expect(get().runtimeHost).toBe('h1')
+  })
+
   it('空时间线 + hello 带 sessionId → 探活先发起，loadHistory 拿到 awaitBeforeReplay', () => {
     const probeP = Promise.resolve()
     const loadHistory = vi.fn()

@@ -81,6 +81,21 @@ describe('refreshHosts 选中 host 失效', () => {
     saveStr(HOST_KEY, 'a')
   })
 
+  it('离线即撤销工作区能力，重新上线后只接受本次握手', async () => {
+    const state = makeState({ selectedHostId: 'a', hostId: 'a', runtimeHost: 'a', conn: 'ready',
+      workspace: { version: 1, gitWrite: true }, refreshGitInfo: vi.fn() })
+    const { refreshHosts } = bind(state)
+    await refreshHosts({ hosts: [host('a', { online: false })] })
+    expect(state.workspace).toBeUndefined()
+    expect(state.runtimeHost).toBeUndefined()
+    const reply = { hostId: 'a', ready: true, workspace: { version: 1, gitWrite: false } }
+    vi.mocked(transport.status).mockResolvedValueOnce(reply)
+    await refreshHosts({ hosts: [host('a')] })
+    expect(state.workspace).toEqual(reply.workspace)
+    expect(state.runtimeHost).toBe('a')
+    expect(state.refreshGitInfo).toHaveBeenCalledOnce()
+  })
+
   it('选中的 host 仍在列表 → 不动选择、不重挑', async () => {
     ;(transport.listHosts as ReturnType<typeof vi.fn>).mockResolvedValue({
       hosts: [host('a'), host('b')],

@@ -10,6 +10,7 @@ vi.mock('../../api/client', () => ({
     newSession: vi.fn(),
     gitInfo: vi.fn(),
     gitWorktreeCreate: vi.fn(),
+    workspaceWorktreeCreate: vi.fn(),
     prompt: vi.fn(),
     sessionResume: vi.fn(),
     sessionStats: vi.fn(),
@@ -35,6 +36,7 @@ describe('空状态首条消息建 worktree', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      hostId: 'device', runtimeHost: 'device', workspace: undefined,
       sessionId: undefined,
       cwd: undefined,
       emptyCwd: SRC,
@@ -59,13 +61,28 @@ describe('空状态首条消息建 worktree', () => {
     useChatStore.getState().stopTopTaskPolling()
   })
 
+  it('Host 创建普通工作树，目录切走再切回时丢弃迟到的创建结果', async () => {
+    useChatStore.setState({ workspace: { version: 1, worktree: true }, emptyWorktree: true })
+    let resolve!: (result: unknown) => void
+    vi.mocked(transport.workspaceWorktreeCreate).mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+    const sending = useChatStore.getState().send('你好', undefined, { promptId: 'prompt' })
+    expect(transport.workspaceWorktreeCreate).toHaveBeenCalledWith({ cwd: SRC, idempotencyKey: 'prompt:worktree' })
+    useChatStore.getState().setEmptyCwd('/other')
+    useChatStore.getState().setEmptyCwd(SRC)
+    resolve({ worktreePath: WT })
+    await sending
+    expect(transport.gitWorktreeCreate).not.toHaveBeenCalled()
+    expect(transport.newSession).not.toHaveBeenCalled()
+    expect(transport.prompt).not.toHaveBeenCalled()
+  })
+
   it('开关开启：先建 worktree，再用 worktree 路径建会话并发送', async () => {
     useChatStore.setState({ emptyWorktree: true })
 
     await useChatStore.getState().send('你好')
 
     expect(transport.gitWorktreeCreate).toHaveBeenCalledWith({
-      sourcePath: SRC,
+      sourcePath: SRC, idempotencyKey: expect.stringMatching(/:worktree$/),
       copyMode: 'dirty',
     })
     expect(transport.newSession).toHaveBeenCalledWith(
@@ -97,7 +114,7 @@ describe('空状态首条消息建 worktree', () => {
     await useChatStore.getState().send('你好')
 
     expect(transport.gitWorktreeCreate).toHaveBeenCalledWith({
-      sourcePath: SRC,
+      sourcePath: SRC, idempotencyKey: expect.stringMatching(/:worktree$/),
       label: 'Fix Login',
       copyMode: 'dirty',
     })

@@ -1,3 +1,4 @@
+import { workspaceCan, workspaceScope } from '../workspace'
 import { transport } from '../../../api/client'
 import { repoNameFromCwd } from '../../historyGroups'
 import { loadStr, saveStr } from '../../../lib/storage'
@@ -389,13 +390,15 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     const s = get()
     if (!s.sessionId || !s.cwd) return
     const scope = captureAsyncScope(get, s.sessionId, s.cwd)
-    const epoch = runtime.gitInfoEpoch
+    if (!s.guestIdentity && s.workspace && !workspaceCan(s, 'gitRead')) return
+    const workspace = workspaceScope(s)
+    const epoch = ++runtime.gitInfoEpoch
     try {
       const info = await transport.gitInfo(s.sessionId, s.cwd)
       if (!isAsyncScopeCurrent(get, scope)) return
       // 探盘在飞时 git_head_changed 已写入新分支：丢掉这份过期响应，
       // 否则外部 checkout 会先亮再被旧结果打回。
-      if (runtime.gitInfoEpoch !== epoch) return
+      if (runtime.gitInfoEpoch !== epoch || workspaceScope(get()) !== workspace) return
       // 降级保护：git_head_changed 事件携带 agent 的三路 worktree 检测
       // 结果（linked / standalone grok clone / worktree DB），host 轮询
       // 探测（rev-parse + marker 兜底）仍可能漏判（如纯 DB label 记录、
@@ -484,9 +487,18 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // loadHistory(S1) 在飞）——锚定时整体复位回合状态，杜绝
       // turnIsLive() 对新会话误判成忙（否则第一条消息会走 enqueue
       // 排队而不是直发，且可能被双 Enter 再次发送）。
+      const created = res as { cwd?: string; runtimeId?: string }
+      const owner = created.runtimeId || runtimeId
+      const directory = created.cwd || startCwd
+      const sessions = get().sessions
       set({
         sessionId: sid,
-        cwd: (res as { cwd?: string }).cwd || startCwd || undefined,
+        cwd: directory,
+        ...(owner && directory ? {
+          sessions: sessions.some((item) => item.sessionId === sid)
+            ? sessions.map((item) => item.sessionId === sid ? { ...item, runtimeId: owner, cwd: directory } : item)
+            : [...sessions, { sessionId: sid, runtimeId: owner, cwd: directory }],
+        } : {}),
         conn: 'ready',
         phaseText: '就绪',
         awaitingNext: false,
@@ -535,7 +547,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // 丢弃——之后 done 不触发、空闲会话不发 git_head_changed、hello 只
       // 在重连时来，分支就一直缺失。与 continueSession 锚定后补拉同款。
       void get().refreshGitInfo()
-      if ((runtimeId ?? runtimeOf(sid, get())) === 'grok') {
+      if ((owner ?? runtimeOf(sid, get())) === 'grok') {
         void get().syncMcpServers()
       } else {
         void get().refreshSessions()
@@ -559,6 +571,8 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     const hostKey = get().hostId ?? 'default'
     set((st) => ({
       emptyCwd: cwd,
+      workspaceEpoch: (st.workspaceEpoch ?? 0) + 1,
+      emptyWorktree: false, emptyWorktreeBusy: false, emptyWorktreeLabel: undefined,
       emptyCwdByHost: { ...(st.emptyCwdByHost ?? {}), [hostKey]: cwd },
     }))
   },

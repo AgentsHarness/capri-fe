@@ -1,3 +1,4 @@
+import { workspaceCan, workspaceCwd, workspaceMode, workspaceScope } from '../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -5,21 +6,7 @@ import { useUiStore } from '../../store/ui'
 import { transport } from '../../api/client'
 import { pushToast } from '../../store/toast'
 
-/**
- * /search — workspace content search modal (TUI /search panel's content
- * arm; agent `x.ai/search/content` ripgrep via the host's
- * `POST /api/search/content` flat-passthrough route).
- *
- * - Debounced live search (case-insensitive, gitignore-respecting,
- *   capped match budget) rooted at the active session workspace.
- * - Results grouped by file: click (or ↑/↓ + Enter) copies `path:line`
- *   so the hit can be pasted into the composer / editor.
- * - Esc closes; the backdrop click closes too.
- *
- * The streaming `x.ai/search/content/status` batches are ignored — the
- * one-shot RPC response already carries the final aggregate.
- */
-
+/** /search returns one bounded snapshot for the selected workspace. */
 type ContentMatch = {
   line: number
   content: string
@@ -94,6 +81,12 @@ function parseResult(raw: unknown): ContentSearchResult {
 }
 
 export function ContentSearchModal() {
+  const scope = useChatStore(workspaceScope)
+  const enabled = useChatStore((s) => workspaceCan(s, 'contentSearch') && !!workspaceCwd(s))
+  return enabled ? <WorkspaceSearch key={scope} /> : null
+}
+
+function WorkspaceSearch() {
   const open = useUiStore((s) => s.overlay?.kind === 'content-search')
   const prefill = useUiStore((s) =>
     s.overlay?.kind === 'content-search' ? s.overlay.prefill : '',
@@ -106,7 +99,6 @@ export function ContentSearchModal() {
   const [sel, setSel] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const reqSeq = useRef(0)
   const wasOpen = useRef(false)
 
   // Flat selectable rows (file headers are not selectable).
@@ -133,47 +125,35 @@ export function ContentSearchModal() {
     inputRef.current?.focus()
   }, [open, prefill])
 
-  const runSearch = useCallback(async (q: string) => {
-    const seq = ++reqSeq.current
-    const st = useChatStore.getState()
-    const target = st.cwd || (st.sessionId ? { sessionId: st.sessionId } : {})
-    setSearching(true)
-    setError(undefined)
-    try {
-      const raw = await transport.searchContent({
-        pattern: q,
-        ...(typeof target === 'string'
-          ? { cwd: target }
-          : { sessionId: target.sessionId }),
-        caseInsensitive: true,
-        maxMatches: MAX_MATCHES,
-      })
-      if (seq !== reqSeq.current) return // superseded
-      setResult(parseResult(raw))
-      setSel(0)
-    } catch (e) {
-      if (seq !== reqSeq.current) return
-      setResult(undefined)
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      if (seq === reqSeq.current) setSearching(false)
-    }
-  }, [])
-
-  // Debounced live search on query change (TUI /search searches as you type).
   useEffect(() => {
-    if (!open) return
     const q = query.trim()
-    if (q.length < MIN_QUERY_LEN) {
-      reqSeq.current++ // invalidate in-flight searches
-      setSearching(false)
-      setResult(undefined)
-      setError(undefined)
-      return
+    const st = useChatStore.getState()
+    const cwd = workspaceCwd(st)
+    setResult(undefined)
+    setError(undefined)
+    setSearching(false)
+    if (!open || !cwd || q.length < MIN_QUERY_LEN) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      setSearching(true)
+      const request = workspaceMode(st) === 'host'
+        ? transport.workspaceContent({ cwd, sessionId: st.sessionId, query: q, limit: MAX_MATCHES }, controller.signal)
+        : transport.searchContent({ cwd, sessionId: st.sessionId, pattern: q, caseInsensitive: true, maxMatches: MAX_MATCHES })
+      void request.then((raw) => {
+        if (controller.signal.aborted) return
+        setResult(parseResult(raw))
+        setSel(0)
+      }).catch((e) => {
+        if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e))
+      }).finally(() => {
+        if (!controller.signal.aborted) setSearching(false)
+      })
+    }, DEBOUNCE_MS)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
     }
-    const t = window.setTimeout(() => void runSearch(q), DEBOUNCE_MS)
-    return () => window.clearTimeout(t)
-  }, [open, query, runSearch])
+  }, [open, query])
 
   /** Copy `path:line` — row click / Enter (TUI yank path). */
   const copyHit = useCallback((idx: number) => {
@@ -225,7 +205,7 @@ export function ContentSearchModal() {
 
   if (!open) return null
 
-  const noRoot = !useChatStore.getState().cwd && !useChatStore.getState().sessionId
+  const noRoot = !workspaceCwd(useChatStore.getState())
 
   return (
     <div

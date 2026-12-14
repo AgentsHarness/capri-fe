@@ -54,6 +54,7 @@ import { restorePlanMode, savePlanMode } from '../modePersist'
 function makeState(patch: Partial<ChatState> = {}): ChatState {
   const state = {
     sessionId: 's1',
+    hostId: 'device', runtimeHost: 'device',
     cwd: '/w',
     conn: 'ready',
     entries: [],
@@ -121,7 +122,7 @@ describe('xaiActions.forkSession', () => {
     const state = makeState()
     await bind(state).forkSession({ worktree: true })
     expect(transport.gitWorktreeResumeSession).toHaveBeenCalledWith({
-      sourceCwd: '/w',
+      sessionId: 's1', sourceCwd: '/w',
       copyMode: 'dirty',
     })
     expect(transport.forkSession).not.toHaveBeenCalled()
