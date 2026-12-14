@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
@@ -38,6 +38,9 @@ function toolEntryWithPlan(content: string): ScrollEntry {
 
 beforeEach(() => {
   useChatStore.setState({
+    conn: 'ready', hostId: 'device', runtimeHost: 'device',
+    runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9, capabilities: { 'grok.plan': true } }],
+    sessions: [{ sessionId: 's1', runtimeId: 'worker', cwd: '/ws' }],
     sessionId: 's1',
     cwd: '/ws',
     todos: undefined,
@@ -132,9 +135,26 @@ describe('PlanViewerModal', () => {
 
   it('无会话 → 不请求 plan.md，直接走兜底', () => {
     useChatStore.setState({ sessionId: undefined, cwd: undefined })
+    useUiStore.getState().openOverlay({ kind: 'plan-viewer' })
     render(<PlanViewerModal />)
     expect(planMock).not.toHaveBeenCalled()
     expect(screen.getByText('当前会话还没有 plan')).toBeInTheDocument()
+  })
+
+  it('切换设备后关闭旧面板，同名会话只显示新设备的计划', async () => {
+    let finish!: (plan: string) => void
+    planMock.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    render(<PlanViewerModal />)
+    expect(planMock).toHaveBeenCalledTimes(1)
+    act(() => useChatStore.setState({ hostId: 'other', runtimeHost: 'other' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    planMock.mockResolvedValueOnce('# 新设备的计划')
+    act(() => useUiStore.getState().openOverlay({ kind: 'plan-viewer' }))
+    expect(await screen.findByText('新设备的计划')).toBeInTheDocument()
+    await act(async () => { finish('# 旧设备的计划') })
+    expect(screen.getByText('新设备的计划')).toBeInTheDocument()
+    expect(screen.queryByText('旧设备的计划')).toBeNull()
+    expect(planMock).toHaveBeenCalledTimes(2)
   })
 
   it('Esc 关闭', () => {
