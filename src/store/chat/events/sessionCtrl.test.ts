@@ -4,13 +4,6 @@ import { handleSessionCtrlEvent } from './sessionCtrl'
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 
-vi.mock('../pending', () => ({
-  SUPPORTED_XAI_REQUESTS: new Set(['x.ai/ask_user_question']),
-  syncPendingForSession: vi.fn().mockResolvedValue(undefined),
-}))
-
-import { SUPPORTED_XAI_REQUESTS } from '../pending'
-
 function makeState(patch: Partial<ChatState> = {}): ChatState {
   return {
     sessionId: 's1',
@@ -42,8 +35,6 @@ const reqEvent = (params: Record<string, unknown>, topSid?: string): AcpEvent =>
 describe('client_request 会话归属', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    SUPPORTED_XAI_REQUESTS.clear()
-    SUPPORTED_XAI_REQUESTS.add('x.ai/ask_user_question')
   })
 
   it('顶层 sid 是别的会话 → 不画进当前视图', () => {
@@ -74,7 +65,7 @@ describe('client_request 会话归属', () => {
     const { set, get } = bind(state)
     handleSessionCtrlEvent(set, get, reqEvent({ sessionId: 's2' }))
     expect(state.pending.map((p) => p.requestId)).toEqual(['r1'])
-    expect(state.pending[0]?.sessionId).toBeUndefined()
+    expect(state.pending[0]?.sessionId).toBe('s1')
   })
 
   it('无顶层 sid 的 legacy 请求照旧放行', () => {
@@ -84,13 +75,13 @@ describe('client_request 会话归属', () => {
     expect(state.pending.map((p) => p.requestId)).toEqual(['r1'])
   })
 
-  it('空状态（会话尚未锚定）下带 sid 的请求丢弃，无 sid 仍放行', () => {
+  it('空状态没有可应答的会话，带或不带 sid 的请求均丢弃', () => {
     const empty = makeState({ sessionId: undefined })
     const a = bind(empty)
     handleSessionCtrlEvent(a.set, a.get, reqEvent({}, 's2'))
     expect(empty.pending).toEqual([])
     handleSessionCtrlEvent(a.set, a.get, reqEvent({ options: [] }))
-    expect(empty.pending.map((p) => p.requestId)).toEqual(['r1'])
+    expect(empty.pending).toEqual([])
   })
 
   it('他会话的 x.ai 请求不再被本会话自动拒绝', () => {

@@ -122,7 +122,7 @@ export function ApprovalStrip() {
     const kept = options.filter((o) => !isAlwaysOption(o))
     if (kept.length > 0) options = kept // never an empty card
   }
-  const hasAlways = options.some(isAlwaysOption)
+  const hasAlways = options.some(o => o.optionId === 'allow-always-command' || o.optionId === 'allow-always-mcp')
   /** 卡上实际渲染的这组选项（过滤后）。用 ref 持有一份，供下面的重置
    *  effect 在 requestId 变化时解析初始游标（TUI [ui].
    *  default_selected_permission，FE 侧副本见 src/lib/
@@ -260,7 +260,7 @@ export function ApprovalStrip() {
     setPatternEdit(null)
     setSubmitting(null)
     submittingRef.current = false
-  }, [req?.requestId])
+  }, [req?.requestId, req?.receivedAt, req?.sessionId])
 
   /**
    * 提交一次审批应答（带转圈与重复点击抑制）。
@@ -292,14 +292,14 @@ export function ApprovalStrip() {
         } else if (shape === 'cancel') {
           await respond(requestId, optionId, cancelled)
         } else {
-          await respond(requestId, optionId, cancelled, scope)
+          await respond(requestId, optionId, cancelled, optionId === 'allow-always-command' || optionId === 'allow-always-mcp' || !req?.interactionKind ? scope : undefined)
         }
       } finally {
         submittingRef.current = false
         setSubmitting(null)
       }
     },
-    [respond],
+    [respond, req?.interactionKind],
   )
 
   // Keyboard ownership while a permission request is open. Capture phase +
@@ -314,13 +314,7 @@ export function ApprovalStrip() {
       if (st.viewerEntryId || st.viewerTask) return
       // The request was resolved while this listener was live.
       if (st.pending.length === 0 || st.pending[0].requestId !== req.requestId) return
-      // Fresh options straight from the store (never stale closures).
-      const rawOpts =
-        (st.pending[0].params?.options as Option[] | undefined) || []
-      const opts = rememberApprovals
-        ? rawOpts
-        : visiblePermissionOptions(rawOpts)
-      const hasAlwaysOpt = opts.some(isAlwaysOption)
+      const opts = displayedRef.current
       // Fresh MCP facts (allow-always-mcp option meta / toolCall variant).
       const tc = st.pending[0].params?.toolCall as
         | { title?: string; rawInput?: unknown; raw_input?: unknown }
@@ -379,18 +373,13 @@ export function ApprovalStrip() {
           // The editor authors an ALLOW pattern: dispatch through the
           // scoped allow-always row (TUI selects the allow-always-command
           // row on Enter).
-          const target =
-            opts.find((o) => o.optionId === 'allow-always-command') ??
-            opts[sel] ??
-            opts.find(isAlwaysOption)
+          const target = opts.find((o) => o.optionId === 'allow-always-command')
           setPatternEdit(null)
-          if (target && isAlwaysOption(target)) {
+          if (target) {
             void submit(req.requestId, target.optionId, false, {
               commandParts: [text],
               isGlob: true,
             })
-          } else if (target) {
-            void submit(req.requestId, target.optionId, false, undefined)
           }
         } else if (e.key === 'Escape') {
           e.preventDefault()
@@ -494,7 +483,7 @@ export function ApprovalStrip() {
           // bash: 精确/目录/通配; MCP: 精确工具/整个 server (only when
           // the tool name has a `__` server segment). Without an
           // adjustable scope they are swallowed no-ops (never fold keys).
-          if (hasAlwaysOpt && (!mcpNow.isMcp || !!mcpNow.serverPrefix)) {
+          if (hasAlways && (!mcpNow.isMcp || !!mcpNow.serverPrefix)) {
             const dir = e.key === 'ArrowLeft' || e.key === 'h' ? -1 : 1
             const count = mcpNow.isMcp
               ? mcpNow.serverPrefix
@@ -540,7 +529,7 @@ export function ApprovalStrip() {
           if (
             !mcpNow.isMcp &&
             commandNow.trim() &&
-            hasAlwaysOpt &&
+            opts.some(o => o.optionId === 'allow-always-command') &&
             patternEdit === null
           ) {
             setScopeIdx(SCOPE_PRESETS.length - 1)
@@ -581,7 +570,7 @@ export function ApprovalStrip() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [req, respond, submit, sel, parked, scopeIdx, followupOpen, followupText, rejectOption, patternEdit, expanded, collapsible, scopeForPreset, rememberApprovals])
+  }, [req, respond, submit, sel, parked, scopeIdx, followupOpen, followupText, rejectOption, patternEdit, expanded, collapsible, scopeForPreset, hasAlways])
 
   if (pending.length === 0) return null
 
@@ -739,19 +728,14 @@ export function ApprovalStrip() {
                   type="button"
                   onClick={() => {
                     const text = patternEdit.trim()
-                    const target =
-                      options.find((o) => o.optionId === "allow-always-command") ??
-                      options[sel] ??
-                      options.find(isAlwaysOption)
+                    const target = options.find((o) => o.optionId === "allow-always-command")
                     setPatternEdit(null)
                     if (!text || !target) return
                     void submit(
                       req.requestId,
                       target.optionId,
                       false,
-                      isAlwaysOption(target)
-                        ? { commandParts: [text], isGlob: true }
-                        : undefined,
+                      { commandParts: [text], isGlob: true },
                     )
                   }}
                   className="shrink-0 rounded bg-gn-cyan/20 border border-gn-cyan/40 px-2.5 py-0.5 text-[11px] font-medium text-gn-cyan transition-colors hover:bg-gn-cyan/30"

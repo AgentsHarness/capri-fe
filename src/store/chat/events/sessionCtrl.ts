@@ -1,8 +1,8 @@
-import type { AcpEvent, PendingReq } from '../../../api/types'
+import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import {
-  SUPPORTED_XAI_REQUESTS,
+  partitionPendingRequests, resolvedPatch,
   syncPendingForSession,
 } from '../pending'
 import { appendEntry } from '../entries'
@@ -39,57 +39,33 @@ export function handleSessionCtrlEvent(
         break
       }
       case 'client_request': {
-        const method = ev.method || ''
-        // v2 host 在顶层带 sessionId（withSid 约定）；不再从 agent 的
-        // params 里找归属。无 sid 的行是 legacy 回放，照常放行。
-        const evSid =
-          typeof ev.sessionId === 'string' && ev.sessionId ? ev.sessionId : undefined
-        // 访客：卡片不挂载，但他的状态行要立刻改成「在等管理员应答」。
-        // 事件本身已经在白名单里（hub 按会话过滤），这里只重拉一次状态。
-        if (get().guestIdentity) {
-          if (!evSid || evSid === get().sessionId) void get().refreshGuestStatus()
+        const s = get()
+        if (ev.msgSeq != null || !s.sessionId || (ev.sessionId && ev.sessionId !== s.sessionId) ||
+          (ev.hostId && ev.hostId !== s.hostId)) break
+        if (s.guestIdentity) {
+          void s.refreshGuestStatus()
           break
         }
-        const row: PendingReq = {
-          requestId: ev.requestId,
-          method,
-          params: ev.params,
-          ...(evSid ? { sessionId: evSid } : {}),
-          ...(typeof ev.receivedAt === 'number' ? { receivedAt: ev.receivedAt } : {}),
+        if (ev.gapReplay) {
+          void syncPendingForSession(s.sessionId, get, set, runtime.sessionSwitchGen)
+          break
         }
-        // 带明确会话归属的请求只属于那个会话。顶层 sid 已由 initChat 过滤，
-        // 这里再拦一次：不拦就会把别的会话的权限/问题卡画到当前视图。
-        // 空状态（sessionId 未锚定）下带 sid 的行同样丢弃，与
-        // partitionPendingRequests 的语义一致；无 sid 的 legacy 行照常放行。
-        if (evSid && evSid !== get().sessionId) break
-        if (method.startsWith('x.ai/')) {
-          // Only interactive extension requests get UI; everything else is
-          // answered immediately so the agent never hangs on a timeout.
-          if (!SUPPORTED_XAI_REQUESTS.has(method)) {
-            void get().respondXai(
-              ev.requestId,
-              undefined,
-              `前端不支持方法 ${method}`,
-            )
-            break
+        // Only untagged live requests from pre-v7 hosts can inherit a view.
+        if (!ev.sessionId && ev.interactionKind) break
+        const row = { ...ev, sessionId: ev.sessionId ?? s.sessionId }
+        const cards = partitionPendingRequests([...s.pending, ...s.xaiRequests, row], s.sessionId, s)
+        if (cards.unsupported.length) {
+          if (!ev.interactionKind && ev.method?.startsWith('x.ai/')) {
+            void s.respondXai(ev.requestId, undefined, `前端不支持方法 ${ev.method}`)
+          } else {
+            appendEntry(set, { kind: 'error', text: '无法显示当前交互请求，请检查运行时版本' })
           }
-          set({
-            xaiRequests: [
-              ...get().xaiRequests.filter((r) => r.requestId !== ev.requestId),
-              row,
-            ],
-          })
-        } else {
-          set({
-            pending: [
-              ...get().pending.filter((p) => p.requestId !== ev.requestId),
-              row,
-            ],
-          })
         }
+        set({ pending: cards.pending, xaiRequests: cards.xaiRequests })
         break
       }
       case 'client_request_resolved': {
+        if (ev.msgSeq != null || (ev.sessionId && ev.sessionId !== get().sessionId) || (ev.hostId && ev.hostId !== get().hostId)) break
         // 访客：没有卡片可收，但状态行要从「在等管理员」收回。host 侧超时 /
         // 管理员应答都会走到这里，比 5s 轮询更及时。
         if (get().guestIdentity) {
@@ -104,13 +80,7 @@ export function handleSessionCtrlEvent(
         const rid = ev.requestId
         if (!rid) break
         const s = get()
-        const card = s.xaiRequests.find((p) => p.requestId === rid)
-        if (
-          !s.pending.some((p) => p.requestId === rid) &&
-          !card
-        ) {
-          break
-        }
+        const card = s.xaiRequests.find((p) => p.requestId === rid && (!ev.receivedAt || !p.receivedAt || p.receivedAt === ev.receivedAt))
         const method = ev.method || card?.method
         const outcome =
           ev.outcome ||
@@ -120,10 +90,9 @@ export function handleSessionCtrlEvent(
           outcome === 'cancelled' ||
           (typeof ev.error === 'string' && ev.error.length > 0)
         const leavePlan =
-          method === 'x.ai/exit_plan_mode' && !cancelled
+          !!card && method === 'x.ai/exit_plan_mode' && !cancelled
         set({
-          pending: s.pending.filter((p) => p.requestId !== rid),
-          xaiRequests: s.xaiRequests.filter((r) => r.requestId !== rid),
+          ...resolvedPatch(s, rid, ev.receivedAt),
           ...(leavePlan
             ? {
                 planMode: false,

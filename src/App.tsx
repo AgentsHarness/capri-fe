@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChatStore } from './store/chat'
+import { canRespond } from './store/chat/pending'
 import { initUiNotifications } from './store/notifications'
 import { useThemeStore } from './store/theme'
 import { useFePrefs } from './store/historyPins'
@@ -493,6 +494,8 @@ function AppShell({
   onEnterGuest: () => void
 }) {
   const init = useChatStore((s) => s.init)
+  const interactive = useChatStore(canRespond)
+  const readOnlyDiff = useChatStore(s => !s.xaiRequests.some(r => r.method === 'x.ai/diff_review'))
   const [mcpOpen, setMcpOpen] = useState(false)
   const [gitOpen, setGitOpen] = useState(false)
   useScrollbackKeys()
@@ -529,10 +532,10 @@ function AppShell({
               overlay, so no bottom padding hacks. The composer wrapper is
               intentionally not a scroll container (its floating panels —
               slash menu / queue / question card — must not be clipped). */}
-          <ApprovalStrip />
-          <PlanApproval />
+          {interactive && <ApprovalStrip />}
+          {interactive && <PlanApproval />}
           <CancelPanel />
-          <McpElicitCard />
+          {interactive && <McpElicitCard />}
           <Composer />
           {/* 会话统计条：独立组件，位于 composer 下方（host 聚合数据，
               仅展示；空会话时零高度不占布局）。 */}
@@ -540,9 +543,9 @@ function AppShell({
         </main>
       </div>
       <BlockViewer />
-      <QuestionModal />
-      <FolderTrustCard />
-      <DiffReviewModal />
+      {interactive && <QuestionModal />}
+      {interactive && <FolderTrustCard />}
+      {(interactive || readOnlyDiff) && <DiffReviewModal />}
       <MemoryModal />
       <AgentsModal />
       <McpPanel open={mcpOpen} onClose={() => setMcpOpen(false)} />

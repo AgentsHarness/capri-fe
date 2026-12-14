@@ -30,8 +30,15 @@ function respondKey(requestId: string, fingerprint: string, explicit?: string): 
   return key
 }
 
-function clearRespondKey(requestId: string): void {
-  responseKeys.delete(requestId)
+type ResponseTarget = { sessionId?: string; receivedAt?: number }
+
+async function checkAnswer(res: Response, identity: string, body: string) {
+  const data = await readRpcJson(res) as Record<string, unknown> | undefined
+  if (!res.ok || data?.ok !== true) {
+    throw new AgentTurnError('rejected', typeof data?.error === 'string' ? data.error : `应答未确认 (${res.status})`,
+      res.status, res.ok && data?.ok !== false ? 'unknown' : typeof data?.code === 'string' ? data.code : undefined)
+  }
+  if (responseKeys.get(identity)?.fingerprint === body) responseKeys.delete(identity)
 }
 
 /** 回合控制：发送 prompt、取消回合、权限/转发请求应答。 */
@@ -139,36 +146,26 @@ export const promptRpc = {
     followupMessage?: string,
     /** 显式幂等键（缺省 = 按 requestId 记住首次键，重试复用）。 */
     idempotencyKey?: string,
+    target?: ResponseTarget,
   ) {
-    const body = JSON.stringify({
-      requestId,
-      optionId,
-      cancelled,
-      ...(scope ? { scope } : {}),
-      ...(followupMessage ? { followupMessage } : {}),
-    })
-    const res = await this.fetch(this.url('/api/permission-response'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    }, { idempotencyKey: respondKey(requestId, body, idempotencyKey) })
-    // 拿到 HTTP 应答 = 请求已到 host（无论成败）：卡片要么已定论、要么
-    // 用户重试算新一次尝试，换新键。网络级失败（fetch reject）到不了
-    // 这里，键留着给重试复用。
-    clearRespondKey(requestId)
-    const data = await res.json()
-    if (!res.ok || data.ok === false) throw new Error(data.error || 'permission failed')
+    const body = JSON.stringify({ requestId, ...target, optionId, cancelled,
+      ...(scope ? { scope } : {}), ...(followupMessage ? { followupMessage } : {}) })
+    const url = this.url('/api/permission-response')
+    const identity = JSON.stringify([url, requestId, target])
+    const res = await this.fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    }, { idempotencyKey: respondKey(identity, body, idempotencyKey) })
+    await checkAnswer(res, identity, body)
   },
 
-  async respondClientRequest(this: TransportCore, requestId: string, result?: Record<string, unknown>, error?: string, idempotencyKey?: string) {
-    const body = JSON.stringify({ requestId, result, error })
-    const res = await this.fetch(this.url('/api/client-response'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body,
-    }, { idempotencyKey: respondKey(requestId, body, idempotencyKey) })
-    clearRespondKey(requestId)
-    const data = await res.json()
-    if (!res.ok || data.ok === false) throw new Error(data.error || 'client response failed')
+  async respondClientRequest(this: TransportCore, requestId: string, result?: Record<string, unknown>, error?: string,
+    idempotencyKey?: string, target?: ResponseTarget) {
+    const body = JSON.stringify({ requestId, ...target, result, error })
+    const url = this.url('/api/client-response')
+    const identity = JSON.stringify([url, requestId, target])
+    const res = await this.fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    }, { idempotencyKey: respondKey(identity, body, idempotencyKey) })
+    await checkAnswer(res, identity, body)
   },
 }

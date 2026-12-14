@@ -115,6 +115,7 @@ export function finalizeTurn(
       // (approval timeout / completion), so a non-empty pending queue
       // here is stale — drop it (TUI drain_permission_queue).
       pending: [],
+      xaiRequests: [],
       liveStream: null,
       entries: [
         ...settleTurnEntries(flushed.entries),

@@ -4,6 +4,7 @@ import { applyQueueChanged } from '../../promptQueue'
 import { usePins } from '../../historyPins'
 import type { ChatState, SetState } from '../types'
 import {
+  runtime,
   bufferHistoryWindowEvent,
   clearContinueSessionTimer,
   clearPeerSessionLoad,
@@ -30,6 +31,7 @@ import {
 } from '../turnLifecycle'
 import { applySubagentViewEvent } from '../subagentView'
 import { handleResyncRebuild } from '../resync'
+import { resolvedPatch, syncPendingForSession, watchPending } from '../pending'
 import { dropsForeignEvent } from '../events/attribution'
 import { notifSessionId, type WireEvent } from '../events/wire'
 
@@ -67,10 +69,18 @@ export function initChat(
 ): () => void {
     const unsub = transport.onEvent((ev) => {
       const s = get()
+      if (ev.type === 'client_request_resolved' && ev.requestId && !s.guestIdentity && ev.msgSeq == null &&
+          ev.sessionId && ev.sessionId !== s.sessionId && (!ev.hostId || ev.hostId === s.hostId)) {
+        set(resolvedPatch(s, ev.requestId, ev.receivedAt, ev.sessionId))
+        return
+      }
       // hub 慢消费者 resync：必须在下方 historyLoading 窗口过滤之前
       // 拦截——落进窗口缓冲的话，重放阶段（historyLoading 已落回
       // false）会再次触发重建，形成重建循环。防抖（重建进行中忽略
       // 新 resync）在 handleResyncRebuild 内。
+      if ((ev.type === 'resync' || ev.type === 'live_gap') && s.sessionId && !s.guestIdentity) {
+        void syncPendingForSession(s.sessionId, get, set, runtime.sessionSwitchGen)
+      }
       if (ev.type === 'resync') {
         handleResyncRebuild(get)
         return
@@ -285,10 +295,12 @@ export function initChat(
       window.addEventListener('storage', onStorage)
     }
     const unsubGitInfo = watchGitInfo(get)
+    const unsubscribePending = watchPending(get, set, api.subscribe)
     return () => {
       if (typeof window !== 'undefined') {
         window.removeEventListener('storage', onStorage)
       }
+      unsubscribePending()
       unsubGitInfo()
       clearTimeout(pinsSyncTimer)
       clearTimeout(uiPrefetchTimer)

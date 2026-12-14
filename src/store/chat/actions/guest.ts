@@ -52,6 +52,7 @@ function applyGuestStatus(set: SetState, status: HostStatus, sessionId: string):
 }
 
 export function guestActions(set: SetState, get: () => ChatState) {
+  let statusRevision = 0
   return {
     /** 启动链写入访客身份（null = 管理员）。 */
     setGuestIdentity: (identity: GuestIdentity | null) => {
@@ -140,6 +141,7 @@ export function guestActions(set: SetState, get: () => ChatState) {
       const myGen = runtime.sessionSwitchGen
       // 状态快照与历史并行：模型/模式/分支这类状态栏数据来自 status，
       // 历史有独立来源。失败不阻塞（离线时只剩历史）。
+      const revision = ++statusRevision
       const statusP = transport.status().catch(() => null)
       const [, status] = await Promise.all([loadHistoryWithTaskProbe(get, sid, cwd), statusP])
       if (myGen !== runtime.sessionSwitchGen) return
@@ -154,7 +156,7 @@ export function guestActions(set: SetState, get: () => ChatState) {
           hostId: item.hostId,
           ...(item.hostName ? { hostName: item.hostName } : {}),
         })
-        applyGuestStatus(set, status, sid)
+        if (revision === statusRevision) applyGuestStatus(set, status, sid)
       }
       set({ phaseText: '只读 · 历史' })
     },
@@ -172,9 +174,11 @@ export function guestActions(set: SetState, get: () => ChatState) {
       const sid = sessionId ?? get().sessionId
       if (!sid) return
       const myGen = runtime.sessionSwitchGen
+      const revision = ++statusRevision
+      const host = get().hostId
       try {
         const status = await transport.status()
-        if (myGen !== runtime.sessionSwitchGen) return
+        if (myGen !== runtime.sessionSwitchGen || revision !== statusRevision || !get().guestIdentity || host !== get().hostId) return
         if (get().sessionId !== sid) return
         applyGuestStatus(set, status, sid)
       } catch {

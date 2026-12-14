@@ -414,7 +414,7 @@ export type GuestSessionState = {
      * 最老的那条请求的类别。访客永远拿不到 method 原文，只拿这个粗分类；
      * other = 前端/Hub 都不认识的类别（照样算「在等」，只是说不出是什么）。
      */
-    kind: 'permission' | 'question' | 'plan' | 'folder_trust' | 'diff_review' | 'mcp_elicit' | 'other'
+    kind: 'permission' | 'question' | 'questions' | 'input' | 'editor' | 'plan' | 'folder_trust' | 'diff_review' | 'mcp_elicit' | 'other'
     /** 该会话待处理请求条数。 */
     count: number
     /** 最早那条请求的到达时刻（unix ms，倒计时起点）。 */

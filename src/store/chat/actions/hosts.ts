@@ -24,6 +24,7 @@ import { markPromptDelivery } from '../send'
 import { sealThought } from '../stream'
 import { nid } from '../ids'
 import { runtimeCatalog } from '../runtimes'
+import { beginPendingRead } from '../pending'
 
 /**
  * 直播静默探针：busy 且这么久没有任何 live 事件，就去查一次 host 心跳。
@@ -217,7 +218,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       const sel = hosts.find((h) => h.hostId === s.selectedHostId)
       const cur = s.layerErrors.hub
       if (sel && !sel.online && cur?.id !== 'host-offline') {
-        set({ runtimeHost: undefined, workspace: undefined, emptyWorktreeBusy: false,
+        set({ runtimeHost: undefined, pending: [], xaiRequests: [], workspace: undefined, emptyWorktreeBusy: false,
           workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         handleHostOfflineTurn(set, get, sel.hostName)
         if (!get().layerErrors.hub) {
@@ -234,11 +235,15 @@ export function hostActions(set: SetState, get: () => ChatState) {
       // A Hub registry reconnect has no device capabilities. Re-negotiate
       // without applying a foreign session snapshot to the current view.
       if (sel?.online && !s.runtimeHost && s.conn !== 'connecting') {
+        const generation = runtime.sessionSwitchGen
+        const merge = beginPendingRead(get)
         const status = await transport.status()
         if (get().selectedHostId !== sel.hostId || get().workspaceEpoch !== s.workspaceEpoch ||
             status.hostId !== sel.hostId || !get().hosts.find((h) => h.hostId === sel.hostId)?.online) return
         const catalog = runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId)
-        set({ ...catalog, deviceAgent: { agentInfo: status.agentInfo, authMeta: status.authMeta },
+        set({ ...catalog,
+          ...(generation === runtime.sessionSwitchGen ? merge(status.pendingRequests) : {}),
+          deviceAgent: { agentInfo: status.agentInfo, authMeta: status.authMeta },
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined,
           ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })

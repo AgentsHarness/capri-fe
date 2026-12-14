@@ -14,6 +14,9 @@ const WAITING_SUBJECT: Record<
 > = {
   permission: '权限',
   question: '提问',
+  questions: '多题',
+  input: '输入',
+  editor: '编辑',
   plan: '计划',
   folder_trust: '目录信任',
   diff_review: '改动审阅',

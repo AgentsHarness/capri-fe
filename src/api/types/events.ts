@@ -295,26 +295,16 @@ export type AcpEvent =
   | { type: 'hub_conn'; online: boolean }
   /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
   | { type: 'log'; text: string; sessionId?: string }
-  | {
-      type: 'client_request'
-      requestId: string
-      method: string
-      params?: Record<string, unknown>
-      /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-      sessionId?: string
-      /**
-       * 统一计时起点（host 收到 agent 请求的 unix ms）。广播与
-       * pendingRequests snapshot 共享此时间戳，供所有标签页和设备
-       * 对齐倒计时起点。
-       */
-      receivedAt?: number
-    }
+  | (PendingReq & { type: 'client_request'; msgSeq?: number; hostId?: string; gapReplay?: boolean })
   /**
    * Host: a pending client_request was settled (answered / cancelled /
    * timed out). Multi-tab clients drop the matching card by requestId.
    */
   | {
       type: 'client_request_resolved'
+      msgSeq?: number
+      hostId?: string
+      receivedAt?: number
       requestId: string
       sessionId?: string
       /** 被结算的请求方法（x.ai/exit_plan_mode 等），旧 host 可能缺。 */
@@ -629,14 +619,17 @@ export type HostStatus = {
 
 
 export type PendingReq = {
+  interactionKind?: string
+  permissionMeta?: boolean
+  deadlineAt?: number
   requestId: string
   method: string
   params?: Record<string, unknown>
   /**
    * Owning session (host Snapshot / client_request broadcast). Clients
    * filter pending on session switch so another conversation's permission
-   * / ask_user_question never lands in the active UI. Optional for old
-   * hosts — FE also peeks params.sessionId / session_id as fallback.
+   * / ask_user_question never lands in the active UI. Only legacy live
+   * requests can inherit the current session when this field is absent.
    */
   sessionId?: string
   /**

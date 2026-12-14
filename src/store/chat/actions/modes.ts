@@ -1,3 +1,4 @@
+import { answerPending } from '../reply'
 import { canCycleMode } from '../commandAccess'
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
@@ -9,7 +10,6 @@ import {
   savePlanMode,
 } from '../modePersist'
 import {
-  drainPendingForYolo,
   ENABLE_ALWAYS_APPROVE_OPTION_ID,
   turnOnAlwaysApprove,
 } from '../modeApply'
@@ -345,75 +345,25 @@ export function modeActions(set: SetState, get: () => ChatState) {
   },
 
   respondPermission: async (requestId, optionId, cancelled, scope, followupMessage) => {
-    try {
-      await transport.respondPermission(requestId, optionId, cancelled, scope, followupMessage)
-    } catch (e) {
-      // P0: 失败（网络抖动 / ok:false）不得静默——之前无 try/catch，pending
-      // 不清理、无 UI 反馈、void 调用产生 unhandled rejection，权限卡停在
-      // waiting on you 用户以为没点中。失败时 toast 提示并保留 pending 可重试。
-      // 例外：另一标签页已应答 / 超时（host "不存在或已过期"）——卡已无主，
-      // 清掉以免僵尸 UI（新 host 还会广播 client_request_resolved 兜底）。
-      const msg = e instanceof Error ? e.message : String(e)
-      if (/不存在|已过期|not found|expired/i.test(msg)) {
-        set({ pending: get().pending.filter((p) => p.requestId !== requestId) })
-        return
-      }
-      pushToast(`权限应答失败: ${msg}`)
-      return
-    }
-    set({ pending: get().pending.filter((p) => p.requestId !== requestId) })
-    // TUI parity — the prepended "enable always-approve mode" option
-    // (position 0 on TUI-class clients) is a two-part action: the shell
-    // maps the response to AllowOnce (this request allowed once), and the
-    // CLIENT then flips always-approve on (TUI dispatch_permission_select
-    // → set_yolo_mode(true): local flag + persist + x.ai/yolo_mode_changed
-    // via host /api/set-mode, then drain the remaining queue). Without the
-    // flip the badge stays off and the agent keeps prompting.
-    if (optionId === ENABLE_ALWAYS_APPROVE_OPTION_ID && !cancelled) {
+    const req = get().pending.find(r => r.requestId === requestId)
+    if (!req) return
+    const ok = await answerPending(set, get, req, target =>
+      transport.respondPermission(requestId, optionId, cancelled, scope, followupMessage, undefined, target))
+    if (ok && optionId === ENABLE_ALWAYS_APPROVE_OPTION_ID && !cancelled && !inAlwaysApprove(get())) {
       const s = get()
-      if (inAlwaysApprove(s)) {
-        // Defensive (TUI is_yolo guard): the agent is already in
-        // always-approve — no flip needed. Still drain: a stale queued
-        // request can outlive the flag (multi-tab), and AllowOnce is what
-        // the agent would do anyway.
-        await drainPendingForYolo(set, get)
-      } else {
-        const ok = await turnOnAlwaysApprove(set, inPlan(s))
-        if (ok) {
-          await drainPendingForYolo(set, get)
-        } else {
-          // Request still allowed once — the session-wide toggle just
-          // didn't apply (prompter.rs "worst case").
-          pushToast('已允许本次请求，但 host 不支持开启 always-approve 模式')
-        }
+      if (!await turnOnAlwaysApprove(set, inPlan(s), s.sessionId)) {
+        pushToast('已允许本次请求，但 host 不支持开启 always-approve 模式')
       }
     }
   },
 
-  respondXai: async (
-    requestId: string,
-    result?: Record<string, unknown>,
-    error?: string,
-  ) => {
+  respondXai: async (requestId: string, result?: Record<string, unknown>, error?: string) => {
     const req = get().xaiRequests.find((r) => r.requestId === requestId)
-    try {
-      await transport.respondClientRequest(requestId, result, error)
-    } catch (e) {
-      // P0: 失败不得静默删卡——卡片是唯一的重试入口，删掉后 agent 会一直
-      // 等到 approvalTimeout，而用户以为自己已经应答。例外：另一标签页已
-      // 应答 / host 侧超时（「不存在或已过期」）——卡已无主，清掉避免僵尸
-      // UI（与 respondPermission 同款策略）。
-      const msg = e instanceof Error ? e.message : String(e)
-      if (/不存在|已过期|not found|expired/i.test(msg)) {
-        set({ xaiRequests: get().xaiRequests.filter((r) => r.requestId !== requestId) })
-        return
-      }
-      // 程序化拒绝（调用方显式传 error，如「前端不支持方法」）不弹 toast：
-      // 那些路径按事件批量触发，失败刷屏且本就没有可重试的卡片。
-      if (!error) pushToast(`回执发送失败: ${msg}`)
-      return
-    }
-    set({ xaiRequests: get().xaiRequests.filter((r) => r.requestId !== requestId) })
+    if (!req && !error) return
+    const card = req ?? { requestId, sessionId: get().sessionId, method: '' }
+    const ok = await answerPending(set, get, card, target =>
+      transport.respondClientRequest(requestId, result, error, undefined, target), !!error)
+    if (!ok) return
     // x.ai/exit_plan_mode with an approving/abandoning outcome leaves
     // plan mode. Clear the local plan flag immediately — the agent does
     // not reliably broadcast yolo_mode_changed afterwards, so the

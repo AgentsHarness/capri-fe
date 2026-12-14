@@ -6,6 +6,7 @@ import type { ChatState, SetState } from '../types'
 vi.mock('../../../api/client', () => ({
   transport: {
     onEvent: vi.fn(),
+    status: vi.fn(async () => ({ hostId: 'h', pendingRequests: [card('r1')] })),
     respondClientRequest: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue({ ok: true }),
     togglePlanMode: vi.fn().mockResolvedValue({ ok: true }),
@@ -25,7 +26,6 @@ vi.mock('../modePersist', async (importOriginal) => ({
 }))
 
 vi.mock('../modeApply', () => ({
-  drainPendingForYolo: vi.fn().mockResolvedValue(undefined),
   ENABLE_ALWAYS_APPROVE_OPTION_ID: '__always_approve__',
   turnOnAlwaysApprove: vi.fn().mockResolvedValue(true),
 }))
@@ -35,7 +35,7 @@ import { pushToast } from '../../toast'
 
 function makeState(patch: Partial<ChatState> = {}): ChatState {
   return {
-    sessionId: 's1',
+    sessionId: 's1', hostId: 'h', runtimeHost: 'h', conn: 'ready',
     cwd: '/w',
     xaiRequests: [],
     pending: [],
@@ -54,7 +54,7 @@ function bind(state: ChatState) {
 }
 
 const card = (requestId: string, method = 'x.ai/ask_user_question') => ({
-  requestId,
+  requestId, sessionId: 's1',
   method,
   params: { questions: [] },
 })

@@ -10,7 +10,7 @@ import {
   isAsyncScopeCurrent,
   runtime,
 } from './globals'
-import { partitionPendingRequests } from './pending'
+import { pendingSnapshot } from './pending'
 import { restorePlanMode } from './modePersist'
 import { formatTurnDuration } from './format'
 import { clearSuppressedTools } from './tools'
@@ -168,7 +168,7 @@ export async function loadHistory(
       pendingOptimisticUserId: undefined,
       toolIndex: {},
       // Live approvals come from hello/status, not replayed history.
-      ...partitionPendingRequests([...get().pending, ...get().xaiRequests], sessionId),
+      ...pendingSnapshot(get(), [...get().pending, ...get().xaiRequests], sessionId),
       diffReview: undefined,
       memoryListing: undefined,
     memoryStatus: undefined,

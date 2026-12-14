@@ -426,6 +426,7 @@ export interface SessionStatusSnapshot {
 
 /** 权限与模式：待审批请求、permissionMode/plan 模式、取消回合面板与偏好。 */
 export interface ChatModeState {
+  resolvedInteractions?: Map<string, number>
   pending: PendingReq[]
   modes?: unknown
   /**
@@ -901,10 +902,6 @@ export interface ChatActions {
     /** Optional followup message on a reject (TUI RejectOnce followup). */
     followupMessage?: string,
   ) => Promise<void>
-  // NOTE: when `optionId` is the canonical `enable-always-approve` row
-  // (TUI prompter position 0), the store ALSO flips always-approve on
-  // (host /api/set-mode → x.ai/yolo_mode_changed) and drains the queued
-  // requests with AllowOnce — TUI dispatch_permission_select parity.
   /** Respond to a forwarded x.ai/* request with a raw result (or error). */
   respondXai: (requestId: string, result?: Record<string, unknown>, error?: string) => Promise<void>
   /** Cancel a forwarded x.ai/* request (outcome:cancelled / error). */

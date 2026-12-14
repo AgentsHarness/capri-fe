@@ -37,12 +37,9 @@ import {
  *   cancelled         { outcome:"cancelled" }
  *
  * Timeout presentation (live countdown):
- * - The wire deadline (`deadlineAt`, unix ms — a future agent extension;
- *   today's AskUserQuestionExtRequest carries none) counts down live and,
- *   on expiry, waits for the agent to close the interaction (the tool
- *   times out agent-side and resolves the request); the FE never
- *   auto-answers on timeout.
- * - Without a wire deadline the card derives its deadline from
+ * - Typed requests use the Host deadline (Unix ms). An absent deadline
+ *   disables the timer. The Host owns timeout delivery.
+ * - Legacy requests without a wire deadline derive their deadline from
  *   `[toolset.ask_user_question]` (defaults enabled / 1800s — the agent's
  *   own RESPONSE_TIMEOUT default): the request's arrival anchor +
  *   timeout_secs, ticking once per second. The cache is cold on the first
@@ -117,8 +114,7 @@ function arrivalOf(key: string): number {
 
 /**
  * Resolve the card's deadline. Priority:
- *  1. wire `deadlineAt` (unix ms — future agent extension; today's ACP
- *     AskUserQuestionExtRequest has no deadline field). Past values are
+ *  1. wire `deadlineAt` (unix ms). Past values are
  *     kept (not treated as absent) so a card that opened near the wire
  *     deadline still shows 「已超时」 instead of silently switching to the
  *     config-derived budget.
@@ -132,6 +128,7 @@ function arrivalOf(key: string): number {
  *       `arrivalOf(arrivalKey(req))` when running against an older host.
  */
 function resolveDeadlineMs(req: PendingReq | undefined): number | undefined {
+  if (req?.interactionKind) return req.deadlineAt || undefined
   const v = req?.params?.deadlineAt
   if (typeof v === 'number' && Number.isFinite(v)) return v
   if (!req) return undefined
@@ -166,9 +163,10 @@ export function QuestionModal() {
   const req = xaiRequests.find((r) => r.method === 'x.ai/ask_user_question')
   const questions = (req?.params?.questions as AskQuestion[] | undefined) ?? []
   const planMode = (req?.params?.mode as string | undefined) === 'plan'
-  const interaction = req?.params?.interactionKind
-  const allowInput = req?.params?.allowInput !== false
-  const multiline = interaction === 'input' && req?.params?.multiline === true
+  const interaction = req?.interactionKind ?? req?.params?.interactionKind
+  const allowInput = interaction !== 'permission' && req?.params?.allowInput !== false
+  const multiline = interaction === 'editor' || interaction === 'input' && req?.params?.multiline === true
+  const textInput = multiline || interaction === 'input'
   const prefill = multiline && typeof req?.params?.prefill === 'string' ? req.params.prefill : ''
 
   // Per-question selection: question idx -> set of option idxs (multi) / single idx.
@@ -246,7 +244,7 @@ export function QuestionModal() {
     setInputActive(false)
     setSubmitting(null)
     submittingRef.current = false
-  }, [req?.requestId, prefill])
+  }, [req?.requestId, req?.receivedAt, req?.sessionId, prefill])
 
   /** Toggle (multi) / set (single) an option — pure, stable. */
   const toggleOption = useCallback((qi: number, oi: number, multi?: boolean) => {
@@ -269,13 +267,13 @@ export function QuestionModal() {
 
   /** Labels chosen per question (free-form becomes "Other" + notes). */
   const buildAnswers = (sel: Record<number, Set<number>> = selected) => {
-    const answers: Record<string, string[]> = {}
-    const annotations: Record<string, { preview?: string; notes?: string }> = {}
+    const answers: Record<string, string[]> = Object.create(null)
+    const annotations: Record<string, { preview?: string; notes?: string }> = Object.create(null)
     questions.forEach((q, qi) => {
       const set = sel[qi] ?? new Set<number>()
       const labels = [...set].map((oi) => q.options[oi]?.label).filter(Boolean)
-      const notes = multiline ? freeform[qi] ?? '' : (freeform[qi] ?? '').trim()
-      if (notes || multiline) {
+      const notes = textInput ? freeform[qi] ?? '' : (freeform[qi] ?? '').trim()
+      if (textInput || notes && (q.multiSelect || !labels.length)) {
         labels.push('Other')
         annotations[q.question] = { notes }
       }
@@ -300,9 +298,12 @@ export function QuestionModal() {
   const submitAccepted = (nextSelected?: Record<number, Set<number>>) => {
     const choices = nextSelected ?? selected
     const { answers, annotations } = buildAnswers(choices)
-    if (Object.keys(answers).length === 0) return
+    if (!questions.length || Object.keys(answers).length !== questions.length) {
+      setActiveTab(Math.max(0, questions.findIndex(q => !answers[q.question])))
+      return
+    }
     const pick = choices[0]?.values().next().value
-    const optionId = interaction && pick != null ? questions[0]?.options[pick]?.id : undefined
+    const optionId = interaction && questions.length === 1 && pick != null ? questions[0]?.options[pick]?.id : undefined
     void submit('submit', {
       outcome: 'accepted',
       answers,
@@ -316,7 +317,7 @@ export function QuestionModal() {
    * 失败时 store 保留卡片并 toast，这里必须清掉等待态让用户能重试。
    */
   const submit = async (key: string, result: Record<string, unknown>) => {
-    if (submittingRef.current || !req) return
+    if (submittingRef.current || !req || (deadlineMs ?? Infinity) <= Date.now()) return
     submittingRef.current = true
     setSubmitting(key)
     try {
@@ -332,7 +333,7 @@ export function QuestionModal() {
 
   /** Escape / 关闭按钮：同样是往返请求，走同一把锁。 */
   const cancel = async () => {
-    if (submittingRef.current || !req) return
+    if (submittingRef.current || !req || (deadlineMs ?? Infinity) <= Date.now()) return
     submittingRef.current = true
     setSubmitting('cancel')
     try {
@@ -445,7 +446,7 @@ export function QuestionModal() {
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [req, dismissXai, inputActive, activeTab, cursor, selected, freeform])
+  }, [req, dismissXai, inputActive, activeTab, cursor, selected, freeform, deadlineMs])
 
   if (!req) return null
   // Fallback lookup: if the anchor effect hasn't run yet (theoretical

@@ -16,6 +16,7 @@ vi.mock('../../../api/client', () => ({
       }
     }),
     connect: vi.fn(),
+    status: vi.fn(async () => ({ pendingRequests: [] })),
     disconnect: vi.fn(),
     getConnectionMode: vi.fn(() => 'local'),
   },
@@ -33,7 +34,8 @@ vi.mock('../../historyPins', () => ({
   },
 }))
 
-vi.mock('../globals', () => ({
+vi.mock('../globals', async (original) => ({
+  ...(await original<typeof import('../globals')>()),
   bufferHistoryWindowEvent: vi.fn(),
   clearContinueSessionTimer: vi.fn(),
   clearPeerSessionLoad: vi.fn(),
@@ -66,6 +68,8 @@ describe('initChat 多会话与双 FE 全局模式同步', () => {
   beforeEach(() => {
     state = {
       sessionId: 'sess-current',
+      pending: [],
+      xaiRequests: [],
       historyLoading: false,
       historyLoadingMore: false,
       subagentChildIndex: {},

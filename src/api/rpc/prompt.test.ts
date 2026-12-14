@@ -93,6 +93,20 @@ describe('promptRpc.prompt 的幂等键', () => {
 })
 
 describe('promptRpc 应答的幂等键', () => {
+  it('没有有效回执时复用原始 URI、载荷和键，同名请求按会话和收到时间隔离', async () => {
+    const fetch = fetchMock().mockImplementation(async () => response({}))
+    const core = coreWith(fetch)
+    for (const target of [{ sessionId: 's', receivedAt: 2 }, { sessionId: 's', receivedAt: 2 },
+      { sessionId: 's', receivedAt: 3 }, { sessionId: 'other', receivedAt: 2 }]) {
+      await expect(promptRpc.respondClientRequest.call(core, 'scoped', { outcome: 'cancelled' }, undefined, undefined, target))
+        .rejects.toMatchObject({ delivery: 'unknown' })
+    }
+    const [first, second, newer, other] = fetch.mock.calls
+    expect(first).toEqual(second)
+    expect(JSON.parse(first[1].body)).toEqual({ requestId: 'scoped', sessionId: 's', receivedAt: 2, result: { outcome: 'cancelled' } })
+    expect(new Set([first, newer, other].map(call => call[2].idempotencyKey)).size).toBe(3)
+  })
+
   it('权限应答网络失败后重试沿用首次键（卡片还在，重试不能二次执行）', async () => {
     const fetch = fetchMock()
     fetch

@@ -1,0 +1,87 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest'
+import { transport } from '../../api/client'
+import type { PendingReq } from '../../api/types'
+import type { ChatState, SetState } from './types'
+import { runtime } from './globals'
+import { beginPendingRead, canRespond, partitionPendingRequests, resolvedPatch, watchPending } from './pending'
+import { answerPending } from './reply'
+
+vi.mock('../../api/client', () => ({ transport: { status: vi.fn() } }))
+vi.mock('../toast', () => ({ pushToast: vi.fn() }))
+
+const row: PendingReq = {
+  method: 'unknown/legacy', requestId: 'r', sessionId: 'opaque', interactionKind: 'editor', receivedAt: 20,
+  params: { questions: [{ question: 'edit', options: [] }], prefill: '  draft\n' },
+}
+
+function store() {
+  const state = {
+    sessionId: 'opaque', sessions: [{ sessionId: 'opaque', runtimeId: 'custom' }],
+    hostId: 'host', runtimeHost: 'host', conn: 'busy', workspaceEpoch: 3, pending: [], xaiRequests: [row],
+  } as unknown as ChatState
+  const set: SetState = partial => Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
+  return { state, get: () => state, set }
+}
+
+afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
+
+it('应答按当前设备和版本协商，工具审批关闭时普通对话仍可应答', () => {
+  const { state } = store()
+  expect(canRespond(state)).toBe(true)
+  for (const [version, enabled, want] of [[6, undefined, true], [6, false, false], [7, undefined, false], [7, true, true]] as const) {
+    state.runtimes = [{ id: 'custom', name: 'Fixture', available: true, capabilityVersion: version,
+      capabilities: { permissions: false, ...(enabled == null ? {} : { clientResponse: enabled }) } }]
+    expect(canRespond(state)).toBe(want)
+  }
+  for (const patch of [{ runtimeHost: undefined }, { runtimeHost: 'other' }, { selectedHostId: 'another' }, { guestIdentity: {} }, { sessionId: undefined }]) {
+    expect(canRespond({ ...state, ...patch } as ChatState)).toBe(false)
+  }
+})
+
+it('快照保留在途实时新卡，跨会话已解决卡、过期卡和乱序旧快照不能复活', () => {
+  const { state, get, set } = store()
+  const first = beginPendingRead(get)
+  const latest = beginPendingRead(get)
+  state.sessionId = 'elsewhere'
+  set(resolvedPatch(state, row.requestId, row.receivedAt, 'opaque'))
+  state.sessionId = row.sessionId
+  const fresh = { ...row, requestId: 'new' }
+  state.xaiRequests = [fresh]
+  const cards = latest([row, fresh, { ...row, requestId: 'expired', deadlineAt: 30 }])
+  expect(cards?.xaiRequests).toEqual([expect.objectContaining({ requestId: 'new', method: 'x.ai/ask_user_question', receivedAt: 20 })])
+  expect(first([row])).toBeUndefined()
+  expect(partitionPendingRequests([row], undefined, state).xaiRequests).toEqual([])
+  expect(partitionPendingRequests([{ ...row, receivedAt: 32 }], 'opaque', state).xaiRequests).toHaveLength(1)
+  expect(partitionPendingRequests([{ ...row, interactionKind: 'unknown' }], 'opaque').unsupported).toHaveLength(1)
+})
+
+it('按绝对时限移除已超时请求，不触发网络应答', () => {
+  vi.useFakeTimers()
+  const { state, get, set } = store()
+  state.xaiRequests = [{ ...row, deadlineAt: Date.now() + 250 }]
+  const stop = watchPending(get, set, () => () => {})
+  vi.advanceTimersByTime(250)
+  expect(state.xaiRequests).toEqual([])
+  stop()
+})
+
+it('同卡并发只发一次，网络结果未知时先对账，查不到原卡则停止', async () => {
+  const { state, get, set } = store()
+  const send = vi.fn().mockRejectedValue(new Error('offline'))
+  vi.mocked(transport.status).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ hostId: 'host', pendingRequests: [] } as never)
+  await Promise.all([answerPending(set, get, row, send), answerPending(set, get, row, send)])
+  expect(state.xaiRequests).toHaveLength(1)
+  await answerPending(set, get, row, send)
+  expect(transport.status).toHaveBeenCalledTimes(2)
+  expect(send).toHaveBeenCalledExactlyOnceWith({ sessionId: 'opaque', receivedAt: 20 })
+  expect(state.xaiRequests).toEqual([])
+})
+
+it('切走再切回时旧应答不能移除当前视图的新卡', async () => {
+  const { state, get, set } = store()
+  const answer = answerPending(set, get, row, async () => { runtime.sessionSwitchGen++ })
+  state.xaiRequests = [{ ...row, receivedAt: 42 }]
+  expect(await answer).toBe(false)
+  expect(state.xaiRequests[0].receivedAt).toBe(42)
+})

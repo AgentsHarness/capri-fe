@@ -12,11 +12,6 @@ import {
 /** Global permission-mode flags (single object, all sessions share it). */
 export const ENABLE_ALWAYS_APPROVE_OPTION_ID = 'enable-always-approve'
 
-/** Wire kind of the ACP AllowOnce option (serde snake_case — the fake
- *  host ships `"kind": "allow_once"`; the prompter's option ids are the
- *  kebab form `allow-once`). Matches both. */
-export const ALLOW_ONCE_KIND_RE = /^allow[-_]once$/i
-
 /** Known non-plan permission spellings (a permission payload with one of
  *  these means the agent is NOT in plan mode). */
 export const NON_PLAN_MODES = new Set([
@@ -262,43 +257,4 @@ export async function turnOnAlwaysApprove(
     }
   }
   return false
-}
-
-/** TUI set_yolo_mode(true) queue drain: with always-approve on, every
- *  queued permission request is auto-approved with its first AllowOnce
- *  option (the prepended enable-always-approve row has kind allow_once,
- *  so it qualifies first, exactly like the TUI's drain); a request
- *  without one is cancelled (never an AllowAlways grant). Responds
- *  directly on the transport so the flip never re-fires per drained
- *  request; a failed response stays pending (the user can still answer
- *  it). */
-export async function drainPendingForYolo(set: SetState, get: () => ChatState): Promise<void> {
-  const pending = get().pending
-  if (pending.length === 0) return
-  const answered = new Set<string>()
-  for (const r of pending) {
-    const opts = (r.params?.options as
-      | Array<{ optionId?: string; kind?: string }>
-      | undefined)
-    const allow = opts?.find(
-      (o) =>
-        ALLOW_ONCE_KIND_RE.test(o.kind ?? '') ||
-        ALLOW_ONCE_KIND_RE.test(o.optionId ?? ''),
-    )
-    try {
-      await transport.respondPermission(
-        r.requestId,
-        allow ? allow.optionId : undefined,
-        allow ? false : true,
-        undefined,
-        undefined,
-      )
-      answered.add(r.requestId)
-    } catch {
-      // keep it pending — the user can still answer it
-    }
-  }
-  if (answered.size > 0) {
-    set({ pending: get().pending.filter((p) => !answered.has(p.requestId)) })
-  }
 }

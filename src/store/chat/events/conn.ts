@@ -1,11 +1,11 @@
 import { reconcileQueue } from '../../promptQueue'
-import type { AcpEvent, PendingReq } from '../../../api/types'
+import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import { runtimeCatalog, runtimeOf } from '../runtimes'
 import { resetSessionState } from '../reset'
 import {
-  partitionPendingRequests,
+  pendingSnapshot,
 } from '../pending'
 import {
   alreadyReseeded,
@@ -73,6 +73,7 @@ export function handleConnEvent(
         // Hub-level hello (capri-hub): registry info, no session state —
         // the selected host's snapshot is applied by switchHost.
         if (ev.service === 'hub') {
+          if (get().guestIdentity) void get().refreshGuestStatus()
           set({ conn: 'ready', phaseText: '就绪' })
           if (ev.hosts) set({ hosts: ev.hosts })
           // 在线 FE 订阅数（访客的 hello 不带该字段 → 保留旧值，不写 undefined）。
@@ -149,7 +150,7 @@ export function handleConnEvent(
           set({ compaction: undefined, statusText: '' })
         }
         if (localSession && runtimeOf(localSession, get()) !== 'grok') {
-          const pending = partitionPendingRequests(ev.pendingRequests, localSession)
+          const pending = pendingSnapshot(get(), ev.pendingRequests, localSession, ev.hostId)
           const busy = row?.busy && !compacting
           set({
             ...pending,
@@ -173,6 +174,7 @@ export function handleConnEvent(
           // conn 翻回 ready（状态行熄灭）——保持 busy 与本端文案。
           const liveTurn = turnLiveLocally(get())
           set({
+            ...pendingSnapshot(get(), ev.pendingRequests, localSession, ev.hostId),
             conn:
               ev.error ? 'error' : ev.ready && liveTurn ? 'busy' : ev.ready ? 'ready' : 'connecting',
             // boot 错误只进顶栏提示（下方 setLayerError），statusText 不写
@@ -197,9 +199,7 @@ export function handleConnEvent(
         // Pending is host-global (all sessions' clientReqs). Scope to the
         // session this hello is announcing so another conversation's
         // permission / question never paints on the active view.
-        const pendingSnap = suppressAnchor
-          ? { pending: [] as PendingReq[], xaiRequests: [] as PendingReq[] }
-          : partitionPendingRequests(reqs, ev.sessionId)
+        const pendingSnap = suppressAnchor ? { pending: [], xaiRequests: [] } : pendingSnapshot(get(), reqs, target, ev.hostId)
         const { saved: permSaved } = consumeAgentInstance(ev.agentStartedAt)
         const permSnap = permissionModeFromSnapshot(ev.permissionMode)
         // ACP configOptions (host Status snapshot) carry the authoritative
@@ -461,7 +461,7 @@ export function handleConnEvent(
         } else {
           // 与 hub 断开后在线订阅数无从得知：清掉，别在 host 块旁边挂一个
           // 停在上次连接瞬间的陈旧数字（重连的 hello 会重新带回）。
-          set({ feSubscribers: undefined, feSubscriberId: undefined, runtimeHost: undefined,
+          set({ feSubscribers: undefined, feSubscriberId: undefined, runtimeHost: undefined, pending: [], xaiRequests: [],
             workspace: undefined, emptyWorktreeBusy: false, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
           if (!get().layerErrors.hub) {
             get().setLayerError('hub', {

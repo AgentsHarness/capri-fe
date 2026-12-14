@@ -268,7 +268,9 @@ export const liveMixin = defineMixin({
     const res = await this.fetch(`${this.apiBase()}/api/events${qs}`, {}, { signal })
     if (!res.ok) return null
     const body = (await res.json()) as { events?: SequencedEvent[] }
-    return body.events || []
+    // A missed resolution may have fallen outside the replay window. The
+    // sequencer still consumes this position, then status supplies live cards.
+    return (body.events ?? []).map(ev => ev.type === 'client_request' ? { ...ev, gapReplay: true } : ev)
   },
 
 
