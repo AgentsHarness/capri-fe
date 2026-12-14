@@ -137,6 +137,7 @@ export const sessionsRpc = {
     runtimeId?: string
     runtimeModel?: string
     runtimeEffort?: string
+    runtimeContextWindow?: number
     cwd?: string
     additionalDirectories?: string[]
     mcpServers?: unknown[]

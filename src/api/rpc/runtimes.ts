@@ -12,11 +12,20 @@ export type RuntimeInfo = {
 }
 
 export type RuntimeModels = {
+  supportsImages?: boolean
   currentModelId?: string
   reasoningEffort?: string
   availableModels: {
     modelId: string
     name: string
+    available?: boolean
+    description?: string
+    agentType?: string
+    supportsImages?: boolean
+    defaultEffort?: string
+    effortOptions?: { id?: string; value: string; label?: string; default?: boolean }[]
+    contextWindows?: number[]
+    contextWindowSelection?: number
     contextWindow?: number
     supportsReasoning?: boolean
     reasoningEfforts?: string[]

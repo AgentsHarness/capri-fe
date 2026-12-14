@@ -127,6 +127,8 @@ export type CustomModelFilters = {
 /** One entry of agentInfo._meta.modelState.availableModels. */
 export type ModelOption = {
   modelId: string
+  available?: boolean
+  supportsImages?: boolean
   name?: string
   description?: string
   agentType?: string

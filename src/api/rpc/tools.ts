@@ -507,7 +507,7 @@ export const toolsRpc = {
     sessionId?: string,
     contextWindow?: number,
     idempotencyKey?: string,
-  ): Promise<{ warning?: string }> {
+  ): Promise<{ warning?: string; models?: import('./runtimes').RuntimeModels }> {
     const res = await this.fetch(this.url('/api/set-model'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -515,7 +515,8 @@ export const toolsRpc = {
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
     if (!res.ok || data.ok === false) throw new Error(data.error || 'set model failed')
-    return typeof data.warning === 'string' && data.warning ? { warning: data.warning } : {}
+    return { ...(typeof data.warning === 'string' && data.warning ? { warning: data.warning } : {}),
+      ...(Array.isArray(data.models?.availableModels) ? { models: data.models } : {}) }
   },
 
   async setDefaultModel(
