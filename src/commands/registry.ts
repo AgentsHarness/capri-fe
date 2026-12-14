@@ -9,6 +9,9 @@
  * `/effort ` and lists the levels instead of erroring about a missing
  * argument (see `filterSlashArgs` / `isSlashInvocationComplete`).
  */
+import { activeModel, findModel, modelAccess, modelBusy, modelRows, readModels } from '../store/chat/modelCatalog'
+import { modelTitle } from '../store/chat/model'
+import { workspaceScope } from '../store/chat/workspace'
 import { localSlashCommands, runtimeSlashCommands } from './runtime'
 import { viewRuntime } from '../store/chat/runtimes'
 import { loadBool, saveBool } from '../lib/storage'
@@ -257,16 +260,6 @@ export function registerMcpPanelOpener(fn: (() => void) | null): void {
   mcpPanelOpener = fn
 }
 
-/** Switch model with the composer menu's effort semantics (default effort). */
-function switchModelWithDefault(modelId: string) {
-  const st = useChatStore.getState()
-  const m = st.models.find((x) => x.modelId === modelId)
-  const efforts = m?.reasoningEfforts ?? []
-  const def = efforts.find((e) => e.default) ?? efforts[0]
-  void st.setModel(modelId, def?.value)
-}
-
-const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh']
 /** /theme no-arg cycle order (concrete themes then auto). */
 const THEME_ORDER: ThemeId[] = [
   'groknight',
@@ -279,16 +272,8 @@ const THEME_ORDER: ThemeId[] = [
 
 /** ── second-level argument candidates (TUI `suggest_args` builders) ─── */
 
-/** The model the session is on, matched the way `/effort`'s run does. */
 function currentModel(): ModelOption | undefined {
-  const st = useChatStore.getState()
-  const cur = (st.modelName || '').trim()
-  if (!cur) return undefined
-  return st.models.find(
-    (x) =>
-      x.modelId.toLowerCase() === cur.toLowerCase() ||
-      (x.name ?? '').toLowerCase() === cur.toLowerCase(),
-  )
+  return activeModel(useChatStore.getState())
 }
 
 /**
@@ -315,70 +300,63 @@ function effortItems(model: ModelOption | undefined, prefix = ''): SlashArgItem[
   })
 }
 
-/**
- * Effort levels worth naming in a message: the active model's offered ones
- * (TUI effort.rs `usage()` — never a hardcoded set when the model tells us),
- * else the built-in four.
- */
-function effortScope(): string {
-  const offered = currentModel()?.reasoningEfforts ?? []
-  return (offered.length > 0
-    ? offered.map((e) => e.value || e.id)
-    : EFFORT_LEVELS
-  ).join('|')
-}
-
-/**
- * `/model` candidates. A reasoning model's `insertText` keeps a trailing
- * space (TUI build_model_items) so accepting it chains into the effort
- * sub-phase instead of switching immediately.
- */
-function modelItems(): SlashArgItem[] {
-  const st = useChatStore.getState()
-  const cur = (st.modelName || '').trim()
-  return st.models.map((m) => {
-    const name = m.name || m.modelId
-    const isCur =
-      !!cur &&
-      (m.modelId.toLowerCase() === cur.toLowerCase() ||
-        (m.name ?? '').toLowerCase() === cur.toLowerCase())
-    const efforts = m.reasoningEfforts ?? []
+function modelItems(query: string): SlashArgItem[] {
+  const rows = modelRows(useChatStore.getState())
+  const current = currentModel()
+  const prefix = rows.flatMap((row) => [row.modelId, row.name || ''])
+    .filter((name) => name && query.toLowerCase().startsWith(`${name.toLowerCase()} `))
+    .sort((a, b) => b.length - a.length)[0]
+  const target = prefix && findModel(rows, prefix)
+  if (target && target.reasoningEfforts?.length) return effortItems(target, `${query.slice(0, prefix.length)} `)
+  return rows.map((row) => {
+    const name = modelTitle(rows, row)
+    const insert = row.name && findModel(rows, row.name) === row ? row.name : row.modelId
     return {
-      display: `${name}${isCur ? ' (current)' : ''}`,
-      matchText: `${name} ${m.modelId}`,
-      insertText: efforts.length > 0 ? `${name} ` : name,
-      description: m.description ?? '',
+      display: `${name}${row.modelId === current?.modelId ? ' (current)' : ''}`,
+      matchText: `${name} ${row.modelId}`,
+      insertText: insert + (row.reasoningEfforts?.length ? ' ' : ''),
+      description: row.description ?? row.modelId,
     }
   })
 }
 
-/** The reasoning model whose display name the args string already starts
- *  with (TUI `detect_effort_phase` — longest name wins, then a whitespace). */
-function modelEffortPhase(argsQuery: string): ModelOption | null {
-  const st = useChatStore.getState()
-  let hit: ModelOption | null = null
-  for (const m of st.models) {
-    if ((m.reasoningEfforts ?? []).length === 0) continue
-    const name = m.name || m.modelId
-    if (argsQuery.length <= name.length) continue
-    if (!argsQuery.slice(0, name.length).toLowerCase().startsWith(name.toLowerCase()))
-      continue
-    if (!/\s/.test(argsQuery[name.length])) continue
-    if (!hit || name.length > (hit.name || hit.modelId).length) hit = m
+async function chooseModel(args: string, effortOnly = false) {
+  const get = useChatStore.getState
+  const access = modelAccess(get())
+  if (!access.read || modelBusy(get())) return err('请在会话空闲时切换模型')
+  const query = args.trim()
+  if (!query && !effortOnly) return modelMenuOpener?.()
+  if (!query) return err('用法: /effort <level>')
+  if (!access.write || effortOnly && !access.effort) return err('当前运行时不支持此操作')
+  const scope = workspaceScope(get())
+  if (!access.snapshot && get().modelCatalogScope !== scope) {
+    await readModels(get, useChatStore.setState)
+    if (workspaceScope(get()) !== scope) return
   }
-  return hit
-}
-
-/** Split on the LAST whitespace run (TUI `split_trailing_token`) — the
- *  `<model name> <effort>` form `/model` has to accept after its dropdown
- *  chains into the effort sub-phase. */
-function splitTrailingToken(args: string): { prefix: string; token: string } | null {
-  const i = args.search(/\s\S*$/)
-  if (i <= 0) return null
-  const prefix = args.slice(0, i).trimEnd()
-  const token = args.slice(i).trim()
-  if (!prefix || !token) return null
-  return { prefix, token }
+  const rows = modelRows(get())
+  let model = effortOnly ? currentModel() : findModel(rows, query)
+  let token = effortOnly ? query : ''
+  if (!model && !effortOnly) {
+    const parts = query.match(/^(.+?)\s+(\S+)$/)
+    if (parts) {
+      model = findModel(rows, parts[1])
+      token = parts[2]
+    }
+  }
+  if (!model && !effortOnly && !token && access.snapshot) {
+    const matches = rows.filter((m) => [m.modelId, m.name].some((name) => name?.toLowerCase().includes(query.toLowerCase())))
+    if (matches.length === 1) model = matches[0]
+  }
+  if (!model) {
+    if (effortOnly) return err('无效强度，无法确定当前模型，先用 /model 选择模型')
+    return err(`请指定完整模型 ID。${rows.length ? `可用: ${rows.map((m) => m.modelId).join(', ')}` : '暂无可用模型'}`)
+  }
+  const offered = model.reasoningEfforts ?? []
+  const active = model.modelId === currentModel()?.modelId && offered.find((o) => o.value === get().reasoningEffort)
+  const effort = token ? offered.find((o) => o.value === token || o.id === token)
+    : active || offered.find((o) => o.default) || (access.snapshot ? offered[0] : undefined)
+  if (token && !effort) return err(`当前模型不支持强度「${token}」。可选: ${offered.map((o) => o.value).join(' / ') || '无'}`)
+  return get().setModel(model.modelId, effort?.value)
 }
 
 /** Theme rows: `auto` first, then the concrete palettes (TUI theme.rs). */
@@ -530,111 +508,13 @@ export const slashCommands: SlashCommand[] = [
     name: 'model',
     description: '切换模型（无参数打开模型菜单）',
     argHint: '[name [effort]]',
-    argsRequired: true,
-    suggestArgs: (q) => {
-      const chained = modelEffortPhase(q)
-      if (chained) return effortItems(chained, `${chained.name || chained.modelId} `)
-      return modelItems()
-    },
-    run: (args) => {
-      const st = useChatStore.getState()
-      if (!args.trim()) {
-        modelMenuOpener?.()
-        return
-      }
-      const q = args.trim().toLowerCase()
-      let m = st.models.find(
-        (x) =>
-          x.modelId.toLowerCase() === q ||
-          (x.name ?? '').toLowerCase() === q,
-      )
-      // 参数层链到强度档后是 `<名字> <强度>`（TUI model.rs run 的
-      // split_trailing_token）：整串精确匹配没中才拆，避免名字里带空格的
-      // 短目录项（"Grok"）把 "Grok 4.5" 的 "4.5" 吃掉当强度档。
-      let effort: string | undefined
-      if (!m) {
-        const split = splitTrailingToken(args.trim())
-        const byPrefix = split
-          ? st.models.find(
-              (x) =>
-                x.modelId.toLowerCase() === split.prefix.toLowerCase() ||
-                (x.name ?? '').toLowerCase() === split.prefix.toLowerCase(),
-            )
-          : undefined
-        const offered = byPrefix?.reasoningEfforts ?? []
-        if (byPrefix && split && offered.length > 0) {
-          const hit = offered.find((e) => e.value === split.token || e.id === split.token)
-          if (!hit) {
-            err(
-              `当前模型不支持强度「${split.token}」。可选: ${offered
-                .map((e) => e.value || e.id)
-                .join(' / ')}`,
-            )
-            return
-          }
-          m = byPrefix
-          effort = hit.value || hit.id
-        }
-      }
-      if (!m) {
-        m = st.models.find(
-          (x) =>
-            x.modelId.toLowerCase().includes(q) ||
-            (x.name ?? '').toLowerCase().includes(q),
-        )
-      }
-      if (!m) {
-        err(
-          st.models.length > 0
-            ? `未找到模型「${args.trim()}」。可用: ${st.models
-                .map((x) => x.modelId)
-                .join(', ')}`
-            : `未找到模型「${args.trim()}」（暂无可用模型）`,
-        )
-        return
-      }
-      if (effort) void st.setModel(m.modelId, effort)
-      else switchModelWithDefault(m.modelId)
-    },
+    suggestArgs: modelItems,
+    run: (args) => chooseModel(args),
   },
   {
-    name: 'effort',
-    description: '设置推理强度',
-    argHint: '[low|medium|high|xhigh]',
-    argsRequired: true,
+    name: 'effort', description: '设置推理强度', argHint: '[level]', argsRequired: true,
     suggestArgs: () => effortItems(currentModel()),
-    run: (args) => {
-      const st = useChatStore.getState()
-      const level = args.trim().toLowerCase()
-      if (!level) {
-        err(`用法: /effort [${effortScope()}]`)
-        return
-      }
-      const m = currentModel()
-      const offered = m?.reasoningEfforts ?? []
-      if (
-        offered.length > 0 &&
-        !offered.some((e) => e.value === level || e.id === level)
-      ) {
-        err(
-          `当前模型不支持强度「${level}」。可选: ${offered
-            .map((e) => e.value || e.id)
-            .join(' / ')}`,
-        )
-        return
-      }
-      // 模型没提供强度档（或未选中模型）时退回内置四级白名单——TUI 只用
-      // 当前模型的 offered 列表，但 FE 的 argHint 也得对没有 _meta 的 host 成立。
-      if (offered.length === 0 && !EFFORT_LEVELS.includes(level)) {
-        err(`无效强度「${args.trim()}」。可选: ${EFFORT_LEVELS.join(' / ')}`)
-        return
-      }
-      if (!m) {
-        err(`无法确定当前模型「${(st.modelName || '').trim() || '未知'}」— 先用 /model 选择模型`)
-        return
-      }
-      void st.setModel(m.modelId, level)
-    },
+    run: (args) => chooseModel(args, true),
   },
   {
     name: 'theme',

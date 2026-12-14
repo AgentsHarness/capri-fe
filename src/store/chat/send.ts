@@ -1,3 +1,4 @@
+import { canUseImages, modelAccess, readModels } from './modelCatalog'
 import { workspaceCan, workspaceMode, workspaceScope } from './workspace'
 import type { ContentBlock } from '../../api/types'
 import { transport, AgentTurnError } from '../../api/client'
@@ -20,6 +21,7 @@ import { runtimeFollowUp, sessionCapability } from './runtimes'
 import { uiString } from '../settings'
 
 export function blockSessionSend(state: ChatState): boolean {
+  if (state.modelWriting) { pushToast('正在确认模型，请稍候'); return true }
   if (!state.compaction && !(state.sessionId && state.historyLoading)) return false
   pushToast(state.compaction ? '正在压缩上下文，请稍候再发送' : '正在切换会话，请稍候再发送')
   return true
@@ -45,6 +47,10 @@ export async function sendPrompt(
   opts?: Parameters<ChatState['send']>[2]
 ): Promise<void> {
     if (blockGuestWrite(get())) return
+    if (get().newSessionPending) {
+      pushToast('正在创建会话，请稍候再发送')
+      return
+    }
     // 回合身份在建会话之前 mint：无会话时 send() 会先 POST /api/session，
     // newSession 用 `promptId + ":session"` 作幂等键，prompt 用 promptId
     // ——同一次用户发送的「建会话 + 发 prompt」共享一个操作身份。promptId
@@ -64,6 +70,7 @@ export async function sendPrompt(
     // 工作目录创建会话（目录留空 → 宿主默认），POST /api/session 响应
     // 携带 sessionId，锚定后直接发送本条消息。
     const initial = get()
+    if (hasImages && !canUseImages(initial)) { pushToast('当前模型不支持图片输入'); return }
     let sendScope = captureAsyncScope(get, initial.sessionId, initial.cwd)
     if (!initial.sessionId) {
       const emptyCwd = initial.emptyCwd?.trim()
@@ -118,6 +125,9 @@ export async function sendPrompt(
         // A new-session response is only usable by the request that created
         // it. A host switch can otherwise leave this prompt targeting the new
         // host's unrelated active session.
+        if (!createdSessionId && createdWorktree && creationScope === workspaceScope(get())) {
+          set({ emptyCwd: createdWorktree, emptyWorktree: false, emptyWorktreeLabel: undefined })
+        }
         if (
           !createdSessionId ||
           get().sessionId !== createdSessionId ||
@@ -157,9 +167,18 @@ export async function sendPrompt(
     // agent 把它插进权威队列），本地插乐观回显行；RPC 失败（含竞态
     // 409）→ 行保留 degraded + 渲染错误行，手动重发。sendFollowUp /
     // slash 命令 / sendQueuedItem 竞态下忙时调用 send 也走这里。
-    const live = get()
+    let live = get()
     sendScope = captureAsyncScope(get, live.sessionId, live.cwd)
     if (blockSessionSend(live)) return
+    if (hasImages && modelAccess(live).read && !modelAccess(live).snapshot && live.modelCatalogScope !== workspaceScope(live)) {
+      const scope = workspaceScope(live)
+      const catalog = await readModels(get, set).catch(() => undefined)
+      if (scope !== workspaceScope(get())) return
+      if (!catalog) { pushToast('暂时无法确认图片输入能力'); return }
+      live = get()
+      if (blockSessionSend(live)) return
+    }
+    if (hasImages && !canUseImages(get())) { pushToast('当前模型不支持图片输入'); return }
     if (live.sessionId && turnIsLive(live)) {
       // 忙时发送（TUI queue 语义）：只入 agent 权威队列——transcript 不
       // 插乐观行，排队消息由 composer 上方的内联队列区展示（可收起为

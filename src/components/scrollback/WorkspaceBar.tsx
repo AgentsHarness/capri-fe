@@ -1,3 +1,4 @@
+import { activeModel } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, type Ref } from 'react'
 import { GitBranch } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -55,8 +56,7 @@ export function WorkspaceBar({
   const entries = useChatStore((s) => s.entries)
   const topTasks = useChatStore((s) => s.topTasks)
   const scheduledTasks = useChatStore((s) => s.scheduledTasks)
-  const models = useChatStore((s) => s.models)
-  const modelName = useChatStore((s) => s.modelName)
+  const modelSize = useChatStore((s) => activeContextWindow(activeModel(s)))
 
   // ⠋N toggles sticky task list (also opened by the composer's idle
   // still-running cue — shared store flag). Auto-open when the first task
@@ -165,22 +165,7 @@ export function WorkspaceBar({
           <LiteFillChip />
           <ContextChip
             used={usage?.used}
-            size={
-              !grok ? usage?.size : usage?.size ??
-              // 目录回退用「生效中的窗口」（会话选择优先），不能只看模型默认
-              // totalContextTokens——选了 500k 却显示 256k 会与菜单里高亮的
-              // chip 自相矛盾。
-              activeContextWindow(
-                models.find(
-                  (m) =>
-                    !!modelName &&
-                    (m.modelId.toLowerCase() === modelName.trim().toLowerCase() ||
-                      (m.name != null &&
-                        m.name.trim().toLowerCase() === modelName.trim().toLowerCase())),
-                ),
-              ) ??
-              models[0]?.contextWindow
-            }
+            size={usage?.size ?? modelSize}
             agentPct={sessionStatus?.usedPercent}
             thresholdPct={sessionStatus?.autoCompactThresholdPercent}
             readonly={guest}

@@ -13,7 +13,8 @@ import {
 } from '../../store/settings'
 import { transport } from '../../api/client'
 import type { ContentBlock } from '../../api/types'
-import { escapeSlash, literalSlashPayload, registerModelMenuOpener } from '../../commands/registry'
+import { canUseImages } from '../../store/chat/modelCatalog'
+import { escapeSlash, literalSlashPayload, matchSlash } from '../../commands/registry'
 import {
   CONTENT_COLUMN_CLASS,
   COLUMN_PAD_X_CLASS,
@@ -23,7 +24,6 @@ import { useTouchUi } from '../../hooks/useTouchUi'
 import { useScrollbarGutter } from '../../hooks/useScrollbarGutter'
 import { useEscLadder } from './useEscLadder'
 import { clearEscArm, escArmTimestamp } from '../../hooks/useScrollbackKeys'
-import { useModelMenu } from './useModelMenu'
 import { useModeMenu } from './useModeMenu'
 import {
   loadPromptHistory,
@@ -72,6 +72,10 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     clampCaret,
   } = draft
 
+  const sendingFirst = useRef(false)
+  const latestChips = useRef(chips)
+  latestChips.current = chips
+  const modelCommand = /^\/(model|effort)(?:\s|$)/i.test(text)
   const branchDraft = useChatStore((s) => s.branchDraft)
   useEffect(() => {
     if (!branchDraft) return
@@ -254,8 +258,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   }
 
 
-  // ── TUI Esc ladder (prompt.rs try_handle_esc_policy, idle side) —
-  // composer/useEscLadder.ts ──
   const { escArmAtRef, escHint, disarmEsc, armEsc } = useEscLadder()
 
   /** Composer chrome frame — outside clicks dismiss the slash menu / @ picker. */
@@ -284,10 +286,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   } = slashState
 
 
-  const modelMenu = useModelMenu()
-
-  const { modelOpen, setModelOpen, modelMenuPos, modelRef, modelBtnRef } = modelMenu
-
   const modeMenu = useModeMenu()
 
   const {
@@ -300,14 +298,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     currentModeShortLabel,
     inPlan,
   } = modeMenu
-
-  // /model (no args) opens the composer's own model menu.
-  // setModelOpen 是 useState setter（恒稳定），列入 deps 仅为满足 lint。
-  useEffect(() => {
-    registerModelMenuOpener(() => setModelOpen(true))
-    return () => registerModelMenuOpener(null)
-  }, [setModelOpen])
-
 
   const pushHistory = (sentText: string, isShell = false) => {
     const t = sentText.trim()
@@ -326,6 +316,17 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     const trimmed = text.trim()
     if (!trimmed && !chips.some((c) => c.image)) return
     const st = useChatStore.getState()
+    if (sendingFirst.current) return
+    if (modelCommand) {
+      const command = matchSlash(text)
+      if (command) await slashState.runSlashCommand(command.cmd, command.args)
+      else pushToast('当前运行时无法执行此模型命令')
+      return
+    }
+    if (chips.some((chip) => chip.image) && !canUseImages(st)) {
+      pushToast('当前模型不支持图片输入')
+      return
+    }
     if (blockSessionSend(st)) {
       if (!isTouch) taRef.current?.focus()
       return
@@ -342,6 +343,10 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     // chips），等创建收口后按序补发（见 pendingSendsRef 的 effect）。
     // 直接放行会让 send 的无会话分支再触发一次建会话，丢失右键 cwd。
     if (newSessionPending) {
+      if (st.pendingModel || st.modelWriting) {
+        pushToast('正在确认新会话模型，请稍候再发送')
+        return
+      }
       const { expandedText, blocks } = buildBlocks(literalSlashPayload(text, runtimeId), chips)
       consumeDraftForSend()
       pendingSendsRef.current.push({ text: expandedText, blocks })
@@ -355,8 +360,19 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     // 原文发送写法（`\/…` / 行首空白 + `/…`）的前缀是 composer 语法，
     // 发给 agent 前去掉；未命中的 `/…` 行到这里已是纯文本，原样保留。
     const { expandedText, blocks } = buildBlocks(literalSlashPayload(text, runtimeId), chips)
-    consumeDraftForSend()
-    await sendLocal(expandedText, blocks)
+    const first = !st.sessionId
+    if (first) sendingFirst.current = true
+    else consumeDraftForSend()
+    try {
+      await sendLocal(expandedText, blocks)
+    } finally {
+      sendingFirst.current = false
+    }
+    if (first) {
+      const after = useChatStore.getState()
+      if (!after.lastSentPromptId || after.hostId !== st.hostId) return
+      if (taRef.current?.value === text && latestChips.current === chips) consumeDraftForSend()
+    }
     // Record history only when the host accepted the prompt (send
     // swallows transport errors into conn: 'error'). History keeps the
     // `\`, so recalling a literal `/…` prompt does not run a command.
@@ -415,6 +431,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       if (!isTouch) taRef.current?.focus()
       return
     }
+    if (modelCommand) return submitCurrent()
     if (st.conn === 'busy') {
       await st.cancel()
       // Let the cancelled SSE land first so it can't clobber the new
@@ -489,6 +506,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       if (!isTouch) taRef.current?.focus()
       return
     }
+    if (modelCommand || (chips.some((chip) => chip.image) && !canUseImages(st))) return submitCurrent()
     if (st.conn === 'busy' && st.sessionId) {
       if (!sessionCapability(st, 'followUp')) {
         pushToast('请等当前回合结束后再发送')
@@ -763,12 +781,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           <ComposerFooter
             guest={guest}
             promptFocused={promptFocused}
-            modelMenu={modelMenu}
-            modelOpen={modelOpen}
-            setModelOpen={setModelOpen}
-            modelMenuPos={modelMenuPos}
-            modelRef={modelRef}
-            modelBtnRef={modelBtnRef}
             modeMenu={modeMenu}
             modeOpen={modeOpen}
             setModeOpen={setModeOpen}

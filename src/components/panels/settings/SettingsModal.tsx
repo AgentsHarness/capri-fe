@@ -32,6 +32,8 @@ import {
   GROUP_HOLD_MIN_MS,
 } from '../../../scrollback/groupHold'
 import { SettingRow, SettingsGroup } from './SettingsRows'
+import { modelAccess } from '../../../store/chat/modelCatalog'
+import { workspaceScope } from '../../../store/chat/workspace'
 import { CustomModelsPanel } from '../models/CustomModelsPanel'
 import { GuestTokensPanel } from '../host/GuestTokensPanel'
 import { UsersPanel } from './UsersPanel'
@@ -155,6 +157,8 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
 /** Grok owns config.toml. Other runtimes share browser preferences and host management. */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const grok = useChatStore(viewRuntime) === 'grok'
+  const modelConfig = useChatStore((s) => modelAccess(s).config)
+  const scope = useChatStore(workspaceScope)
   const open = useUiStore((s) => s.overlay?.kind === 'settings')
   const openSettings = useUiStore((s) => s.openOverlay)
   const close = useUiStore((s) => s.closeOverlay)
@@ -162,17 +166,13 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const [error, setError] = useState<string>()
   const [data, setData] = useState<SettingsPayload>()
   const [savingKey, setSavingKey] = useState<string>()
-  // Hub 版本是 hub 级信息，和当前 host 的 settings 应答无关：local 模式
-  // 没有 hub 可问，取不到时徽标只显示 FE 版本。
   const [hubVersion, setHubVersion] = useState<string>()
-  // 选中分类跨开关保留（组件常驻挂载，Modal 关闭时只 return null）。
   const [active, setActive] = useState<CategoryKey>('session')
   const panelRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
   const reqSeq = useRef(0)
 
-  // F2 global binding — always mounted, opens the modal. Ignored while an
-  // input/textarea/contentEditable is focused (TUI leaves F2 to the prompt).
+  // F2 opens settings outside editable fields.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'F2' || e.metaKey || e.ctrlKey || e.altKey) return
@@ -304,8 +304,8 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
         shortLabel: '高级',
       })
     }
-    return grok ? list : list.filter((c) => c.key !== 'custom' && c.key !== 'advanced')
-  }, [dumpSections.length, role, grok])
+    return list.filter((c) => c.key === 'custom' ? modelConfig : grok || c.key !== 'advanced')
+  }, [dumpSections.length, role, grok, modelConfig])
 
   // 分类按数据动态增减；选中项找不到时落回首项。
   const current: Category = cats.find((c) => c.key === active) ?? cats[0]
@@ -384,7 +384,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
           />
         )
       case 'custom':
-        return <CustomModelsPanel />
+        return <CustomModelsPanel key={scope} />
       case 'account':
         return <AccountPanel />
       case 'share':

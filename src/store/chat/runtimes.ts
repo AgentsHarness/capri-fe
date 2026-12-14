@@ -1,4 +1,4 @@
-import type { RuntimeInfo, RuntimeModels, RuntimeCommand } from '../../api/rpc/runtimes'
+import type { RuntimeInfo, RuntimeCommand } from '../../api/rpc/runtimes'
 import { KEY } from '../../lib/keys'
 import { loadJSON, loadStr, removeKey, saveJSON, saveStr } from '../../lib/storage'
 import type { ChatState } from './types'
@@ -11,9 +11,12 @@ export type RuntimeSelection = {
   runtimes?: RuntimeInfo[]
   runtimeChoice?: string
   runtimeCommands?: { key: string; items: RuntimeCommand[] }
-  runtimeModels?: { key: string; data: RuntimeModels }
+  modelCatalogScope?: string
+  currentModelId?: string
+  modelImages?: boolean
+  modelWriting?: string
   runtimeModelRevision?: number
-  runtimeMenuRequest?: number
+  modelLoadedRevision?: number
   branchDraft?: { sessionId: string; text: string }
   compaction?: { sessionId: string }
 }
@@ -48,7 +51,8 @@ export function chooseRuntime(state: RuntimeState, id: string): Partial<ChatStat
   if (state.hostId) saveStr(`capri.runtime.${state.hostId}`, id)
   return {
     runtimeChoice: id, workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
-    pendingModel: undefined, emptyWorktreeBusy: false,
+    pendingModel: undefined, models: [], modelName: undefined, currentModelId: undefined, reasoningEffort: undefined,
+    modelImages: undefined, modelCatalogScope: undefined, modelWriting: undefined, emptyWorktreeBusy: false,
     ...(state.workspace?.worktree ? {} : { emptyWorktree: false, emptyWorktreeLabel: undefined }),
   }
 }
@@ -74,18 +78,18 @@ export function legacyCompact(state: RuntimeView): boolean {
 
 export function sessionCapability(state: RuntimeView, capability: 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
   | 'commands' | 'compact' | 'clone' | 'fork' | 'branchTree' | 'queueClear' | 'queueEdit'
-  | 'fileSearch' | 'gitDiff' | 'modelSwitch' | 'modelPreview' | 'modelPreference' | 'reasoningEffort' | 'shell' | 'permissions'): boolean {
+  | 'fileSearch' | 'gitDiff' | 'shell' | 'permissions'): boolean {
   const id = viewRuntime(state)
   const runtime = state.runtimes?.find((item) => item.id === id)
   const advertised = runtime?.capabilities[capability]
   if (capability === 'compact') {
-    if (state.runtimeHost && state.runtimeHost !== state.hostId) return false
+    if (!state.runtimeHost || state.runtimeHost !== state.hostId) return false
     return advertised == null ? legacyCompact(state) : !!runtime?.available && advertised === true
   }
   if (advertised != null) return advertised
   if (capability === 'steer') return id === 'pi'
   if (capability === 'followUp') return id === 'pi' || id === 'grok'
-  return id === 'grok' && !['clone', 'branchTree', 'modelPreference', 'commands'].includes(capability)
+  return id === 'grok' && !['clone', 'branchTree', 'commands'].includes(capability)
 }
 
 export function sessionCommand(state: RuntimeView, text: string) {
@@ -105,20 +109,17 @@ export function activeRuntimeScope(state: RuntimeView) {
   return runtimeScope(state.hostId, viewRuntime(state), state.sessionId)
 }
 
-export function selectedRuntimeModel(state: RuntimeView & Pick<ChatState, 'pendingModel'>) {
-  const catalog = state.runtimeModels?.key === activeRuntimeScope(state) ? state.runtimeModels.data : undefined
-  const selection = !state.sessionId ? state.pendingModel ?? runtimeDefault(state.hostId, viewRuntime(state)) : undefined
-  return { catalog, modelId: selection?.modelId ?? catalog?.currentModelId,
-    effort: selection ? selection.reasoningEffort : catalog?.reasoningEffort }
-}
-
-type ModelChoice = { modelId: string; reasoningEffort?: string }
+type ModelChoice = { modelId: string; reasoningEffort?: string; contextWindow?: number }
 
 export function runtimeDefault(hostId: string | undefined, id: string): ModelChoice | undefined {
-  if (!hostId || id === 'grok') return
+  if (!hostId) return
   const value = loadJSON<ModelChoice | null>(KEY.runtimeModel + runtimeScope(hostId, id), null)
   if (typeof value?.modelId !== 'string' || !value.modelId) return
-  return { modelId: value.modelId, reasoningEffort: typeof value.reasoningEffort === 'string' ? value.reasoningEffort : undefined }
+  return {
+    modelId: value.modelId,
+    contextWindow: typeof value.contextWindow === 'number' ? value.contextWindow : undefined,
+    reasoningEffort: typeof value.reasoningEffort === 'string' ? value.reasoningEffort : undefined,
+  }
 }
 
 export function setRuntimeDefault(hostId: string, id: string, choice?: ModelChoice) {

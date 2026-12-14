@@ -11,9 +11,7 @@ import {
 import { clearSuppressedTools } from '../tools'
 import { resetToolFillCache } from '../historyFill'
 import { resetSessionState } from '../reset'
-import { modelLabel, formatContextWindow } from '../model'
-import { beginModelSwitch, endModelSwitch } from '../modelSwitchEcho'
-import { appendEntry } from '../entries'
+import { selectRuntimeModel } from '../runtimeModel'
 import { pushToast } from '../../toast'
 import { useUiStore } from '../../ui'
 import { refreshDefaultModeFlags } from '../modePersist'
@@ -240,7 +238,9 @@ export function hostActions(set: SetState, get: () => ChatState) {
         const status = await transport.status()
         if (get().selectedHostId !== sel.hostId || get().workspaceEpoch !== s.workspaceEpoch ||
             status.hostId !== sel.hostId || !get().hosts.find((h) => h.hostId === sel.hostId)?.online) return
-        set({ ...runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId),
+        const catalog = runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId)
+        set({ ...catalog, modelWriting: undefined, modelCatalogScope: undefined,
+          ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         void get().refreshGitInfo()
       }
@@ -510,129 +510,8 @@ export function hostActions(set: SetState, get: () => ChatState) {
     }
   },
 
-  setModel: async (
-    modelId: string,
-    reasoningEffort?: string,
-    opts?: { asDefault?: boolean; contextWindow?: number },
-  ) => {
-    if (blockGuestWrite(get())) return
-    // Optimistic: agent broadcasts model_changed on success, but the
-    // request itself is the authority for local state (TUI does the same).
-    const m = get().models.find((x) => x.modelId === modelId)
-    const def =
-      m?.reasoningEfforts?.find((r) => r.default) ??
-      m?.reasoningEfforts?.[0]
-    // Prefer the wire value (canonical level) for the caption suffix.
-    const effort =
-      reasoningEffort ??
-      def?.value ??
-      def?.id ??
-      m?.reasoningEffort
-    const name = m?.name || modelId
-    const ctxWin =
-      opts?.contextWindow && opts.contextWindow > 0 ? opts.contextWindow : undefined
-    // 空状态（尚未建会话 / 切换窗口期）：host 的 set-model 必须带
-    // sessionId（无 sid 直接 400，不会有发错会话的风险），此刻下发不了。
-    // 记下选择并乐观更新 caption，newSession 锚定后按它补发——新对话里
-    // 先选模型再发第一条消息即可生效，不必先建会话。
-    if (!get().sessionId) {
-      set({
-        modelName: name,
-        reasoningEffort: effort,
-        pendingModel: {
-          modelId,
-          ...(effort ? { reasoningEffort: effort } : {}),
-          ...(opts?.asDefault ? { asDefault: true } : {}),
-          ...(ctxWin ? { contextWindow: ctxWin } : {}),
-        },
-      })
-      pushToast(`${modelLabel(name, effort)} 将在新对话生效`, { type: 'info' })
-      return
-    }
-    const prevName = get().modelName
-    const prevEffort = get().reasoningEffort
-    const sid = get().sessionId
-    // host 先广播 model_changed 再回 HTTP 响应：登记本次目标，广播处理只
-    // 更新身份、不落行，切换记录留给下面的乐观行（见 modelSwitchEcho）。
-    if (sid) beginModelSwitch(sid, modelId)
-    try {
-      // 档位被 agent 拒绝（模型已切换）：caption 不能留在那个 agent 根本没
-      // 采用的档位上，回滚成切换前会话实际生效的档位，并把 host 的话弹成
-      // toast——静默成功会让用户以为档位生效了。
-      const warning = (
-        await (ctxWin
-          ? transport.setModel(modelId, reasoningEffort, sid, ctxWin)
-          : transport.setModel(modelId, reasoningEffort, sid))
-      )?.warning
-      // 回滚后的档位就是 caption 与时间线应显示的值：失败时是旧档位，成功
-      // 时是本次请求的档位（未指定档位则为 undefined，由后续 models_update
-      // 补上新模型的默认档）。
-      const shownEffort = warning ? prevEffort : effort
-      set((s) => ({
-        modelName: name,
-        reasoningEffort: shownEffort,
-        // 目录是窗口的唯一真源：把本次选择乐观写进该模型条目，菜单与上下文
-        // 芯片立刻跟上；host 随后 patch 缓存目录并 models_update 收敛。
-        // 未指定窗口（普通切模型）保持原值——agent 是 Preserve 语义，沿用
-        // 会话当前选择，新模型不支持时回落到它自己的默认窗口。
-        ...(ctxWin
-          ? {
-              models: s.models.map((x) =>
-                x.modelId === modelId
-                  ? { ...x, contextWindowSelection: ctxWin }
-                  : x,
-              ),
-              // 芯片的分母跟着窗口走，不等下一帧 session_status。
-              usage: { used: s.usage?.used, size: ctxWin },
-            }
-          : {}),
-      }))
-      // Model switch feedback goes to the scrollback (session_event),
-      // like the TUI's `Switched to <model>` pager toast. The host's
-      // model_changed broadcast also prints its own line. Amber accent
-      // (warning) makes the switch visible in the timeline.
-      const ctxSuffix = ctxWin ? ` · 上下文 ${formatContextWindow(ctxWin)}` : ''
-      appendEntry(set, {
-        kind: 'session_event',
-        text:
-          prevName && prevName !== name
-            ? `模型已从 ${modelLabel(prevName, prevEffort)} 切换到 ${modelLabel(name, shownEffort)}${ctxSuffix}`
-            : `模型已切换到 ${modelLabel(name, shownEffort)}${ctxSuffix}`,
-        warning: true,
-      })
-      if (warning) {
-        pushToast(warning, { type: 'warning' })
-        appendEntry(set, { kind: 'session_event', text: warning, warning: true })
-      }
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      appendEntry(set, {
-        kind: 'session_event',
-        text: `切换模型失败: ${msg}`,
-        warning: true,
-      })
-    } finally {
-      // 无论成功/失败都释放：请求结束后同目标的广播要么已被乐观行覆盖
-      // （名称已相同），要么本来就该按广播落行（比如切换失败后 agent 自己
-      // 回滚触发的 model_changed）。
-      if (sid) endModelSwitch(sid, modelId)
-    }
-    // 「设为默认」勾选：写在切换之后（TUI /model 的偏好副作用）。host 的
-    // set-default-model 同样要求 sessionId（它内部先切会话再落盘），所以
-    // 只有锚定后才有这一步。
-    if (opts?.asDefault) {
-      const sid = get().sessionId
-      if (sid) {
-        try {
-          await (ctxWin
-            ? transport.setDefaultModel(modelId, reasoningEffort, sid, ctxWin)
-            : transport.setDefaultModel(modelId, reasoningEffort, sid))
-          pushToast('已设为默认模型')
-        } catch (e) {
-          pushToast(`设为默认失败: ${e instanceof Error ? e.message : String(e)}`)
-        }
-      }
-    }
+  setModel: async (id: string, effort?: string, options?: { asDefault?: boolean; contextWindow?: number }) => {
+    await selectRuntimeModel(get, set, id, effort, options)
   },
   } satisfies Partial<ChatState>
 }

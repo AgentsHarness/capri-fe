@@ -638,11 +638,7 @@ export interface ChatAgentExtState {
   modelName?: string
   /** Reasoning effort suffix, e.g. "high". */
   reasoningEffort?: string
-  /**
-   * 空状态（无活动会话）选定的模型：host 的 /api/set-model 要求带
-   * sessionId（无 sid 直接 400），此刻只能先记下选择，等 newSession
-   * 锚定后由 newSession 补发；锚定即清空。caption 同期乐观更新为它。
-   */
+  /** 当前浏览器的单次新会话选择。 */
   pendingModel?: {
     modelId: string
     reasoningEffort?: string
@@ -1084,13 +1080,11 @@ export interface ChatActions {
   fetchPairingCode: () => Promise<{ code: string; expiresAt?: string; ttl?: number }>
   /** 轮换配对码（旧码立即失效）→ 新码。 */
   rotatePairingCode: () => Promise<{ code: string; expiresAt?: string }>
-  /** session/setModel — switch the session's model (grok /model).
-   *  opts.asDefault：同时写入 config.toml 默认（菜单「设为默认」勾选；
-   *  空状态下随 pendingModel 记下，会话锚定后一起补发）。 */
+  /** asDefault saves a browser preference scoped to this device and runtime. */
   setModel: (
     modelId: string,
     reasoningEffort?: string,
-    opts?: { asDefault?: boolean },
+    opts?: { asDefault?: boolean; contextWindow?: number },
   ) => Promise<void>
   /** History picker: fetch session list and open the overlay. */
   openHistory: () => Promise<void>

@@ -54,7 +54,7 @@ async function openAt(name: string) {
 
 beforeEach(() => {
   useChatStore.setState({
-    sessionId: 'sess-1',
+    sessionId: 'sess-1', hostId: 'test', runtimeHost: 'test',
     permissionMode: undefined,
   })
   useUiStore.setState({ overlay: null })

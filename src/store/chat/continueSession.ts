@@ -59,6 +59,8 @@ export async function continueSession(
     set({
       historyOpen: false,
       compaction: undefined,
+      modelCatalogScope: undefined, modelWriting: undefined, pendingModel: undefined,
+      currentModelId: undefined, modelName: undefined, reasoningEffort: undefined, models: [],
       statusText: '',
       historyLoading: true,
       sessionId,
@@ -182,7 +184,7 @@ export async function continueSession(
         const cfg = parseConfigOptions(loaded.configOptions)
         set({
           ...modelSnap,
-          ...(cfg.modelName ? { modelName: cfg.modelName } : {}),
+          ...(cfg.modelName ? { modelName: cfg.modelName, currentModelId: cfg.modelId } : {}),
           ...(cfg.reasoningEffort ? { reasoningEffort: cfg.reasoningEffort } : {}),
           ...(loaded.modes != null ? { modes: loaded.modes } : {}),
           // Same extraction as hello/ready: the load response's `modes`
@@ -246,7 +248,7 @@ export async function continueSession(
           const cfg = parseConfigOptions(loaded.configOptions)
           set({
             ...modelSnap,
-            ...(cfg.modelName ? { modelName: cfg.modelName } : {}),
+            ...(cfg.modelName ? { modelName: cfg.modelName, currentModelId: cfg.modelId } : {}),
             ...(cfg.reasoningEffort ? { reasoningEffort: cfg.reasoningEffort } : {}),
           })
         }

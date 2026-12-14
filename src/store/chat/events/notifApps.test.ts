@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { workspaceScope } from '../workspace'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcpEvent, ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
@@ -76,7 +77,7 @@ describe('model_changed（远端切换）', () => {
       reasoningEffort: 'low',
       models,
     })
-    beginModelSwitch('s1', 'grok-4')
+    beginModelSwitch('s1', 'grok-4', workspaceScope(get()))
     try {
       handleSessionNotification(
         set,
@@ -84,7 +85,7 @@ describe('model_changed（远端切换）', () => {
         generic('model_changed', { model_id: 'grok-4', reasoning_effort: 'high' }),
       )
     } finally {
-      endModelSwitch('s1', 'grok-4')
+      endModelSwitch('s1', 'grok-4', workspaceScope(get()))
     }
     expect(texts(state())).toEqual([])
     expect(state().modelName).toBe('Grok 4')
@@ -93,8 +94,8 @@ describe('model_changed（远端切换）', () => {
 
   it('本端切换结束后标记释放 → 同一模型的远端广播仍落行', () => {
     const { set, get, state } = makeStore({ modelName: 'Grok 3', models })
-    beginModelSwitch('s1', 'grok-4')
-    endModelSwitch('s1', 'grok-4')
+    beginModelSwitch('s1', 'grok-4', workspaceScope(get()))
+    endModelSwitch('s1', 'grok-4', workspaceScope(get()))
     handleSessionNotification(
       set,
       get,

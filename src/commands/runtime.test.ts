@@ -1,3 +1,4 @@
+import { applyCatalog } from '../store/chat/modelCatalog'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../api/client'
 import { useChatStore } from '../store/chat'
@@ -18,15 +19,17 @@ const models = { currentModelId: 'demo/shared', reasoningEffort: 'low', availabl
 beforeEach(() => {
   vi.clearAllMocks()
   useChatStore.setState({
-    conn: 'ready', sessionId, cwd: '/project', hostId: 'test', entries: [],
+    conn: 'ready', sessionId, cwd: '/project', hostId: 'test', runtimeHost: 'test', entries: [],
     runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: {
       commands: true, contextUsage: true, modelSwitch: true, reasoningEffort: true,
       compact: true, clone: true, fork: true, queueClear: true,
     } }],
     runtimeCommands: { key, items: [{ name: 'my-tool' }, { name: 'skill:review', source: 'skill' }, { name: 'MODEL' }] },
-    agentCommands: [{ name: 'grok-workspace-only' }], runtimeModels: { key, data: models },
+    agentCommands: [{ name: 'grok-workspace-only' }],
     refreshSessionStats: vi.fn(), refreshSessionLists: vi.fn(),
   })
+  applyCatalog(useChatStore.getState(), useChatStore.setState, models)
+  vi.mocked(transport.setModel).mockImplementation(async (id, effort) => ({ models: { ...models, currentModelId: id, reasoningEffort: effort } }))
 })
 
 describe('runtime command routing', () => {
@@ -53,12 +56,14 @@ describe('runtime command routing', () => {
   it('uses provider identifiers and rejects an unsupported level before switching', async () => {
     expect(filterSlashArgs('/model other/demo ').map((r) => r.arg.insertText)).toEqual(['other/demo medium'])
     const cmd = matchSlash('/model')!.cmd
-    await expect(cmd.run('other/demo high')).rejects.toThrow()
+    await cmd.run('other/demo high')
+    expect(useChatStore.getState().entries.at(-1)?.kind).toBe('error')
     expect(transport.setModel).not.toHaveBeenCalled()
     await cmd.run('other/demo medium')
     expect(transport.setModel).toHaveBeenCalledWith('other/demo', 'medium', sessionId)
     await matchSlash('/effort')!.cmd.run('high')
-    expect(transport.setModel).toHaveBeenLastCalledWith('demo/shared', 'high', sessionId)
+    expect(transport.setModel).toHaveBeenCalledTimes(1)
+    expect(useChatStore.getState().currentModelId).toBe('other/demo')
   })
 
   it('routes clear and compact to the selected session and never starts compact while busy', async () => {

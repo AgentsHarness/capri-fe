@@ -1,11 +1,19 @@
 import type { ModelOption } from '../../api/types'
 import type { ChatState } from './types'
 
+export function modelTitle(rows: ModelOption[], row: ModelOption) {
+  if (!row.name) return row.modelId
+  return rows.some((other) => other.modelId !== row.modelId && other.name?.toLowerCase() === row.name?.toLowerCase())
+    ? `${row.name} · ${row.modelId}` : row.name
+}
+
 /**
  * Display name for a model id via the current catalog (id fallback).
  */
 export function modelDisplayName(getStore: () => ChatState, modelId: string): string {
-  return getStore().models.find((m) => m.modelId === modelId)?.name || modelId
+  const rows = getStore().models
+  const row = rows.find((m) => m.modelId === modelId)
+  return row ? modelTitle(rows, row) : modelId
 }
 
 /**
@@ -108,7 +116,7 @@ export function asModelState(...sources: unknown[]): Record<string, unknown> | u
 export function applySessionModelState(
   sessionModels: unknown,
   agentInfo: unknown,
-): Partial<Pick<ChatState, 'models' | 'modelName' | 'reasoningEffort'>> {
+): Partial<Pick<ChatState, 'models' | 'modelName' | 'currentModelId' | 'reasoningEffort'>> {
   // Prefer session models for both catalog and current selection.
   const primary = asModelState(sessionModels)
   const fallback = asModelState(agentInfo)
@@ -128,10 +136,12 @@ export function applySessionModelState(
     extractEffortFromState(ms) ??
     extractEffortFromAgentInfo(agentInfo)
 
-  const out: Partial<Pick<ChatState, 'models' | 'modelName' | 'reasoningEffort'>> =
+  const out: Partial<Pick<ChatState, 'models' | 'modelName' | 'currentModelId' | 'reasoningEffort'>> =
     {}
-  if (models.length > 0) out.models = models
-  if (name) out.modelName = name
+  if (models.length > 0 || Array.isArray(ms?.availableModels)) out.models = models
+  if (typeof ms?.currentModelId === 'string') out.currentModelId = ms.currentModelId
+  const row = models.find((m) => m.modelId === out.currentModelId)
+  if (name) out.modelName = row ? modelTitle(models, row) : name
   // Always write effort when we have a session models payload so a restored
   // session without effort does not keep the previous session's suffix.
   if (sessionModels != null) {
@@ -248,9 +258,7 @@ export function extractModelsFromAgentInfo(info: unknown): ModelOption[] {
       ((r._meta as Record<string, unknown> | undefined) ??
         (r.meta as Record<string, unknown> | undefined) ??
         {}) as Record<string, unknown>
-    const supports =
-      rm.supportsReasoningEffort === true ||
-      rm.supports_reasoning_effort === true
+    const supports = rm.supportsReasoningEffort ?? rm.supports_reasoning_effort
     const parsed = Array.isArray(rm.reasoningEfforts)
       ? (rm.reasoningEfforts as unknown[])
           .map(normalizeEffortOption)
@@ -263,9 +271,9 @@ export function extractModelsFromAgentInfo(info: unknown): ModelOption[] {
     // TUI: supported + empty/unusable list → built-in low..xhigh menu.
     // Unsupported → no effort row (even if a list was present).
     let efforts: ModelOption['reasoningEfforts']
-    if (supports) {
+    if (supports === true) {
       efforts = parsed.length > 0 ? parsed : BUILTIN_REASONING_EFFORTS
-    } else if (parsed.length > 0) {
+    } else if (supports !== false && parsed.length > 0) {
       // Some payloads only ship the list without the bool flag.
       efforts = parsed
     } else {
@@ -290,7 +298,9 @@ export function extractModelsFromAgentInfo(info: unknown): ModelOption[] {
           : typeof rm.reasoning_effort === 'string'
             ? rm.reasoning_effort
             : undefined,
-      supportsReasoningEffort: supports || (efforts != null && efforts.length > 0),
+      supportsReasoningEffort: supports === true || !!efforts?.length,
+      available: r.available === false || rm.userSelectable === false || rm.disabled === true || rm.hidden === true ? false : undefined,
+      supportsImages: typeof rm.supportsImages === 'boolean' ? rm.supportsImages : undefined,
       reasoningEfforts: efforts,
     })
   }

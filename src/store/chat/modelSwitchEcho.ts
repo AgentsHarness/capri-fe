@@ -16,24 +16,24 @@
  */
 const inFlight = new Map<string, number>()
 
-function key(sessionId: string, modelId: string): string {
-  return `${sessionId}\u0000${modelId}`
+function key(sessionId: string, modelId: string, scope = ''): string {
+  return JSON.stringify([scope, sessionId, modelId])
 }
 
-export function beginModelSwitch(sessionId: string, modelId: string): void {
-  const k = key(sessionId, modelId)
+export function beginModelSwitch(sessionId: string, modelId: string, scope = ''): void {
+  const k = key(sessionId, modelId, scope)
   inFlight.set(k, (inFlight.get(k) ?? 0) + 1)
 }
 
-export function endModelSwitch(sessionId: string, modelId: string): void {
-  const k = key(sessionId, modelId)
+export function endModelSwitch(sessionId: string, modelId: string, scope = ''): void {
+  const k = key(sessionId, modelId, scope)
   const left = (inFlight.get(k) ?? 1) - 1
   if (left > 0) inFlight.set(k, left)
   else inFlight.delete(k)
 }
 
-export function isModelSwitchInFlight(sessionId: string, modelId: string): boolean {
-  return (inFlight.get(key(sessionId, modelId)) ?? 0) > 0
+export function isModelSwitchInFlight(sessionId: string, modelId: string, scope = ''): boolean {
+  return (inFlight.get(key(sessionId, modelId, scope)) ?? 0) > 0
 }
 
 /** 测试用：清空所有登记（生产路径只靠 begin/end 成对释放）。 */

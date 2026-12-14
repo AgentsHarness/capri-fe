@@ -1037,12 +1037,12 @@ describe('isSlashInvocationComplete（两位完备性模型）', () => {
     expect(isSlashInvocationComplete('/effort')).toBe(false)
     expect(isSlashInvocationComplete('/effort ')).toBe(false)
     expect(isSlashInvocationComplete('/effort high')).toBe(true)
-    expect(isSlashInvocationComplete('/model')).toBe(false)
     expect(isSlashInvocationComplete('/loop')).toBe(false)
     expect(isSlashInvocationComplete('/loop 5m')).toBe(true)
   })
 
   it('参数可选 / 无参命令 / 未知命令 → 完备', () => {
+    expect(isSlashInvocationComplete('/model')).toBe(true)
     expect(isSlashInvocationComplete('/theme')).toBe(true)
     expect(isSlashInvocationComplete('/new')).toBe(true)
     // compact 收参数但无候选列表，空参仍执行

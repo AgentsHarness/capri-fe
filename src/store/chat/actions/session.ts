@@ -1,3 +1,6 @@
+import { applyCatalog, modelAccess, readModels, validChoice } from '../modelCatalog'
+import { confirmSelection, selectRuntimeModel } from '../runtimeModel'
+import type { RuntimeModels } from '../../../api/rpc/runtimes'
 import { workspaceCan, workspaceScope } from '../workspace'
 import { transport } from '../../../api/client'
 import { repoNameFromCwd } from '../../historyGroups'
@@ -339,7 +342,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       pushToast('当前会话不支持压缩')
       return
     }
-    if (s.conn !== 'ready' || turnIsLive(s) || s.historyLoading || s.historyLoadingMore || s.compaction) {
+    if (s.conn !== 'ready' || turnIsLive(s) || s.historyLoading || s.historyLoadingMore || s.modelWriting || s.compaction) {
       pushToast('请在会话空闲时压缩上下文')
       return
     }
@@ -353,7 +356,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       if (!current()) return
       set({ compaction: undefined, statusText: '上下文已压缩', phaseText: '就绪' })
       // New hosts always publish a manual terminal. Legacy hosts can reply silently.
-      if (legacy) void get().refreshSessionStats()
+      if (legacy) {
+        set({ runtimeModelRevision: (get().runtimeModelRevision ?? 0) + 1 })
+        void get().refreshSessionStats()
+      }
     } catch (error) {
       if (!current()) return
       set({ compaction: undefined, statusText: '', phaseText: '就绪' })
@@ -369,11 +375,11 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       if (s.sessionStats) set({ sessionStats: undefined })
       return
     }
-    const scope = captureAsyncScope(get, s.sessionId, s.cwd)
+    const scope = workspaceScope(s)
     try {
       const stats = await transport.sessionStats(s.sessionId, s.cwd)
       // 拉取期间可能已切换会话（async 竞态）：结果只对发起时的会话有效。
-      if (request === runtime.statsRequest && isAsyncScopeCurrent(get, scope)) {
+      if (request === runtime.statsRequest && workspaceScope(get()) === scope) {
         // A newer live context event takes precedence over a slow poll.
         const context = get().usage === s.usage ? stats?.context : undefined
         set({
@@ -440,7 +446,17 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     })
     // 权限模式是进程级全局状态：复位不清（删除场景同样保留），store
     // 现值即继承值，无需经 flags 回灌。
-    resetSessionState(set)
+    const runtimeId = newRuntime(cur)
+    const target = { ...cur, sessionId: undefined }
+    const access = modelAccess(target)
+    const pending = !cur.sessionId && access.write ? cur.pendingModel : undefined
+    const choice = pending ?? (access.preference && runtimeId ? runtimeDefault(cur.hostId, runtimeId) : undefined)
+    if (cur.pendingModel && !pending && !cur.sessionId) {
+      pushToast('当前设备或运行时尚未确认所选模型')
+      return
+    }
+    const runtimeModel = access.snapshot ? undefined : choice
+    resetSessionState(set, { pendingModel: choice, emptyCwd: cwd ?? cur.emptyCwd })
     const newSessionGen = runtime.sessionSwitchGen
     const hostScope = captureAsyncScope(get)
     // New session lands in the CURRENT conversation's workspace: inherit
@@ -448,10 +464,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // the anchor reset clears it). An explicit cwd (sidebar group
     // right-click "新建会话") wins; empty cwd (no session yet) → host default.
     const startCwd = cwd ?? cur.cwd
-    const runtimeId = newRuntime(cur)
-    const runtimeModel = runtimeId && runtimeId !== 'grok'
-      ? cur.pendingModel ?? (cur.runtimes?.find((r) => r.id === runtimeId)?.capabilities.modelPreference
-        ? runtimeDefault(cur.hostId, runtimeId) : undefined) : undefined
+    const creationScope = workspaceScope(get())
     // 窗口期标记：resetSessionState 清锚（sessionId=null）后到 POST 响应
     // 回填前，宿主的 hello/busy 广播（hub 双连接 SSE 重连 / WS 缺口回放）
     // 会穿过所有会话守卫——hello handler 凭此标志只吸收快照、不重锚。
@@ -459,102 +472,114 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     runtime.newSessionInFlightGeneration = newSessionGen
     // composer 锁定：就绪（POST 响应回填 sessionId）之前禁止输入。
     set({ newSessionPending: true })
-    let res: unknown
     try {
-      res = await transport.newSession({
+      if (runtimeModel && access.preview) {
+        const preview = await readModels(get, set)
+        if (workspaceScope(get()) !== creationScope || !preview) return
+        if (!validChoice(get().models, runtimeModel) || !get().pendingModel) return
+      }
+      const res = await transport.newSession({
         ...(runtimeId ? { runtimeId } : {}),
-        ...(runtimeModel ? { runtimeModel: runtimeModel.modelId, runtimeEffort: runtimeModel.reasoningEffort } : {}),
+        ...(runtimeModel ? {
+          runtimeModel: runtimeModel.modelId,
+          runtimeEffort: runtimeModel.reasoningEffort,
+          runtimeContextWindow: runtimeModel.contextWindow,
+        } : {}),
         ...(startCwd ? { cwd: startCwd } : {}),
         ...(inheritMeta && (!runtimeId || runtimeId === 'grok') ? { meta: inheritMeta } : {}),
         ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       })
+      if (newSessionGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, hostScope) || workspaceScope(get()) !== creationScope) return
+      // 锚定 sessionId，不等 SSE ready（ready 到达时幂等覆盖）。空状态
+      // 发送消息时依赖这一点：newSession 返回后即可继续发 prompt。
+      const sid = (res as { sessionId?: unknown } | null)?.sessionId
+      if (typeof sid === 'string' && sid) {
+        // session/new 响应是权威：新会话必然 idle + 空。POST 窗口期内
+        // 可能被旧 hello/busy 污染（conn='busy'、turnStartedAt 残留、
+        // loadHistory(S1) 在飞）——锚定时整体复位回合状态，杜绝
+        // turnIsLive() 对新会话误判成忙（否则第一条消息会走 enqueue
+        // 排队而不是直发，且可能被双 Enter 再次发送）。
+        const created = res as { cwd?: string; runtimeId?: string; models?: RuntimeModels; warning?: string }
+        if (runtimeId && created.runtimeId && created.runtimeId !== runtimeId) throw new Error('会话运行时归属不匹配')
+        const owner = created.runtimeId || runtimeId
+        const directory = created.cwd || startCwd
+        const sessions = get().sessions
+        set({
+          sessionId: sid,
+          cwd: directory,
+          currentModelId: undefined, modelName: undefined, reasoningEffort: undefined, models: [],
+          ...(owner ? {
+            sessions: sessions.some((item) => item.sessionId === sid)
+              ? sessions.map((item) => item.sessionId === sid ? { ...item, runtimeId: owner, cwd: directory } : item)
+              : [...sessions, { sessionId: sid, runtimeId: owner, cwd: directory }],
+          } : {}),
+          conn: 'ready',
+          phaseText: '就绪',
+          awaitingNext: false,
+          turnStartedAt: undefined,
+          currentPromptId: undefined,
+          genRate: undefined,
+          // 全新会话无历史可载：上个会话残留的加载失败提示不适用。
+          historyLoadError: undefined,
+          historyLoading: false,
+          historyLoadingMore: false,
+          pendingOptimisticUserId: undefined,
+          openAssistantId: undefined,
+          openThoughtId: undefined,
+          currentStreamStartMs: undefined,
+          lastCompletedTurn: undefined,
+          liveStream: null,
+        })
+        if (usePins.getState().fePrefs.autoTodoNewSession) {
+          usePins.getState().setTodoStatus(sid, 'todo')
+        }
+        const anchored = workspaceScope(get())
+        if (choice) {
+          try {
+            if (access.snapshot) {
+              // Legacy ACP can only apply a selection to an anchored session.
+              set({ models: cur.models })
+              const success = await selectRuntimeModel(get, set, choice.modelId, choice.reasoningEffort,
+                { contextWindow: choice.contextWindow }, true)
+              if (!success) return
+            } else if (!await confirmSelection(get, set, choice, created)) return
+          } catch (error) {
+            if (workspaceScope(get()) === anchored) pushToast(error instanceof Error ? error.message : '未确认模型，首条消息未发送')
+            return
+          }
+          if (workspaceScope(get()) !== anchored) return
+        } else if (created.models) applyCatalog(get(), set, created.models)
+        // 状态栏 git 分支不会自己回来：resetSessionState 清掉了 gitInfo，
+        // 而 host 为新会话广播的 ready 在 POST 响应之前发出（先 Broadcast
+        // 再写响应），到达时本端尚未锚定 sid、被 ready 守卫当"非当前会话"
+        // 丢弃——之后 done 不触发、空闲会话不发 git_head_changed、hello 只
+        // 在重连时来，分支就一直缺失。与 continueSession 锚定后补拉同款。
+        void get().refreshGitInfo()
+        if ((owner ?? runtimeOf(sid, get())) === 'grok') {
+          void get().syncMcpServers()
+        } else {
+          void get().refreshSessions()
+        }
+        return sid
+      }
+      return undefined
+    } catch (error) {
+      if (workspaceScope(get()) !== creationScope) return
+      if (error instanceof TypeError || error instanceof Error && /timeout|aborted|unknown|超时|结果未知|断开/i.test(error.message)) {
+        await get().refreshSessions()
+        if (workspaceScope(get()) !== creationScope) return
+        throw new Error('创建结果待确认，请先核对会话列表')
+      }
+      throw error
     } finally {
       if (runtime.newSessionInFlightGeneration === newSessionGen) {
         runtime.newSessionInFlight = false
         runtime.newSessionInFlightGeneration = undefined
         // 收口即解锁（成功/失败/超时都到这里；被更新的复位作废时
         // generation 不匹配，复位自己已把标志清掉）。
-        set({ newSessionPending: false })
+        set({ newSessionPending: false, ...(get().sessionId ? { pendingModel: undefined } : {}) })
       }
     }
-    if (newSessionGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, hostScope)) return
-    // 锚定 sessionId，不等 SSE ready（ready 到达时幂等覆盖）。空状态
-    // 发送消息时依赖这一点：newSession 返回后即可继续发 prompt。
-    const sid = (res as { sessionId?: unknown } | null)?.sessionId
-    if (typeof sid === 'string' && sid) {
-      // session/new 响应是权威：新会话必然 idle + 空。POST 窗口期内
-      // 可能被旧 hello/busy 污染（conn='busy'、turnStartedAt 残留、
-      // loadHistory(S1) 在飞）——锚定时整体复位回合状态，杜绝
-      // turnIsLive() 对新会话误判成忙（否则第一条消息会走 enqueue
-      // 排队而不是直发，且可能被双 Enter 再次发送）。
-      const created = res as { cwd?: string; runtimeId?: string }
-      const owner = created.runtimeId || runtimeId
-      const directory = created.cwd || startCwd
-      const sessions = get().sessions
-      set({
-        sessionId: sid,
-        cwd: directory,
-        ...(owner && directory ? {
-          sessions: sessions.some((item) => item.sessionId === sid)
-            ? sessions.map((item) => item.sessionId === sid ? { ...item, runtimeId: owner, cwd: directory } : item)
-            : [...sessions, { sessionId: sid, runtimeId: owner, cwd: directory }],
-        } : {}),
-        conn: 'ready',
-        phaseText: '就绪',
-        awaitingNext: false,
-        turnStartedAt: undefined,
-        currentPromptId: undefined,
-        genRate: undefined,
-        // 全新会话无历史可载：上个会话残留的加载失败提示不适用。
-        historyLoadError: undefined,
-        historyLoading: false,
-        historyLoadingMore: false,
-        pendingOptimisticUserId: undefined,
-        openAssistantId: undefined,
-        openThoughtId: undefined,
-        currentStreamStartMs: undefined,
-        lastCompletedTurn: undefined,
-        liveStream: null,
-      })
-      if (usePins.getState().fePrefs.autoTodoNewSession) {
-        usePins.getState().setTodoStatus(sid, 'todo')
-      }
-      // 空状态选的模型在这里落地：host 的 set-model 要求带 sessionId（无
-      // sid 直接 400），空状态下只能先记进 pendingModel，锚定后才有对象
-      // 可切。新会话刚建好、没有回合在跑，此刻切换安全；失败只提示（
-      // setModel 内部滚一行），不阻塞建会话本身。
-      const pendingModel = get().pendingModel
-      if (runtimeModel) {
-        set({ pendingModel: undefined })
-      } else if (pendingModel) {
-        set({ pendingModel: undefined })
-        await get().setModel(
-          pendingModel.modelId,
-          pendingModel.reasoningEffort,
-          pendingModel.asDefault || pendingModel.contextWindow
-            ? {
-                ...(pendingModel.asDefault ? { asDefault: true } : {}),
-                ...(pendingModel.contextWindow
-                  ? { contextWindow: pendingModel.contextWindow }
-                  : {}),
-              }
-            : undefined,
-        )
-      }
-      // 状态栏 git 分支不会自己回来：resetSessionState 清掉了 gitInfo，
-      // 而 host 为新会话广播的 ready 在 POST 响应之前发出（先 Broadcast
-      // 再写响应），到达时本端尚未锚定 sid、被 ready 守卫当"非当前会话"
-      // 丢弃——之后 done 不触发、空闲会话不发 git_head_changed、hello 只
-      // 在重连时来，分支就一直缺失。与 continueSession 锚定后补拉同款。
-      void get().refreshGitInfo()
-      if ((owner ?? runtimeOf(sid, get())) === 'grok') {
-        void get().syncMcpServers()
-      } else {
-        void get().refreshSessions()
-      }
-      return sid
-    }
-    return undefined
   },
 
   resetToEmpty: () => {
@@ -562,7 +587,12 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     get().stopTopTaskPolling()
     clearSuppressedTools()
     clearStreamBuf()
-    resetSessionState(set)
+    const state = get()
+    const access = modelAccess(state)
+    // Legacy ACP has no preview endpoint. Keep the same device's directory
+    // for the picker, dropping the former session's selection.
+    const reuse = access.snapshot && access.read && modelAccess({ ...state, sessionId: undefined }).snapshot
+    resetSessionState(set, reuse ? { models: state.models.map((m) => ({ ...m, contextWindowSelection: undefined })) } : undefined)
   },
 
   setEmptyCwd: (cwd) => {

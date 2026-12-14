@@ -3,13 +3,11 @@ import {
   activeContextWindow,
   contextWindowOptions,
   formatContextWindow,
+  modelTitle,
 } from '../../store/chat/model'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 
-/**
- * 菜单渲染所需的最小控制器契约。grok 的 useModelMenu 与其它 runtime（
- * 见 RuntimeControls 的适配器）各自实现，菜单 JSX 只有这一份。
- */
+/** 菜单与快捷操作都由 useModelMenu 提交选择。 */
 export type ModelMenuController = {
   reasoningEffort?: string
   setAsDefault: boolean
@@ -36,9 +34,12 @@ type ModelMenuProps = {
   /** 触发按钮的视口固定定位矩形（useAnchoredMenu 算出，钳制在视口内）。 */
   pos: AnchoredMenuPos
   menu: ModelMenuController
-  defaultScope?: 'browser' | 'config'
   onResetDefault?: () => void
   showAsDefault?: boolean
+  readOnly?: boolean
+  loading?: boolean
+  onRetry?: () => void
+  onSaveNative?: () => void
 }
 
 const EFFORT_TOKENS = ['xhigh', 'minimal', 'medium', 'high', 'max', 'low', 'none', 'off'] as const
@@ -100,7 +101,7 @@ export function effortWeight(e: { id?: string; label?: string; value?: string })
  * 组装。窗口 chips 只在目录给出 `_meta.contextWindows`（多于一个）时出现，
  * 且只渲染在那一行内。
  */
-export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScope, onResetDefault }: ModelMenuProps) {
+export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDefault, readOnly, loading, onRetry, onSaveNative }: ModelMenuProps) {
   const {
     reasoningEffort,
     setAsDefault,
@@ -121,12 +122,15 @@ export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScop
       }}
     >
       <div className="shrink-0 border-b border-gn-prompt-border px-3 py-1.5 text-[11px] font-bold text-gn-fg2">
-        切换模型
+        {readOnly ? '模型目录' : '切换模型'}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto touch-pan-y overscroll-contain">
+        {!models.length && <button type="button" className="px-3 py-2" disabled={loading} onClick={onRetry}>
+          {loading ? '读取模型…' : '未找到可用模型 · 重试'}
+        </button>}
         {models.map((m) => {
           const rawEfforts = m.reasoningEfforts ?? []
-          const defEffort = rawEfforts.find((e) => e.default) ?? rawEfforts[0]
+          const defEffort = rawEfforts.find((e) => e.default)
           const efforts = [...rawEfforts].sort(
             (a, b) => effortWeight(a) - effortWeight(b),
           )
@@ -158,6 +162,7 @@ export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScop
             >
               <button
                 type="button"
+                disabled={readOnly}
                 // 不指定窗口＝保持会话当前选择（agent
                 // SwitchContextWindow::Preserve：目标模型支持就沿用，否则用
                 // 它自己的默认窗口）。与 TUI 直接选模型行一致。
@@ -173,7 +178,7 @@ export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScop
                     active ? 'text-gn-magenta' : 'text-gn-fg'
                   }`}
                 >
-                  {m.name || m.modelId}
+                  {modelTitle(models, m)}
                 </span>
               </button>
               {efforts.length > 0 && (
@@ -186,6 +191,7 @@ export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScop
                     return (
                       <button
                         key={e.id || e.value}
+                        disabled={readOnly}
                         type="button"
                         onClick={() =>
                           active
@@ -219,6 +225,7 @@ export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScop
                     return (
                       <button
                         key={w}
+                        disabled={readOnly}
                         type="button"
                         onClick={() =>
                           active
@@ -247,6 +254,9 @@ export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScop
           )
         })}
       </div>
+      {onSaveNative && <button type="button" className="border-t border-gn-prompt-border px-3 py-2 text-left text-[11px] text-gn-cyan" onClick={onSaveNative}>
+        将当前模型写入原生默认配置
+      </button>}
       {showAsDefault && (
         <div className="shrink-0 flex items-center gap-2 border-t border-gn-prompt-border bg-gn-bg-dark px-3 py-1.5">
           <input
@@ -259,9 +269,9 @@ export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScop
           <label
             htmlFor="set-as-default-model"
             className="text-[10.5px] text-gn-muted"
-            title={defaultScope === 'browser' ? '当前浏览器仅对此设备和运行时的新对话生效' : '切换时同时写入 ~/.grok/config.toml 的 [models] default（+effort），新会话默认使用'}
+            title="当前浏览器仅对此设备和运行时的新对话生效"
           >
-            {defaultScope === 'browser' ? '设为新对话默认（本浏览器）' : '设为默认模型（写入 config.toml）'}
+            设为新对话默认（本浏览器）
           </label>
           {onResetDefault && <button type="button" onClick={onResetDefault} className="ml-auto shrink-0 text-[10.5px] text-gn-cyan hover:underline">恢复默认</button>}
         </div>

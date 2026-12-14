@@ -13,13 +13,14 @@ import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
  * invalid_params，整次切换一起失败），所以只能照着目录给。
  */
 export function useModelMenu() {
+  const currentModelId = useChatStore((s) => s.currentModelId)
   const modelName = useChatStore((s) => s.modelName)
   const reasoningEffort = useChatStore((s) => s.reasoningEffort)
   const models = useChatStore((s) => s.models)
   const setModel = useChatStore((s) => s.setModel)
 
   const [modelOpen, setModelOpen] = useState(false)
-  // 模型菜单「设为默认」勾选：切换模型时同时写入 config.toml 默认。
+  // 仅在确认成功后保存到本浏览器。
   const [setAsDefault, setSetAsDefault] = useState(false)
   const modelRef = useRef<HTMLSpanElement>(null)
   const modelBtnRef = useRef<HTMLButtonElement>(null)
@@ -58,7 +59,10 @@ export function useModelMenu() {
 
   // 菜单关闭即丢弃草稿：下次打开要从目录的当前值重新开始点，不残留半套选择。
   useEffect(() => {
-    if (!modelOpen) setDrafts({})
+    if (!modelOpen) {
+      setDrafts({})
+      setSetAsDefault(false)
+    }
   }, [modelOpen])
 
   const switchModel = (
@@ -74,10 +78,6 @@ export function useModelMenu() {
       windowOverride != null && contextWindowOptions(target).includes(windowOverride)
         ? windowOverride
         : undefined
-    // 「设为默认」勾选时一并写入 config.toml 的 [models] default（+effort），
-    // 与切换动作一起生效（agent 热加载，TUI /model <name> <effort> 语义）。
-    // 空状态（未锚定会话）下 setModel 只记选择、会话锚定后补发，绝不把
-    // 切换打到别的会话上（host 侧无 sessionId 直接 400）。
     void setModel(
       modelId,
       reasoningEffort,
@@ -129,6 +129,7 @@ export function useModelMenu() {
   }
 
   const modelActive = (m: { modelId: string; name?: string }) => {
+    if (currentModelId) return currentModelId === m.modelId
     const cur = (modelName || '').trim().toLowerCase()
     if (!cur) return false
     return (

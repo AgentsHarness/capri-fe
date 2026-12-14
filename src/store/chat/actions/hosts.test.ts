@@ -233,6 +233,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
   })
 
   function bindWith(state: ChatState) {
+    state.hostId = state.runtimeHost = 'legacy'
     const set: SetState = (partial) => {
       Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
     }
@@ -243,7 +244,8 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     {
       modelId: 'grok-4',
       name: 'Grok 4',
-      reasoningEfforts: [{ id: 'high', label: 'high', value: 'high', default: true }],
+      contextWindows: [256000, 500000, 1000000],
+      reasoningEfforts: [{ id: 'high', label: 'high', value: 'high', default: true }, { id: 'low', label: 'low', value: 'low' }],
     },
   ]
 
@@ -280,7 +282,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
       models: CATALOG,
     })
     await bindWith(state).setModel('grok-4', undefined)
-    expect(transport.setModel).toHaveBeenCalledWith('grok-4', undefined, 'sess-1')
+    expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'high', 'sess-1')
     expect(state.modelName).toBe('Grok 4')
     expect(state.reasoningEffort).toBe('high')
     expect(state.entries).toHaveLength(1)
@@ -302,6 +304,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     const set: SetState = (partial) => {
       Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
     }
+    state.hostId = state.runtimeHost = 'legacy'
     const get = () => state
     ;(transport.setModel as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
       handleSessionNotification(set, get, {
@@ -322,20 +325,6 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain('Grok 3(low)')
     expect(lines[0]).toContain('Grok 4(high)')
-  })
-
-  it('已锚定 + 设为默认 → 落盘 config.toml 默认，失败只提示', async () => {
-    const state = makeState({ sessionId: 'sess-1', entries: [], models: CATALOG })
-    await bindWith(state).setModel('grok-4', 'low', { asDefault: true })
-    expect(transport.setDefaultModel).toHaveBeenCalledWith('grok-4', 'low', 'sess-1')
-    expect(pushToast).toHaveBeenCalledWith('已设为默认模型')
-
-    vi.clearAllMocks()
-    ;(transport.setDefaultModel as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new Error('boom'),
-    )
-    await bindWith(state).setModel('grok-4', 'low', { asDefault: true })
-    expect(pushToast).toHaveBeenCalledWith('设为默认失败: boom')
   })
 
   it('已锚定 + contextWindow → 转发 contextWindow，窗口写进目录并更新 usage.size', async () => {
@@ -361,7 +350,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
       entries: [],
       models: [
         { modelId: 'grok-3' },
-        { modelId: 'grok-4', name: 'Grok 4', contextWindowSelection: 500000, contextWindows: [256000, 500000] },
+        { ...CATALOG[0], contextWindowSelection: 500000, contextWindows: [256000, 500000] },
       ],
     })
     await bindWith(state).setModel('grok-4', 'high')
@@ -371,11 +360,11 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     expect(state.models.find((m) => m.modelId === 'grok-4')?.contextWindowSelection).toBe(500000)
   })
 
-  it('已锚定 + 设为默认 + contextWindow → 携带 contextWindow 落盘', async () => {
+  it('旧设备只写会话窗口，不能把浏览器偏好写入原生配置', async () => {
     const state = makeState({ sessionId: 'sess-1', entries: [], models: CATALOG })
     await bindWith(state).setModel('grok-4', 'low', { asDefault: true, contextWindow: 256000 })
     expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'low', 'sess-1', 256000)
-    expect(transport.setDefaultModel).toHaveBeenCalledWith('grok-4', 'low', 'sess-1', 256000)
+    expect(transport.setDefaultModel).not.toHaveBeenCalled()
   })
 
   it('空状态 + contextWindow → 记入 pendingModel', async () => {
@@ -400,6 +389,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
       models: CATALOG,
     })
     ;(transport.setModel as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      models: { currentModelId: 'grok-4', reasoningEffort: 'low', availableModels: [{ modelId: 'grok-4', name: 'Grok 4', reasoningEfforts: ['low'] }] },
       warning: '模型已切换，但推理档位 high 未生效：unknown reasoning_effort value',
     })
     await bindWith(state).setModel('grok-4', 'high')

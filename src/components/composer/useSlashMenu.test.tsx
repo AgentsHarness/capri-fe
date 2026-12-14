@@ -14,14 +14,14 @@ vi.mock('../../store/promptQueue', () => ({
   usePromptQueue: { getState: vi.fn(() => ({ enqueue: vi.fn() })) },
 }))
 vi.mock('../../api/client', () => ({
-  transport: {
+  transport: { onEvent: vi.fn(),
     extensions: vi.fn(() => Promise.resolve({ hooks: [], plugins: [], skills: [] })),
     workflowsList: vi.fn(() => Promise.resolve({ workflows: [] })),
   },
 }))
 
 import type { ModelOption } from '../../api/types'
-import { slashCommands } from '../../commands/registry'
+import { registerModelMenuOpener, slashCommands } from '../../commands/registry'
 import { useSlashMenu } from './useSlashMenu'
 
 type FakeChat = {
@@ -112,6 +112,33 @@ function harness(initial: string) {
 const effortCmd = () => slashCommands.find((c) => c.name === 'effort')!
 
 describe('useSlashMenu — 两层下拉的 Enter 路由', () => {
+  it('无参 /model 打开菜单，重名时 Enter 不会自动写入第一项，点选可按完整 ID 提交', () => {
+    fakeChat.models = [{ modelId: 'a/one', name: 'Shared' }, { modelId: 'b/two', name: 'Shared' }]
+    const open = vi.fn()
+    registerModelMenuOpener(open)
+    try {
+      expect(harness('/model').pressEnter()).toBe(true)
+      expect(open).toHaveBeenCalledTimes(1)
+    } finally {
+      registerModelMenuOpener(null)
+    }
+    const typed = harness('/model Shared')
+    expect(typed.view.result.current.slashArgMatches).toHaveLength(2)
+    expect(typed.pressEnter()).toBe(true)
+    expect(fakeChat.setModel).not.toHaveBeenCalled()
+    expect(fakeChat.appendLocalEntry).toHaveBeenCalledWith(expect.objectContaining({ kind: 'error' }))
+    const picked = harness('/model Shared')
+    act(() => { picked.view.result.current.slashEnter(0) })
+    expect(fakeChat.setModel).toHaveBeenCalledWith('a/one', undefined)
+  })
+
+  it('输入 high 不能模糊改为 xhigh', () => {
+    fakeChat.models = [{ modelId: 'm', name: 'M', reasoningEfforts: [{ id: 'xhigh', label: 'Extra high', value: 'xhigh' }] }]
+    fakeChat.modelName = 'm'
+    expect(harness('/effort high').pressEnter()).toBe(true)
+    expect(fakeChat.setModel).not.toHaveBeenCalled()
+  })
+
   it('参数未给时 Enter 只补全成 `/name `，不执行也不报缺参数', () => {
     fakeChat.models = [
       { modelId: 'm1', name: 'M1', reasoningEfforts: [{ id: 'low', label: 'low', value: 'low' }, { id: 'high', label: 'high', value: 'high' }] },

@@ -64,7 +64,7 @@ describe('normalizeEffortOption / extractModelsFromAgentInfo', () => {
     expect(normalizeEffortOption({})).toBeNull()
   })
 
-  it('目录解析：supports → 内置 effort；未支持但带列表 → 用列表；否则 undefined', () => {
+  it('目录解析：supports → 内置 effort；缺标记时用列表，显式 false 禁止档位；否则 undefined', () => {
     const models = extractModelsFromAgentInfo({
       _meta: {
         modelState: {
@@ -76,9 +76,9 @@ describe('normalizeEffortOption / extractModelsFromAgentInfo', () => {
             },
             {
               model_id: 'm2',
-              meta: { supports_reasoning_effort: false, reasoningEfforts: ['low', { id: 'med', value: 'medium' }] },
+              meta: { reasoningEfforts: ['low', { id: 'med', value: 'medium' }] },
             },
-            { modelId: 'm3', _meta: {} },
+            { modelId: 'm3', _meta: { supportsReasoningEffort: false, reasoningEfforts: ['low'] } },
           ],
         },
       },

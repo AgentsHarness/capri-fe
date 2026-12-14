@@ -223,7 +223,7 @@ export function handleNotifMemory(
             // 目录是显示名的唯一来源：host 的 `model` 事件已用显示名写过
             // caption，这里若写裸 id 会把 caption 打回去。
             const nextName = next ? modelDisplayName(get, next) : ''
-            if (nextName) applyModelIdentity(set, get, { name: nextName })
+            if (nextName) applyModelIdentity(set, get, { id: next, name: nextName })
             const what = prev ? `模型 ${prev} ` : '模型'
             appendEntry(set, {
               kind: 'session_event',

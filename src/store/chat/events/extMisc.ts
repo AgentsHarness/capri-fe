@@ -1,4 +1,4 @@
-import { viewRuntime } from '../runtimes'
+import { modelAccess } from '../modelCatalog'
 import type { AcpEvent, AgentCommand } from '../../../api/types'
 import type { FileSearchMatch } from '../typesPublic'
 import { applyQueueChanged } from '../../promptQueue'
@@ -54,10 +54,11 @@ export function handleExtMiscEvent(
         // 期间模型状态以 HTTP load 响应为准。
         if (get().historyLoading) break
         const p = (ev.params ?? {}) as Record<string, unknown>
-        if (viewRuntime(get()) !== 'grok') {
-          if (ev.sessionId) set((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
-          break
+        const access = modelAccess(get())
+        if (ev.sessionId || access.snapshot || (!get().sessionId && access.read)) {
+          set((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
         }
+        if (!access.snapshot) break
         // Host/agent may push a full SessionModelState ({currentModelId,
         // availableModels}) — apply it as the authoritative session model
         // (catalog + current + effort). A pure catalog refresh keeps the
@@ -70,24 +71,22 @@ export function handleExtMiscEvent(
           Array.isArray(p.available_models)
         ) {
           const snap = applySessionModelState(p, undefined)
-          if (snap.models?.length || snap.modelName) {
+          if (snap.models || snap.modelName) {
             const hasExplicitEffort =
               (typeof p.reasoningEffort === 'string' && !!p.reasoningEffort.trim()) ||
               (typeof p.reasoning_effort === 'string' && !!p.reasoning_effort.trim())
             const modelChanged =
-              snap.modelName != null && snap.modelName !== get().modelName
+              snap.currentModelId && get().currentModelId
+                ? snap.currentModelId !== get().currentModelId
+                : snap.modelName != null && snap.modelName !== get().modelName
+            const row = snap.models?.find((m) => m.modelId === snap.currentModelId)
+            const offered = row?.reasoningEfforts
+            const keep = !hasExplicitEffort && !modelChanged && get().reasoningEffort &&
+              (!offered || offered.some((opt) => opt.value === get().reasoningEffort))
             set({
               ...snap,
-              ...(!hasExplicitEffort && snap.reasoningEffort && !modelChanged
-                ? { reasoningEffort: get().reasoningEffort || snap.reasoningEffort }
-                : {}),
-              // 目录刷新（config 热重载）不带显式档位时，会话当前档位
-              // 一律保留：snap.reasoningEffort 此时只是新目录的静态默认
-              // 档（extractEffortFromState 的回退路径），不能覆盖用户
-              // 在会话里选的档位。模型变了才允许落到新模型默认档。
-              ...(!hasExplicitEffort && !modelChanged && get().reasoningEffort
-                ? { reasoningEffort: get().reasoningEffort }
-                : {}),
+              ...(keep ? { reasoningEffort: get().reasoningEffort } : {}),
+              ...(row?.supportsReasoningEffort === false ? { reasoningEffort: undefined } : {}),
             })
           }
           break
@@ -309,7 +308,7 @@ export function handleExtMiscEvent(
                 : undefined
             // 模型身份写入收敛到唯一入口（sessionIdentity.ts）：档位缺失
             // 且模型变了 → 清旧档位；模型没变 → 不动档位。
-            applyModelIdentity(set, get, { name, effort })
+            applyModelIdentity(set, get, { id: ev.modelId, name, effort })
           }
         }
         // 跨会话同步：更新侧边栏 workspaces 缓存中该会话的 currentModelId，另一端即时响应
@@ -378,6 +377,7 @@ export function handleExtMiscEvent(
         if (Array.isArray(opts)) {
           const patch = parseConfigOptions(opts)
           const next: Partial<ChatState> = {}
+          if (patch.modelId) next.currentModelId = patch.modelId
           if (patch.modelName) next.modelName = patch.modelName
           if (patch.reasoningEffort) next.reasoningEffort = patch.reasoningEffort
           if (Object.keys(next).length > 0) set(next)

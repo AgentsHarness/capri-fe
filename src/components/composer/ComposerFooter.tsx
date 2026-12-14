@@ -6,19 +6,13 @@ import { isMultilineEnabled } from '../../commands/registry'
 import { Glyphs } from '../../theme/glyphs'
 import { useFittedModeLabel } from './useFittedModeLabel'
 import { useMinWidth } from '../../hooks/useMinWidth'
-import { ModelMenu } from './ModelMenu'
+import { workspaceScope } from '../../store/chat/workspace'
 import { ModeMenu } from './ModeMenu'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 
 type ComposerFooterProps = {
   guest: boolean
   promptFocused: boolean
-  modelMenu: ReturnType<typeof import('./useModelMenu').useModelMenu>
-  modelOpen: boolean
-  setModelOpen: (updater: boolean | ((open: boolean) => boolean)) => void
-  modelMenuPos: AnchoredMenuPos | null
-  modelRef: React.RefObject<HTMLSpanElement | null>
-  modelBtnRef: React.RefObject<HTMLButtonElement | null>
   modeMenu: ReturnType<typeof import('./useModeMenu').useModeMenu>
   modeOpen: boolean
   setModeOpen: (updater: boolean | ((open: boolean) => boolean)) => void
@@ -34,12 +28,6 @@ type ComposerFooterProps = {
 export function ComposerFooter({
   guest,
   promptFocused,
-  modelMenu,
-  modelOpen,
-  setModelOpen,
-  modelMenuPos,
-  modelRef,
-  modelBtnRef,
   modeMenu,
   modeOpen,
   setModeOpen,
@@ -53,10 +41,9 @@ export function ComposerFooter({
   const conn = useChatStore((s) => s.conn)
   const runtimeId = useChatStore(viewRuntime)
   const sessionId = useChatStore((state) => state.sessionId)
-  const hostId = useChatStore((state) => state.hostId)
+  const scope = useChatStore(workspaceScope)
   const modelName = useChatStore((s) => s.modelName)
   const reasoningEffort = useChatStore((s) => s.reasoningEffort)
-  const models = useChatStore((s) => s.models)
   const statusText = useChatStore((s) => s.idleStatusLine())
 
   // Caption opacity: focused 0.6 / unfocused 0.4 of text_secondary (chrome_caption_style)
@@ -133,7 +120,7 @@ export function ComposerFooter({
   const modeLabel = useMinWidth(1024) ? currentModeLabel : fittedModeLabel
 
   if (runtimeId !== 'grok') {
-    return <RuntimeControls key={`${hostId}/${runtimeId}/${sessionId}`} runtimeId={runtimeId} sessionId={sessionId} guest={guest} />
+    return <RuntimeControls key={scope} runtimeId={runtimeId} sessionId={sessionId} guest={guest} />
   }
 
   return (
@@ -167,33 +154,8 @@ export function ComposerFooter({
             {/* 模型槽不再设固定上限：让它按行内剩余空间展开，只有整行真的
                 放不下时才由 flex 收缩、名字 span 才截断。effort 后缀保持
                 shrink-0，永远完整显示。 */}
-            <span ref={modelRef} className="relative z-30 flex min-w-0 shrink">
-              <button
-                ref={modelBtnRef}
-                type="button"
-                disabled={guest}
-                onClick={() => {
-                  if (guest) return
-                  if (!modelOpen) setModeOpen(false)
-                  setModelOpen((v) => !v)
-                }}
-                className="pointer-events-auto inline-flex min-w-0 max-w-full items-center gap-1 rounded px-0.5 transition-colors hover:bg-gn-bg-highlight disabled:cursor-default disabled:hover:bg-transparent"
-                style={{ color: captionColor }}
-                title={guest ? `${modelLabel} · 访客只读` : `${modelLabel} · 点击切换模型`}
-              >
-                <span ref={modelNameRef} className="min-w-0 truncate">
-                  {modelCaption.base}
-                </span>
-                {modelCaption.effort && (
-                  <span className="shrink-0 whitespace-nowrap">
-                    ({modelCaption.effort})
-                  </span>
-                )}
-              </button>
-              {!guest && modelOpen && models.length > 0 && modelMenuPos && (
-                <ModelMenu models={models} pos={modelMenuPos} menu={modelMenu} />
-              )}
-            </span>
+            <RuntimeControls key={scope} runtimeId={runtimeId} sessionId={sessionId} guest={guest}
+              inline={{ nameRef: modelNameRef, color: captionColor, caption: modelCaption.base, closeMode: () => setModeOpen(false) }} />
 
             {/* 上下文用量读数（used/size）已移除：TUI 只在顶栏 context_bar 显示，
                 composer 这行只留模型名与模式名，避免与顶栏芯片重复。 */}
@@ -210,7 +172,6 @@ export function ComposerFooter({
                 disabled={guest}
                 onClick={() => {
                   if (guest) return
-                  if (!modeOpen) setModelOpen(false)
                   setModeOpen((v) => !v)
                 }}
                 className="pointer-events-auto max-w-[160px] cursor-pointer truncate rounded px-0.5 transition-colors hover:bg-gn-bg-highlight disabled:cursor-default disabled:hover:bg-transparent"

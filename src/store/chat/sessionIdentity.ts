@@ -15,6 +15,7 @@
  * 三条规则；目录/档位选项表仍由 model.ts 的 applySessionModelState 负责。
  */
 import type { SessionInfo } from '../../api/types'
+import { modelTitle } from './model'
 import type { ChatState, SetState } from './types'
 
 /**
@@ -120,9 +121,10 @@ export function preserveLiveSessionSummary(
 export function applyModelIdentity(
   set: SetState,
   get: () => ChatState,
-  next: { name?: string | null; effort?: string | null },
+  next: { id?: string; name?: string | null; effort?: string | null },
 ): boolean {
-  const name = typeof next.name === 'string' && next.name.trim() ? next.name.trim() : undefined
+  const row = next.id && get().models?.find((m) => m.modelId === next.id)
+  const name = row ? modelTitle(get().models, row) : typeof next.name === 'string' && next.name.trim() ? next.name.trim() : undefined
   const effort =
     typeof next.effort === 'string' && next.effort.trim() ? next.effort.trim() : undefined
   const prev = get().modelName
@@ -132,8 +134,9 @@ export function applyModelIdentity(
   }
   const changed = name !== prev
   set({
+    ...(next.id ? { currentModelId: next.id } : {}),
     modelName: name,
-    ...(effort ? { reasoningEffort: effort } : changed ? { reasoningEffort: undefined } : {}),
+    ...(row && row.supportsReasoningEffort === false ? { reasoningEffort: undefined } : effort ? { reasoningEffort: effort } : changed ? { reasoningEffort: undefined } : {}),
   })
   return changed
 }

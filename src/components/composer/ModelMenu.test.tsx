@@ -206,13 +206,14 @@ describe('ModelMenu', () => {
   it('勾选设为默认模型复选框', () => {
     render(
       <ModelMenu
+        showAsDefault
         models={sampleModels}
         pos={{ bottom: 40, right: 20, maxH: 320, width: 280 }}
         menu={mockMenu}
       />,
     )
 
-    const checkbox = screen.getByRole('checkbox', { name: /设为默认模型/ })
+    const checkbox = screen.getByRole('checkbox')
     expect(checkbox).not.toBeChecked()
     fireEvent.click(checkbox)
     expect(setSetAsDefault).toHaveBeenCalledWith(true)

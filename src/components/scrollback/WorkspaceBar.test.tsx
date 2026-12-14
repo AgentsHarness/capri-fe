@@ -47,7 +47,7 @@ function resetChat(over: Record<string, unknown> = {}) {
   accessToken = ''
   useChatStore.setState({
     hostName: '',
-    hostId: '',
+    hostId: 'local', runtimeHost: 'local',
     hosts: [],
     feSubscribers: undefined,
     mode: 'local',

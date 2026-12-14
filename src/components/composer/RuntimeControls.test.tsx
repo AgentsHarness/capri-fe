@@ -26,7 +26,9 @@ beforeEach(() => {
   vi.mocked(transport.runtimeModels).mockReset().mockResolvedValue(CATALOG)
   vi.mocked(transport.setModel).mockClear()
   useChatStore.setState({
-    conn: 'ready',
+    conn: 'ready', hostId: 'test', runtimeHost: 'test', runtimeChoice: 'pi',
+    sessions: [{ sessionId: 's1', runtimeId: 'pi' }], models: [], modelCatalogScope: undefined, modelWriting: undefined,
+    currentModelId: undefined, modelName: undefined, reasoningEffort: undefined,
     sessionId: 'pi_0123456789abcdef0123456789abcdef',
     pendingModel: undefined,
     refreshSessionStats: vi.fn(),
@@ -35,7 +37,7 @@ beforeEach(() => {
         id: 'pi',
         name: 'pi',
         available: true,
-        capabilities: { modelSwitch: true, modelPreview: true, sessionInfo: false },
+        capabilities: { modelSwitch: true, modelCatalog: true, modelPreview: true, reasoningEffort: true, sessionInfo: false },
       },
     ],
   })
@@ -64,6 +66,7 @@ describe('RuntimeControls', () => {
         { modelId: 'p/other/flash', name: 'Flash', reasoningEfforts: ['off', 'low', 'high', 'max'] },
       ],
     })
+    useChatStore.setState({ sessionId: 's1' })
     render(<RuntimeControls runtimeId="pi" sessionId="s1" guest={false} />)
     fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
     const off = await screen.findByRole('button', { name: 'off' })
@@ -74,9 +77,9 @@ describe('RuntimeControls', () => {
   })
 
   it('新对话选择无档位模型时清除原模型的推理强度', async () => {
+    useChatStore.setState({ sessionId: undefined })
     render(<RuntimeControls runtimeId="pi" guest={false} />)
     fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
-    fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Claude' }))
     expect(screen.getByRole('button', { name: 'Claude' })).toBeInTheDocument()
     expect(useChatStore.getState().pendingModel).toEqual({ modelId: 'anthropic/claude' })
@@ -105,6 +108,7 @@ describe('RuntimeControls', () => {
 
 it('Esc 先关闭菜单，保留输入框草稿和所在回合', async () => {
   const owner = vi.fn()
+  useChatStore.setState({ sessionId: 's1' })
   render(<div onKeyDown={owner}><textarea aria-label="draft" defaultValue="keep" /><RuntimeControls runtimeId="pi" sessionId="s1" guest={false} /></div>)
   fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
   await screen.findByRole('button', { name: 'Claude' })
@@ -113,4 +117,36 @@ it('Esc 先关闭菜单，保留输入框草稿和所在回合', async () => {
   expect(screen.queryByRole('button', { name: 'Claude' })).toBeNull()
   expect(owner).not.toHaveBeenCalled()
   expect(draft).toHaveValue('keep')
+})
+
+it('菜单和 /model 使用相同的 HTTP 正文、会话范围和一次确认回显', async () => {
+  const { toolsRpc } = await import('../../api/rpc/tools')
+  const { matchSlash } = await import('../../commands/registry')
+  const { act } = await import('@testing-library/react')
+  const writes: { url: string; body: unknown; key?: string }[] = []
+  const switched = { ...CATALOG, currentModelId: 'anthropic/claude', reasoningEffort: '' }
+  const client = {
+    url: (url: string) => url,
+    fetch: async (url: string, init: RequestInit, opts: { idempotencyKey?: string }) => {
+      writes.push({ url, body: JSON.parse(String(init.body)), key: opts.idempotencyKey })
+      return Response.json({ ok: true, models: switched })
+    },
+  } as unknown as import('../../api/transport').TransportCore
+  vi.mocked(transport.setModel).mockImplementation(toolsRpc.setModel.bind(client))
+  for (const entry of ['menu', 'slash']) {
+    useChatStore.setState({ sessionId: 's1', entries: [], models: [], modelCatalogScope: undefined })
+    const view = render(<RuntimeControls runtimeId="pi" sessionId="s1" guest={false} />)
+    const button = await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ })
+    if (entry === 'menu') {
+      fireEvent.click(button)
+      fireEvent.click(await screen.findByRole('button', { name: 'Claude' }))
+    } else {
+      await act(async () => { await matchSlash('/model')!.cmd.run('anthropic/claude') })
+    }
+    expect(await screen.findByRole('button', { name: 'Claude' })).toBeEnabled()
+    expect(useChatStore.getState().entries).toMatchObject([{ kind: 'session_event', text: expect.stringContaining('Claude') }])
+    view.unmount()
+  }
+  expect(writes).toEqual(Array(2).fill({ url: '/api/set-model', body: { sessionId: 's1', modelId: 'anthropic/claude' }, key: expect.any(String) }))
+  expect(writes[0].key).not.toBe(writes[1].key)
 })

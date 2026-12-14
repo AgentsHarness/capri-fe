@@ -1,3 +1,4 @@
+import { workspaceScope } from '../workspace'
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
 import { useUiStore } from '../../ui'
@@ -98,7 +99,7 @@ export function handleNotifApps(
               typeof effortRaw === 'string' && effortRaw.trim()
                 ? effortRaw.trim()
                 : undefined
-            const changed = applyModelIdentity(set, get, { name, effort: wireEffort })
+            const changed = applyModelIdentity(set, get, { id, name, effort: wireEffort })
             // A model_changed broadcast marks a switch point: print the
             // "模型已从 xx(effort) 切换到 xx(effort)" line. When this tab
             // initiated the switch, setModel's optimistic line is the
@@ -110,7 +111,7 @@ export function handleNotifApps(
             // never persists model_changed, so replay shows switches via
             // the user_message_chunk modelId diff in replayUpdates instead.
             const sid = get().sessionId
-            const ownSwitch = sid ? isModelSwitchInFlight(sid, id) : false
+            const ownSwitch = sid ? isModelSwitchInFlight(sid, id, workspaceScope(get())) : false
             if (changed && prevName && !ownSwitch) {
               appendEntry(set, {
                 kind: 'session_event',

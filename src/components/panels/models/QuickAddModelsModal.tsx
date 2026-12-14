@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Boxes, Eye, EyeOff, Info, LoaderCircle, RefreshCw, Search, X, Zap } from 'lucide-react'
 import { transport } from '../../../api/client'
@@ -32,6 +32,9 @@ export function QuickAddModelsModal({
   existingModels: CustomModelConfig[]
   onAdded: () => void
 }) {
+  const generation = useRef(0)
+  useEffect(() => () => { generation.current++ }, [isOpen])
+
   const endpoints = useMemo(() => extractEndpoints(existingModels), [existingModels])
   const [selectedEndpointKey, setSelectedEndpointKey] = useState<string>(() =>
     endpoints[0]?.key || 'custom',
@@ -285,6 +288,7 @@ export function QuickAddModelsModal({
   const handleSaveSelected = async () => {
     if (selectedRemoteIds.size === 0) return
     setSaving(true)
+    const request = generation.current
     let count = 0
     const url = effectiveBaseUrl.trim()
     try {
@@ -309,12 +313,14 @@ export function QuickAddModelsModal({
             : {}),
         }
         await transport.upsertCustomModel(cfg)
+        if (generation.current !== request) return
         count++
       }
       pushToast(`已成功添加 ${count} 个自定义模型并热加载`)
       onAdded()
       onClose()
     } catch (e) {
+      if (generation.current !== request) return
       pushToast(`添加失败: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setSaving(false)

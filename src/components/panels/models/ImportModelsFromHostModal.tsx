@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, KeyRound, LoaderCircle, RefreshCw, X } from 'lucide-react'
 import { transport } from '../../../api/client'
@@ -43,6 +43,9 @@ export function ImportModelsFromHostModal({
   hosts: HostInfo[]
   onImported: () => void
 }) {
+  const generation = useRef(0)
+  useEffect(() => () => { generation.current++ }, [isOpen])
+
   const sources = useMemo(
     () => hosts.filter((h) => h.hostId !== targetHostId),
     [hosts, targetHostId],
@@ -79,6 +82,7 @@ export function ImportModelsFromHostModal({
   // 失败原因留在行上（清理由打开 / 换源负责）。
   const load = useCallback(async () => {
     if (!sourceHostId) return
+    const request = ++generation.current
     setLoading(true)
     setLoadError(null)
     try {
@@ -86,6 +90,7 @@ export function ImportModelsFromHostModal({
         transport.listCustomModelsFromHost(sourceHostId),
         transport.listCustomModels(),
       ])
+      if (generation.current !== request) return
       const sortedSrc = [...src].sort(compareCustomModels)
       const sortedTgt = [...tgt].sort(compareCustomModels)
       setSourceRows(sortedSrc)
@@ -99,12 +104,13 @@ export function ImportModelsFromHostModal({
         ),
       )
     } catch (e) {
+      if (generation.current !== request) return
       setLoadError(e instanceof Error ? e.message : String(e))
       setSourceRows([])
       setTargetRows([])
       setSelected(new Set())
     } finally {
-      setLoading(false)
+      if (generation.current === request) setLoading(false)
     }
   }, [sourceHostId])
 
@@ -143,6 +149,7 @@ export function ImportModelsFromHostModal({
   }
 
   const handleImport = async () => {
+    const request = generation.current
     const picked = classified.filter((r) => selected.has(r.id))
     if (picked.length === 0) return
     setSaving(true)
@@ -151,6 +158,7 @@ export function ImportModelsFromHostModal({
     let ok = 0
     // 顺序写：host 侧是「读 config.toml → 改一节 → 原子写回」，并发会互相覆盖。
     for (const row of picked) {
+      if (generation.current !== request) return
       const targetRow = targetRows.find((t) => t.id === row.id)
       try {
         const values = buildImportValues(row, targetRow, includeSecrets)
@@ -160,6 +168,7 @@ export function ImportModelsFromHostModal({
         failures[row.id] = e instanceof Error ? e.message : String(e)
       }
     }
+    if (generation.current !== request) return
     setSaving(false)
     setRowErrors(failures)
     const failedCount = Object.keys(failures).length

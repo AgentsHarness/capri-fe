@@ -1,3 +1,4 @@
+import { readModels } from '../../store/chat/modelCatalog'
 import { workspaceScope } from '../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { activeRuntimeScope, sessionCapability, viewRuntime } from '../../store/chat/runtimes'
@@ -87,10 +88,15 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const sessionId = useChatStore((s) => s.sessionId)
   const hasCommands = useChatStore((s) => sessionCapability(s, 'commands'))
   const nativeCommands = useChatStore((s) => s.runtimeCommands)
-  const catalog = useChatStore((s) => s.runtimeModels)
+  const catalog = useChatStore((s) => s.models)
+  const currentModel = useChatStore((s) => `${s.currentModelId}/${s.reasoningEffort}`)
   const pendingModel = useChatStore((s) => s.pendingModel)
   const workspace = useChatStore(workspaceScope)
   const runtimes = useChatStore((s) => s.runtimes)
+  const modelArgs = eligible && /^\/(model|effort)(?:\s|$)/i.test(text)
+  useEffect(() => {
+    if (modelArgs) void readModels(useChatStore.getState, useChatStore.setState).catch(() => undefined)
+  }, [modelArgs, workspace])
   useEffect(() => {
     if (!eligible || !sessionId || !hasCommands || nativeCommands?.key === scope) return
     let active = true
@@ -157,7 +163,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const parts = useMemo(
     () => (eligible ? parseSlashLine(text, agentCommands) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, text, agentCommands, skillsTick, scope, workspace, nativeCommands, runtimes],
+    [eligible, text, agentCommands, skillsTick, scope, workspace, nativeCommands, runtimes, catalog, currentModel],
   )
   /** 命令词后已有分隔符，且这条命令声明了参数候选。 */
   const inArgsPhase = !!parts?.cmd.suggestArgs && !parts.inCommand
@@ -167,12 +173,12 @@ export function useSlashMenu(opts: SlashMenuOpts) {
         ? filterSlashCommands(text, agentCommands)
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, inArgsPhase, text, agentCommands, skillsTick, scope, workspace, nativeCommands, runtimes],
+    [eligible, inArgsPhase, text, agentCommands, skillsTick, scope, workspace, nativeCommands, runtimes, catalog, currentModel],
   )
   const slashArgMatches = useMemo(
     () => (eligible && inArgsPhase ? filterSlashArgs(text, agentCommands) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, inArgsPhase, text, agentCommands, workflowsTick, scope, workspace, nativeCommands, runtimes, catalog, pendingModel],
+    [eligible, inArgsPhase, text, agentCommands, workflowsTick, scope, workspace, nativeCommands, runtimes, catalog, currentModel, pendingModel],
   )
   const phase: SlashPhase = inArgsPhase ? 'args' : 'command'
   const rowCount = inArgsPhase ? slashArgMatches.length : slashMatches.length
@@ -245,7 +251,13 @@ export function useSlashMenu(opts: SlashMenuOpts) {
    *   既不报错也不把命令当原文发给 agent。
    * 返回 false = 本 hook 没消费，caller 按普通 prompt 发送。
    */
-  const slashEnter = (index = slashSelClamped): boolean => {
+  const slashEnter = (picked?: number): boolean => {
+    const index = picked ?? slashSelClamped
+    // Validate typed model IDs and levels verbatim. The first fuzzy match
+    // may belong to another provider or be a different effort (high / xhigh).
+    if (modelArgs && inArgsPhase && parts.args.trim() && picked == null && index === 0) {
+      return executeLine(text)
+    }
     if (slashOpen && rowCount > 0) {
       const before = text
       if (inArgsPhase) {

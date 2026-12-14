@@ -11,19 +11,7 @@ import { IconGlyph } from '../../ui/IconGlyph'
 import { QuickAddModelsModal } from './QuickAddModelsModal'
 import { ImportModelsFromHostModal } from './ImportModelsFromHostModal'
 
-/**
- * 自定义模型面板（settings 内）—— `[model.<id>]` 可视化编辑。
- * 表单分「常用」（对齐实际配置最常见的字段，直接展示）与
- * 「高级设置」（折叠区，其余全部字段）；字段集合对齐 grok 源码的
- * `ConfigModelOverride`（xai-grok-shell/src/agent/config.rs）；
- * 保存写入 ~/.grok/config.toml，agent 的 config watcher 热加载后
- * 出现在模型列表（无需重启）。
- *
- * 顶栏「目录过滤」切到二级视图，编辑 `[models]` 的另外两个键
- * （hidden_models / disabled_models）：它们作用在整个模型目录上，因此能挡掉
- * 没有 `[model.*]` 节的条目（内置 grok-4.5/4.6、官方拉取的 grok-4.7 等）。
- * 列表主视图仅在已有生效规则时于底部展示一行轻量摘要。
- */
+import { workspaceScope } from '../../../store/chat/workspace'
 
 const EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 const API_BACKENDS = ['chat_completions', 'responses', 'messages'] as const
@@ -52,6 +40,11 @@ const isSet = (v: unknown): boolean => {
 }
 
 export function CustomModelsPanel() {
+  const scope = useChatStore(workspaceScope)
+  const current = () => scope === workspaceScope(useChatStore.getState())
+  const invalidate = () => {
+    if (current()) useChatStore.setState((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
+  }
 
   const [models, setModels] = useState<CustomModelConfig[]>([])
   const [loading, setLoading] = useState(true)
@@ -68,8 +61,6 @@ export function CustomModelsPanel() {
   const [quickAddOpen, setQuickAddOpen] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  // 目录过滤（[models] hidden_models / disabled_models）：二级视图编辑，
-  // savedFilters 记录 host 已落盘状态，filters 为打开二级视图期间的草稿。
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [savedFilters, setSavedFilters] = useState<CustomModelFilters>({
     hidden: [],
@@ -78,8 +69,6 @@ export function CustomModelsPanel() {
   const [filters, setFilters] = useState<CustomModelFilters>({ hidden: [], disabled: [] })
   const [filtersDirty, setFiltersDirty] = useState(false)
   const [filtersSaving, setFiltersSaving] = useState(false)
-  // config.toml 里这两个键可能写坏：读不到就记下 host 的说法，整块降级成
-  // 提示，而不是让「保存」直接失败。
   const [filtersIssue, setFiltersIssue] = useState<string | null>(null)
   // 跨 host 导入（hub 模式 + 还有别的 host 才可能）：源/目标都按 host 区分。
   const selectedHostId = useChatStore((s) => s.selectedHostId)
@@ -129,8 +118,6 @@ export function CustomModelsPanel() {
     }
   }, [])
 
-  // 列表是 host 级的（`?host=` / 近路随选中 host 变）：换 host 必须重读，
-  // 否则面板会继续显示上一台的配置——对「导入到哪台」的判断尤其误导。
   useEffect(() => {
     void refresh()
   }, [refresh, selectedHostId])
@@ -150,18 +137,20 @@ export function CustomModelsPanel() {
       let defaultCleared = false
       if (isRename && oldId) {
         const delRes = await transport.deleteCustomModel(oldId)
+        if (!current()) return
         defaultCleared = Boolean(delRes?.defaultCleared)
       }
       await transport.upsertCustomModel(cfg)
+      if (!current()) return
+      invalidate()
       if (defaultCleared) {
         try {
-          // 不带 sessionId：这是纯配置写入（把默认模型重指到新 id）。
-          // 改模型列表不该改任何会话当前的模型，host 侧缺 sid 时只落盘。
           await transport.setDefaultModel(cfg.id, cfg.reasoning_effort)
         } catch {
-          // 忽略默认模型重设失败，模型配置本身已保存成功
+          if (current()) pushToast('模型已保存，请重新设置原生默认模型')
         }
       }
+      if (!current()) return
       pushToast(
         isRename
           ? `已更新模型 id 并保存「${cfg.name || cfg.id}」`
@@ -172,7 +161,7 @@ export function CustomModelsPanel() {
       setEditing(null)
       void refresh()
     } catch (e) {
-      pushToast(e instanceof Error ? e.message : String(e))
+      if (current()) pushToast(e instanceof Error ? e.message : String(e))
     } finally {
       setSaving(false)
     }
@@ -195,12 +184,14 @@ export function CustomModelsPanel() {
     setFiltersSaving(true)
     try {
       await transport.setModelFilters(filters)
+      if (!current()) return
+      invalidate()
       setSavedFilters(filters)
       setFiltersDirty(false)
       setFiltersOpen(false)
       pushToast('已保存目录过滤（hidden / disabled）')
     } catch (e) {
-      pushToast(e instanceof Error ? e.message : String(e))
+      if (current()) pushToast(e instanceof Error ? e.message : String(e))
     } finally {
       setFiltersSaving(false)
     }
@@ -214,14 +205,17 @@ export function CustomModelsPanel() {
     setDeleting(id)
     try {
       const r = await transport.deleteCustomModel(id)
+      if (!current()) return
+      invalidate()
       pushToast(
         r.defaultCleared
           ? `已删除「${id}」，并清除了默认模型设置`
           : `已删除自定义模型「${id}」`,
       )
     } catch (e) {
-      pushToast(e instanceof Error ? e.message : String(e))
+      if (current()) pushToast(e instanceof Error ? e.message : String(e))
     }
+    if (!current()) return
     deletingRef.current = null
     setDeleting(null)
     setConfirmDelete(null)
@@ -490,6 +484,7 @@ export function CustomModelsPanel() {
           onClose={() => setQuickAddOpen(false)}
           existingModels={models}
           onAdded={() => {
+            invalidate()
             void refresh()
           }}
         />
@@ -505,6 +500,7 @@ export function CustomModelsPanel() {
           targetHostName={targetHostName}
           hosts={hosts}
           onImported={() => {
+            invalidate()
             void refresh()
           }}
         />

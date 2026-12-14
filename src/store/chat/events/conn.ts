@@ -32,6 +32,7 @@ import { appendEntry } from '../entries'
 function configOptionsPatch(opts: unknown): Partial<ChatState> {
   const patch = parseConfigOptions(opts)
   const out: Partial<ChatState> = {}
+  if (patch.modelId) out.currentModelId = patch.modelId
   if (patch.modelName) out.modelName = patch.modelName
   if (patch.reasoningEffort) out.reasoningEffort = patch.reasoningEffort
   return out
@@ -108,7 +109,9 @@ export function handleConnEvent(
           })
         }
         const catalog = ev.runtimes ?? (ev.hostId === get().runtimeHost ? get().runtimes : undefined)
-        set({ ...runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId), runtimeCommands: undefined,
+        const selected = runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId)
+        set({ ...selected, runtimeCommands: undefined, modelCatalogScope: undefined, modelWriting: undefined,
+          ...(selected.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: ev.workspace ?? (!ev.runtimes && ev.hostId === get().runtimeHost ? get().workspace : undefined),
           workspaceEpoch: (get().workspaceEpoch ?? 0) + 1, emptyWorktreeBusy: false })
         const localSession = get().sessionId
@@ -125,11 +128,18 @@ export function handleConnEvent(
         const suppressAnchor =
           get().sessionId == null &&
           ev.sessionId != null &&
-          (get().pendingOptimisticUserId != null ||
+          (get().pendingModel != null || get().pendingOptimisticUserId != null ||
             (runtime.newSessionInFlight &&
               runtime.newSessionInFlightGeneration === runtime.sessionSwitchGen))
         const target = suppressAnchor ? undefined : localSession ?? ev.sessionId
         const row = Array.isArray(ev.roster) && ev.roster.find((item) => item?.sessionId === target)
+        if (target && typeof row?.runtimeId === 'string' && row.runtimeId) {
+          const sessions = get().sessions ?? []
+          const existing = sessions.find((item) => item.sessionId === target)
+          if (existing?.runtimeId !== row.runtimeId) set({ sessions: existing
+            ? sessions.map((item) => item === existing ? { ...item, runtimeId: row.runtimeId } : item)
+            : [...sessions, { sessionId: target, runtimeId: row.runtimeId, cwd: row.cwd }] })
+        }
         const compacting = target && row?.compacting === true
         if (compacting) {
           set({ compaction: { sessionId: target }, statusText: '正在压缩上下文…' })
@@ -216,8 +226,7 @@ export function handleConnEvent(
           pending: pendingSnap.pending,
           xaiRequests: pendingSnap.xaiRequests,
           modes: ev.modes,
-          ...modelSnap,
-          ...configSnap,
+          ...(!get().pendingModel && !get().modelCatalogScope ? { ...modelSnap, ...configSnap } : {}),
           // 徽标只信 agent 回声：hello 非 ask 是权威；ask 仅在本 agent
           // 实例已经成功 setMode 过时保留那次写入。config.toml 不预涂。
           ...resolveDisplayModeFlags(permSaved, permSnap, {
@@ -382,8 +391,7 @@ export function handleConnEvent(
           modes: ev.modes,
           // 系统恢复（busy/ready/新回合）：清空分层错误栈。
           layerErrors: {},
-          ...modelSnap,
-          ...configSnap,
+          ...(!get().pendingModel && !get().modelCatalogScope ? { ...modelSnap, ...configSnap } : {}),
           // 权限徽标不从 localStorage 回灌——只信 hello / yolo_mode_changed。
           // plan 是会话态，从 per-session 副本补充。
           ...restorePlanMode(ev.sessionId),

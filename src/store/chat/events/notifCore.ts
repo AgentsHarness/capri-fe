@@ -136,6 +136,7 @@ export function handleNotifCore(
               break
             }
             const completed = tag === 'auto_compact_completed'
+            if (live && completed) set({ runtimeModelRevision: (state.runtimeModelRevision ?? 0) + 1 })
             const failed = tag === 'auto_compact_failed'
             const before = fields.tokens_before ?? fields.tokensBefore
             const after = fields.tokens_after ?? fields.tokensAfter

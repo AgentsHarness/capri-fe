@@ -6,6 +6,7 @@ import { useChatStore } from '../chat'
 vi.mock('../../api/client', () => ({
   transport: {
     newSession: vi.fn(),
+    runtimeModels: vi.fn(),
     setModel: vi.fn(),
     setDefaultModel: vi.fn(),
     gitInfo: vi.fn(),
@@ -42,8 +43,9 @@ describe('空状态选的模型随新会话下发', () => {
     vi.clearAllMocks()
     useChatStore.setState({
       runtimeChoice: undefined,
-      runtimeHost: undefined,
+      runtimeHost: 'legacy', hostId: 'legacy', runtimes: undefined, conn: 'ready',
       sessionId: undefined,
+      currentModelId: undefined, modelName: undefined, reasoningEffort: undefined,
       cwd: undefined,
       entries: [],
       pending: [],
@@ -52,7 +54,7 @@ describe('空状态选的模型随新会话下发', () => {
         {
           modelId: 'grok-4',
           name: 'Grok 4',
-          reasoningEfforts: [{ id: 'high', label: 'high', value: 'high', default: true }],
+          reasoningEfforts: [{ id: 'high', label: 'high', value: 'high', default: true }, { id: 'low', label: 'low', value: 'low' }],
         },
       ],
       pendingModel: undefined,
@@ -68,12 +70,13 @@ describe('空状态选的模型随新会话下发', () => {
   })
 
   it('Pi 创建时携带模型和强度，采用 Host 返回的工作目录，不写入 Grok 默认模型', async () => {
+    vi.mocked(transport.runtimeModels).mockResolvedValue({ availableModels: [{ modelId: 'local/test', name: 'Test', reasoningEfforts: ['low'] }] })
     const sessionId = `pi_${'3'.repeat(32)}`
-    vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId, cwd: '/home/pi' })
+    vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId, cwd: '/home/pi', models: { currentModelId: 'local/test', reasoningEffort: 'low', availableModels: [{ modelId: 'local/test', name: 'Test', reasoningEfforts: ['low'] }] } })
     useChatStore.setState({
       hostId: 'home',
       runtimeHost: 'home',
-      runtimeChoice: 'pi',
+      runtimeChoice: 'pi', runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: { modelPreview: true, modelSwitch: true, reasoningEffort: true } }],
       pendingModel: { modelId: 'local/test', reasoningEffort: 'low' },
     })
     await useChatStore.getState().newSession()
@@ -83,6 +86,16 @@ describe('空状态选的模型随新会话下发', () => {
     expect(useChatStore.getState()).toMatchObject({ sessionId, cwd: '/home/pi', pendingModel: undefined })
     expect(transport.setDefaultModel).not.toHaveBeenCalled()
     expect(transport.setModel).not.toHaveBeenCalled()
+  })
+
+  it('旧版 ACP 回到空态可以继续选模型，清除原会话的选择和窗口', async () => {
+    useChatStore.setState({ sessionId: 'old', currentModelId: 'grok-4', reasoningEffort: 'high',
+      models: useChatStore.getState().models.map((row) => ({ ...row, contextWindowSelection: 100 })) })
+    useChatStore.getState().resetToEmpty()
+    expect(useChatStore.getState().currentModelId).toBeUndefined()
+    expect(useChatStore.getState().models[0].contextWindowSelection).toBeUndefined()
+    await useChatStore.getState().setModel('grok-4', 'low')
+    expect(useChatStore.getState().pendingModel).toMatchObject({ modelId: 'grok-4', reasoningEffort: 'low' })
   })
 
   it('先选模型再建会话 → 锚定后补发，pendingModel 清空', async () => {
@@ -101,13 +114,13 @@ describe('空状态选的模型随新会话下发', () => {
     expect(useChatStore.getState().modelName).toBe('Grok 4')
   })
 
-  it('勾了「设为默认」→ 补发切换后再落盘默认模型', async () => {
+  it('旧版未声明浏览器偏好，补发切换仅作用于当前会话', async () => {
     await useChatStore.getState().setModel('grok-4', 'low', { asDefault: true })
 
     await useChatStore.getState().newSession()
 
     expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'low', NEW_SID)
-    expect(transport.setDefaultModel).toHaveBeenCalledWith('grok-4', 'low', NEW_SID)
+    expect(transport.setDefaultModel).not.toHaveBeenCalled()
   })
 
   it('没选过模型 → 建会话不发切换请求', async () => {

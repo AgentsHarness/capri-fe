@@ -1,3 +1,4 @@
+import { canUseImages } from '../../store/chat/modelCatalog'
 import type { ReactNode, RefObject } from 'react'
 import { ImagePlus, X } from 'lucide-react'
 import { Glyphs } from '../../theme/glyphs'
@@ -69,6 +70,7 @@ export function ComposerPrompt({
   recallHistory,
   children,
 }: ComposerPromptProps) {
+  const images = useChatStore(canUseImages)
   const {
     text,
     setText,
@@ -378,7 +380,7 @@ export function ComposerPrompt({
               {/* 触控端选图入口：移动端系统剪贴板基本不携带图片数据
                   （粘贴拿不到 file），手机相册/相机只能靠文件选择器进入。
                   桌面端不渲染——那里粘贴与拖拽都直接可用。 */}
-              {isTouch && !guest && (
+              {isTouch && !guest && images && (
                 <button
                   type="button"
                   onClick={() => imgPickRef.current?.click()}
@@ -394,7 +396,7 @@ export function ComposerPrompt({
           {/* 选图入口的文件输入：同 QueueEditModal 的读文件路径
               （fileToDataUrl → insertImageChips）。清空 value 让同一张图
               可以被重复选择。 */}
-          {isTouch && !guest && (
+          {isTouch && !guest && images && (
             <input
               ref={imgPickRef}
               type="file"
