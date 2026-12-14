@@ -9,6 +9,18 @@ type WorkspaceSearch = {
 
 /** 搜索：workspace 内容全文检索与 @ 文件模糊选择器。 */
 export const searchRpc = {
+  async workspaceContent(this: TransportCore, opts: { cwd: string; sessionId?: string; query: string; limit: number }, signal: AbortSignal) {
+    const path = '/api/workspace/content'
+    const response = await this.fetch(this.url(path), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts), signal,
+    })
+    const raw = await readRpcJson(response)
+    assertRpcOk(response, raw, '无法检索文件正文')
+    const result = requireRpcObject(requireRpcObject(raw, path, response.status).result, path, response.status)
+    if (!Array.isArray(result.files)) throw new Error('正文搜索结果格式错误')
+    return result
+  },
+
   async workspaceSearch(
     this: TransportCore,
     opts: { cwd: string; sessionId?: string; query: string; limit?: number },

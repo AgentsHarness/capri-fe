@@ -4,72 +4,16 @@ import type { GitDiffsData, GitStatusData } from '../types/tools'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type { GitBranch, GitBranchesData, GitLogEntry, GitRepoStateData, GitStashItem } from '../types'
 
-export type WorkspaceGitStatus = GitStatusData & { unavailable?: string; truncated?: boolean }
+export type WorkspaceGitStatus = GitStatusData & {
+  unavailable?: string
+  canInit?: boolean
+  hasOrigin?: boolean
+  truncated?: boolean
+  subdirectory?: boolean
+}
 export type WorkspaceGitDiff = GitDiffsData & { note?: string }
 
-type HostShellResponse = {
-  ok?: boolean
-  exitCode?: number
-  stdout?: string
-  stderr?: string
-  error?: string
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`
-}
-
-async function runHostGitLog(
-  core: TransportCore,
-  opts: { cwd?: string; maxCount?: number; skip?: number; branch?: string; range?: string },
-): Promise<{ ok: boolean; commits: GitLogEntry[] }> {
-  const maxCount = Math.max(1, Math.min(500, Math.trunc(opts.maxCount ?? 30)))
-  const skip = Math.max(0, Math.trunc(opts.skip ?? 0))
-  // range（如 '@{upstream}..HEAD'）与 branch 都是 revision 参数；range 优先。
-  const rev = opts.range?.trim() || opts.branch?.trim()
-  const command = [
-    'git',
-    'log',
-    `--max-count=${maxCount}`,
-    `--skip=${skip}`,
-    '--date=iso-strict',
-    // body 是末字段，可含换行；记录以 \x1e 分隔不受影响。
-    "--format='%H%x00%h%x00%an%x00%ae%x00%at%x00%P%x00%D%x00%s%x00%b%x1e'",
-    ...(rev ? [shellQuote(rev)] : []),
-  ].join(' ')
-  const res = await core.fetch(core.url('/api/shell'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ command, cwd: opts.cwd, timeoutMs: 15000 }),
-  })
-  const data = (await res.json().catch(() => ({}))) as HostShellResponse
-  if (!res.ok || data.ok === false || (data.exitCode != null && data.exitCode !== 0)) {
-    throw new Error(
-      data.error || data.stderr || `git log failed (${res.status || data.exitCode || 'unknown'})`,
-    )
-  }
-
-  const commits = (data.stdout ?? '')
-    .split('\x1e')
-    .map((record) => record.trim())
-    .filter(Boolean)
-    .map((record) => record.split('\x00'))
-    .filter((fields) => fields.length >= 8)
-    .map(([hash, shortHash, author, email, timestamp, parents, refs, message, body]) => ({
-      hash,
-      shortHash,
-      author,
-      email,
-      timestamp: Number(timestamp) || 0,
-      date: new Date((Number(timestamp) || 0) * 1000).toISOString(),
-      message,
-      parents: parents.split(/\s+/).filter(Boolean),
-      ...(refs ? { refs } : {}),
-      ...(body ? { body: body.replace(/\n+$/, '') } : {}),
-    }))
-
-  return { ok: true, commits }
-}
+export type GitTarget = { cwd?: string; sessionId?: string; workspace?: boolean }
 
 async function postGitEndpoint<T>(
   core: TransportCore,
@@ -77,12 +21,13 @@ async function postGitEndpoint<T>(
   body: Record<string, unknown>,
   idempotencyKey?: string,
 ): Promise<T> {
+  const { workspace: _workspace, ...payload } = body
   const res = await core.fetch(
     core.url(path),
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
     },
     idempotencyKey ? { idempotencyKey } : undefined,
   )
@@ -130,25 +75,25 @@ export const gitRpc = {
     )
   },
 
-  async gitDiffs(this: TransportCore, opts: {
-    cwd?: string
+  async gitDiffs(this: TransportCore, opts: GitTarget & {
     from: string
     to: string
     paths?: string[]
     includePatch?: boolean
   }): Promise<import('../types').GitDiffsData> {
+    const { workspace, ...params } = opts
     return unwrapExtResult<import('../types').GitDiffsData>(
-      await xaiCall(this, '/api/git/diffs', opts),
+      await postResult(this, workspace ? '/api/workspace/git/diffs' : '/api/git/diffs', params),
     )
   },
 
-  async gitInit(this: TransportCore, opts: { cwd?: string; idempotencyKey?: string } = {}): Promise<{ ok: boolean; output?: string }> {
+  async gitInit(this: TransportCore, opts: { cwd?: string; sessionId?: string; idempotencyKey?: string } = {}): Promise<{ ok: boolean; output?: string }> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return postGitEndpoint<{ ok: boolean; output?: string }>(this, '/api/git/init', body, idempotencyKey)
   },
 
   async gitPush(this: TransportCore, opts: {
-    cwd?: string
+    cwd?: string; sessionId?: string
     remote?: string
     branch?: string
     force?: boolean
@@ -161,7 +106,7 @@ export const gitRpc = {
   },
 
   async gitPull(this: TransportCore, opts: {
-    cwd?: string
+    cwd?: string; sessionId?: string
     remote?: string
     branch?: string
     rebase?: boolean
@@ -173,7 +118,7 @@ export const gitRpc = {
   },
 
   async gitFetch(this: TransportCore, opts: {
-    cwd?: string
+    cwd?: string; sessionId?: string
     remote?: string
     prune?: boolean
     /** 幂等键：同一次 fetch 重试复用。 */
@@ -184,23 +129,26 @@ export const gitRpc = {
   },
 
   async gitLog(this: TransportCore, opts: {
-    cwd?: string
+    cwd?: string; sessionId?: string
     maxCount?: number
     skip?: number
     /** revision 参数，如分支名（历史实现误作 pathspec，已修正）。 */
     branch?: string
     /** revision range，如 '@{upstream}..HEAD'；与 branch 同时给出时优先。 */
     range?: string
-  } = {}): Promise<{ ok: boolean; commits: GitLogEntry[] }> {
-    return runHostGitLog(this, opts)
+  } = {}): Promise<{ ok: boolean; commits: GitLogEntry[]; hasMore?: boolean }> {
+    const res = await postGitEndpoint<{ ok: boolean; commits: GitLogEntry[] | null; hasMore?: boolean }>(this, '/api/git/log', opts)
+    return { ...res, commits: (res.commits ?? []).map((entry) => ({ ...entry,
+      date: new Date(entry.timestamp * 1000).toISOString(),
+    })) }
   },
 
   /** 仓库进行中状态（merge/rebase/cherry-pick + 冲突文件），只读；非 git 目录抛错。 */
-  async gitRepoState(this: TransportCore, opts: { cwd?: string } = {}): Promise<GitRepoStateData> {
+  async gitRepoState(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<GitRepoStateData> {
     const res = await this.fetch(this.url('/api/git/state'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cwd: opts.cwd }),
+      body: JSON.stringify({ cwd: opts.cwd, sessionId: opts.sessionId }),
     })
     const data = (await res.json().catch(() => ({}))) as {
       ok?: boolean
@@ -213,22 +161,22 @@ export const gitRpc = {
     return data.state
   },
 
-  async gitStashList(this: TransportCore, opts: { cwd?: string } = {}): Promise<{ ok: boolean; stashes: GitStashItem[] }> {
+  async gitStashList(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<{ ok: boolean; stashes: GitStashItem[] }> {
     return postGitEndpoint<{ ok: boolean; stashes: GitStashItem[] }>(this, '/api/git/stash/list', opts)
   },
 
-  async gitStashPop(this: TransportCore, opts: { cwd?: string; index?: string; idempotencyKey?: string } = {}): Promise<{ ok: boolean; output?: string }> {
+  async gitStashPop(this: TransportCore, opts: { cwd?: string; sessionId?: string; index?: string; idempotencyKey?: string } = {}): Promise<{ ok: boolean; output?: string }> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return postGitEndpoint<{ ok: boolean; output?: string }>(this, '/api/git/stash/pop', body, idempotencyKey)
   },
 
-  async gitStashDrop(this: TransportCore, opts: { cwd?: string; index?: string; idempotencyKey?: string } = {}): Promise<{ ok: boolean; output?: string }> {
+  async gitStashDrop(this: TransportCore, opts: { cwd?: string; sessionId?: string; index?: string; idempotencyKey?: string } = {}): Promise<{ ok: boolean; output?: string }> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return postGitEndpoint<{ ok: boolean; output?: string }>(this, '/api/git/stash/drop', body, idempotencyKey)
   },
 
   async gitBranchCreate(this: TransportCore, opts: {
-    cwd?: string
+    cwd?: string; sessionId?: string
     branch: string
     checkout?: boolean
     /** 幂等键：同一次建分支重试复用。 */
@@ -239,7 +187,7 @@ export const gitRpc = {
   },
 
   async gitBranchDelete(this: TransportCore, opts: {
-    cwd?: string
+    cwd?: string; sessionId?: string
     branch: string
     force?: boolean
     /** 幂等键：同一次删分支重试复用。 */
@@ -249,29 +197,33 @@ export const gitRpc = {
     return postGitEndpoint<{ ok: boolean; output?: string }>(this, '/api/git/branch/delete', body, idempotencyKey)
   },
 
-  async gitStage(this: TransportCore, opts: { cwd?: string; paths?: string[]; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
+  async gitStage(this: TransportCore, opts: GitTarget & { paths?: string[]; idempotencyKey?: string }): Promise<unknown> {
+    const { workspace, ...params } = opts
+    const { body, idempotencyKey } = idempotentBody(params)
+    if (workspace) return postResult(this, '/api/workspace/git/stage', body, { idempotencyKey })
     return unwrapExtResult(await xaiCall(this, '/api/git/stage', body, { idempotencyKey }))
   },
 
-  async gitUnstage(this: TransportCore, opts: { cwd?: string; paths?: string[]; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
+  async gitUnstage(this: TransportCore, opts: GitTarget & { paths?: string[]; idempotencyKey?: string }): Promise<unknown> {
+    const { workspace, ...params } = opts
+    const { body, idempotencyKey } = idempotentBody(params)
+    if (workspace) return postResult(this, '/api/workspace/git/unstage', body, { idempotencyKey })
     return unwrapExtResult(await xaiCall(this, '/api/git/unstage', body, { idempotencyKey }))
   },
 
-  async gitDiscard(this: TransportCore, opts: {
-    cwd?: string
+  async gitDiscard(this: TransportCore, opts: GitTarget & {
     paths?: string[]
     includeUntracked?: boolean
     /** 幂等键：同一次丢弃重试复用。 */
     idempotencyKey?: string
   }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
+    const { workspace, ...params } = opts
+    const { body, idempotencyKey } = idempotentBody(params)
+    if (workspace) return postResult(this, '/api/workspace/git/discard', body, { idempotencyKey })
     return unwrapExtResult(await xaiCall(this, '/api/git/discard', body, { idempotencyKey }))
   },
 
-  async gitCommit(this: TransportCore, opts: {
-    cwd?: string
+  async gitCommit(this: TransportCore, opts: GitTarget & {
     message: string
     amend?: boolean
     signoff?: boolean
@@ -279,22 +231,25 @@ export const gitRpc = {
     /** 幂等键：同一次提交重试复用。 */
     idempotencyKey?: string
   }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
+    const { workspace, ...params } = opts
+    const { body, idempotencyKey } = idempotentBody(params)
+    if (workspace) return postResult(this, '/api/workspace/git/commit', body, { idempotencyKey })
     return unwrapExtResult(await xaiCall(this, '/api/git/commit', body, { idempotencyKey }))
   },
 
-  async gitFiles(this: TransportCore, opts: {
-    cwd?: string
+  async gitFiles(this: TransportCore, opts: GitTarget & {
     paths: string[]
     version?: string
   }): Promise<import('../types').GitReadFilesData> {
+    const { workspace, ...params } = opts
     return unwrapExtResult<import('../types').GitReadFilesData>(
-      await xaiCall(this, '/api/git/files', opts),
+      await postResult(this, workspace ? '/api/workspace/git/files' : '/api/git/files', params),
     )
   },
 
-  async gitBranches(this: TransportCore, opts: { cwd?: string } = {}): Promise<GitBranchesData> {
-    const raw = unwrapExtResult<unknown>(await xaiCall(this, '/api/git/branches', opts))
+  async gitBranches(this: TransportCore, opts: GitTarget = {}): Promise<GitBranchesData> {
+    const { workspace, ...params } = opts
+    const raw = unwrapExtResult<unknown>(await postResult(this, workspace ? '/api/workspace/git/branches' : '/api/git/branches', params))
     const branches: GitBranch[] = (findArrayField(raw, 'branches') as Record<string, unknown>[])
       .filter((b): b is Record<string, unknown> => !!b && typeof b === 'object')
       .map((b) => ({
@@ -311,8 +266,10 @@ export const gitRpc = {
     return repoRoot ? { branches, repoRoot } : { branches }
   },
 
-  async gitCheckout(this: TransportCore, opts: { cwd?: string; branch: string; create?: boolean; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
+  async gitCheckout(this: TransportCore, opts: GitTarget & { branch: string; create?: boolean; idempotencyKey?: string }): Promise<unknown> {
+    const { workspace, ...params } = opts
+    const { body, idempotencyKey } = idempotentBody(params)
+    if (workspace) return postResult(this, '/api/workspace/git/checkout', body, { idempotencyKey })
     return unwrapExtResult(await xaiCall(this, '/api/git/checkout', body, { idempotencyKey }))
   },
 
@@ -337,8 +294,10 @@ export const gitRpc = {
     return unwrapExtResult(await xaiCall(this, '/api/git/checkout-session-head', body, { idempotencyKey }))
   },
 
-  async gitStash(this: TransportCore, opts: { cwd?: string; includeUntracked?: boolean; idempotencyKey?: string } = {}): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
+  async gitStash(this: TransportCore, opts: GitTarget & { includeUntracked?: boolean; idempotencyKey?: string } = {}): Promise<unknown> {
+    const { workspace, ...params } = opts
+    const { body, idempotencyKey } = idempotentBody(params)
+    if (workspace) return postResult(this, '/api/workspace/git/stash', body, { idempotencyKey })
     return unwrapExtResult(await xaiCall(this, '/api/git/stash', body, { idempotencyKey }))
   },
 
@@ -348,6 +307,18 @@ export const gitRpc = {
 
   async gitRepoRoot(this: TransportCore, opts: { cwd?: string } = {}): Promise<unknown> {
     return unwrapExtResult(await xaiCall(this, '/api/git/repo-root', opts))
+  },
+
+  async gitStageHunk(this: TransportCore, opts: {
+    cwd: string; sessionId?: string; path: string; patch: string; hunk: string; idempotencyKey?: string
+  }) {
+    const { body, idempotencyKey } = idempotentBody(opts)
+    return postResult(this, '/api/workspace/git/stage-hunk', body, { idempotencyKey })
+  },
+
+  async workspaceWorktreeCreate(this: TransportCore, opts: { cwd: string; label?: string; idempotencyKey?: string }) {
+    const { body, idempotencyKey } = idempotentBody(opts)
+    return postResult(this, '/api/workspace/git/worktree/create', body, { idempotencyKey, timeoutMs: 65000 })
   },
 
   async gitStageContent(this: TransportCore, opts: { cwd?: string; path: string; content: string; idempotencyKey?: string }): Promise<unknown> {
@@ -427,6 +398,7 @@ export const gitRpc = {
   },
 
   async gitWorktreeResumeSession(this: TransportCore, opts: {
+    sessionId?: string
     sourceCwd: string
     copyMode?: string
     worktreeType?: string

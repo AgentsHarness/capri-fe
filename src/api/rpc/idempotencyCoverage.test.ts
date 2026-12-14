@@ -67,8 +67,11 @@ const READ_ONLY = new Set([
   '/api/sessions',
   '/api/sessions/list',
   '/api/stats',
-  // 唯一调用是 git log（宿主 shell 适配器），不是用户命令执行。
-  '/api/shell',
+  '/api/git/log',
+  '/api/workspace/content',
+  '/api/workspace/git/files',
+  '/api/workspace/git/diffs',
+  '/api/workspace/git/branches',
   '/api/skills/config',
   '/api/skills/list',
   '/api/subagent/get',
@@ -99,6 +102,14 @@ const NON_POST = new Set(['/api/extensions', '/api/host/performance', '/api/stat
 
 /** 写操作：POST 调用点必须带 idempotencyKey。 */
 const MUTATIONS = new Set([
+  '/api/workspace/git/stage',
+  '/api/workspace/git/unstage',
+  '/api/workspace/git/discard',
+  '/api/workspace/git/commit',
+  '/api/workspace/git/checkout',
+  '/api/workspace/git/stash',
+  '/api/workspace/git/stage-hunk',
+  '/api/workspace/git/worktree/create',
   '/api/agent-restart',
   '/api/agents/default',
   '/api/agents/toggle',

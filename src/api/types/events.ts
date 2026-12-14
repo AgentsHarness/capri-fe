@@ -1,3 +1,15 @@
+export type WorkspaceCapabilities = {
+  version: number
+  dirs?: boolean
+  mkdir?: boolean
+  pathSearch?: boolean
+  contentSearch?: boolean
+  gitRead?: boolean
+  gitWrite?: boolean
+  gitSync?: boolean
+  worktree?: boolean
+}
+
 import type { GuestSessionState, HostInfo } from './sessions'
 import type { HubPrefsDoc } from './core'
 import type { ToolCall } from './tools'
@@ -5,6 +17,7 @@ import type { ToolCall } from './tools'
 export type AcpEvent =
   | {
       type: 'hello'
+      workspace?: WorkspaceCapabilities
       runtimes?: import('../rpc/runtimes').RuntimeInfo[]
       defaultRuntimeId?: string
       ready?: boolean
@@ -566,6 +579,7 @@ export type AcpEvent =
  * 版本演进，前端按需收紧）。
  */
 export type HostStatus = {
+  workspace?: WorkspaceCapabilities
   runtimes?: import('../rpc/runtimes').RuntimeInfo[]
   defaultRuntimeId?: string
   ready?: boolean
