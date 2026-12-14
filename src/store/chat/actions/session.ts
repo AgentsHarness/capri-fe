@@ -555,9 +555,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         // 丢弃——之后 done 不触发、空闲会话不发 git_head_changed、hello 只
         // 在重连时来，分支就一直缺失。与 continueSession 锚定后补拉同款。
         void get().refreshGitInfo()
-        if ((owner ?? runtimeOf(sid, get())) === 'grok') {
-          void get().syncMcpServers()
-        } else {
+        if ((owner ?? runtimeOf(sid, get())) !== 'grok') {
           void get().refreshSessions()
         }
         return sid

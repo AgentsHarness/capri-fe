@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Plus, RefreshCw, Search, Sliders, Terminal, Wrench, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
+import { workspaceScope } from '../../../store/chat/workspace'
 import { mcpTone } from '../../../store/chat/mcpStatus'
 import { transport, type McpListServer } from '../../../api/client'
 import {
@@ -36,6 +37,7 @@ export function McpPanel({
   const mcpInit = useChatStore((s) => s.mcpInit)
   /** Bumped by mcp_tools_changed / mcp_servers_updated (no payload data). */
   const mcpVersion = useChatStore((s) => s.mcpVersion)
+  const scope = useChatStore(workspaceScope)
   const mcpList = useChatStore((s) => s.mcpList)
   const syncMcpServers = useChatStore((s) => s.syncMcpServers)
   const mcpToggle = useChatStore((s) => s.mcpToggle)
@@ -106,6 +108,7 @@ export function McpPanel({
 
   useEffect(() => {
     if (!open) return
+    setList([])
     void refreshList()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -116,8 +119,14 @@ export function McpPanel({
     }
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, onClose, refreshList])
+    const invalidate = () => {
+      reqSeq.current++
+    }
+    return () => {
+      invalidate()
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open, scope, onClose, refreshList])
 
   const seenMcpVersion = useRef(mcpVersion)
   useEffect(() => {

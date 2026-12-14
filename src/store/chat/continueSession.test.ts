@@ -177,7 +177,7 @@ describe('continueSession 并行切会话', () => {
     expect(useChatStore.getState().entries).toEqual([])
   })
 
-  it('会话切换成功：触发 syncMcpServers 并更新 mcpServers 权威列表', async () => {
+  it('会话切换不预取 MCP，首次使用才读取权威列表', async () => {
     vi.mocked(transport.sessionResume).mockResolvedValue({} as never)
     vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage() as never)
@@ -192,7 +192,10 @@ describe('continueSession 并行切会话', () => {
     })
 
     await useChatStore.getState().continueSession(SID, CWD)
-    expect(transport.mcpList).toHaveBeenCalled()
+    expect(transport.mcpList).not.toHaveBeenCalled()
+    useChatStore.setState({ hostId: 'device', runtimeHost: 'device', selectedHostId: 'device', conn: 'ready' })
+    await Promise.all([useChatStore.getState().syncMcpServers(), useChatStore.getState().mcpList()])
+    expect(transport.mcpList).toHaveBeenCalledTimes(1)
     const servers = useChatStore.getState().mcpServers
     expect(servers.length).toBe(2)
     expect(servers[0].name).toBe('server-a')

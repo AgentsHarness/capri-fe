@@ -1,3 +1,4 @@
+import { commandAccess } from '../commandAccess'
 import { canResumeWorktree, workspaceScope } from '../workspace'
 import { transport, type McpListServer } from '../../../api/client'
 import type { TaskKillSource } from '../../../api/rpc/tasks'
@@ -108,6 +109,25 @@ export async function waitRewindAligned(
 }
 
 export function xaiActions(set: SetState, get: () => ChatState) {
+  let mcpRead: { key: string; pending: Promise<McpListServer[]> } | undefined
+  const mcpKey = () => JSON.stringify([workspaceScope(get()), get().mcpVersion])
+  const mcpChanged = (key: string) => {
+    if (key !== mcpKey()) return
+    set({ mcpVersion: get().mcpVersion + 1 })
+    void get().syncMcpServers()
+  }
+  const mcpList = async () => {
+    if (!commandAccess(get()).extensions) throw new Error('当前设备不支持 MCP 管理')
+    const key = mcpKey()
+    if (mcpRead?.key === key) return mcpRead.pending
+    const pending = transport.mcpList().then(result => {
+      if (mcpKey() !== key) throw new Error('会话已切换')
+      return result.servers ?? []
+    }).finally(() => { if (mcpRead?.pending === pending) mcpRead = undefined })
+    mcpRead = { key, pending }
+    return pending
+  }
+
   return {
   requestRecap: async () => {
     try {
@@ -620,7 +640,9 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     if (blockGuestWrite(get())) return
     if (!prefetched && typeof transport.mcpList !== 'function') return
     try {
-      const servers = prefetched ?? (await transport.mcpList()).servers ?? []
+      const key = mcpKey()
+      const servers = prefetched ?? await mcpList()
+      if (key !== mcpKey()) return
       const existingMap = new Map(get().mcpServers.map((s) => [s.name, s]))
       const rows: McpServerInfo[] = servers.map((s) => {
         const existing = existingMap.get(s.name)
@@ -651,29 +673,30 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     }
   },
 
-  mcpList: async () => {
-    const r = await transport.mcpList()
-    return r.servers
-  },
+  mcpList,
 
   mcpToggle: async (name, enabled) => {
+    const key = mcpKey()
     await transport.mcpToggle(name, enabled)
-    void get().syncMcpServers()
+    mcpChanged(key)
   },
 
   mcpToggleTool: async (serverName, toolName, enabled) => {
+    const key = mcpKey()
     await transport.mcpToggleTool(serverName, toolName, enabled)
-    void get().syncMcpServers()
+    mcpChanged(key)
   },
 
   mcpAdd: async (server) => {
+    const key = mcpKey()
     await transport.mcpAdd(server)
-    void get().syncMcpServers()
+    mcpChanged(key)
   },
 
   mcpRemove: async (name) => {
+    const key = mcpKey()
     await transport.mcpRemove(name)
-    void get().syncMcpServers()
+    mcpChanged(key)
   },
 
   mcpAuthTrigger: async (name) => {

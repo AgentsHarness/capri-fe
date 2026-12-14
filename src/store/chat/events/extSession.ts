@@ -112,6 +112,7 @@ export function handleExtSessionEvent(
       }
       case 'mcp_tools_changed':
       case 'mcp_servers_updated':
+        if (isForeignSession(ev as never, get().sessionId)) break
         set({ mcpVersion: get().mcpVersion + 1 })
         void get().syncMcpServers()
         break
