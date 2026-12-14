@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
@@ -39,8 +40,9 @@ describe('RewindPicker', () => {
   })
 
   it('keyboard selection preserves the native identifier, Enter cannot skip confirmation', async () => {
-    render(<RewindPicker />)
+    render(<StrictMode><RewindPicker /></StrictMode>)
     await screen.findAllByText('相同问题')
+    expect(rewindPoints).toHaveBeenCalledTimes(1)
     for (const key of ['ArrowDown', 'Enter', 'Enter']) fireEvent.keyDown(window, { key })
     expect(screen.getAllByRole('radio')).toHaveLength(1)
     expect(rewindExecute).not.toHaveBeenCalled()

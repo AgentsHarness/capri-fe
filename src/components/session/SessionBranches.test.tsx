@@ -1,3 +1,4 @@
+import { StrictMode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
@@ -30,8 +31,9 @@ it('selects a repeated prompt by its provider ID on a fork-only session', async 
     { entryId: 'first', text: 'same' }, { entryId: 'second', text: 'same' },
   ] })
   openBranches()
-  render(<SessionBranches />)
+  render(<StrictMode><SessionBranches /></StrictMode>)
   fireEvent.click((await screen.findAllByText('same'))[1])
+  expect(read).toHaveBeenCalledTimes(1)
   expect(read).toHaveBeenCalledWith('opaque', 'list', undefined, target)
   expect(forkSession).toHaveBeenCalledWith({ entryId: 'second' })
   expect(useUiStore.getState().overlay).toBeNull()

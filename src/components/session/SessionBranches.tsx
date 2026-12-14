@@ -74,11 +74,16 @@ export function SessionBranches() {
     setItems([])
     setLoading(true)
     setError(undefined)
-    void branchRows(useChatStore.getState(), tab).then((rows) => {
-      if (active && workspaceScope(useChatStore.getState()) === scope) setItems(rows)
-    }).catch((e: unknown) => {
-      if (active) setError(e instanceof Error ? e.message : '读取失败')
-    }).finally(() => { if (active) setLoading(false) })
+    // A superseded effect must not contend for the same native history lock.
+    queueMicrotask(() => {
+      const state = useChatStore.getState()
+      if (!active || workspaceScope(state) !== scope) return
+      void branchRows(state, tab).then((rows) => {
+        if (active && workspaceScope(useChatStore.getState()) === scope) setItems(rows)
+      }).catch((e: unknown) => {
+        if (active) setError(e instanceof Error ? e.message : '读取失败')
+      }).finally(() => { if (active) setLoading(false) })
+    })
     return () => {
       active = false
       window.removeEventListener('keydown', onKey, true)

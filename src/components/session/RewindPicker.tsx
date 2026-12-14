@@ -61,14 +61,19 @@ function Picker({ scope }: { scope: string }) {
     setLoading(true)
     setCursor(0)
     dialog.current?.focus()
-    void useChatStore.getState().rewindPoints().then(rows => {
+    // Even listing checkpoints reserves the native session. Skip a mount
+    // discarded by Strict Mode before issuing the exclusive read.
+    queueMicrotask(() => {
       if (!active || !current()) return
-      setLoading(false)
-      setPoints([...rows].sort((a, b) => b.index - a.index))
-    }).catch(e => {
-      if (!active || !current()) return
-      setLoading(false)
-      setError(String(e))
+      void useChatStore.getState().rewindPoints().then(rows => {
+        if (!active || !current()) return
+        setLoading(false)
+        setPoints([...rows].sort((a, b) => b.index - a.index))
+      }).catch(e => {
+        if (!active || !current()) return
+        setLoading(false)
+        setError(String(e))
+      })
     })
     return () => { active = false }
   }, [readList, attempt, current])
