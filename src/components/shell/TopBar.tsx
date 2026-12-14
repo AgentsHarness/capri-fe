@@ -15,7 +15,8 @@ import {
   Settings,
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
-import { sessionCapability, viewRuntime } from '../../store/chat/runtimes'
+import { workspaceCan } from '../../store/chat/workspace'
+import { viewRuntime } from '../../store/chat/runtimes'
 import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
 import { useMinWidth } from '../../hooks/useMinWidth'
@@ -56,9 +57,9 @@ export function TopBar({
    */
   onEnterGuest?: () => void
 }) {
-  const canViewGit = useChatStore((s) => sessionCapability(s, 'gitDiff'))
+  const canViewGit = useChatStore((s) => workspaceCan(s, 'gitRead'))
   const grok = useChatStore(viewRuntime) === 'grok'
-  const gitTitle = grok
+  const gitTitle = useChatStore((s) => workspaceCan(s, 'gitWrite'))
     ? 'Git 面板 — 工作区状态 / diff / 提交'
     : 'Git 面板 — 工作区状态 / diff（只读）'
   const feSubscribers = useChatStore((s) => s.feSubscribers)

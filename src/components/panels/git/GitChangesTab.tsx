@@ -32,7 +32,7 @@ type GitChangesTabProps = {
   busy: boolean
   busyOp?: string
   diff?: DiffState
-  cwd: string | undefined
+  target: import('../../../api/rpc/git').GitTarget
   runOp: (label: string, fn: () => Promise<unknown>) => Promise<boolean>
   onStageAll: () => void
   onUnstageAll: () => void
@@ -63,7 +63,7 @@ export function GitChangesTab({
   busy,
   busyOp,
   diff,
-  cwd,
+  target,
   runOp,
   onStageAll,
   onUnstageAll,
@@ -80,8 +80,8 @@ export function GitChangesTab({
       busy={busy}
       busyOp={busyOp}
       onSelect={() => setSelection(row === selectedRow ? undefined : row)}
-      onUnstage={() => void runOp(`unstage ${row.path}`, () => transport.gitUnstage({ cwd, paths: [row.path] }))}
-      onStage={() => void runOp(`stage ${row.path}`, () => transport.gitStage({ cwd, paths: [row.path] }))}
+      onUnstage={() => void runOp(`unstage ${row.path}`, () => transport.gitUnstage({ ...target, paths: [row.path] }))}
+      onStage={() => void runOp(`stage ${row.path}`, () => transport.gitStage({ ...target, paths: [row.path] }))}
       onDiscard={readOnly ? undefined : (e) => onDiscardClick(e, row)}
     />
   )
@@ -256,8 +256,8 @@ export function GitChangesTab({
                                       {block.header}
                                     </span>
                                     {!readOnly && selectedPath &&
-                                      selectedRow?.status !== 'staged' &&
-                                      block.header !== 'New File' && (
+                                      target.workspace && selectedRow?.status === 'modified' && diff.file?.type === 'edit' &&
+                                      !diff.note && block.header.startsWith('@@ ') && (
                                         <button
                                           type="button"
                                           onClick={() => onStageHunk(block)}

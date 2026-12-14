@@ -11,7 +11,9 @@ type GitCommitFooterProps = {
   canCommit: boolean
   busy: boolean
   busyOp?: string
-  cwd: string | undefined
+  canSync: boolean
+  hasHead: boolean
+  target: import('../../../api/rpc/git').GitTarget
   stagedCount: number
   onCommitAndPush: () => Promise<void>
   onStashClick: () => void
@@ -28,7 +30,9 @@ export function GitCommitFooter({
   canCommit,
   busy,
   busyOp,
-  cwd,
+  canSync,
+  hasHead,
+  target,
   stagedCount,
   onCommitAndPush,
   onStashClick,
@@ -52,7 +56,7 @@ export function GitCommitFooter({
                       const msg = commitMsg.trim()
                       void runOp('commit', () =>
                         transport.gitCommit({
-                          cwd,
+                          ...target,
                           message: msg,
                           ...(amend ? { amend: true } : {}),
                         }),
@@ -74,6 +78,7 @@ export function GitCommitFooter({
                   <input
                     type="checkbox"
                     checked={amend}
+                    disabled={!hasHead}
                     onChange={(e) => setAmend(e.target.checked)}
                     className="accent-gn-green"
                   />
@@ -87,7 +92,7 @@ export function GitCommitFooter({
                     const msg = commitMsg.trim()
                     void runOp('commit', () =>
                       transport.gitCommit({
-                        cwd,
+                        ...target,
                         message: msg,
                         ...(amend ? { amend: true } : {}),
                       }),
@@ -99,14 +104,14 @@ export function GitCommitFooter({
                   title={
                     stagedCount === 0 && !amend
                       ? '请先暂存文件，或勾选 amend'
-                      : '提交暂存区的更改（x.ai/git/commit）'
+                      : '提交暂存区的更改'
                   }
                 >
                   {busyOp === 'commit' ? <Spinner size={11} /> : null}
                   commit
                 </button>
 
-                <button
+                {canSync && <button
                   type="button"
                   disabled={!canCommit}
                   onClick={onCommitAndPush}
@@ -116,11 +121,11 @@ export function GitCommitFooter({
                   {busy ? <Spinner size={12} /> : <GitCommit size={12} />}
                   <span className="sm:hidden">推送</span>
                   <span className="hidden sm:inline">commit & push</span>
-                </button>
+                </button>}
 
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !hasHead}
                   onClick={onStashClick}
                   className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded border border-gn-prompt-border bg-gn-bg-base px-2.5 py-1 text-[12px] text-gn-fg hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0"
                   title="git stash — 暂存全部未提交更改"

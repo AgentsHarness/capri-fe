@@ -6,7 +6,7 @@ import { Spinner } from '../../ui/Spinner'
 export function GitNotRepoState({
   readOnly,
   unavailable,
-  cwd,
+  target,
   statusError,
   busy,
   busyOp,
@@ -15,7 +15,7 @@ export function GitNotRepoState({
 }: {
   readOnly: boolean
   unavailable?: string
-  cwd: string | undefined
+  target: import('../../../api/rpc/git').GitTarget
   statusError?: string
   busy: boolean
   busyOp?: string
@@ -31,10 +31,10 @@ export function GitNotRepoState({
               {unavailable ?? '当前目录不是 git 仓库'}
             </div>
             {!readOnly && <p className="mt-2 max-w-md text-[12.5px] leading-relaxed text-gn-muted">
-              当前工作区路径 <span className="font-mono text-gn-cyan">{cwd || '当前路径'}</span> 尚未初始化 Git 版本控制 (not a git repository)。
+              当前工作区路径 <span className="font-mono text-gn-cyan">{target.cwd || '当前路径'}</span> 尚未初始化 Git 版本控制 (not a git repository)。
               一键初始化后即可直接使用暂存、提交、分支管理等功能。
             </p>}
-            {!readOnly && <div className="mt-2 font-mono text-[11px] text-gn-gutter">
+            {!readOnly && statusError && <div className="mt-2 font-mono text-[11px] text-gn-gutter">
               ({statusError})
             </div>}
             <div className="mt-6 flex w-full max-w-sm flex-col items-stretch gap-2 sm:max-w-none sm:flex-row sm:items-center sm:justify-center sm:gap-3">
@@ -43,8 +43,7 @@ export function GitNotRepoState({
                 disabled={busy}
                 onClick={() =>
                   runOp('init', async () => {
-                    await transport.gitInit?.({ cwd })
-                    await refresh()
+                    await transport.gitInit?.(target)
                   })
                 }
                 className="flex items-center justify-center gap-1.5 rounded-lg bg-gn-green/20 border border-gn-green/40 px-4 py-2.5 text-[12.5px] font-medium text-gn-green hover:bg-gn-green/30 disabled:cursor-not-allowed disabled:opacity-40 shadow-sm sm:py-2"
@@ -52,7 +51,7 @@ export function GitNotRepoState({
                 {busyOp === 'init' ? <Spinner size={15} /> : <Plus size={15} />}
                 初始化 Git 仓库 (git init)
               </button>}
-              {(!readOnly || cwd) && <button
+              {(!readOnly || target.cwd) && <button
                 type="button"
                 onClick={() => void refresh()}
                 className="rounded-lg border border-gn-prompt-border bg-gn-bg-base px-3.5 py-2.5 text-[12px] text-gn-fg hover:bg-gn-bg-highlight sm:py-2"

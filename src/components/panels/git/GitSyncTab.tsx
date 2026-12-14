@@ -31,15 +31,15 @@ type GitSyncTabProps = {
   filteredBranches: GitBranch[]
   armedCheckout: { branch: string; at: number } | null
   onCheckoutClick: (branch: GitBranch) => void
-  refreshBranches: () => Promise<void>
-  refreshStashes: () => Promise<void>
   stashes: GitStashItem[]
   stashLoading: boolean
   armedDropStash: { index: number; at: number } | null
   setArmedDropStash: (value: { index: number; at: number } | null) => void
   busy: boolean
   busyOp?: string
-  cwd: string | undefined
+  canSync: boolean
+  canManage: boolean
+  target: import('../../../api/rpc/git').GitTarget
   runOp: (label: string, fn: () => Promise<unknown>) => Promise<boolean>
   spin: (op: string, size?: number) => React.ReactNode
 }
@@ -59,21 +59,21 @@ export function GitSyncTab({
   filteredBranches,
   armedCheckout,
   onCheckoutClick,
-  refreshBranches,
-  refreshStashes,
   stashes,
   stashLoading,
   armedDropStash,
   setArmedDropStash,
   busy,
   busyOp,
-  cwd,
+  canSync,
+  canManage,
+  target,
   runOp,
   spin,
 }: GitSyncTabProps) {
   return (
               <div className="gn-no-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4">
-                <div className="flex shrink-0 flex-col gap-2.5 rounded-lg border border-gn-prompt-border bg-gn-bg-base/60 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-3.5">
+                {canSync && <div className="flex shrink-0 flex-col gap-2.5 rounded-lg border border-gn-prompt-border bg-gn-bg-base/60 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-3.5">
                   <div className="flex min-w-0 items-center gap-2">
                     <UploadCloud size={16} className="shrink-0 text-gn-cyan" />
                     <span className="text-[13px] font-medium text-gn-fg">远程仓库同步</span>
@@ -83,7 +83,7 @@ export function GitSyncTab({
                           领先 <ArrowUp size={10} aria-hidden /> {status.ahead}
                         </span>
                       ) : (
-                        '已是最新'
+                        status?.upstream ? '本地跟踪状态' : '未配置上游'
                       )}
                       {status?.behind ? (
                         <span className="flex shrink-0 items-center gap-0.5">
@@ -98,7 +98,7 @@ export function GitSyncTab({
                       disabled={busy}
                       onClick={() =>
                         runOp('fetch', async () => {
-                          await transport.gitFetch?.({ cwd })
+                          await transport.gitFetch?.(target)
                         })
                       }
                       className="flex min-h-8 items-center justify-center gap-1 rounded border border-gn-prompt-border bg-gn-bg-base px-2 py-1.5 text-[11.5px] text-gn-fg hover:bg-gn-bg-highlight disabled:opacity-40 sm:min-h-0 sm:px-2.5 sm:py-1"
@@ -109,10 +109,10 @@ export function GitSyncTab({
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || (target.workspace && !status?.upstream)}
                       onClick={() =>
                         runOp('pull', async () => {
-                          await transport.gitPull?.({ cwd })
+                          await transport.gitPull?.(target)
                         })
                       }
                       className="flex min-h-8 items-center justify-center gap-1 rounded border border-gn-prompt-border bg-gn-bg-base px-2 py-1.5 text-[11.5px] text-gn-fg hover:bg-gn-bg-highlight disabled:opacity-40 sm:min-h-0 sm:px-2.5 sm:py-1"
@@ -126,7 +126,7 @@ export function GitSyncTab({
                       disabled={busy}
                       onClick={() =>
                         runOp('push', async () => {
-                          await transport.gitPush?.({ cwd })
+                          await transport.gitPush?.(target)
                         })
                       }
                       className="flex min-h-8 items-center justify-center gap-1 rounded border border-gn-green/40 bg-gn-green/20 px-2 py-1.5 text-[11.5px] font-medium text-gn-green hover:bg-gn-green/30 disabled:opacity-40 sm:min-h-0 sm:px-3 sm:py-1"
@@ -136,7 +136,7 @@ export function GitSyncTab({
                       <span className="hidden sm:inline"> (推送到远程)</span>
                     </button>
                   </div>
-                </div>
+                </div>}
 
                 <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex min-h-0 flex-col rounded-lg border border-gn-prompt-border bg-gn-bg-base/60 p-3">
@@ -171,7 +171,7 @@ export function GitSyncTab({
                       )}
                     </div>
 
-                    <div className="mt-2.5 flex shrink-0 flex-col gap-1.5 sm:flex-row sm:items-center">
+                    {canManage && <div className="mt-2.5 flex shrink-0 flex-col gap-1.5 sm:flex-row sm:items-center">
                       <input
                         type="text"
                         value={newBranchName}
@@ -196,12 +196,11 @@ export function GitSyncTab({
                             const name = newBranchName.trim()
                             void runOp(`创建分支 ${name}`, async () => {
                               await transport.gitBranchCreate?.({
-                                cwd,
+                                ...target,
                                 branch: name,
                                 checkout: newBranchCheckout,
                               })
                               setNewBranchName('')
-                              await refreshBranches()
                             })
                           }}
                           className="flex h-8 shrink-0 items-center gap-1 rounded bg-gn-bg-highlight px-2.5 text-[11.5px] text-gn-fg hover:bg-gn-prompt-border disabled:opacity-40 sm:h-7"
@@ -209,7 +208,7 @@ export function GitSyncTab({
                           {spin('创建分支') ?? <Plus size={12} />} 新建
                         </button>
                       </div>
-                    </div>
+                    </div>}
 
                     <div className="gn-no-scrollbar mt-2.5 min-h-[140px] max-h-[360px] flex-1 space-y-0.5 overflow-y-auto sm:max-h-none">
                       {branchesLoading && branches.length === 0 && (
@@ -230,7 +229,7 @@ export function GitSyncTab({
                           >
                             <button
                               type="button"
-                              disabled={busy || b.current === true}
+                              disabled={!canManage || busy || b.current === true}
                               onClick={() => onCheckoutClick(b)}
                               className={`flex min-w-0 flex-1 items-center gap-1.5 text-left font-mono text-[12px] sm:text-[11.5px] ${
                                 b.current ? 'font-medium text-gn-green' : 'text-gn-fg2 hover:text-gn-fg'
@@ -250,7 +249,7 @@ export function GitSyncTab({
                                 <span className="ml-1 truncate text-[10px] text-gn-muted">({b.upstream})</span>
                               )}
                             </button>
-                            {!b.current && (
+                            {canManage && !b.current && (
                               <div className="flex shrink-0 items-center gap-1">
                                 <button
                                   type="button"
@@ -270,8 +269,7 @@ export function GitSyncTab({
                                   disabled={busy}
                                   onClick={() => {
                                     void runOp(`删除分支 ${b.name}`, async () => {
-                                      await transport.gitBranchDelete?.({ cwd, branch: b.name, force: true })
-                                      await refreshBranches()
+                                      await transport.gitBranchDelete?.({ ...target, branch: b.name, force: true })
                                     })
                                   }}
                                   className="p-1.5 text-gn-muted transition-colors hover:text-gn-red sm:p-1"
@@ -313,14 +311,13 @@ export function GitSyncTab({
                                 <span className="text-gn-fg">{s.message}</span>
                                 <span className="ml-1.5 text-[10px] text-gn-muted" title={s.date}>({formatGitDate(s.date)})</span>
                               </div>
-                              <div className="ml-0 flex shrink-0 items-center gap-1 sm:ml-1.5">
+                              {canManage && <div className="ml-0 flex shrink-0 items-center gap-1 sm:ml-1.5">
                                 <button
                                   type="button"
                                   disabled={busy}
                                   onClick={() =>
                                     runOp(`应用 ${s.ref}`, async () => {
-                                      await transport.gitStashPop?.({ cwd, index: s.ref })
-                                      await refreshStashes()
+                                      await transport.gitStashPop?.({ ...target, index: s.ref })
                                     })
                                   }
                                   className="inline-flex items-center gap-1 rounded bg-gn-green/10 px-2 py-1 text-[10px] text-gn-green hover:bg-gn-green/20 sm:px-1.5 sm:py-0.5"
@@ -338,8 +335,7 @@ export function GitSyncTab({
                                     ) {
                                       setArmedDropStash(null)
                                       void runOp(`删除 ${s.ref}`, async () => {
-                                        await transport.gitStashDrop?.({ cwd, index: s.ref })
-                                        await refreshStashes()
+                                        await transport.gitStashDrop?.({ ...target, index: s.ref })
                                       })
                                     } else {
                                       setArmedDropStash({ index: s.index, at: Date.now() })
@@ -353,7 +349,7 @@ export function GitSyncTab({
                                 >
                                   {armedDrop ? '确认？' : 'Drop'}
                                 </button>
-                              </div>
+                              </div>}
                             </div>
                           )
                         })

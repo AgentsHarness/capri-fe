@@ -13,6 +13,8 @@ import type { GitLogEntry, GitStatusData } from '../../../api/types'
 import type { ActiveTab } from '../../../lib/gitPanel'
 
 type GitPanelHeaderProps = {
+  canBrowseRefs: boolean
+  canQueryRange: boolean
   readOnly: boolean
   onClose: () => void
   notRepo: boolean
@@ -28,12 +30,8 @@ type GitPanelHeaderProps = {
   busyOp?: string
   loading: boolean
   busy: boolean
-  activeTab: ActiveTab
   setActiveTab: (tab: ActiveTab) => void
   refresh: () => Promise<void>
-  refreshBranches: () => Promise<void>
-  refreshLog: () => Promise<void>
-  refreshStashes: () => Promise<void>
   showUnpushed: boolean
   toggleUnpushed: () => void
   unpushed?: {
@@ -45,6 +43,8 @@ type GitPanelHeaderProps = {
 
 /** Git 面板顶栏：分支读数、HEAD 锚点、刷新/关闭与未推送提交展开条。 */
 export function GitPanelHeader({
+  canBrowseRefs,
+  canQueryRange,
   readOnly,
   onClose,
   notRepo,
@@ -60,12 +60,8 @@ export function GitPanelHeader({
   busyOp,
   loading,
   busy,
-  activeTab,
   setActiveTab,
   refresh,
-  refreshBranches,
-  refreshLog,
-  refreshStashes,
   showUnpushed,
   toggleUnpushed,
   unpushed,
@@ -76,13 +72,13 @@ export function GitPanelHeader({
           <span className="text-[14px] font-bold text-gn-fg">git</span>
 
           {readOnly && <span className="text-[11px] text-gn-muted">只读</span>}
-          {readOnly && !notRepo && branch && (
+          {!canBrowseRefs && !notRepo && branch && (
             <span className="flex min-w-0 items-center gap-1 font-mono text-[12px] text-gn-cyan" title={branch}>
               <GitBranchIcon size={12} className="shrink-0" aria-hidden />
               <span className="truncate">{branch}</span>
             </span>
           )}
-          {!readOnly && !notRepo && branch ? (
+          {canBrowseRefs && !notRepo && branch ? (
             <div className="flex min-w-0 items-center gap-1">
               <button
                 type="button"
@@ -98,6 +94,7 @@ export function GitPanelHeader({
                 <button
                   type="button"
                   onClick={toggleUnpushed}
+                  disabled={!canQueryRange}
                   aria-expanded={showUnpushed}
                   aria-label={`查看 ${status?.ahead ?? 0} 个未推送的提交`}
                   className={`flex h-7 shrink-0 items-center gap-0.5 rounded px-1.5 font-mono text-[11px] font-bold transition-colors ${
@@ -105,7 +102,7 @@ export function GitPanelHeader({
                       ? 'bg-gn-yellow/25 text-gn-yellow'
                       : 'bg-gn-yellow/15 text-gn-yellow hover:bg-gn-yellow/25'
                   }`}
-                  title="领先上游的未推送提交 — 点击查看列表"
+                  title={canQueryRange ? '领先上游的未推送提交 — 点击查看列表' : '领先本地跟踪分支的提交'}
                 >
                   <ArrowUp size={10} className="shrink-0" aria-hidden />
                   {status?.ahead}
@@ -115,7 +112,7 @@ export function GitPanelHeader({
               {(status?.behind ?? 0) > 0 && (
                 <span
                   className="shrink-0 rounded bg-gn-bg-highlight px-1.5 py-1 font-mono text-[11px] font-bold text-gn-muted"
-                  title="落后上游的提交（打开面板时会静默 fetch，数字更准）"
+                  title="落后本地跟踪分支的提交"
                 >
                   <ArrowDown size={10} className="shrink-0" aria-hidden />
                   {status?.behind}
@@ -175,10 +172,6 @@ export function GitPanelHeader({
                 type="button"
                 onClick={() => {
                   void refresh()
-                  if (readOnly) return
-                  void refreshBranches()
-                  if (activeTab === 'log') void refreshLog()
-                  if (activeTab === 'sync') void refreshStashes()
                 }}
                 disabled={loading}
                 className="rounded p-1.5 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-40"

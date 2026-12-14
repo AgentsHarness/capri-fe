@@ -15,26 +15,26 @@ export function useGitPreview(
   row: StatusRow | undefined,
   cwd: string | undefined,
   sessionId: string | undefined,
-  readOnly: boolean,
+  local: boolean,
   statusSeq: number,
 ) {
   const [diff, setDiff] = useState<DiffState>()
   useEffect(() => {
-    if (!open || !row || (readOnly && !cwd)) {
+    if (!open || !row || (local && !cwd)) {
       setDiff(undefined)
       return
     }
     let alive = true
     setDiff({ loading: true })
     const selectedPath = row.path
-    const query: Promise<WorkspaceGitDiff> = readOnly && cwd
+    const query: Promise<WorkspaceGitDiff> = local && cwd
       ? transport.workspaceGitDiff({ cwd, sessionId, path: selectedPath, staged: row.status === 'staged' })
       : transport.gitDiffs({ cwd, from: 'HEAD', to: 'working', paths: [selectedPath] })
     void query
       .then((d) => {
         if (!alive) return
         const f = (d.files ?? []).find((x) => x.path === selectedPath)
-        if (readOnly || f?.patch) {
+        if (local || f?.patch) {
           const blocks = f?.patch ? parseUnifiedDiffBlocks(f.patch) : []
           const flatRows = blocks.flatMap((b) => b.rows)
           setDiff({ blocks, rows: flatRows, file: f, note: d.note })
@@ -97,6 +97,6 @@ export function useGitPreview(
     return () => {
       alive = false
     }
-  }, [open, row, statusSeq, cwd, readOnly, sessionId])
+  }, [open, row, statusSeq, cwd, local, sessionId])
   return diff
 }

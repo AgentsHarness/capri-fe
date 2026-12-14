@@ -42,6 +42,7 @@ type GitLogTabProps = {
   logError?: string
   commitFilter: string
   setCommitFilter: (value: string) => void
+  loadMore?: () => void
   refreshLog: () => Promise<void>
   selectedCommit?: GitLogEntry
   setSelectedCommitHash: (hash: string | undefined) => void
@@ -89,6 +90,7 @@ export function GitLogTab({
   logError,
   commitFilter,
   setCommitFilter,
+  loadMore,
   refreshLog,
   selectedCommit,
   setSelectedCommitHash,
@@ -167,6 +169,7 @@ export function GitLogTab({
                         ? `${filteredCommits.length} / ${commits.length} 次提交`
                         : `共 ${commits.length} 次提交`}
                     </span>
+                    {loadMore && <button type="button" disabled={logLoading} onClick={loadMore} className="text-xs text-gn-cyan">加载更多</button>}
                     <button
                       type="button"
                       onClick={() => void refreshLog()}

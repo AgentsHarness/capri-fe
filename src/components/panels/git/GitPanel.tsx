@@ -7,7 +7,7 @@ import type {
   GitStashItem,
 } from '../../../api/types'
 import type { WorkspaceGitStatus } from '../../../api/rpc/git'
-import { activeRuntimeScope, sessionCapability, viewRuntime } from '../../../store/chat/runtimes'
+import { workspaceCan, workspaceCwd, workspaceMode, workspaceScope } from '../../../store/chat/workspace'
 import { useGitPreview } from './useGitPreview'
 import { Spinner } from '../../ui/Spinner'
 import { useChatStore } from '../../../store/chat'
@@ -45,16 +45,27 @@ import { GitRepoStateBanner } from './GitRepoStateBanner'
 type PanelProps = { open: boolean; onClose: () => void }
 
 export function GitPanel(props: PanelProps) {
-  const scope = useChatStore(activeRuntimeScope)
-  const enabled = useChatStore((s) => sessionCapability(s, 'gitDiff'))
-  const readOnly = useChatStore(viewRuntime) !== 'grok'
-  const cwd = useChatStore((s) => readOnly && !s.sessionId ? s.emptyCwd : s.cwd)
-  if (!enabled || (readOnly && !props.open)) return null
-  return <WorkspaceGitPanel key={`${scope}:${cwd}`} {...props} cwd={cwd} readOnly={readOnly} />
+  const scope = useChatStore(workspaceScope)
+  const enabled = useChatStore((s) => workspaceCan(s, 'gitRead'))
+  if (!enabled || !props.open) return null
+  return <WorkspaceGitPanel key={scope} {...props} scope={scope} />
 }
 
-function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?: string; readOnly: boolean }) {
+function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: string }) {
+  const mode = useChatStore(workspaceMode)
+  const readOnly = !useChatStore((s) => workspaceCan(s, 'gitWrite'))
+  const syncAllowed = useChatStore((s) => workspaceCan(s, 'gitSync'))
+  const local = mode !== 'legacy-native'
+  const history = mode !== 'legacy-local'
+  const cwd = useChatStore(workspaceCwd)
   const sessionId = useChatStore((s) => s.sessionId)
+  const target = useMemo(() => mode === 'host' ? { workspace: true, sessionId, cwd } : { cwd }, [mode, sessionId, cwd])
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
+  const current = useCallback(() => alive.current && workspaceScope(useChatStore.getState()) === scope, [scope])
   const gitInfo = useChatStore((s) => s.gitInfo)
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('changes')
@@ -75,6 +86,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
 
   // Commit Log & Stashes
   const [commits, setCommits] = useState<GitLogEntry[]>([])
+  const [hasMore, setHasMore] = useState(false)
   const [logLoading, setLogLoading] = useState(false)
   const [logError, setLogError] = useState<string>()
   const [selectedCommitHash, setSelectedCommitHash] = useState<string>()
@@ -114,6 +126,16 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
   const reqSeq = useRef(0)
   const branchReqSeq = useRef(0)
 
+  const logSeq = useRef(0)
+  const stashSeq = useRef(0)
+  const stateSeq = useRef(0)
+  const headSeq = useRef(0)
+  const rangeSeq = useRef(0)
+  const writing = useRef(false)
+  const canManage = !readOnly && !!status && !status.unavailable && !status.subdirectory && !status.truncated
+  const hasHead = !local || !!status?.commit
+  const canBrowseRefs = history && !!status && !status.unavailable
+  const canSync = syncAllowed && canManage && hasHead && status.hasOrigin !== false
   const rows = useMemo(() => (status ? toRows(status) : []), [status])
   const stagedRows = useMemo(() => rows.filter((r) => r.status === 'staged'), [rows])
   const modifiedRows = useMemo(() => rows.filter((r) => r.status === 'modified'), [rows])
@@ -127,7 +149,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
 
   const selectedRow = rows.find((r) => r.path === selection?.path && r.status === selection.status)
   const selectedPath = selectedRow?.path
-  const diff = useGitPreview(open, selectedRow, cwd, sessionId, readOnly, statusSeq)
+  const diff = useGitPreview(open, selectedRow, cwd, sessionId, local, statusSeq)
 
   useEffect(() => {
     if (!selection) return
@@ -136,16 +158,20 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
   }, [changeFilter, selection, selectedRow])
 
   const refresh = useCallback(
-    async (opts: { silent?: boolean } = {}) => {
+    async () => {
+      if (!current()) return
       const seq = ++reqSeq.current
-      if (!opts.silent) setLoading(true)
+      rangeSeq.current++
+      setUnpushed(undefined)
+      setShowUnpushed(false)
+      setLoading(true)
       setStatusError(undefined)
       try {
-        if (readOnly && !cwd) {
+        if (!cwd) {
           setStatus({ staged: [], unstaged: [], unavailable: '请先选择工作目录' })
           return
         }
-        const data = readOnly && cwd
+        const data = local
           ? await transport.workspaceGitStatus({ cwd, sessionId })
           : await transport.gitStatus({ cwd, includeUntracked: true })
         if (seq !== reqSeq.current) return
@@ -159,15 +185,16 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
         if (seq === reqSeq.current) setLoading(false)
       }
     },
-    [cwd, readOnly, sessionId],
+    [cwd, local, sessionId, current],
   )
 
   const refreshBranches = useCallback(async () => {
+    if (!current() || !cwd) return
     const seq = ++branchReqSeq.current
     setBranchesLoading(true)
     setBranchesError(undefined)
     try {
-      const data = await transport.gitBranches({ cwd })
+      const data = await transport.gitBranches(target)
       if (seq !== branchReqSeq.current) return
       setBranches(data.branches ?? [])
     } catch (e) {
@@ -177,111 +204,90 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
     } finally {
       if (seq === branchReqSeq.current) setBranchesLoading(false)
     }
-  }, [cwd])
+  }, [current, cwd, target])
 
-  const refreshLog = useCallback(async () => {
+  const loadLog = useCallback(async (skip = 0) => {
+    if (!current() || !cwd) return
+    const seq = ++logSeq.current
     setLogLoading(true)
     setLogError(undefined)
     try {
-      const res = await transport.gitLog?.({ cwd, maxCount: 30 })
-      if (res?.ok) {
-        setCommits(res.commits ?? [])
-      }
+      const res = await transport.gitLog({ ...target, maxCount: 30, ...(skip ? { skip } : {}) })
+      if (seq !== logSeq.current) return
+      setCommits((prev) => skip ? [...prev, ...res.commits] : res.commits)
+      setHasMore(!!res.hasMore)
     } catch (e) {
-      setLogError(e instanceof Error ? e.message : String(e))
+      if (seq === logSeq.current) setLogError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLogLoading(false)
+      if (seq === logSeq.current) setLogLoading(false)
     }
-  }, [cwd])
+  }, [current, cwd, target])
+  const refreshLog = useCallback(() => loadLog(), [loadLog])
 
   const refreshStashes = useCallback(async () => {
+    if (!current() || !cwd) return
+    const seq = ++stashSeq.current
     setStashLoading(true)
     try {
-      const res = await transport.gitStashList?.({ cwd })
-      if (res?.ok) {
-        setStashes(res.stashes ?? [])
-      }
+      const res = await transport.gitStashList(target)
+      if (seq === stashSeq.current) setStashes(res.stashes ?? [])
     } catch {
-      setStashes([])
+      if (seq === stashSeq.current) setStashes([])
     } finally {
-      setStashLoading(false)
+      if (seq === stashSeq.current) setStashLoading(false)
     }
-  }, [cwd])
+  }, [current, cwd, target])
 
-  // 进行中状态（merge/rebase/冲突）只读探测；失败视为无特殊状态。
   const refreshRepoState = useCallback(async () => {
-    try {
-      setRepoState(await transport.gitRepoState({ cwd }))
-    } catch {
-      setRepoState(undefined)
-    }
-  }, [cwd])
+    if (!current() || !cwd) return
+    const seq = ++stateSeq.current
+    const state = await transport.gitRepoState(target).catch(() => undefined)
+    if (seq === stateSeq.current) setRepoState(state)
+  }, [current, cwd, target])
 
-  // HEAD 锚点（短哈希 + 主题）。空仓库（无提交）返回空列表。
   const refreshHead = useCallback(async () => {
-    try {
-      const res = await transport.gitLog?.({ cwd, maxCount: 1 })
-      setHeadCommit(res?.commits?.[0])
-    } catch {
-      setHeadCommit(undefined)
-    }
-  }, [cwd])
+    if (!current() || !cwd) return
+    const seq = ++headSeq.current
+    const res = await transport.gitLog({ ...target, maxCount: 1 }).catch(() => undefined)
+    if (seq === headSeq.current) setHeadCommit(res?.commits?.[0])
+  }, [current, cwd, target])
 
-  // Fetch status/branches on open; tab-specific data only when that tab is shown.
-  useEffect(() => {
-    if (!open) return
-    void refresh()
-    if (readOnly) return
-    void refreshBranches()
-    void refreshRepoState()
-    void refreshHead()
-    // 打开时静默 fetch 一次，让 ahead/behind 反映远端真实状态；
-    // 离线/无远端时失败忽略，不阻塞首屏。
-    let alive = true
-    void (transport.gitFetch?.({ cwd }) ?? Promise.resolve())
-      .catch(() => undefined)
-      .then(() => {
-        if (!alive) return
-        void refresh({ silent: true })
-        void refreshRepoState()
-      })
-    return () => {
-      alive = false
+  const refreshAll = useCallback(async (tab?: ActiveTab) => {
+    if (!current()) return
+    useChatStore.setState((s) => ({ workspaceGitRevision: (s.workspaceGitRevision ?? 0) + 1 }))
+    const pending = [refresh()]
+    if (history && cwd) {
+      pending.push(refreshBranches(), refreshRepoState(), refreshHead())
+      if (tab === 'log') pending.push(refreshLog())
+      if (tab === 'sync') pending.push(refreshStashes())
     }
-  }, [open, refresh, refreshBranches, refreshRepoState, refreshHead, cwd, readOnly])
+    await Promise.all(pending)
+  }, [current, cwd, history, refresh, refreshBranches, refreshRepoState, refreshHead, refreshLog, refreshStashes])
 
   useEffect(() => {
-    if (!open || readOnly) return
+    void refreshAll()
+  }, [refreshAll])
+
+  useEffect(() => {
+    if (!history) return
     if (activeTab === 'log') void refreshLog()
     if (activeTab === 'sync') void refreshStashes()
-  }, [open, activeTab, refreshLog, refreshStashes, readOnly])
+  }, [history, activeTab, refreshLog, refreshStashes])
 
-  // Live refresh: host sessions_changed / git_head_changed while open.
+  const refreshPanel = useCallback(() => refreshAll(activeTab), [refreshAll, activeTab])
   useEffect(() => {
-    if (!open) return
     let timer: number | undefined
     const unsub = transport.onEvent((ev) => {
-      if (ev.type === 'sessions_changed' || ev.type === 'git_head_changed') {
-        if (readOnly) {
-          if (!cwd || !sessionId || (ev.params?.sessionId && ev.params.sessionId !== sessionId)) return
-          if (timer == null) timer = window.setTimeout(() => {
-            timer = undefined
-            void refresh({ silent: true })
-          }, 500)
-          return
-        }
-        void refresh({ silent: true })
-        void refreshBranches()
-        void refreshRepoState()
-        void refreshHead()
-        if (activeTab === 'log') void refreshLog()
-      }
+      if (ev.type !== 'sessions_changed' && ev.type !== 'git_head_changed') return
+      if (ev.params?.sessionId && ev.params.sessionId !== sessionId) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => void refreshPanel(), 250)
     })
     return () => {
       window.clearTimeout(timer)
       unsub()
     }
-  }, [open, refresh, refreshBranches, refreshLog, refreshRepoState, refreshHead, activeTab, readOnly, cwd, sessionId])
+  }, [refreshPanel, sessionId])
 
   // Esc closes; focus panel for keyboard capture.
   useEffect(() => {
@@ -298,67 +304,27 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
     return () => window.removeEventListener('keydown', onKey, true)
   }, [open, onClose])
 
-  // Reset transient state per open.
+  const selectedCommit = commits.find((c) => c.hash === selectedCommitHash)
   useEffect(() => {
-    if (!open) return
-    setSelection(undefined)
-    setChangeFilter('all')
-    setSelectedCommitHash(undefined)
-    setCommitFilter('')
-    setBranchFilter('')
-    setCommitDiff(undefined)
-    setCopiedHash(false)
-    setOpError(undefined)
-    setCommitMsg('')
-    setAmend(false)
-    setArmedDiscard(null)
-    setArmedCheckout(null)
-    setArmedDropStash(null)
-    setShowUnpushed(false)
-    setUnpushed(undefined)
-    setCopiedHeadHash(false)
     setOpenCommitFile(undefined)
-  }, [open])
-
-  // Load commit diff for selected commit in history tab
-  useEffect(() => {
-    if (!open || readOnly || activeTab !== 'log' || !selectedCommitHash) {
+    if (activeTab !== 'log' || !selectedCommit || !current()) {
       setCommitDiff(undefined)
-      setOpenCommitFile(undefined)
       return
     }
-    setOpenCommitFile(undefined)
-    let alive = true
+    let active = true
     setCommitDiff({ loading: true })
-    const load = async () => {
-      try {
-        const res = await transport.gitDiffs?.({
-          cwd,
-          from: `${selectedCommitHash}^`,
-          to: selectedCommitHash,
-        })
-        if (!alive) return
-        setCommitDiff({ loading: false, files: res?.files ?? [] })
-      } catch {
-        // 根提交没有父提交（hash^ 失败）——与空树比较，展示首次提交的全部内容。
-        try {
-          const res = await transport.gitDiffs?.({
-            cwd,
-            from: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
-            to: selectedCommitHash,
-          })
-          if (!alive) return
-          setCommitDiff({ loading: false, files: res?.files ?? [] })
-        } catch {
-          if (alive) setCommitDiff({ loading: false, files: [] })
-        }
-      }
-    }
-    void load()
-    return () => {
-      alive = false
-    }
-  }, [open, activeTab, selectedCommitHash, cwd, readOnly])
+    const { hash, parents } = selectedCommit
+    const from = parents ? parents[0] ?? 'empty' : `${hash}^`
+    void transport.gitDiffs({ ...target, from, to: hash }).catch((error) => {
+      if (!active || !current() || mode !== 'legacy-native' || parents) throw error
+      return transport.gitDiffs({ ...target, from: '4b825dc642cb6eb9a060e54bf8d69288fbee4904', to: hash })
+    }).then((res) => {
+      if (active) setCommitDiff({ loading: false, files: res.files })
+    }).catch((e) => {
+      if (active) setCommitDiff({ loading: false, error: e instanceof Error ? e.message : String(e) })
+    })
+    return () => { active = false }
+  }, [activeTab, current, mode, selectedCommit, target])
 
   const filteredBranches = useMemo(() => {
     const q = branchFilter.trim().toLowerCase()
@@ -381,30 +347,31 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
     )
   }, [commits, commitFilter])
 
-  const selectedCommit = useMemo(() => {
-    if (!selectedCommitHash) return undefined
-    return commits.find((c) => c.hash === selectedCommitHash)
-  }, [commits, selectedCommitHash])
-
   const runOp = useCallback(
     async (label: string, fn: () => Promise<unknown>): Promise<boolean> => {
-      if (readOnly) return false
+      if (readOnly || !cwd || !current() || writing.current) return false
+      if (['fetch', 'pull', 'push'].includes(label) && !canSync) return false
+      writing.current = true
       setBusyOp(label)
       setOpError(undefined)
       try {
         await fn()
-        await refresh({ silent: true })
-        // commit/pull/checkout/stash 等都会改变进行中状态，跟着刷一次。
-        void refreshRepoState()
-        return true
+        return current()
       } catch (e) {
         setOpError(`${label} 失败: ${e instanceof Error ? e.message : String(e)}`)
         return false
       } finally {
+        // A lost reply or failed pull may still have changed the index or refs.
+        if (current()) {
+          await refreshPanel()
+        } else if (workspaceScope(useChatStore.getState()) === scope) {
+          useChatStore.setState((s) => ({ workspaceGitRevision: (s.workspaceGitRevision ?? 0) + 1 }))
+        }
+        if (workspaceScope(useChatStore.getState()) === scope) void useChatStore.getState().refreshGitInfo?.()
+        writing.current = false
         setBusyOp(undefined)
       }
-    },
-    [refresh, refreshRepoState, readOnly],
+    }, [readOnly, current, cwd, canSync, refreshPanel, scope],
   )
 
   const onDiscardClick = (e: React.MouseEvent, row: StatusRow) => {
@@ -413,7 +380,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
       setArmedDiscard(null)
       void runOp(`discard ${row.path}`, () =>
         transport.gitDiscard({
-          cwd,
+          ...target,
           paths: [row.path],
           ...(row.status === 'untracked' ? { includeUntracked: true } : {}),
         }),
@@ -439,8 +406,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
     ) {
       setArmedCheckout(null)
       void runOp(`checkout ${branch.name}`, async () => {
-        await transport.gitCheckout({ cwd, branch: branch.name })
-        await refreshBranches()
+        await transport.gitCheckout({ ...target, branch: branch.name })
       })
     } else {
       setArmedCheckout({ branch: branch.name, at: Date.now() })
@@ -467,8 +433,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
   const onStashClick = () => {
     if (busyOp != null) return
     void runOp('stash', async () => {
-      await transport.gitStash({ cwd })
-      void refreshStashes()
+      await transport.gitStash(target)
     })
   }
 
@@ -479,28 +444,26 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
     if (!next) return
     setUnpushed({ loading: true })
     // @{upstream}..HEAD：本地领先的全部提交；无上游时 git 报错 → 友好提示。
-    void Promise.resolve(transport.gitLog?.({ cwd, range: '@{upstream}..HEAD', maxCount: 50 }))
-      .then((res) => setUnpushed({ loading: false, commits: res?.commits ?? [] }))
-      .catch((e) =>
-        setUnpushed({
-          loading: false,
-          error: e instanceof Error ? e.message : String(e),
-        }),
-      )
+    const seq = ++rangeSeq.current
+    void transport.gitLog({ ...target, range: '@{upstream}..HEAD', maxCount: 50 })
+      .then((res) => {
+        if (seq === rangeSeq.current) setUnpushed({ loading: false, commits: res.commits })
+      }).catch((e) => {
+        if (seq === rangeSeq.current) setUnpushed({ loading: false, error: e instanceof Error ? e.message : String(e) })
+      })
   }
 
-  // ── AI commit message recommendation ──────────────────────────────
   // ── Stage/Unstage All ──────────────────────────────────────────────
   const onStageAll = () => {
     const un = unstagedRows.map((r) => r.path)
     if (un.length === 0) return
-    void runOp('stage all', () => transport.gitStage({ cwd, paths: un }))
+    void runOp('stage all', () => transport.gitStage({ ...target, paths: un }))
   }
 
   const onUnstageAll = () => {
     const st = stagedRows.map((r) => r.path)
     if (st.length === 0) return
-    void runOp('unstage all', () => transport.gitUnstage({ cwd, paths: st }))
+    void runOp('unstage all', () => transport.gitUnstage({ ...target, paths: st }))
   }
 
   // ── Commit & Push ──────────────────────────────────────────────────
@@ -509,28 +472,24 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
     if (!msg || busyOp != null) return
     const ok = await runOp('commit', () =>
       transport.gitCommit({
-        cwd,
+        ...target,
         message: msg,
         ...(amend ? { amend: true } : {}),
       }),
     )
-    if (ok) {
+    if (ok && current() && canSync) {
       setCommitMsg('')
-      await runOp('push', () => transport.gitPush?.({ cwd }) ?? Promise.resolve())
+      await runOp('push', () => transport.gitPush?.(target) ?? Promise.resolve())
     }
   }
 
   // ── Hunk Staging ───────────────────────────────────────────────────
   const onStageHunk = (block: DiffHunkBlock) => {
-    if (!selectedPath) return
-    const content = block.rows
-      .filter((r) => r.kind === 'insert' || r.kind === 'equal')
-      .map((r) => r.text)
-      .join('\n')
-    void runOp(`stage hunk in ${selectedPath}`, async () => {
-      await transport.gitStageContent?.({ cwd, path: selectedPath, content })
-      await transport.gitStage({ cwd, paths: [selectedPath] })
-    })
+    const patch = diff?.file?.patch
+    if (!cwd || !selectedPath || !patch || diff?.note || mode !== 'host') return
+    void runOp(`stage hunk in ${selectedPath}`, () =>
+      transport.gitStageHunk({ cwd, sessionId, path: selectedPath, patch, hunk: block.header }),
+    )
   }
 
   if (!open) return null
@@ -540,12 +499,12 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
     /not a git repository/i.test(statusError ?? '') ||
     /could not find repository/i.test(statusError ?? '') ||
     /notgitrepo/i.test(statusError ?? '') ||
-    ((statusError === 'Internal error' || statusError?.includes('Internal error')) && !branch)
+    (!local && statusError?.includes('Internal error') && !branch)
   const busy = busyOp != null
   /** 操作按钮自己的转圈：busyOp 是当前在飞操作名（含动态后缀时按前缀匹配）。 */
   const spin = (op: string, size = 11) =>
     busyOp === op || (busyOp ?? '').startsWith(`${op} `) ? <Spinner size={size} /> : null
-  const canCommit = Boolean(commitMsg.trim()) && !busy && (amend || stagedRows.length > 0)
+  const canCommit = Boolean(commitMsg.trim()) && !busy && (!amend || !local || !!status?.commit) && (amend || stagedRows.length > 0)
 
   return (
     <div
@@ -564,6 +523,8 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
       >
         {/* Top bar: identity + branch + actions. Tabs live on their own strip. */}
         <GitPanelHeader
+          canBrowseRefs={canBrowseRefs}
+          canQueryRange={mode === 'host'}
           readOnly={readOnly}
           onClose={onClose}
           notRepo={Boolean(notRepo)}
@@ -579,22 +540,18 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
           busyOp={busyOp}
           loading={loading}
           busy={busy}
-          activeTab={activeTab}
           setActiveTab={setActiveTab}
-          refresh={refresh}
-          refreshBranches={refreshBranches}
-          refreshLog={refreshLog}
-          refreshStashes={refreshStashes}
+          refresh={refreshPanel}
           showUnpushed={showUnpushed}
           toggleUnpushed={toggleUnpushed}
           unpushed={unpushed}
         />
 
-        {!readOnly && !notRepo && (
-          <GitPanelTabs activeTab={activeTab} setActiveTab={setActiveTab} rowCount={rows.length} />
+        {history && !notRepo && (
+          <GitPanelTabs canManage={canBrowseRefs} activeTab={activeTab} setActiveTab={setActiveTab} rowCount={rows.length} />
         )}
 
-        {!notRepo && (opError || (statusError && status)) && (
+        {(opError || (!notRepo && statusError && status)) && (
           <div className="shrink-0 border-b border-gn-prompt-border/50 bg-gn-diff-del-bg/40 px-3 py-1.5 font-mono text-[11px] text-gn-red">
             {opError ?? statusError}
           </div>
@@ -607,14 +564,14 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
         {/* Content area */}
         {notRepo ? (
           <GitNotRepoState
-            readOnly={readOnly}
+            readOnly={readOnly || !cwd || (local && !status?.canInit)}
             unavailable={status?.unavailable}
-            cwd={cwd}
+            target={target}
             statusError={statusError}
             busy={busy}
             busyOp={busyOp}
             runOp={runOp}
-            refresh={refresh}
+            refresh={refreshPanel}
           />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
@@ -625,7 +582,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
                 statusError={statusError}
                 status={status}
                 loading={loading}
-                refresh={refresh}
+                refresh={refreshPanel}
                 rows={rows}
                 stagedRows={stagedRows}
                 unstagedRows={unstagedRows}
@@ -641,7 +598,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
                 busy={busy}
                 busyOp={busyOp}
                 diff={diff}
-                cwd={cwd}
+                target={target}
                 runOp={runOp}
                 onStageAll={onStageAll}
                 onUnstageAll={onUnstageAll}
@@ -650,7 +607,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
               />
             )}
 
-            {!readOnly && activeTab === 'log' && (
+            {history && activeTab === 'log' && (
               <GitLogTab
                 commits={commits}
                 filteredCommits={filteredCommits}
@@ -659,6 +616,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
                 commitFilter={commitFilter}
                 setCommitFilter={setCommitFilter}
                 refreshLog={refreshLog}
+                loadMore={hasMore ? () => void loadLog(commits.length) : undefined}
                 selectedCommit={selectedCommit}
                 setSelectedCommitHash={setSelectedCommitHash}
                 copiedHash={copiedHash}
@@ -669,8 +627,10 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
               />
             )}
 
-            {!readOnly && activeTab === 'sync' && (
+            {canBrowseRefs && activeTab === 'sync' && (
               <GitSyncTab
+                canManage={canManage && hasHead}
+                canSync={canSync}
                 status={status}
                 branches={branches}
                 branchesError={branchesError}
@@ -684,15 +644,13 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
                 filteredBranches={filteredBranches}
                 armedCheckout={armedCheckout}
                 onCheckoutClick={onCheckoutClick}
-                refreshBranches={refreshBranches}
-                refreshStashes={refreshStashes}
                 stashes={stashes}
                 stashLoading={stashLoading}
                 armedDropStash={armedDropStash}
                 setArmedDropStash={setArmedDropStash}
                 busy={busy}
                 busyOp={busyOp}
-                cwd={cwd}
+                target={target}
                 runOp={runOp}
                 spin={spin}
               />
@@ -700,8 +658,10 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
           </div>
         )}
 
-        {!readOnly && !notRepo && activeTab === 'changes' && (
+        {canManage && !!cwd && !notRepo && activeTab === 'changes' && (
           <GitCommitFooter
+            hasHead={hasHead}
+            canSync={canSync}
             selectedPath={selectedPath}
             commitMsg={commitMsg}
             setCommitMsg={setCommitMsg}
@@ -710,7 +670,7 @@ function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?
             canCommit={canCommit}
             busy={busy}
             busyOp={busyOp}
-            cwd={cwd}
+            target={target}
             stagedCount={stagedRows.length}
             onCommitAndPush={onCommitAndPush}
             onStashClick={onStashClick}

@@ -53,7 +53,11 @@ function resetChat(over: Record<string, unknown> = {}) {
   accessToken = ''
   useChatStore.setState({
     hostName: '',
-    hostId: '',
+    hostId: 'local',
+    runtimeHost: 'local',
+    sessionId: undefined,
+    runtimes: undefined,
+    workspace: undefined,
     hosts: [],
     feSubscribers: undefined,
     mode: 'local',
@@ -491,7 +495,7 @@ describe('TopBar', () => {
     expect(onLogout).not.toHaveBeenCalled()
   })
 
-  it('Pi 的 gitDiff 能力同时控制桌面和移动端入口', () => {
+  it('旧协议用 Pi 的 gitDiff，新协议由设备同时控制桌面和移动端入口', () => {
     const pi = { id: 'pi', name: 'Pi', available: true, capabilities: { gitDiff: false } }
     resetChat({ sessionId: 'pi_' + 'a'.repeat(32), runtimes: [pi] })
     const onOpenGit = vi.fn()
@@ -499,6 +503,10 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
     expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
     act(() => useChatStore.setState({ runtimes: [{ ...pi, capabilities: { gitDiff: true } }] }))
+    expect(screen.getAllByRole('button', { name: 'git' })).toHaveLength(2)
+    act(() => useChatStore.setState({ workspace: { version: 1, gitRead: false } }))
+    expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
+    act(() => useChatStore.setState({ workspace: { version: 1, gitRead: true }, runtimes: [pi] }))
     const buttons = screen.getAllByRole('button', { name: 'git' })
     expect(buttons).toHaveLength(2)
     fireEvent.click(buttons[1])

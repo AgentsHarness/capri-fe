@@ -8,10 +8,12 @@ const TABS: { id: ActiveTab; label: string; shortLabel: string }[] = [
 
 /** Git 面板分类 tab 条（变更 / 历史 / 分支与同步）。 */
 export function GitPanelTabs({
+  canManage,
   activeTab,
   setActiveTab,
   rowCount,
 }: {
+  canManage: boolean
   activeTab: ActiveTab
   setActiveTab: (tab: ActiveTab) => void
   rowCount: number
@@ -24,6 +26,7 @@ export function GitPanelTabs({
           >
             <div className="flex w-full gap-1">
               {TABS.map((tab) => {
+                if (tab.id === 'sync' && !canManage) return null
                 const on = activeTab === tab.id
                 const count = tab.id === 'changes' && rowCount > 0 ? rowCount : undefined
                 return (
