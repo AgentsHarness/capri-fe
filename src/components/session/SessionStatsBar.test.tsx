@@ -4,6 +4,7 @@ import { useChatStore } from '../../store/chat'
 import { SessionStatsBar } from './SessionStatsBar'
 
 beforeEach(() => {
+  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
   useChatStore.setState({
     sessionStats: undefined,
     sessionId: undefined,
@@ -154,20 +155,16 @@ describe('SessionStatsBar', () => {
     expect(screen.queryByRole('button', { name: /缓存命中/ })).not.toBeInTheDocument()
   })
 
-  it('挂载 + 会话锚点变化时拉取统计', () => {
-    const { unmount } = render(<SessionStatsBar />)
-    expect(useChatStore.getState().refreshSessionStats).toHaveBeenCalledTimes(1)
-
-    // sessionId 变化 → 再次拉取
+  it('没有会话时跳过，切换锚点时拉取新统计', () => {
+    render(<SessionStatsBar />)
+    const refresh = useChatStore.getState().refreshSessionStats
+    expect(refresh).not.toHaveBeenCalled()
     act(() => useChatStore.setState({ sessionId: 's1', cwd: '/a' }))
-    expect(useChatStore.getState().refreshSessionStats).toHaveBeenCalledTimes(2)
-    // 同锚点无变化 → 不重复
     act(() => useChatStore.setState({ sessionId: 's1', cwd: '/a' }))
-    expect(useChatStore.getState().refreshSessionStats).toHaveBeenCalledTimes(2)
-    // cwd 变化 → 拉取
+    expect(refresh).toHaveBeenCalledTimes(1)
     act(() => useChatStore.setState({ cwd: '/b' }))
-    expect(useChatStore.getState().refreshSessionStats).toHaveBeenCalledTimes(3)
-    unmount()
+    expect(refresh).toHaveBeenLastCalledWith('ensure')
+    expect(refresh).toHaveBeenCalledTimes(3) // 读取、回收旧范围、读取
   })
 })
 
@@ -191,13 +188,13 @@ describe('回合进行中的刷新', () => {
     // 挂载时的锚点兜底拉取。
     expect(refresh).toHaveBeenCalledTimes(1)
 
-    // 首拍 3s，之后每 5s 一拍。
+    // 没有可用增量时，每 15 秒补查一次。
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000)
+      await vi.advanceTimersByTimeAsync(15000)
     })
     expect(refresh).toHaveBeenCalledTimes(2)
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000)
+      await vi.advanceTimersByTimeAsync(15000)
     })
     expect(refresh).toHaveBeenCalledTimes(3)
 
@@ -226,7 +223,7 @@ describe('回合进行中的刷新', () => {
     expect(refresh).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000)
+      await vi.advanceTimersByTimeAsync(15000)
     })
     expect(refresh).toHaveBeenCalledTimes(2)
     // 请求挂住时定时器不再排下一拍。
@@ -255,19 +252,19 @@ describe('回合进行中的刷新', () => {
       })
       const refresh = useChatStore.getState().refreshSessionStats
       render(<SessionStatsBar />)
-      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalledTimes(0)
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(8000)
       })
-      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalledTimes(0)
 
       visibility = 'visible'
       await act(async () => {
         document.dispatchEvent(new Event('visibilitychange'))
         await vi.advanceTimersByTimeAsync(0)
       })
-      expect(refresh).toHaveBeenCalledTimes(2)
+      expect(refresh).toHaveBeenCalledTimes(1)
     } finally {
       if (own) Object.defineProperty(document, 'visibilityState', own)
       else delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState

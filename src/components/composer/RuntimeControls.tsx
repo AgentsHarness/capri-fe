@@ -3,7 +3,7 @@ import { registerModelMenuOpener } from '../../commands/registry'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
 import { modelAccess, modelBusy, modelRows, readModels } from '../../store/chat/modelCatalog'
-import { runtimeDefault, setRuntimeDefault } from '../../store/chat/runtimes'
+import { runtimeDefault, setRuntimeDefault, sessionCapability } from '../../store/chat/runtimes'
 import { workspaceScope } from '../../store/chat/workspace'
 import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
@@ -23,6 +23,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const scope = useChatStore(workspaceScope)
   const runtime = useChatStore((s) => s.runtimes?.find((item) => item.id === runtimeId))
   const access = useChatStore((s) => modelAccess(s).read)
+  const canOpenInfo = useChatStore(s => (s.conn === 'ready' || s.conn === 'busy') && sessionCapability(s, 'sessionInfo'))
   const busy = useChatStore(modelBusy)
   const writing = useChatStore((s) => !!s.modelWriting)
   const revision = useChatStore((s) => s.runtimeModelRevision)
@@ -111,7 +112,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   return (
     <div className="absolute -bottom-[6px] right-2 left-8 flex justify-end text-[11px] leading-none text-gn-muted">
       <div className="flex min-w-0 max-w-full items-center gap-1.5 bg-gn-bg-base px-1">
-        {sessionId && runtime?.capabilities.sessionInfo && !guest ? (
+        {sessionId && runtime && canOpenInfo && !guest ? (
           <button type="button" className="shrink-0 text-gn-cyan hover:underline" title="查看会话信息"
             onClick={() => useUiStore.getState().openOverlay({ kind: 'session-info' })}>{runtime.name}</button>
         ) : <span className="shrink-0 text-gn-cyan">{runtime?.name ?? runtimeId}</span>}

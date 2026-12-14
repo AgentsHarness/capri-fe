@@ -1,3 +1,4 @@
+import { reportAllowed } from '../../store/chat/metrics'
 import { useRef, useState } from 'react'
 import {
   Activity,
@@ -74,6 +75,7 @@ export function TopBar({
   const closeHistory = useChatStore((s) => s.closeHistory)
   const extensionsOpen = useUiStore((s) => s.overlay?.kind === 'extensions')
   const settingsOpen = useUiStore((s) => s.overlay?.kind === 'settings')
+  const canReport = useChatStore(reportAllowed)
   const usageOpen = useUiStore((s) => s.overlay?.kind === 'usage')
   const openOverlay = useUiStore((s) => s.openOverlay)
   const closeOverlay = useUiStore((s) => s.closeOverlay)
@@ -232,16 +234,16 @@ export function TopBar({
             <Puzzle size={13} strokeWidth={2} aria-hidden />
             ext
           </button>}
-          <button
+          {canReport && <button
             type="button"
             onClick={() => (usageOpen ? closeOverlay() : openOverlay({ kind: 'usage' }))}
             aria-pressed={usageOpen}
             className={chromeBtnClass(usageOpen)}
-            title="usage — token 用量聚合（按模型/时间窗口）+ billing credits"
+            title="usage — token 用量聚合（按模型/时间窗口）"
           >
             <Activity size={13} strokeWidth={2} aria-hidden />
             usage
-          </button>
+          </button>}
           <button
             type="button"
             onClick={() => (settingsOpen ? closeOverlay() : openOverlay({ kind: 'settings' }))}
@@ -453,18 +455,18 @@ export function TopBar({
                   <Puzzle size={14} strokeWidth={2} aria-hidden />
                   ext
                 </button>}
-                <button
+                {canReport && <button
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
                     openOverlay({ kind: 'usage' })
                   }}
                   className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-                  title="usage — token 用量聚合（按模型/时间窗口）+ billing credits"
+                  title="usage — token 用量聚合（按模型/时间窗口）"
                 >
                   <Activity size={14} strokeWidth={2} aria-hidden />
                   usage
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => {

@@ -526,7 +526,7 @@ describe('TopBar', () => {
     expect(onOpenGit).toHaveBeenCalled()
     fireEvent.click(screen.getByTitle('扩展（/hooks /plugins /skills /workflows）'))
     expect(useUiStore.getState().overlay).toEqual({ kind: 'extensions', tab: 'hooks' })
-    fireEvent.click(screen.getByTitle('usage — token 用量聚合（按模型/时间窗口）+ billing credits'))
+    fireEvent.click(screen.getByTitle('usage — token 用量聚合（按模型/时间窗口）'))
     expect(useUiStore.getState().overlay).toEqual({ kind: 'usage' })
     fireEvent.click(screen.getByTitle('设置（F2）'))
     expect(useUiStore.getState().overlay).toEqual({ kind: 'settings' })
@@ -547,7 +547,7 @@ describe('TopBar', () => {
         { kind: 'extensions', tab: 'hooks' },
       ],
       [
-        'usage — token 用量聚合（按模型/时间窗口）+ billing credits',
+        'usage — token 用量聚合（按模型/时间窗口）',
         { kind: 'usage' },
       ],
       ['设置（F2）', { kind: 'settings' }],
@@ -687,6 +687,7 @@ describe('TopBar', () => {
   })
 
   it('移动端 ⋮ 菜单：主题手风琴 + 操作项', async () => {
+    resetChat({ conn: 'ready' })
     render(<TopBar />)
     fireEvent.click(screen.getByTitle('更多操作：theme / mcp / git / ext / settings'))
     const menu = screen.getByText('more').parentElement!

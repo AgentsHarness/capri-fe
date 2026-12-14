@@ -201,8 +201,6 @@ export async function continueSession(
       // Restored sessions may live in a different workspace — refresh the
       // git branch/worktree state instead of waiting on the ready event.
       void get().refreshGitInfo()
-      // 会话切换：拉取新会话的聚合统计（composer 状态条）。
-      if (isGrok) void get().refreshSessionStats()
       // Probe the still-running set BEFORE history replay: replayUpdates
       // skips the "Task started" row of any task that is still running
       // (that state lives in the top task strip only — see replayUpdates).
@@ -216,7 +214,7 @@ export async function continueSession(
       // current_mode_update）。
       set({ ...restorePlanMode(sessionId) })
       // 回放可能含切模型前的旧窗口，结束后用运行时快照校正。
-      if (!isGrok) void get().refreshSessionStats()
+      void get().refreshSessionStats('ensure')
       // 回放已收口：这时才把在跑子代理折进视图（defer 的原因见上方 subsP
       // 的注释）。注册表行是「当前仍在跑」的权威，也是顶部条目的唯一来源。
       const subs = await subsP

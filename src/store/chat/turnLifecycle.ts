@@ -49,6 +49,7 @@ export function finalizeTurn(
   // 流式缓冲先落库：收口前的最后一段思考文本不能丢（兜底定时器路径
   // 不经 handleEvent，这里统一保证）。
   flushStreamBuf(set, get)
+  const wasLive = turnIsLive(get())
   const turnStart = get().turnStartedAt
   const failedTurn =
     stopReason === 'error' ||
@@ -123,7 +124,7 @@ export function finalizeTurn(
   })
   // 回合终态：刷新 composer 状态条的会话统计（host 侧已把本回合的
   // usage / 耗时落盘，/api/session-stats 重新扫描即可拿到最新值）。
-  void get().refreshSessionStats()
+  if (wasLive) void get().refreshSessionStats('correct')
 }
 
 // ── 收养回合开始（server-authoritative drain）───────────────────────

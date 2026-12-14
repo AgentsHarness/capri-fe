@@ -8,7 +8,7 @@ const runtimes = ['grok', 'pi', 'codex'].map((id) => ({
 describe('runtime routing', () => {
   it('uses the workspace declaration before falling back to legacy ID prefixes', () => {
     const state = {
-      sessionId: 'opaque',
+      hostId: 'h', runtimeHost: 'h', sessionId: 'opaque',
       workspaces: [{ cwd: '/repo', label: 'repo', sessions: [{ cwd: '/repo', sessionId: 'opaque', runtimeId: 'example' }] }],
       runtimes: [{ id: 'example', name: 'Example', available: true, capabilities: { steer: true } }],
     }
@@ -17,7 +17,7 @@ describe('runtime routing', () => {
   })
   it('routes common commands by capability even for an opaque ID and an unfamiliar adapter', () => {
     const state = {
-      sessionId: 'opaque',
+      hostId: 'h', runtimeHost: 'h', sessionId: 'opaque',
       sessions: [{ sessionId: 'opaque', runtimeId: 'example' }],
       runtimes: [{ id: 'example', name: 'Example', available: true, capabilities: { sessionInfo: true, contextUsage: true } }],
     }

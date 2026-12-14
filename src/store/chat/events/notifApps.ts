@@ -99,7 +99,9 @@ export function handleNotifApps(
               typeof effortRaw === 'string' && effortRaw.trim()
                 ? effortRaw.trim()
                 : undefined
+            const switched = get().currentModelId !== id
             const changed = applyModelIdentity(set, get, { id, name, effort: wireEffort })
+            if (switched && ev.msgSeq == null && !get().modelWriting) void get().refreshSessionStats?.('correct')
             // A model_changed broadcast marks a switch point: print the
             // "模型已从 xx(effort) 切换到 xx(effort)" line. When this tab
             // initiated the switch, setModel's optimistic line is the
@@ -390,6 +392,7 @@ export function handleNotifApps(
           // 的 withSid 标记——快照被错标会把别的会话的 token/费用画到
           // 本会话状态行上。
           case 'session_status': {
+            if (ev.msgSeq != null || (ev.seq != null && ev.seq <= (get().lastUsageEvent ?? -1))) break
             const payloadSid =
               typeof fields.session_id === 'string' ? fields.session_id : undefined
             const current = get().sessionId
@@ -400,6 +403,7 @@ export function handleNotifApps(
             const snap = parseSessionStatus(fields as Record<string, unknown>)
             if (!snap) break
             set((s) => ({
+              ...(ev.seq != null ? { lastUsageEvent: ev.seq } : {}),
               sessionStatus: { ...s.sessionStatus, ...snap },
               // 上下文用量现场校正：`usage` 事件只在 `_meta.totalTokens`
               // 变化时到达（空闲会话一条都没有），且老 host 可能没有

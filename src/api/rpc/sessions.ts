@@ -684,8 +684,9 @@ export const sessionsRpc = {
     return parseSessionUsage(raw)
   },
 
-  async sessionStats(this: TransportCore, sessionId: string, cwd: string): Promise<SessionStats> {
+  async sessionStats(this: TransportCore, sessionId: string, cwd: string, signal?: AbortSignal): Promise<SessionStats> {
     const res = await this.fetch(this.url('/api/session-stats'), {
+      signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd }),

@@ -52,9 +52,10 @@ type Job = {
   resolve: () => void
   /** 入队时的代际；`reset` 之后旧代际的排队闭包一律不跑。 */
   generation: number
+  waiters?: (() => void)[]
 }
 
-export function createRefreshGate(minGapMs = 400): RefreshGate {
+export function createRefreshGate(minGapMs = 400, mergeQueued = false): RefreshGate {
   /** 在飞的请求；非 null 期间的新调用进入 queued / pending。 */
   let inflight: Promise<void> | null = null
   /** 等在飞请求结束后执行的一串调用（FIFO；immediate 插到队首）。 */
@@ -77,12 +78,14 @@ export function createRefreshGate(minGapMs = 400): RefreshGate {
       .finally(() => {
         lastDoneAt = Date.now()
         job.resolve()
+        job.waiters?.forEach(resolve => resolve())
         if (inflight === p) inflight = null
         // 在飞期间排队的调用依次补跑，仍然只串行一个。reset 之后旧代际的
         // 闭包属于上一台 host：放行 waiter 但不执行。
         let next = queued.shift()
         while (next && next.generation !== generation) {
           next.resolve()
+          next.waiters?.forEach(resolve => resolve())
           next = queued.shift()
         }
         if (next) void start(next)
@@ -105,6 +108,16 @@ export function createRefreshGate(minGapMs = 400): RefreshGate {
 
   const gate = (run: () => Promise<void>, opts?: RefreshGateOptions): Promise<void> => {
     if (inflight) {
+      // Roster invalidations all require the same post-mutation snapshot.
+      // Keep the newest read, resolving every waiter only after it finishes.
+      if (mergeQueued && queued.length) {
+        const job = queued[0]
+        job.run = run
+        return new Promise<void>(resolve => {
+          job.waiters ??= []
+          job.waiters.push(resolve)
+        })
+      }
       // 在飞期间的调用各自排队、各自执行：闸门的返回值必须代表调用方
       // 自己的那次刷新，否则 mutation 的收尾会落在一个更早的请求上。
       return new Promise<void>((resolve) => {
@@ -171,7 +184,10 @@ export function createRefreshGate(minGapMs = 400): RefreshGate {
     pending = null
     // 在飞期间排队、尚未开始的调用同样属于旧 scope（切 host 后它们的
     // 结果会被 isAsyncScopeCurrent 丢弃）：一并放行，别让调用方挂住。
-    queued.splice(0).forEach((job) => job.resolve())
+    for (const job of queued.splice(0)) {
+      job.resolve()
+      job.waiters?.forEach(resolve => resolve())
+    }
   }
   return gate
 }

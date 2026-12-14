@@ -673,8 +673,7 @@ export interface ChatMcpState {
   /**
    * GET /api/mcp/list 并更新当前会话的 mcpServers 全量权威快照。
    * 支持传入已拉取的 prefetched 列表以避免重复发起网络请求。
-   * 对齐 TUI：在会话恢复（continueSession）、新会话（newSession）、
-   * 以及收到 mcp_tools_changed / mcp_servers_updated 通知时主动拉取校准。
+   * 面板打开或配置变化时拉取，平时通过状态事件更新。
    */
   syncMcpServers: (prefetched?: McpListServer[]) => Promise<void>
   /** GET /api/mcp/list — configured servers (host reads config.toml). */
@@ -1035,7 +1034,7 @@ export interface ChatActions {
    */
   switchWorkspaceListMode: (mode: 'recent' | 'full') => Promise<void>
   /** 拉取当前会话的聚合统计（POST /api/session-stats，composer 状态条数据源）。 */
-  refreshSessionStats: () => Promise<void>
+  refreshSessionStats: import('./metrics').StatsRefresh
   /** Fetch git branch/worktree state for the active session (x.ai/git/info). */
   refreshGitInfo: () => Promise<void>
   /**
@@ -1145,7 +1144,7 @@ export interface ChatActions {
   exitGuestSession: () => void
 }
 
-export type ChatState = ChatConnState & import('./runtimes').RuntimeSelection &
+export type ChatState = ChatConnState & import('./metrics').MetricsState & import('./runtimes').RuntimeSelection &
   ChatTimelineState &
   ChatHistoryState &
   ChatTurnState &

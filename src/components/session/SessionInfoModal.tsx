@@ -1,3 +1,5 @@
+import { commandAccess } from '../../store/chat/commandAccess'
+import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -16,20 +18,11 @@ type AgentExt = Omit<SessionInfoExt, 'context'> & {
   contextTotal?: number
 }
 
-/**
- * Session info modal — web counterpart of the TUI `/session-info` command
- * (usage modal "Session info" tab; row order/labels follow session_info_fields
- * in xai-grok-pager effects/mod.rs).
- * Every open fetches the host's thin record (POST /api/session-info) and the
- * agent's full snapshot (x.ai/session/info) in parallel and merges them —
- * agent fields fill the rows the host lacks (conversation id / model hash /
- * api backend / turn); GET /api/status supplies the Shell version row
- * (agentInfo._meta.agentVersion, the hello snapshot's data). Nothing is read
- * from the chat store except the locked-in sessionId, so the numbers are
- * authoritative at open time (loading / error / retry states included).
- */
+/** The roster and hello supply the summary. Load agent details on demand. */
 export function SessionInfoModal() {
-  const open = useUiStore((s) => s.overlay?.kind === 'session-info')
+  const scope = useMetricScope('sessionInfo')
+  const requested = useUiStore((s) => s.overlay?.kind === 'session-info')
+  const open = requested && !!scope
   const close = useUiStore((s) => s.closeOverlay)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -38,55 +31,59 @@ export function SessionInfoModal() {
   const [ext, setExt] = useState<AgentExt>()
   const [extError, setExtError] = useState<string>()
   // Shell version 行 + model_display_name 的 show_resolved 开关（均取自
-  // GET /api/status，同样是弱依赖）。
+  // hello 设备快照）。
   const [shellVersion, setShellVersion] = useState<string>()
   const [showResolved, setShowResolved] = useState(true)
   const [copied, setCopied] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
+  const sessionDetails = useSessionDetails()
 
-  const fetchInfo = useCallback(async () => {
+  const [hasDetails, setHasDetails] = useState(false)
+  const fetchInfo = useCallback(async (details = false) => {
     const seq = ++reqSeq.current
-    setLoading(true)
+    const state = useChatStore.getState()
+    const sid = state.sessionId
+    const row = state.sessions.find(item => item.sessionId === sid)
     setError(undefined)
-    // 锁定打开弹窗时的会话：两个请求都必须显式带 sessionId——省略时
-    // host 的 Bridge.XaiCall 会填它自己的活动会话，多 tab / 正在查看别的
-    // 会话时会串数据（ContextModal 刚修过同一个坑）。
-    const sid = useChatStore.getState().sessionId
-    const [hostRes, extRes, stRes] = await Promise.allSettled([
-      transport.sessionInfo(sid),
-      transport.sessionInfoExt({ sessionId: sid }),
-      transport.status(),
-    ])
-    // A newer open superseded this one (or the modal closed mid-flight).
-    if (seq !== reqSeq.current) return
     setLoading(false)
-    // /api/status：agentVersion（Shell version 行）+ show_resolved_model
-    // （Model 行规则）；失败只是少一行 / 用默认值。
-    const runtime = hostRes.status === 'fulfilled' ? hostRes.value.runtimeId : undefined
-    setShellVersion((!runtime || runtime === 'grok') && stRes.status === 'fulfilled' ? parseAgentVersion(stRes.value) : undefined)
-    setShowResolved(stRes.status === 'fulfilled' ? parseShowResolved(stRes.value) : true)
-    setExt(extRes.status === 'fulfilled' ? parseAgentExt(extRes.value) : undefined)
-    setExtError(extRes.status === 'rejected' ? errMsg(extRes.reason) : undefined)
-    if (hostRes.status === 'fulfilled') {
-      const info = hostRes.value
-      // Host's in-process record can lag on the title (agent-side
-      // session_info_update not delivered for resumed sessions) — merge
-      // it from the roster list we already fetched.
-      if (!info.title) {
-        const s = useChatStore.getState().sessions.find((x) => x.sessionId === info.sessionId)
-        if (s?.title) info.title = s.title
-      }
-      setData(info)
+    if (!sid) return
+    const device = commandAccess(state).extensions ? state.deviceAgent : undefined
+    setShellVersion(parseAgentVersion(device))
+    setShowResolved(parseShowResolved(device))
+    if (row && state.hostId) {
+      setData({ sessionId: sid, runtimeId: row.runtimeId, cwd: state.cwd ?? row.cwd, title: row.title,
+        hostId: state.hostId, hostName: state.hostName ?? '', homeDir: state.homeDir,
+        gitBranch: state.gitInfo?.branch ?? undefined, gitIsWorktree: state.gitInfo?.isWorktree,
+        contextUsed: state.usage?.used, contextSize: state.usage?.size,
+        model: state.currentModelId ? { modelId: state.currentModelId, name: state.modelName, reasoningEffort: state.reasoningEffort } : undefined })
+      if (!details) return
     } else {
-      // 主数据源失败 → 沿用既有 error/retry 语义。
-      setData(undefined)
-      setError(errMsg(hostRes.reason))
+      setLoading(true)
+      try {
+        const info = await transport.sessionInfo(sid)
+        if (seq !== reqSeq.current) return
+        setData(info)
+      } catch (error) {
+        if (seq === reqSeq.current) setError(errMsg(error))
+        return
+      } finally {
+        if (seq === reqSeq.current) setLoading(false)
+      }
     }
-  }, [])
+    setHasDetails(true)
+    try {
+      const info = await sessionDetails(sid)
+      if (seq === reqSeq.current) setExt(parseAgentExt(info))
+    } catch (error) {
+      if (seq === reqSeq.current) setExtError(errMsg(error))
+    }
+  }, [sessionDetails])
 
   useEffect(() => {
     if (!open) return
+    setData(undefined)
+    setHasDetails(false)
     setCopied(false)
     setExt(undefined)
     setExtError(undefined)
@@ -102,8 +99,14 @@ export function SessionInfoModal() {
     }
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, fetchInfo, close])
+    const invalidate = () => {
+      reqSeq.current++
+    }
+    return () => {
+      invalidate()
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open, scope, fetchInfo, close])
 
   if (!open) return null
 
@@ -259,6 +262,7 @@ export function SessionInfoModal() {
         onRetry={() => void fetchInfo()}
       >
         <SessionActions sessionId={sid} />
+        {!hasDetails && sid && <button className="px-4 py-2 text-xs text-gn-cyan" onClick={() => void fetchInfo(true)}>查看运行时明细</button>}
         {rows.map((r, i) => (
           <div
             key={r.label}
@@ -331,7 +335,7 @@ function parseAgentExt(raw: unknown): AgentExt {
 }
 
 /**
- * Shell version 行数据源：/api/status（与 SSE hello 同一快照）的
+ * Shell version 行数据源：hello 快照的
  * agentInfo._meta.agentVersion —— agent initialize 里宣告的
  * xai_grok_version::VERSION，即 TUI "Shell version" 对应的版本。
  */

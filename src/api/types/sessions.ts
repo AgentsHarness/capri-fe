@@ -270,6 +270,9 @@ export type SessionInfoDetail = {
  * 会话无历史时为全零。
  */
 export type SessionStats = {
+  usageSeq?: number
+  reasoningTokens?: number
+  usageIsIncomplete?: boolean
   context?: { used: number | null; size: number }
   costUsd?: number
   costEstimated?: boolean

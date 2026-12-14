@@ -15,6 +15,7 @@ vi.mock('../../api/client', () => ({
 const usageMock = vi.mocked(transport.sessionUsage)
 
 beforeEach(() => {
+  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
   useChatStore.setState({
     sessionId: 'sess-42',
   })
@@ -82,6 +83,16 @@ describe('SessionUsageModal', () => {
     expect(screen.getByText(/42 · API time: 3m12s/)).toBeInTheDocument()
     expect(screen.getByText('$1.2345')).toBeInTheDocument()
     expect(screen.queryByText('by model')).not.toBeInTheDocument()
+  })
+
+  it('已知零和目录估算各自保留来源', async () => {
+    usageMock.mockResolvedValueOnce({ modelCalls: 0, totalTokens: 0, costUsdTicks: 0 })
+    const view = render(<SessionUsageModal />)
+    expect(await screen.findByText('$0.0000')).toBeInTheDocument()
+    view.unmount()
+    usageMock.mockResolvedValueOnce({ modelCalls: 1, totalTokens: 10, costUsdTicks: 123000000, costEstimated: true })
+    render(<SessionUsageModal />)
+    expect(await screen.findByText('≈ $0.0123')).toBeInTheDocument()
   })
 
   it('缺 cost 视为未知，绝不显示 $0', async () => {
@@ -154,7 +165,8 @@ describe('SessionUsageModal', () => {
     render(<SessionUsageModal />)
     await screen.findByText('boom')
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
-    await screen.findByText(/10 \(0 cached\)/)
+    await screen.findByText('10')
+    expect(screen.queryByText(/0 cached/)).toBeNull()
   })
 
   it('Esc / 背景点击关闭', async () => {

@@ -239,7 +239,8 @@ export function hostActions(set: SetState, get: () => ChatState) {
         if (get().selectedHostId !== sel.hostId || get().workspaceEpoch !== s.workspaceEpoch ||
             status.hostId !== sel.hostId || !get().hosts.find((h) => h.hostId === sel.hostId)?.online) return
         const catalog = runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId)
-        set({ ...catalog, modelWriting: undefined, modelCatalogScope: undefined,
+        set({ ...catalog, deviceAgent: { agentInfo: status.agentInfo, authMeta: status.authMeta },
+          sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined,
           ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         void get().refreshGitInfo()
@@ -326,7 +327,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     resetSessionState(set, {
       selectedHostId: hostId,
       hostId,
-      runtimeHost: undefined,
+      runtimeHost: undefined, deviceAgent: undefined,
       workspace: undefined,
       workspaceEpoch: (get().workspaceEpoch ?? 0) + 1,
       runtimes: undefined,

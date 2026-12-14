@@ -65,7 +65,8 @@ export function resetSessionState(
     recapCache: {},
     toolIndex: {},
     pending: [],
-    sessionStats: undefined,
+    sessionStats: undefined, statsFreshAt: undefined, statsReadAt: undefined, statsFailed: false,
+    statsScopeKey: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, metricsRevision: undefined,
     xaiRequests: [],
     // 访客状态属于「当前会话」：切会话后必须重拉，不能把上一个会话的
     // 「在等审批」挂在新视图上。
@@ -131,7 +132,7 @@ export function resetSessionState(
     // showing the old conversation's tokens until the first
     // usage_update/turn_completed arrives (loadHistory already resets
     // this; newSession was the only path that missed it).
-    usage: undefined,
+    usage: undefined, compactWindow: undefined,
     // session_status 快照同样按会话：新会话首帧前不得沿用旧会话的费用/
     // 窗口（该 kind 不持久化，回放不会重新注入）。
     sessionStatus: undefined,

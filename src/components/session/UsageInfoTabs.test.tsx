@@ -1,9 +1,11 @@
+import { useChatStore } from '../../store/chat'
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { useUiStore } from '../../store/ui'
 import { UsageInfoTabs } from './UsageInfoTabs'
 
 beforeEach(() => {
+  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
   useUiStore.setState({ overlay: null })
 })
 

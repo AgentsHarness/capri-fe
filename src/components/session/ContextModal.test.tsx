@@ -15,6 +15,7 @@ vi.mock('../../api/client', () => ({
 const extMock = vi.mocked(transport.sessionInfoExt)
 
 beforeEach(() => {
+  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
   useChatStore.setState({ sessionId: 's1' })
   useUiStore.setState({ overlay: { kind: 'context' } })
   extMock.mockReset()

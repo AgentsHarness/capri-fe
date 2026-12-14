@@ -128,7 +128,7 @@ export function handleNotifCore(
               appendEntry(set, { kind: 'session_event', streaming: false,
                 text: `${prefix}压缩上下文…${pct == null ? '' : ` (${pct}%)`}` })
               if (live && ev.sessionId) {
-                set({ phaseText: 'Compacting…', ...(manual ? {
+                set({ compactWindow: { before: state.usage }, phaseText: 'Compacting…', ...(manual ? {
                   // Once accepted, only a terminal or reconnect snapshot can settle this operation.
                   compaction: { sessionId: ev.sessionId }, statusText: '正在压缩上下文…',
                 } : {}) })
@@ -136,7 +136,11 @@ export function handleNotifCore(
               break
             }
             const completed = tag === 'auto_compact_completed'
-            if (live && completed) set({ runtimeModelRevision: (state.runtimeModelRevision ?? 0) + 1 })
+            if (live && completed) {
+              set({ runtimeModelRevision: (state.runtimeModelRevision ?? 0) + 1, sessionStatus: undefined,
+                compactWindow: undefined,
+                ...(!state.compactWindow || state.usage === state.compactWindow.before ? { usage: { size: state.usage?.size } } : {}) })
+            }
             const failed = tag === 'auto_compact_failed'
             const before = fields.tokens_before ?? fields.tokensBefore
             const after = fields.tokens_after ?? fields.tokensAfter
@@ -152,10 +156,10 @@ export function handleNotifCore(
             if (!live) break
             if (manual) {
               set({ compaction: undefined, phaseText: '就绪', statusText: completed ? '上下文已压缩' : text })
-              if (completed) void get().refreshSessionStats()
             } else {
               set({ phaseText: 'Waiting for response…' })
             }
+            if (completed) void get().refreshSessionStats?.('correct')
             break
           }
           case 'auto_continue_completed': {

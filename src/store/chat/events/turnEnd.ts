@@ -338,7 +338,7 @@ export function handleTurnEndEvent(
         })
         // 取消也是回合终态：刷新 composer 状态条统计（usage 已随
         // turn_completed 落盘，取消回合照常计入——host 全量扫描）。
-        void get().refreshSessionStats()
+        if (marker) void get().refreshSessionStats('correct')
         break
       }
       case 'error': {
@@ -387,6 +387,7 @@ export function handleTurnEndEvent(
               },
             ],
           })
+          if (turnIsLive(s)) void get().refreshSessionStats('correct')
           break
         }
         // Host 级错误（boot 失败等）：顶栏提示是唯一权威位置，时间线不再

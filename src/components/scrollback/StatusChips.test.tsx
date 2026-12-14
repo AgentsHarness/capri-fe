@@ -139,6 +139,7 @@ describe('LiteFillChip', () => {
 describe('LiteFillChip 在 WorkspaceBar 簇里的位置', () => {
   it('出现在 context chip 之前', () => {
     useChatStore.setState({
+      hostId: 'h', runtimeHost: 'h', conn: 'ready',
       entries: [liteRow()],
       usage: { used: 12000, size: 200000 },
     })

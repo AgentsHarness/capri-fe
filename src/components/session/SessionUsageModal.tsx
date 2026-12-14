@@ -1,3 +1,4 @@
+import { useMetricScope, useMetricRead } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -13,12 +14,14 @@ const USD_TICKS_PER_USD = 1e10
 /**
  * /usage modal — web counterpart of the TUI `/usage` session-usage block
  * (`session_usage_block_text`). Distinct from the TopBar host-aggregate
- * UsageModal. Every open fetches `x.ai/session/usage` for the locked-in
+ * UsageModal. Reads `session/usage` for the locked-in
  * sessionId (loading / error / retry included). Totals cover the ledger
  * lifetime (since session start, or since the last /resume).
  */
 export function SessionUsageModal() {
-  const open = useUiStore((s) => s.overlay?.kind === 'session-usage')
+  const scope = useMetricScope('sessionUsage')
+  const requested = useUiStore((s) => s.overlay?.kind === 'session-usage')
+  const open = requested && !!scope
   const close = useUiStore((s) => s.closeOverlay)
   const sessionId = useChatStore((s) => s.sessionId)
   const [loading, setLoading] = useState(false)
@@ -27,6 +30,7 @@ export function SessionUsageModal() {
   const panelRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
 
+  const read = useMetricRead<SessionUsageData>()
   const fetchUsage = useCallback(async () => {
     const sid = useChatStore.getState().sessionId
     if (!sid) {
@@ -39,7 +43,7 @@ export function SessionUsageModal() {
     setLoading(true)
     setError(undefined)
     try {
-      const usage = await transport.sessionUsage({ sessionId: sid })
+      const usage = await read('session/usage', () => transport.sessionUsage({ sessionId: sid }))
       if (seq === reqSeq.current) setData(usage)
     } catch (e) {
       if (seq === reqSeq.current) {
@@ -49,7 +53,7 @@ export function SessionUsageModal() {
     } finally {
       if (seq === reqSeq.current) setLoading(false)
     }
-  }, [])
+  }, [read])
 
   useEffect(() => {
     if (!open) return
@@ -65,8 +69,14 @@ export function SessionUsageModal() {
     }
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, fetchUsage, close])
+    const invalidate = () => {
+      reqSeq.current++
+    }
+    return () => {
+      invalidate()
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open, scope, fetchUsage, close])
 
   if (!open) return null
 
@@ -135,26 +145,27 @@ export function SessionUsageModal() {
 }
 
 function SessionUsageBody({ data }: { data: SessionUsageData }) {
-  const cached = data.cachedReadTokens ?? 0
-  const reasoning = data.reasoningTokens ?? 0
+  const cached = data.cachedReadTokens
+  const reasoning = data.reasoningTokens
   const models = data.modelUsage ? Object.entries(data.modelUsage) : []
   const rows: Array<{ label: string; value: string }> = [
     {
       label: 'input tokens',
-      value: `${fmtCount(data.inputTokens ?? 0)} (${fmtCount(cached)} cached)`,
+      value: `${fmtCount(data.inputTokens)}${cached != null ? ` (${fmtCount(cached)} cached)` : ''}`,
     },
     {
       label: 'output tokens',
-      value: `${fmtCount(data.outputTokens ?? 0)}${reasoning ? ` (${fmtCount(reasoning)} reasoning)` : ''}`,
+      value: `${fmtCount(data.outputTokens)}${reasoning != null ? ` (${fmtCount(reasoning)} reasoning)` : ''}`,
     },
-    { label: 'total tokens', value: fmtCount(data.totalTokens ?? 0) },
+    { label: 'total tokens', value: fmtCount(data.totalTokens) },
     {
       label: 'model calls',
-      value: `${fmtCount(data.modelCalls ?? 0)}${data.apiDurationMs ? ` · API time: ${formatTurnDuration(data.apiDurationMs)}` : ''}`,
+      value: `${fmtCount(data.modelCalls)}${data.apiDurationMs ? ` · API time: ${formatTurnDuration(data.apiDurationMs)}` : ''}`,
     },
     { label: 'cost', value: fmtCost(data) },
   ]
-  if (data.cacheCreationTokens) {
+  if (data.numTurns != null) rows.push({ label: 'user turns', value: fmtCount(data.numTurns) })
+  if (data.cacheCreationTokens != null) {
     rows.splice(1, 0, { label: 'cache write', value: fmtCount(data.cacheCreationTokens) })
   }
 
@@ -188,7 +199,7 @@ function SessionUsageBody({ data }: { data: SessionUsageData }) {
             >
               <span className="min-w-0 flex-1 truncate text-gn-cyan">{model}</span>
               <span className="shrink-0 text-gn-fg2">
-                {fmtCount(m.inputTokens ?? 0)} in / {fmtCount(m.outputTokens ?? 0)} out ·{' '}
+                {fmtCount(m.inputTokens)} in / {fmtCount(m.outputTokens)} out ·{' '}
                 {fmtCost(m)}
               </span>
             </div>
@@ -206,20 +217,20 @@ function SessionUsageBody({ data }: { data: SessionUsageData }) {
 
 function isEmptyUsage(u?: SessionUsageData): boolean {
   if (!u) return true
-  const calls = u.modelCalls ?? 0
-  const models = u.modelUsage ? Object.keys(u.modelUsage).length : 0
-  return calls === 0 && models === 0 && !u.totalTokens && !u.inputTokens && !u.outputTokens
+  return !Object.keys(u.modelUsage ?? {}).length && u.modelCalls == null && u.numTurns == null &&
+    u.totalTokens == null && u.inputTokens == null && u.outputTokens == null && u.costUsdTicks == null
 }
 
-function fmtCount(n: number): string {
+function fmtCount(n?: number): string {
+  if (n == null) return '—'
   return Math.round(n).toLocaleString('en-US')
 }
 
 /** Absent cost is unknown, never free. Partial bills are labeled as such. */
 function fmtCost(m: SessionUsageModel): string {
+  if (m.costIsPartial) return 'not available (not reported for some calls)'
   if (m.costUsdTicks != null && Number.isFinite(m.costUsdTicks)) {
     return `${m.costEstimated ? '≈ ' : ''}$${(m.costUsdTicks / USD_TICKS_PER_USD).toFixed(4)}`
   }
-  if (m.costIsPartial) return 'not available (not reported for some calls)'
   return 'not available (not reported)'
 }

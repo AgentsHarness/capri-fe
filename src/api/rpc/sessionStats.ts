@@ -14,6 +14,9 @@ export function parseSessionStats(s: unknown): SessionStats {
     ? { used: used ?? null, size }
     : undefined
   return {
+    ...(Number.isSafeInteger(o.usageSeq) && Number(o.usageSeq) >= 0 ? { usageSeq: Number(o.usageSeq) } : {}),
+    ...(num(o.reasoningTokens) != null ? { reasoningTokens: num(o.reasoningTokens) } : {}),
+    ...(o.usageIsIncomplete === true ? { usageIsIncomplete: true } : {}),
     ...(context ? { context } : {}),
     ...(o.costEstimated === true ? { costEstimated: true } : {}),
     ...(num(o.costUsd) != null ? { costUsd: num(o.costUsd) } : {}),
@@ -27,7 +30,7 @@ export function parseSessionStats(s: unknown): SessionStats {
     cacheHitRate: num(o.cacheHitRate) ?? 0,
     inputTokens: num(o.inputTokens) ?? 0,
     outputTokens: num(o.outputTokens) ?? 0,
-    totalTokens: num(o.totalTokens) ?? 0,
+    totalTokens: num(o.totalTokens) ?? (num(o.inputTokens) ?? 0) + (num(o.outputTokens) ?? 0),
     cachedReadTokens: num(o.cachedReadTokens) ?? 0,
     modelCalls: num(o.modelCalls) ?? 0,
   }

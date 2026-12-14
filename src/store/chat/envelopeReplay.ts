@@ -311,9 +311,9 @@ function replayUpdatesInner(
   // Model id of the last replayed user_message_chunk (page-local).
   let prevReplayModelId: string | undefined
   const userRun = newUserRunTurnTracker()
-  // Newest envelope's session-accumulated token count of this page; the
+  // Newest envelope's current context token count on this page. The
   // usage event is fired once after the loop (last envelope wins).
-  let pageMetaUsed: number | undefined
+  let pageMetaUsed: number | null | undefined
   let userMsgSeq: number | undefined
   const flushUser = () => {
     if (userBuf) {
@@ -336,7 +336,7 @@ function replayUpdatesInner(
     }
   }
   for (const env of updates) {
-    // Every envelope carries the session-accumulated token count in
+    // Legacy envelopes may carry the current context token count in
     // `_meta.totalTokens`. The live bridge surfaces it as a usage event
     // (TUI ⇣ counter / context chip); replay must do the same or the
     // context chip stays empty after restoring history. Pages are
@@ -346,7 +346,10 @@ function replayUpdatesInner(
     // values.
     if (opts?.applyUsage !== false) {
       const metaUsed = envelopeTotalTokens(env)
-      if (metaUsed != null && metaUsed > 0) pageMetaUsed = metaUsed
+      const update = (env as RawEnvelope).params?.update
+      if (update?.sessionUpdate === 'auto_compact_completed') pageMetaUsed = null
+      else if (update?.sessionUpdate === 'usage_update' && update.used !== undefined) pageMetaUsed = undefined
+      else if (metaUsed != null && metaUsed >= 0) pageMetaUsed = metaUsed
     }
     // Model switch point: consecutive user chunks served by different
     // models. Insert the "模型已从 xx 切换到 xx" line BEFORE the
@@ -506,7 +509,7 @@ function replayUpdatesInner(
   // Apply the page's newest token count once (after the loop, so no
   // per-envelope chip flicker; the last envelope of the page is the
   // newest point in time).
-  if (pageMetaUsed != null) {
+  if (pageMetaUsed !== undefined) {
     getStore().handleEvent({ type: 'usage', used: pageMetaUsed })
   }
   // The LAST turn is open when it never completed (no turn_completed in

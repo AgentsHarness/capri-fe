@@ -1,3 +1,6 @@
+import { useChatStore } from '../../store/chat'
+import { sessionCapability } from '../../store/chat/runtimes'
+import { useMetricScope, useMetricRead } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useUiStore } from '../../store/ui'
@@ -5,18 +8,11 @@ import { transport } from '../../api/client'
 import type { BillingConfigResponse, UsageReportData } from '../../api/types'
 import { fmtTok } from '../../format'
 
-/**
- * /usage modal — 宿主侧 token 用量聚合（POST /api/usage-report）+
- * billing credits（POST /api/billing）。打开时同时拉取；时间窗口切换只
- * 重拉用量聚合；每次打开都发新请求，数字以打开时刻为准（loading /
- * error / retry 状态齐全）。
- *
- * 聚合口径（宿主侧实现，非 x.ai 直通）：按窗口聚合各 session 回合终态
- * 的真实 usage（rewind 死分支照常计入），cacheHitRate = cachedRead /
- * input；billing 展示 creditUsagePercent 配额 + prepaidBalance 余额。
- */
+/** Host-wide report and optional provider quota have independent failure paths. */
 export function UsageModal() {
-  const open = useUiStore((s) => s.overlay?.kind === 'usage')
+  const scope = useMetricScope()
+  const requested = useUiStore((s) => s.overlay?.kind === 'usage')
+  const open = requested && !!scope
   const close = useUiStore((s) => s.closeOverlay)
   const panelRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
@@ -34,32 +30,41 @@ export function UsageModal() {
   const [usageLoading, setUsageLoading] = useState(false)
   const [usageError, setUsageError] = useState<string>()
 
-  const fetchBilling = useCallback(async () => {
+  const billingSid = useChatStore(s => sessionCapability(s, 'billing') ? s.sessionId : undefined)
+  const billingSeq = useRef(0)
+  const readBilling = useMetricRead<BillingConfigResponse>()
+  const readReport = useMetricRead<UsageReportData>()
+  const fetchBilling = useCallback(async (force = true) => {
+    if (!billingSid) return
+    const seq = ++billingSeq.current
     setBillingLoading(true)
     setBillingError(undefined)
     try {
-      setBilling(await transport.billing())
+      const result = await readBilling('billing', () => transport.billing(billingSid), force)
+      if (seq === billingSeq.current) setBilling(result)
     } catch (e) {
+      if (seq !== billingSeq.current) return
       setBilling(undefined)
       setBillingError(e instanceof Error ? e.message : String(e))
     } finally {
-      setBillingLoading(false)
+      if (seq === billingSeq.current) setBillingLoading(false)
     }
-  }, [])
+  }, [billingSid, readBilling])
 
-  const fetchUsage = useCallback(async (win: WindowKey, custom?: CustomRange) => {
+  const fetchUsage = useCallback(async (win: WindowKey, custom?: CustomRange, force = true) => {
     const seq = ++reqSeq.current
+    setUsage(undefined)
     setUsageLoading(true)
     setUsageError(undefined)
     try {
       const opts: { from?: number; to?: number } = {}
       if (win === 'custom') {
-        if (custom?.from) opts.from = custom.from
-        if (custom?.to) opts.to = custom.to
+        if (custom?.from != null) opts.from = custom.from
+        if (custom?.to != null) opts.to = custom.to
       } else if (win !== 'all') {
         opts.from = Math.floor(Date.now() / 1000) - WINDOW_SECONDS[win]
       }
-      const r = await transport.usageReport(opts)
+      const r = await readReport(JSON.stringify(opts), () => transport.usageReport(opts), force)
       if (seq === reqSeq.current) setUsage(r)
     } catch (e) {
       if (seq === reqSeq.current) {
@@ -69,7 +74,7 @@ export function UsageModal() {
     } finally {
       if (seq === reqSeq.current) setUsageLoading(false)
     }
-  }, [])
+  }, [readReport])
 
   useEffect(() => {
     if (!open) return
@@ -77,8 +82,10 @@ export function UsageModal() {
     setBillingError(undefined)
     setUsage(undefined)
     setUsageError(undefined)
-    void fetchBilling()
-    void fetchUsage(windowKey)
+    setBillingLoading(false)
+    void fetchBilling(false)
+    const range = windowKey === 'custom' ? { from: dateInputToSec(customFrom), to: endOfDaySec(customTo) } : undefined
+    void fetchUsage(windowKey, range, false)
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -88,10 +95,17 @@ export function UsageModal() {
     }
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
-    return () => window.removeEventListener('keydown', onKey, true)
+    const invalidate = () => {
+      reqSeq.current++
+      billingSeq.current++
+    }
+    return () => {
+      invalidate()
+      window.removeEventListener('keydown', onKey, true)
+    }
     // 窗口切换走 onWindow 按钮（不重挂本 effect，避免重拉 billing）。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, fetchBilling, fetchUsage, close])
+  }, [open, scope, fetchBilling, fetchUsage, close])
 
   const switchWindow = (key: WindowKey) => {
     setWindowKey(key)
@@ -152,7 +166,7 @@ export function UsageModal() {
             }}
             disabled={billingLoading || usageLoading}
             className="ml-auto rounded px-2 py-0.5 text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-50"
-            title="重新拉取 billing + 用量聚合"
+            title={billingSid ? '刷新用量和提供者额度' : '刷新用量'}
           >
             {billingLoading || usageLoading ? '刷新中…' : '刷新'}
           </button>
@@ -169,7 +183,7 @@ export function UsageModal() {
 
         <div className="max-h-[70vh] overflow-y-auto">
           {/* ── billing credits ─────────────────────────────────────── */}
-          <Section title="credits">
+          {billingSid && <Section title="credits">
             {billingLoading ? (
               <div className="px-4 py-3 text-[12px] text-gn-muted">加载中…</div>
             ) : billingError ? (
@@ -186,12 +200,12 @@ export function UsageModal() {
             ) : (
               <CreditsRows config={billingConfig} tier={billing?.subscriptionTier} onDemand={billing?.onDemandEnabled} />
             )}
-          </Section>
+          </Section>}
 
           {/* ── token 用量聚合 ──────────────────────────────────────── */}
           <Section
             title="usage"
-            hint={`rewind 分支照常计入`}
+            hint={usage?.usageIsIncomplete ? '部分会话或用量记录不可用，可能少计' : undefined}
           >
             {/* 时间窗口 segmented control */}
             <div className="flex flex-wrap items-center gap-1 px-4 pt-3">
@@ -208,7 +222,7 @@ export function UsageModal() {
                 </button>
               ))}
               <span className="ml-auto text-[10px] text-gn-gutter">
-                {usage ? `${usage.sessions ?? 0} 会话 · ${fmtTok(total?.turns ?? 0)} 回合` : ''}
+                {usage ? `${usage.sessions ?? '—'} 会话 · ${tokens(total?.turns)} 回合` : ''}
               </span>
             </div>
 
@@ -245,16 +259,10 @@ export function UsageModal() {
               </div>
             )}
 
-            {/* 覆盖区间：窗口是「要的范围」，覆盖是「数据实际到哪」。台账之前的
-                版本里两者都会被 agent 的 30 天会话清理截断，"全部"因此名不副实，
-                这里如实标注让数字可被正确解读。 */}
             {usage && usage.coverageFrom ? (
               <div className="px-4 pt-1.5 text-[10px] text-gn-gutter">
                 数据覆盖 {fmtDay(usage.coverageFrom)}
                 {usage.coverageTo ? ` ~ ${fmtDay(usage.coverageTo)}` : ''}
-                {isCleanupBoundary(usage.coverageFrom)
-                  ? '（更早的会话文件已被 agent 的 30 天清理删除）'
-                  : ''}
               </div>
             ) : null}
 
@@ -271,23 +279,23 @@ export function UsageModal() {
                   重试
                 </button>
               </div>
-            ) : !usage || !total ? (
+            ) : !usage || !total || (usage.sessions === 0 && !total.totalTokens && !total.modelCalls) ? (
               <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
-                暂无数据（窗口内没有回合终态 usage）
+                暂无数据（所选时间内没有可用记录）
               </div>
             ) : (
               <>
                 {/* 总览：token 计量 + 命中率条 */}
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 px-4 pt-3 sm:grid-cols-3">
-                  <Stat label="总 token" value={fmtTok(total.totalTokens ?? 0)} />
-                  <Stat label="输入" value={fmtTok(total.inputTokens ?? 0)} />
-                  <Stat label="输出" value={fmtTok(total.outputTokens ?? 0)} />
-                  <Stat label="缓存命中读" value={fmtTok(total.cachedReadTokens ?? 0)} />
-                  <Stat label="缓存写入" value={fmtTok(total.cacheCreationTokens ?? 0)} />
-                  <Stat label="思考 token" value={fmtTok(total.reasoningTokens ?? 0)} />
-                  <Stat label="模型调用" value={String(total.modelCalls ?? 0)} />
-                  <Stat label="回合数" value={String(total.turns ?? 0)} />
-                  <Stat label="会话数" value={String(usage.sessions ?? 0)} />
+                  <Stat label="总 token" value={tokens(total.totalTokens)} />
+                  <Stat label="输入" value={tokens(total.inputTokens)} />
+                  <Stat label="输出" value={tokens(total.outputTokens)} />
+                  <Stat label="缓存命中读" value={tokens(total.cachedReadTokens)} />
+                  <Stat label="缓存写入" value={tokens(total.cacheCreationTokens)} />
+                  <Stat label="思考 token" value={tokens(total.reasoningTokens)} />
+                  <Stat label="模型调用" value={String(total.modelCalls ?? '—')} />
+                  <Stat label="回合数" value={String(total.turns ?? '—')} />
+                  <Stat label="会话数" value={String(usage.sessions ?? '—')} />
                 </div>
                 <HitRateBar rate={total.cacheHitRate} label="缓存命中率" />
 
@@ -316,12 +324,12 @@ export function UsageModal() {
                           {models.map(([model, st]) => (
                             <tr key={model} className="border-t border-gn-prompt-border/40">
                               <td className="py-1 pr-2 font-mono text-gn-cyan">{model}</td>
-                              <td className="py-1 pr-2 text-right font-mono text-gn-fg2">{fmtTok(st.inputTokens ?? 0)}</td>
-                              <td className="py-1 pr-2 text-right font-mono text-gn-fg2">{fmtTok(st.outputTokens ?? 0)}</td>
-                              <td className="py-1 pr-2 text-right font-mono text-gn-fg">{fmtTok(st.totalTokens ?? 0)}</td>
-                              <td className="py-1 pr-2 text-right font-mono text-gn-fg2">{fmtTok(st.cachedReadTokens ?? 0)}</td>
+                              <td className="py-1 pr-2 text-right font-mono text-gn-fg2">{tokens(st.inputTokens)}</td>
+                              <td className="py-1 pr-2 text-right font-mono text-gn-fg2">{tokens(st.outputTokens)}</td>
+                              <td className="py-1 pr-2 text-right font-mono text-gn-fg">{tokens(st.totalTokens)}</td>
+                              <td className="py-1 pr-2 text-right font-mono text-gn-fg2">{tokens(st.cachedReadTokens)}</td>
                               <td className="py-1 pr-2 text-right font-mono text-gn-green">{fmtPct(st.cacheHitRate)}</td>
-                              <td className="py-1 text-right font-mono text-gn-fg2">{st.modelCalls ?? 0}</td>
+                              <td className="py-1 text-right font-mono text-gn-fg2">{st.modelCalls ?? '—'}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -374,7 +382,10 @@ function dateInputToSec(v: string): number | undefined {
 /** YYYY-MM-DD 的当天末尾（本地 23:59:59）→ unix 秒，让区间含结束日全天。 */
 function endOfDaySec(v: string): number | undefined {
   const start = dateInputToSec(v)
-  return start == null ? undefined : start + 86400 - 1
+  if (start == null) return
+  const next = new Date(start * 1000)
+  next.setDate(next.getDate() + 1)
+  return next.getTime() / 1000 - 1
 }
 
 /** unix 秒 → "YYYY-MM-DD"（覆盖区间标注用）。 */
@@ -382,16 +393,8 @@ function fmtDay(sec: number): string {
   return toDateInput(sec * 1000)
 }
 
-/**
- * 最早的用量数据是否正好卡在 agent 的 30 天清理边界上（29~31 天前）。
- *
- * 这是「旧数据被清理过」的可观测特征：数据起点落在清理期限附近，而不是
- * 恰好等于用户开始使用的日期。命中才提示清理，避免在数据本来就只这么长
- * 的情况下编造「已被删除」——那种说法无法从响应里证实。
- */
-function isCleanupBoundary(coverageFromSec: number): boolean {
-  const ageDays = (Date.now() / 1000 - coverageFromSec) / 86400
-  return ageDays >= 29 && ageDays <= 31
+function tokens(n?: number) {
+  return n == null ? '—' : fmtTok(n)
 }
 
 /** 区块容器：标题行 + 内容。 */

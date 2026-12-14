@@ -1,3 +1,4 @@
+import { useChatStore } from '../../store/chat'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { transport } from '../../api/client'
@@ -16,6 +17,9 @@ const billingMock = vi.mocked(transport.billing)
 const usageMock = vi.mocked(transport.usageReport)
 
 beforeEach(() => {
+  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready', sessionId: 'quota',
+    sessions: [{ sessionId: 'quota', runtimeId: 'provider' }],
+    runtimes: [{ id: 'provider', name: 'Provider', available: true, capabilities: { billing: true } }] })
   useUiStore.setState({ overlay: { kind: 'usage' } })
   billingMock.mockReset()
   usageMock.mockReset()
@@ -88,6 +92,8 @@ describe('UsageModal', () => {
     usageMock.mockResolvedValue({ total: total })
     render(<UsageModal />)
     expect(await screen.findByText('billing down')).toBeInTheDocument()
+    expect(await screen.findByText('总 token')).toBeInTheDocument()
+    expect(billingMock).toHaveBeenCalledWith('quota')
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByText('已用配额')).toBeInTheDocument()
   })
@@ -138,7 +144,7 @@ describe('UsageModal', () => {
     billingMock.mockResolvedValue({})
     usageMock.mockResolvedValue(undefined as never)
     render(<UsageModal />)
-    expect(await screen.findByText('暂无数据（窗口内没有回合终态 usage）')).toBeInTheDocument()
+    expect(await screen.findByText('暂无数据（所选时间内没有可用记录）')).toBeInTheDocument()
   })
 
   it('窗口切换 → 带 from 重新拉取', async () => {
@@ -196,7 +202,7 @@ describe('UsageModal', () => {
 
   it('覆盖区间 → 如实标注数据实际来源时间', async () => {
     billingMock.mockResolvedValue({})
-    // 覆盖起点落在 30 天前 → 视为清理边界，提示旧数据已被删除。
+    // 覆盖起点不能说明清理原因。
     const nowSec = Math.floor(Date.now() / 1000)
     const coverageFrom = nowSec - 30 * 86400
     usageMock.mockResolvedValue({
@@ -212,7 +218,7 @@ describe('UsageModal', () => {
     }
     const line = await screen.findByText(new RegExp(day(coverageFrom)))
     expect(line.textContent).toContain(day(nowSec))
-    expect(line.textContent).toContain('30 天清理')
+    expect(line.textContent).not.toContain('30 天清理')
   })
 
   it('覆盖区间 → 数据本来就短时不谎称被清理', async () => {

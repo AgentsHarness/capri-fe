@@ -50,6 +50,7 @@ export type TokenUsageStat = {
  * 归 "unknown"）。
  */
 export type UsageReportData = {
+  usageIsIncomplete?: boolean
   from?: number
   to?: number
   /**

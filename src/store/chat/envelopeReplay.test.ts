@@ -169,7 +169,7 @@ describe('replayUpdates', () => {
     expect(handled.some((h) => (h as { type?: string }).type === 'user_message')).toBe(true)
   })
 
-  it('applyUsage=false 时不发 usage；默认按页尾 totalTokens 补发一次', () => {
+  it('旧页不更新占用，最新页优先使用明确的窗口快照，压缩后失效', () => {
     const handled: unknown[] = []
     const getStore = () =>
       ({ handleEvent: (ev: unknown) => handled.push(ev), appendLocalEntry: () => {}, topTasks: [] }) as unknown as ChatState
@@ -183,8 +183,12 @@ describe('replayUpdates', () => {
     const getStore2 = () =>
       ({ handleEvent: (ev: unknown) => handled2.push(ev), appendLocalEntry: () => {}, topTasks: [] }) as unknown as ChatState
     replayUpdates(getStore2 as never, [usageEnv])
-    // 默认模式 → 页尾补发总 token 的 usage
-    expect(handled2).toContainEqual({ type: 'usage', used: 77 })
+    expect(handled2).toEqual([{ type: 'usage', used: 5, size: 10, cost: 1 }])
+    const legacy = env('agent_message_chunk', { content: 'reply' }, { totalTokens: 77 })
+    replayUpdates(getStore2 as never, [legacy])
+    expect(handled2.at(-1)).toEqual({ type: 'usage', used: 77 })
+    replayUpdates(getStore2 as never, [legacy, env('auto_compact_completed', { tokens_after: 3 })])
+    expect(handled2.at(-1)).toEqual({ type: 'usage', used: null })
   })
 
   it('model 切换插入提示行', () => {

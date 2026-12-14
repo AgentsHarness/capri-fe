@@ -22,7 +22,7 @@ export type RuntimeSelection = {
 
 type RuntimeState = RuntimeSelection & { hostId?: string }
 
-type RuntimeView = RuntimeState & Partial<Pick<ChatState, 'sessions' | 'sessionId' | 'workspaces'>>
+type RuntimeView = RuntimeState & Partial<Pick<ChatState, 'sessions' | 'sessionId' | 'workspaces' | 'selectedHostId'>>
 
 export function runtimeOf(sessionId?: string, state?: RuntimeView): string {
   const declared = state?.sessions?.find((s) => s.sessionId === sessionId)?.runtimeId
@@ -75,12 +75,19 @@ export function legacyCompact(state: RuntimeView): boolean {
   return runtime.available && runtime.capabilityVersion == null && runtime.capabilities.compact == null
 }
 
-export function sessionCapability(state: RuntimeView, capability: 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
+export function sessionCapability(state: RuntimeView, capability: 'sessionStats' | 'billing' | 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
   | 'compact' | 'clone' | 'fork' | 'branchTree' | 'queueClear' | 'queueEdit'
   | 'fileSearch' | 'gitDiff' | 'shell' | 'permissions'): boolean {
   const id = viewRuntime(state)
   const runtime = state.runtimes?.find((item) => item.id === id)
   const advertised = runtime?.capabilities[capability]
+  if (['sessionStats', 'sessionInfo', 'contextUsage', 'sessionUsage', 'billing'].includes(capability)) {
+    if (!state.hostId || state.runtimeHost !== state.hostId || (state.selectedHostId && state.selectedHostId !== state.hostId)) return false
+    if (state.runtimes && !runtime?.available) return false
+    if (advertised != null) return advertised === true
+    if (capability === 'billing' || (runtime?.capabilityVersion ?? 0) >= 4) return false
+    return capability === 'sessionStats' || capability === 'sessionInfo' || id === 'grok'
+  }
   if (capability === 'compact') {
     if (!state.runtimeHost || state.runtimeHost !== state.hostId) return false
     return advertised == null ? legacyCompact(state) : !!runtime?.available && advertised === true

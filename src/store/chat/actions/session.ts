@@ -1,3 +1,4 @@
+import { statsReader } from '../metrics'
 import { applyCatalog, modelAccess, readModels, validChoice } from '../modelCatalog'
 import { confirmSelection, selectRuntimeModel } from '../runtimeModel'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
@@ -120,7 +121,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
    * fork / rewind），一次重连会把它们在同一瞬间走一遍。闸门负责单飞与
    * 尾部合并，见 refreshGate.ts。
    */
-  const sessionsGate = createRefreshGate()
+  const sessionsGate = createRefreshGate(400, true)
   const workspacesGate = createRefreshGate()
 
   /**
@@ -140,6 +141,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // 访客：会话列表由白名单决定（guestSessions），不拉 host 的整份 roster。
     if (isGuestState(get())) return
     const scope = captureAsyncScope(get)
+    const epoch = get().workspaceEpoch
     // hub 模式未选中 host：host 级请求没有 ?host= 会打到 hub 根路径
     // 404（数据不在 hub），且选中后（switchHost）自会重新拉取——跳过，
     // 避免启动期无效请求。
@@ -147,6 +149,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     try {
       const { sessions } = await transport.listSessions()
       if (!isAsyncScopeCurrent(get, scope)) return
+      if (epoch !== get().workspaceEpoch) {
+        if (get().conn === 'ready' || get().conn === 'busy') void refreshSessions(0)
+        return
+      }
       // 完成提醒不在拉取路径上判：`sessions` 换新数组后由 store 的统一
       // 订阅（store/notifications.ts）比较 busy 转移，见 sessionCompletion.ts。
       // `/api/sessions` 不带 lastTurnSummary：与上一份按会话合并，保住
@@ -159,7 +165,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // 启动窗口容错：host 刚重启时 agent 预热 boot（initialize +
       // authenticate）可能超过 fetch 超时，隔一会儿补一次再放弃，避免
       // 首屏会话列表为空。
-      if (retry > 0) retryLater(() => void refreshSessions(0), scope)
+      if (retry > 0) retryLater(() => { if (get().workspaceEpoch === epoch) void refreshSessions(0) }, scope)
     }
   }
 
@@ -357,8 +363,8 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       set({ compaction: undefined, statusText: '上下文已压缩', phaseText: '就绪' })
       // New hosts always publish a manual terminal. Legacy hosts can reply silently.
       if (legacy) {
-        set({ runtimeModelRevision: (get().runtimeModelRevision ?? 0) + 1 })
-        void get().refreshSessionStats()
+        set({ usage: { size: get().usage?.size }, sessionStatus: undefined, runtimeModelRevision: (get().runtimeModelRevision ?? 0) + 1 })
+        void get().refreshSessionStats('correct')
       }
     } catch (error) {
       if (!current()) return
@@ -367,30 +373,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     }
   },
 
-  refreshSessionStats: async () => {
-    const request = ++runtime.statsRequest
-    const s = get()
-    // 无会话锚点 → 无统计可拉（newSession 后 resetSessionState 已清空）。
-    if (!s.sessionId || !s.cwd) {
-      if (s.sessionStats) set({ sessionStats: undefined })
-      return
-    }
-    const scope = workspaceScope(s)
-    try {
-      const stats = await transport.sessionStats(s.sessionId, s.cwd)
-      // 拉取期间可能已切换会话（async 竞态）：结果只对发起时的会话有效。
-      if (request === runtime.statsRequest && workspaceScope(get()) === scope) {
-        // A newer live context event takes precedence over a slow poll.
-        const context = get().usage === s.usage ? stats?.context : undefined
-        set({
-          sessionStats: stats,
-          ...(context ? { usage: { used: context.used ?? undefined, size: context.size } } : {}),
-        })
-      }
-    } catch {
-      // 旧 host 无此端点 / 瞬断：保留旧值，状态条自然退化为上次快照。
-    }
-  },
+  refreshSessionStats: statsReader(set, get),
 
   refreshGitInfo: async () => {
     const s = get()

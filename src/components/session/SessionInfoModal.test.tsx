@@ -28,8 +28,9 @@ const HOST = {
 }
 
 beforeEach(() => {
+  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
   useChatStore.setState({
-    sessionId: 'sess-42',
+    sessionId: 'sess-42', sessions: [], deviceAgent: undefined,
   })
   useUiStore.setState({ overlay: { kind: 'session-info' } })
   hostMock.mockReset().mockResolvedValue({ ...HOST })
@@ -38,6 +39,19 @@ beforeEach(() => {
 })
 
 describe('SessionInfoModal', () => {
+  it('有名册时先展示摘要，用户展开后再读取当前会话明细', async () => {
+    useChatStore.setState({ sessions: [{ ...HOST }] })
+    extMock.mockResolvedValue({ conversationId: 'active-detail' })
+    render(<SessionInfoModal />)
+    expect(await screen.findByText('My session')).toBeInTheDocument()
+    expect(hostMock).not.toHaveBeenCalled()
+    expect(statusMock).not.toHaveBeenCalled()
+    expect(extMock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '查看运行时明细' }))
+    expect(await screen.findByText('active-detail')).toBeInTheDocument()
+    expect(extMock).toHaveBeenCalledWith({ sessionId: 'sess-42' })
+  })
+
   it('未打开 → 不渲染', () => {
     useUiStore.setState({ overlay: null })
     const { container } = render(<SessionInfoModal />)
@@ -119,7 +133,7 @@ describe('SessionInfoModal', () => {
     await screen.findByText('grok-x (r-1)')
     unmount()
     // show_resolved_model=false（authMeta，TUI 同源）→ 不追加 resolved。
-    statusMock.mockResolvedValue({ authMeta: { show_resolved_model: false } })
+    useChatStore.setState({ deviceAgent: { authMeta: { show_resolved_model: false } } })
     render(<SessionInfoModal />)
     await screen.findByText('grok-x')
     expect(screen.queryByText('grok-x (r-1)')).not.toBeInTheDocument()
@@ -136,10 +150,8 @@ describe('SessionInfoModal', () => {
     expect(screen.queryByText('fp-1')).not.toBeInTheDocument()
   })
 
-  it('Shell version 行：/api/status agentInfo._meta.agentVersion', async () => {
-    statusMock.mockResolvedValue({
-      agentInfo: { _meta: { agentVersion: '0.3.1' } },
-    })
+  it('Shell version 行复用 hello 的 agentInfo', async () => {
+    useChatStore.setState({ deviceAgent: { agentInfo: { _meta: { agentVersion: '0.3.1' } } } })
     render(<SessionInfoModal />)
     await screen.findByText('0.3.1')
     expect(screen.getByText('shell version')).toBeInTheDocument()

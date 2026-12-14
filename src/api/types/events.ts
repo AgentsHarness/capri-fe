@@ -17,6 +17,7 @@ import type { ToolCall } from './tools'
 export type AcpEvent =
   | {
       type: 'hello'
+      authMeta?: unknown
       workspace?: WorkspaceCapabilities
       runtimes?: import('../rpc/runtimes').RuntimeInfo[]
       defaultRuntimeId?: string
@@ -201,15 +202,16 @@ export type AcpEvent =
   /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
   | {
       type: 'usage'
+      seq?: number
+      usageSeq?: number
+      runtimeId?: string
       sessionId?: string
       /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
       msgSeq?: number
       used?: number | null
       size?: number
       cost?: unknown
-      /** Standard TurnCompleted/ResponseCompleted usage object (passed
-          through untouched by the host). totalTokens is the turn-accumulated
-          count; the frontend separates it from the context-window `used`. */
+      /** With usageSeq this is one call. Legacy totals have no delta boundary. */
       usage?: {
         totalTokens?: number
         total_tokens?: number

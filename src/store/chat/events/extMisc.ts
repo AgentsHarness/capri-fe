@@ -56,6 +56,9 @@ export function handleExtMiscEvent(
         if (get().historyLoading) break
         const p = (ev.params ?? {}) as Record<string, unknown>
         const access = modelAccess(get())
+        if (ev.sessionId && typeof p.currentModelId === 'string' && p.currentModelId !== get().currentModelId && !get().modelWriting) {
+          void get().refreshSessionStats?.('correct')
+        }
         if (ev.sessionId || access.snapshot || (!get().sessionId && access.read)) {
           set((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
         }

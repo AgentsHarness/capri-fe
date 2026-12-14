@@ -1,3 +1,4 @@
+import { applyUsage } from '../metrics'
 import type { AcpEvent, ScrollEntry, ToolCall } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { nid } from '../ids'
@@ -396,15 +397,7 @@ export function handleToolEvent(
         ) {
           break
         }
-        // Merge, don't overwrite: streamed session/update usage events
-        // carry only `used`/`size` (no usage object) and must not clobber
-        // the context-window `used`.
-        set((s) => ({
-          usage: {
-            used: ev.used === null ? undefined : ev.used ?? s.usage?.used,
-            size: ev.size ?? s.usage?.size,
-          },
-        }))
+        set((s) => applyUsage(s, ev))
         break
     default:
       return false

@@ -110,7 +110,8 @@ export function handleConnEvent(
         }
         const catalog = ev.runtimes ?? (ev.hostId === get().runtimeHost ? get().runtimes : undefined)
         const selected = runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId)
-        set({ ...selected, catalogs: undefined, modelCatalogScope: undefined, modelWriting: undefined,
+        set({ ...selected, deviceAgent: { agentInfo: ev.agentInfo, authMeta: ev.authMeta },
+          sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, catalogs: undefined, modelCatalogScope: undefined, modelWriting: undefined,
           ...(selected.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: ev.workspace ?? (!ev.runtimes && ev.hostId === get().runtimeHost ? get().workspace : undefined),
           workspaceEpoch: (get().workspaceEpoch ?? 0) + 1, emptyWorktreeBusy: false })
@@ -158,9 +159,7 @@ export function handleConnEvent(
           const cwd = get().cwd
           if (cwd) void get().refreshGitInfo()
           if (!get().historyLoading && cwd) {
-            void get().loadHistory(localSession, cwd).then(() => {
-              if (get().hostId === ev.hostId && get().sessionId === localSession && !compacting) void get().refreshSessionStats()
-            })
+            void get().loadHistory(localSession, cwd)
           }
           break
         }

@@ -112,7 +112,7 @@ export async function selectRuntimeModel(
         const suffix = window ? ` · 上下文 ${formatContextWindow(window)}` : ''
         appendEntry(set, { kind: 'session_event', text: `模型已${from}切换到 ${modelLabel(name, get().reasoningEffort)}${suffix}`, warning: true })
       }
-      void get().refreshSessionStats?.()
+      void get().refreshSessionStats?.('correct')
     } catch (error) {
       if (!current()) return
       await readModels(get, set).catch(() => undefined)

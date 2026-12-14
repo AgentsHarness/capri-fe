@@ -1,7 +1,7 @@
+import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
-import { transport } from '../../api/client'
 import type { SessionInfoExt } from '../../api/types'
 import { fmtTok, fmtTokBig } from '../../format'
 import { contextUrgencyColor } from '../../theme/contextColor'
@@ -23,15 +23,20 @@ import { InfoModalFrame, InfoModalState } from './InfoModalShell'
  * the context chip and /session-info.
  */
 export function ContextModal() {
-  const open = useUiStore((s) => s.overlay?.kind === 'context')
+  const scope = useMetricScope('contextUsage')
+  const requested = useUiStore((s) => s.overlay?.kind === 'context')
+  const open = requested && !!scope
   const close = useUiStore((s) => s.closeOverlay)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
   const [data, setData] = useState<SessionInfoExt>()
   const panelRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
+  const sessionDetails = useSessionDetails()
 
   const fetchInfo = useCallback(async () => {
+    const sessionId = useChatStore.getState().sessionId
+    if (!sessionId) return
     const seq = ++reqSeq.current
     setLoading(true)
     setError(undefined)
@@ -39,9 +44,7 @@ export function ContextModal() {
       // 锁定打开弹窗时正在查看的会话：省略 sessionId 时 host 会填自己的
       // 活动会话（Bridge.XaiCall），多 tab / 查看别的会话时模型和数字都会
       // 取自那个会话。
-      const raw = await transport.sessionInfoExt({
-        sessionId: useChatStore.getState().sessionId ?? undefined,
-      })
+      const raw = await sessionDetails(sessionId)
       const o =
         raw && typeof raw === 'object' && !Array.isArray(raw)
           ? (raw as Record<string, unknown>)
@@ -77,18 +80,18 @@ export function ContextModal() {
       }
       if (ctx) {
         info.context = {
-          aggregateOnly: ctx.systemPromptTokens == null && ctx.messageTokens == null,
-          usagePending: ctx.used === null,
+          aggregateOnly: ctx.systemPromptTokens == null || ctx.messageTokens == null,
+          usagePending: num(ctx.used) == null,
           used: num(ctx.used) ?? 0,
           total: num(ctx.total) ?? 0,
-          systemPromptTokens: num(ctx.systemPromptTokens) ?? 0,
+          systemPromptTokens: ctx.messageTokens != null ? num(ctx.systemPromptTokens) ?? 0 : 0,
           toolDefinitionsCount: num(ctx.toolDefinitionsCount) ?? 0,
           toolDefinitionsTokens: num(ctx.toolDefinitionsTokens) ?? 0,
           compactionCount: num(ctx.compactionCount),
           turnCount: num(ctx.turnCount) ?? 0,
           toolCallCount: num(ctx.toolCallCount) ?? 0,
           messageCount: num(ctx.messageCount) ?? 0,
-          messageTokens: num(ctx.messageTokens) ?? 0,
+          messageTokens: ctx.systemPromptTokens != null ? num(ctx.messageTokens) ?? 0 : 0,
           freeTokens: num(ctx.freeTokens) ?? Math.max(0, (num(ctx.total) ?? 0) - (num(ctx.used) ?? 0)),
           usagePct: num(ctx.usagePct) ?? 0,
           autoCompactThresholdPercent: num(ctx.autoCompactThresholdPercent) ?? 0,
@@ -104,10 +107,13 @@ export function ContextModal() {
     } finally {
       if (seq === reqSeq.current) setLoading(false)
     }
-  }, [])
+  }, [sessionDetails])
 
   useEffect(() => {
     if (!open) return
+    setData(undefined)
+    setError(undefined)
+    setLoading(false)
     void fetchInfo()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -118,8 +124,14 @@ export function ContextModal() {
     }
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, fetchInfo, close])
+    const invalidate = () => {
+      reqSeq.current++
+    }
+    return () => {
+      invalidate()
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [open, scope, fetchInfo, close])
 
   if (!open) return null
 
@@ -203,7 +215,7 @@ export function ContextModal() {
         empty={!hasCtx}
         emptyText={ctx?.usagePending
           ? `当前用量待更新${total > 0 ? ` · 窗口 ${fmtTokBig(total)} tokens` : ''}`
-          : ctx?.used ? `已使用 ${fmtTokBig(used)} tokens · 窗口大小未知` : '暂无上下文明细（会话未就绪或宿主未返回 context）'}
+          : ctx ? `已使用 ${fmtTokBig(used)} tokens · 窗口大小未知` : '暂无上下文明细（会话未就绪或宿主未返回 context）'}
         onRetry={() => void fetchInfo()}
       >
         {hasCtx && (

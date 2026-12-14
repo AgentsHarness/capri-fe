@@ -3,7 +3,7 @@ import { useEffect, useRef, type Ref } from 'react'
 import { GitBranch } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
-import { viewRuntime } from '../../store/chat/runtimes'
+import { sessionCapability, viewRuntime } from '../../store/chat/runtimes'
 import { activeContextWindow } from '../../store/chat/model'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import {
@@ -50,6 +50,7 @@ export function WorkspaceBar({
   const cwd = useChatStore((s) => s.cwd)
   const homeDir = useChatStore((s) => s.homeDir)
   const usage = useChatStore((s) => s.usage)
+  const canOpenContext = useChatStore(s => !!s.sessionId && (s.conn === 'ready' || s.conn === 'busy') && sessionCapability(s, 'contextUsage'))
   const sessionStatus = useChatStore((s) => s.sessionStatus)
   const goalState = useChatStore((s) => s.goalState)
   const todos = useChatStore((s) => s.todos)
@@ -168,7 +169,7 @@ export function WorkspaceBar({
             size={usage?.size ?? modelSize}
             agentPct={sessionStatus?.usedPercent}
             thresholdPct={sessionStatus?.autoCompactThresholdPercent}
-            readonly={guest}
+            readonly={guest || !canOpenContext}
           />
           <QueueBadge />
           <TodoChip todos={todos} goalState={goalState} />
