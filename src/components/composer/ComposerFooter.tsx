@@ -1,5 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useChatStore } from '../../store/chat'
+import { viewRuntime } from '../../store/chat/runtimes'
+import { RuntimeControls } from './RuntimeControls'
 import { isMultilineEnabled } from '../../commands/registry'
 import { Glyphs } from '../../theme/glyphs'
 import { useFittedModeLabel } from './useFittedModeLabel'
@@ -49,6 +51,9 @@ export function ComposerFooter({
   inPlan,
 }: ComposerFooterProps) {
   const conn = useChatStore((s) => s.conn)
+  const runtimeId = useChatStore(viewRuntime)
+  const sessionId = useChatStore((state) => state.sessionId)
+  const hostId = useChatStore((state) => state.hostId)
   const modelName = useChatStore((s) => s.modelName)
   const reasoningEffort = useChatStore((s) => s.reasoningEffort)
   const models = useChatStore((s) => s.models)
@@ -126,6 +131,10 @@ export function ComposerFooter({
   // 桌面（≥ lg）固定用完整模式名：模型名再长也只截模型名，不把
   // always-approve 降成 always；只有窄屏空间不足时才用实测短名兜底。
   const modeLabel = useMinWidth(1024) ? currentModeLabel : fittedModeLabel
+
+  if (runtimeId !== 'grok') {
+    return <RuntimeControls key={`${hostId}/${runtimeId}/${sessionId}`} runtimeId={runtimeId} sessionId={sessionId} guest={guest} />
+  }
 
   return (
           <div className="pointer-events-none absolute -bottom-[5px] left-8 right-2 flex justify-end lg:left-0">

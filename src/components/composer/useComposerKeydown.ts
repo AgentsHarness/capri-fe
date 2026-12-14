@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { ContentBlock } from '../../api/types'
 import { useChatStore } from '../../store/chat'
+import { sessionCapability, viewRuntime } from '../../store/chat/runtimes'
 import { usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
 import { transport } from '../../api/client'
@@ -189,15 +190,9 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                   }
                   // Any non-Esc key disarms the idle Esc ladder.
                   if (e.key !== 'Escape') disarmEsc()
-                  // TUI Ctrl+L (VS Code family mid-turn interject key):
-                  // send the current draft as a mid-turn interjection —
-                  // the agent injects it at the next tool/model safe gap
-                  // WITHOUT cancelling the turn (x.ai/interject →
-                  // {status:"queued"}; the session_interjection broadcast
-                  // renders the echo row). Needs a running turn and a
-                  // non-empty draft; Enter/queue paths are unaffected.
+                  // Ctrl+L 只引导这一条，保留后续 Enter 的队列设置。
                   if (e.ctrlKey && (e.key === 'l' || e.key === 'L')) {
-                    if (busy && text.trim()) {
+                    if (busy && (text.trim() || chips.some((chip) => chip.image))) {
                       e.preventDefault()
                       const st = useChatStore.getState()
                       if (!st.sessionId) {
@@ -208,12 +203,16 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                         pushToast('正在切换会话，请稍候再发送')
                         return
                       }
-                      const { expandedText } = buildBlocks(text, chips)
-                      void transport
-                        .interject({ text: expandedText, sessionId: st.sessionId })
-                        .catch(() => {
-                          pushToast('插话发送失败')
-                        })
+                      const { expandedText, blocks } = buildBlocks(text, chips)
+                      if (sessionCapability(st, 'steer')) {
+                        void st.send(expandedText, blocks, { steer: true })
+                      } else if (viewRuntime(st) === 'grok' && expandedText.trim()) {
+                        void transport.interject({ text: expandedText, sessionId: st.sessionId })
+                          .catch(() => pushToast('插话发送失败'))
+                      } else {
+                        pushToast('当前会话不支持此类插话')
+                        return
+                      }
                       consumeDraftForSend()
                       useChatStore.setState({
                         statusText: '插话已发送，将在安全间隙注入当前回合',

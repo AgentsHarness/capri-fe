@@ -367,7 +367,7 @@ function replayUpdatesInner(
             ? chunkMeta.promptIndex
             : undefined
         const { newRun } = trackerOnUserChunk(userRun, pidx)
-        if (newRun) flushUser()
+        if (newRun || chunkMeta?.isInterjection === true) flushUser()
         skipUserText = false
         if (!skipUserText) {
           const mid =

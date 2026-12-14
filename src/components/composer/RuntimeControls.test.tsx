@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+vi.mock('../../api/client', () => ({
+  transport: {
+    runtimeModels: vi.fn(),
+    setModel: vi.fn(async () => ({})),
+    onEvent: vi.fn(() => () => {}),
+  },
+}))
+
+import { transport } from '../../api/client'
+import { useChatStore } from '../../store/chat'
+import { RuntimeControls } from './RuntimeControls'
+
+const CATALOG = {
+  currentModelId: 'openai/gpt-5',
+  reasoningEffort: 'high',
+  availableModels: [
+    { modelId: 'openai/gpt-5', name: 'GPT-5', reasoningEfforts: ['low', 'high'] },
+    { modelId: 'anthropic/claude', name: 'Claude' },
+  ],
+}
+
+beforeEach(() => {
+  vi.mocked(transport.runtimeModels).mockReset().mockResolvedValue(CATALOG)
+  vi.mocked(transport.setModel).mockClear()
+  useChatStore.setState({
+    conn: 'ready',
+    sessionId: 'pi_0123456789abcdef0123456789abcdef',
+    pendingModel: undefined,
+    refreshSessionStats: vi.fn(),
+    runtimes: [
+      {
+        id: 'pi',
+        name: 'pi',
+        available: true,
+        capabilities: { modelSwitch: true, modelPreview: true, sessionInfo: false },
+      },
+    ],
+  })
+})
+
+describe('RuntimeControls', () => {
+  it('模型槽与 grok 底栏同款：caption 显示「模型名 (档位)」，不是原生 select', async () => {
+    render(<RuntimeControls runtimeId="pi" sessionId="pi_0123456789abcdef0123456789abcdef" guest={false} />)
+    const btn = await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ })
+    expect(btn).toBeInTheDocument()
+    expect(document.querySelector('select')).toBeNull()
+  })
+
+  it('点 caption 打开同一份 ModelMenu（模型行 + effort chips）', async () => {
+    render(<RuntimeControls runtimeId="pi" sessionId="pi_0123456789abcdef0123456789abcdef" guest={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
+    expect(await screen.findByText('切换模型')).toBeInTheDocument()
+    expect(screen.getByText('Claude')).toBeInTheDocument()
+  })
+
+  it('按强度排列 Pi 档位，切换到另一行的 off 时提交该模型和原始档位', async () => {
+    vi.mocked(transport.runtimeModels).mockResolvedValueOnce({
+      ...CATALOG,
+      availableModels: [
+        CATALOG.availableModels[0],
+        { modelId: 'p/other/flash', name: 'Flash', reasoningEfforts: ['off', 'low', 'high', 'max'] },
+      ],
+    })
+    render(<RuntimeControls runtimeId="pi" sessionId="s1" guest={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
+    const off = await screen.findByRole('button', { name: 'off' })
+    const levels = screen.getAllByRole('button', { name: /^(off|low|high|max)$/ })
+    expect(levels.map((button) => button.textContent)).toEqual(['low', 'high', 'off', 'low', 'high', 'max'])
+    fireEvent.click(off)
+    expect(transport.setModel).toHaveBeenCalledWith('p/other/flash', 'off', 's1')
+  })
+
+  it('新对话选择无档位模型时清除原模型的推理强度', async () => {
+    render(<RuntimeControls runtimeId="pi" guest={false} />)
+    fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+    fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Claude' }))
+    expect(screen.getByRole('button', { name: 'Claude' })).toBeInTheDocument()
+    expect(useChatStore.getState().pendingModel).toEqual({ modelId: 'anthropic/claude' })
+  })
+
+  it('点别的模型行 → 走该 runtime 的 set_model', async () => {
+    render(<RuntimeControls runtimeId="pi" sessionId="pi_0123456789abcdef0123456789abcdef" guest={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
+    fireEvent.click(await screen.findByText('Claude'))
+    await waitFor(() =>
+      expect(transport.setModel).toHaveBeenCalledWith(
+        'anthropic/claude',
+        undefined,
+        'pi_0123456789abcdef0123456789abcdef',
+      ),
+    )
+  })
+
+  it('π 菜单不出现「设为默认（写 config.toml）」', async () => {
+    render(<RuntimeControls runtimeId="pi" sessionId="pi_0123456789abcdef0123456789abcdef" guest={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
+    await screen.findByText('切换模型')
+    expect(screen.queryByText(/设为默认/)).toBeNull()
+  })
+})
+
+it('Esc 先关闭菜单，保留输入框草稿和所在回合', async () => {
+  const owner = vi.fn()
+  render(<div onKeyDown={owner}><textarea aria-label="draft" defaultValue="keep" /><RuntimeControls runtimeId="pi" sessionId="s1" guest={false} /></div>)
+  fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
+  await screen.findByRole('button', { name: 'Claude' })
+  const draft = screen.getByRole('textbox')
+  fireEvent.keyDown(draft, { key: 'Escape' })
+  expect(screen.queryByRole('button', { name: 'Claude' })).toBeNull()
+  expect(owner).not.toHaveBeenCalled()
+  expect(draft).toHaveValue('keep')
+})

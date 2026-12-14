@@ -20,6 +20,7 @@ export type Overlay =
   | { kind: 'usage' }
   | { kind: 'plan-viewer' }
   | { kind: 'rewind' }
+  | { kind: 'branches'; tab: 'tree' | 'list'; sessionId: string }
   | { kind: 'memory' }
   | { kind: 'diff-review' }
   | { kind: 'extensions'; tab: ExtensionsTab }

@@ -29,6 +29,8 @@ import {
 import { appendEntry } from '../entries'
 import { appendTurnMarker } from './notifHooks'
 import { historyReplayActive } from '../globals'
+import { pushToast } from '../../toast'
+import { viewRuntime } from '../runtimes'
 export function handleTurnEndEvent(
   set: SetState,
   get: () => ChatState,
@@ -340,6 +342,7 @@ export function handleTurnEndEvent(
         break
       }
       case 'error': {
+        if (ev.runtimeId && !ev.sessionId && ev.runtimeId !== viewRuntime(get())) break
         // 多会话广播（host withSid 约定）：非当前会话的 error 直接忽略。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
         // Host withSid 约定：带 sessionId 的 error 是 agent 回合失败——
@@ -411,6 +414,10 @@ export function handleTurnEndEvent(
       case 'status': {
         // 多会话广播（host withSid 约定）：非当前会话的 status 直接忽略。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
+        if (ev.sessionId && ev.notice) {
+          pushToast(ev.text, { type: 'info' })
+          break
+        }
         if (ev.sessionId) {
           // 回合级提示（如"连接已断开，本次回复已取消"）：只进 composer
           // 状态行，不进顶栏提示。

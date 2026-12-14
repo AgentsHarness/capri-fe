@@ -43,6 +43,11 @@ const READ_ONLY = new Set([
   '/api/plugins/list',
   '/api/prompt-history',
   '/api/queue/status',
+  '/api/runtime-models',
+  '/api/session/commands',
+  '/api/workspace/search',
+  '/api/workspace/git/status',
+  '/api/workspace/git/diff',
   '/api/rewind-points',
   '/api/search/content',
   '/api/search/fuzzy/change',
@@ -97,7 +102,7 @@ const HUB_ONLY = new Set([
 ])
 
 /** GET / 非 POST 端点（出现在这里只是为了归类完整）。 */
-const NON_POST = new Set(['/api/extensions', '/api/status'])
+const NON_POST = new Set(['/api/extensions', '/api/host/performance', '/api/status'])
 
 /** 写操作：POST 调用点必须带 idempotencyKey。 */
 const MUTATIONS = new Set([
@@ -107,6 +112,8 @@ const MUTATIONS = new Set([
   '/api/cancel',
   '/api/client-response',
   '/api/compact',
+  '/api/session/compact',
+  '/api/session/branch',
   '/api/custom-model',
   '/api/custom-model-delete',
   '/api/git/branch/create',
@@ -234,7 +241,7 @@ function callWindow(src: string, at: number): string {
 function isPostCallSite(src: string, at: number): boolean {
   const before = src.slice(Math.max(0, at - 200), at)
   const helperRe =
-    /\b(?:xaiCall|postGitEndpoint|postJsonRpc|postJson|postLocalFs)\s*(?:<[^()]*>)?\(/g
+    /\b(?:xaiCall|postResult|postGitEndpoint|postJsonRpc|postJson|postLocalFs)\s*(?:<[^()]*>)?\(/g
   // 取离字面量最近的那个 helper：窗口里可能还含上一个已闭合的调用。
   let helper: RegExpExecArray | null = null
   for (const m of before.matchAll(helperRe)) helper = m

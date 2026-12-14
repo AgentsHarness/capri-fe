@@ -1,4 +1,6 @@
 import { useUiStore } from '../../store/ui'
+import { useChatStore } from '../../store/chat'
+import { sessionCapability } from '../../store/chat/runtimes'
 
 /** TUI usage-info modal tabs（/context /usage /session-info 同一弹窗族）。 */
 export type UsageInfoTabId = 'context' | 'session-usage' | 'session-info'
@@ -16,6 +18,8 @@ const TABS: { id: UsageInfoTabId; label: string }[] = [
  * Independent of the TopBar host-aggregate UsageModal.
  */
 export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
+  const context = useChatStore((s) => sessionCapability(s, 'contextUsage'))
+  const usage = useChatStore((s) => sessionCapability(s, 'sessionUsage'))
   return (
     <div
       role="tablist"
@@ -23,6 +27,7 @@ export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
       className="gn-no-scrollbar flex gap-1 overflow-x-auto border-b border-gn-prompt-border px-2 pt-2"
     >
       {TABS.map((t) => {
+        if (t.id === 'context' && !context || t.id === 'session-usage' && !usage) return null
         const selected = t.id === active
         return (
           <button

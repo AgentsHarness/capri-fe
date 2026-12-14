@@ -328,3 +328,44 @@ describe('QueueEditModal', () => {
     expect(screen.getByText(/这条正在发送，进队后即可增删附图/)).not.toBeNull()
   })
 })
+
+describe('Host 托管队列操作', () => {
+  it('原生引导只允许清空，follow-up 可编辑正文但不能替换附图', () => {
+    const notes = [
+      row('s', 'steer', { behavior: 'steer', version: 1 }),
+      row('f', 'follow', { behavior: 'followUp', version: 1, blocks: [
+        { type: 'text', text: 'follow' }, { type: 'image', data: 'AAA', mimeType: 'image/png' },
+      ] }),
+    ]
+    usePromptQueue.setState({ queue: notes })
+    const sendQueuedItem = vi.fn()
+    const { container } = render(<>
+      <QueueStrip nav={makeNav()} sendQueuedItem={sendQueuedItem} headSteer canClear />
+      <QueueEditModal />
+    </>)
+    const [steer, follow] = container.querySelectorAll('[data-queue-idx]')
+    expect(steer.querySelector('button')).toBeNull()
+    fireEvent.doubleClick(screen.getByText('steer'))
+    expect(q().editIndex).toBeNull()
+    fireEvent.click(follow.querySelector('button[title^="立即发送"]')!)
+    expect(sendQueuedItem).toHaveBeenCalledWith('f')
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(ta()).toHaveValue('follow')
+    expect(screen.queryByRole('button', { name: /移除|添加/ })).toBeNull()
+    fireEvent.change(ta(), { target: { value: 'changed' } })
+    fireEvent.keyDown(ta(), { key: 'Enter' })
+    expect(transport.queueEdit).toHaveBeenCalledWith({ id: 'f', newText: 'changed' }, 'sess-1')
+    fireEvent.click(screen.getByRole('button', { name: '清空队列' }))
+    expect(transport.queueClear).toHaveBeenCalledWith('sess-1')
+    expect(q().queue).toEqual(notes)
+  })
+
+  it('访客和未获清空能力的视图不暴露清空按钮', () => {
+    usePromptQueue.setState({ queue: [row('f', 'follow', { behavior: 'followUp', version: 2 })] })
+    const props = { nav: makeNav(), sendQueuedItem: vi.fn(), headSteer: false }
+    const { rerender } = render(<QueueStrip {...props} canClear={false} />)
+    expect(screen.queryByRole('button', { name: '清空队列' })).toBeNull()
+    rerender(<QueueStrip {...props} readonly />)
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+  })
+})

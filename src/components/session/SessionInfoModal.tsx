@@ -6,11 +6,13 @@ import { transport } from '../../api/client'
 import type { SessionInfoDetail, SessionInfoExt } from '../../api/types'
 import { fmtTok, shortCwd } from '../../format'
 import { contextUrgencyColor } from '../../theme/contextColor'
+import { SessionActions } from './SessionBranches'
 import { InfoModalFrame, InfoModalState } from './InfoModalShell'
 
 /** agent 快照的按需抽取字段（x.ai/session/info，context 只取两个兜底数）。 */
 type AgentExt = Omit<SessionInfoExt, 'context'> & {
   contextUsed?: number
+  usagePending?: boolean
   contextTotal?: number
 }
 
@@ -61,7 +63,8 @@ export function SessionInfoModal() {
     setLoading(false)
     // /api/status：agentVersion（Shell version 行）+ show_resolved_model
     // （Model 行规则）；失败只是少一行 / 用默认值。
-    setShellVersion(stRes.status === 'fulfilled' ? parseAgentVersion(stRes.value) : undefined)
+    const runtime = hostRes.status === 'fulfilled' ? hostRes.value.runtimeId : undefined
+    setShellVersion((!runtime || runtime === 'grok') && stRes.status === 'fulfilled' ? parseAgentVersion(stRes.value) : undefined)
     setShowResolved(stRes.status === 'fulfilled' ? parseShowResolved(stRes.value) : true)
     setExt(extRes.status === 'fulfilled' ? parseAgentExt(extRes.value) : undefined)
     setExtError(extRes.status === 'rejected' ? errMsg(extRes.reason) : undefined)
@@ -128,9 +131,9 @@ export function SessionInfoModal() {
   // gradient as the context chip.
   const ctxSize =
     ext?.contextTotal || data?.contextSize || data?.model?.contextWindow || 0
-  const ctxUsed = ext?.contextUsed ?? data?.contextUsed ?? 0
+  const ctxUsed = ext?.usagePending ? undefined : ext?.contextUsed ?? data?.contextUsed
   const pct =
-    ctxSize > 0 ? Math.min(100, Math.round((ctxUsed / ctxSize) * 100)) : undefined
+    ctxSize > 0 && ctxUsed != null ? Math.min(100, Math.round((ctxUsed / ctxSize) * 100)) : undefined
 
   // Model 行显示规则对齐 TUI model_display_name()（xai-grok-shell
   // acp_types.rs）：catalog 有 name 用 name；否则 show_resolved 时显示
@@ -144,8 +147,9 @@ export function SessionInfoModal() {
     : data?.model
       ? data.model.name || data.model.modelId
       : undefined
+  const effort = ext?.reasoningEffort || data?.model?.reasoningEffort
   const modelText = mBase
-    ? `${mBase}${data?.model?.reasoningEffort ? ` · ${data.model.reasoningEffort}` : ''}`
+    ? `${mBase}${effort ? ` · ${effort}` : ''}`
     : undefined
   const cwd = data?.cwd || ext?.cwd
 
@@ -157,6 +161,7 @@ export function SessionInfoModal() {
   // 端无数据源，不渲染该行。
   const rows: Array<{ label: string; value: React.ReactNode; mono?: boolean }> = [
     ...(data?.title ? [{ label: 'title', value: data.title }] : []),
+    ...(data?.runtimeId ? [{ label: 'runtime', value: data.runtimeId }] : []),
     ...(shellVersion ? [{ label: 'shell version', value: shellVersion, mono: true }] : []),
     ...(sid
       ? [
@@ -205,16 +210,16 @@ export function SessionInfoModal() {
       ? [{ label: 'model hash', value: ext.modelFingerprint, mono: true }]
       : []),
     ...(ext?.apiBackend ? [{ label: 'api backend', value: ext.apiBackend }] : []),
-    ...(ext && ext.turnIndex != null
-      ? [{ label: 'turn', value: String(ext.turnIndex), mono: true }]
+    ...(ext && (ext.turnIndex ?? ext.turns) != null
+      ? [{ label: 'turn', value: String(ext.turnIndex ?? ext.turns), mono: true }]
       : []),
-    ...(ctxSize > 0
+    ...(ctxSize > 0 || ctxUsed != null
       ? [
           {
             label: 'context',
             value: (
               <span style={pct != null ? { color: contextUrgencyColor(pct) } : undefined}>
-                {fmtTok(ctxUsed)} / {fmtTok(ctxSize)}
+                {ctxUsed != null ? fmtTok(ctxUsed) : '—'} / {ctxSize > 0 ? fmtTok(ctxSize) : '—'}
                 {pct != null ? ` (${pct}%)` : ''}
               </span>
             ),
@@ -253,6 +258,7 @@ export function SessionInfoModal() {
         emptyText="暂无活动会话"
         onRetry={() => void fetchInfo()}
       >
+        <SessionActions sessionId={sid} />
         {rows.map((r, i) => (
           <div
             key={r.label}
@@ -270,8 +276,7 @@ export function SessionInfoModal() {
         ))}
         {extError && (
           <div className="px-4 py-1.5 text-[10.5px] leading-snug text-gn-warning">
-            agent 快照获取失败，conversation id / model hash / api backend /
-            turn 等行缺失：{extError}
+            agent 快照获取失败，部分会话信息暂不可用。{extError}
           </div>
         )}
       </InfoModalState>
@@ -309,6 +314,7 @@ function parseAgentExt(raw: unknown): AgentExt {
     sessionId: str(o?.sessionId),
     cwd: str(o?.cwd),
     model: str(o?.model),
+    reasoningEffort: str(o?.reasoningEffort),
     modelDisplayName: str(o?.modelDisplayName),
     resolvedModelId: str(o?.resolvedModelId),
     modelFingerprint: str(o?.modelFingerprint),
@@ -319,6 +325,7 @@ function parseAgentExt(raw: unknown): AgentExt {
     turns: num(o?.turns),
     turnIndex: num(o?.turnIndex),
     contextUsed: num(ctx?.used),
+    usagePending: ctx?.used === null,
     contextTotal: num(ctx?.total),
   }
 }

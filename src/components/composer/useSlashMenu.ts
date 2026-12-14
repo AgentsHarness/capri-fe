@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { activeRuntimeScope, sessionCapability, viewRuntime } from '../../store/chat/runtimes'
 import { useChatStore } from '../../store/chat'
 import { transport } from '../../api/client'
 import {
@@ -80,6 +81,24 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const [workflowsTick, setWorkflowsTick] = useState(0)
   const conn = useChatStore((s) => s.conn)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
+  const isGrok = useChatStore(viewRuntime) === 'grok'
+  const scope = useChatStore(activeRuntimeScope)
+  const sessionId = useChatStore((s) => s.sessionId)
+  const hasCommands = useChatStore((s) => sessionCapability(s, 'commands'))
+  const nativeCommands = useChatStore((s) => s.runtimeCommands)
+  const catalog = useChatStore((s) => s.runtimeModels)
+  const pendingModel = useChatStore((s) => s.pendingModel)
+  const runtimes = useChatStore((s) => s.runtimes)
+  useEffect(() => {
+    if (!eligible || !sessionId || !hasCommands || nativeCommands?.key === scope) return
+    let active = true
+    void transport.runtimeCommands(sessionId).then((items) => {
+      if (active && activeRuntimeScope(useChatStore.getState()) === scope) {
+        useChatStore.setState({ runtimeCommands: { key: scope, items } })
+      }
+    }).catch(() => { /* Keep local commands available during reconnect. */ })
+    return () => { active = false }
+  }, [eligible, hasCommands, scope, sessionId, nativeCommands?.key])
   const skillsInflight = useRef(false)
   const workflowsInflight = useRef(false)
 
@@ -123,20 +142,20 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   // 此时 extensions 请求会连同 /settings、/hosts 一起被 abort（transport 在
   // 连接重建时统一取消在途请求），只按 [] 拉一次的话技能就永久缺失。
   useEffect(() => {
-    if (conn === 'connecting' || conn === 'offline') return
+    if (!isGrok || conn === 'connecting' || conn === 'offline') return
     refreshSkills()
-  }, [conn, selectedHostId, refreshSkills])
+  }, [isGrok, conn, selectedHostId, refreshSkills])
 
   // ② 兜底：菜单打开时缓存还是空的（①那次也失败了），每次开启补拉一次。
   useEffect(() => {
-    if (eligible && cachedSkills().length === 0) refreshSkills()
-  }, [eligible, refreshSkills])
+    if (isGrok && eligible && cachedSkills().length === 0) refreshSkills()
+  }, [isGrok, eligible, refreshSkills])
 
   // ── 两层候选：命令阶段 / 参数阶段 ─────────────────────────────────
   const parts = useMemo(
     () => (eligible ? parseSlashLine(text, agentCommands) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, text, agentCommands, skillsTick],
+    [eligible, text, agentCommands, skillsTick, scope, nativeCommands, runtimes],
   )
   /** 命令词后已有分隔符，且这条命令声明了参数候选。 */
   const inArgsPhase = !!parts?.cmd.suggestArgs && !parts.inCommand
@@ -146,25 +165,25 @@ export function useSlashMenu(opts: SlashMenuOpts) {
         ? filterSlashCommands(text, agentCommands)
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, inArgsPhase, text, agentCommands, skillsTick],
+    [eligible, inArgsPhase, text, agentCommands, skillsTick, scope, nativeCommands, runtimes],
   )
   const slashArgMatches = useMemo(
     () => (eligible && inArgsPhase ? filterSlashArgs(text, agentCommands) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [eligible, inArgsPhase, text, agentCommands, workflowsTick],
+    [eligible, inArgsPhase, text, agentCommands, workflowsTick, scope, nativeCommands, runtimes, catalog, pendingModel],
   )
   const phase: SlashPhase = inArgsPhase ? 'args' : 'command'
   const rowCount = inArgsPhase ? slashArgMatches.length : slashMatches.length
   /** 命令阶段零匹配也要开（页脚要说「没有匹配 — Enter 按原文发送」）；
    *  参数阶段没有候选就收起，不打扰继续输入。 */
-  const slashOpen = eligible && (inArgsPhase ? slashArgMatches.length > 0 : true)
+  const slashOpen = eligible && (inArgsPhase ? slashArgMatches.length > 0 : isGrok || !/\s/.test(text))
   const slashSelClamped = Math.min(slashSel, Math.max(0, rowCount - 1))
 
   useEffect(() => {
-    if (inArgsPhase && parts?.cmd.name === 'workflow' && cachedWorkflows().length === 0) {
+    if (isGrok && inArgsPhase && parts?.cmd.name === 'workflow' && cachedWorkflows().length === 0) {
       refreshWorkflows()
     }
-  }, [inArgsPhase, parts, refreshWorkflows])
+  }, [isGrok, inArgsPhase, parts, refreshWorkflows])
 
   /** Execute a slash command (menu pick or typed line) — clears the buffer. */
   const runSlashCommand = async (cmd: SlashCommand, args: string) => {

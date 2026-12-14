@@ -24,8 +24,9 @@ type GitChangesTabProps = {
   visibleRowCount: number
   changeFilter: ChangeFilter
   setChangeFilter: (filter: ChangeFilter) => void
-  selectedPath?: string
-  setSelectedPath: (path: string | undefined) => void
+  readOnly: boolean
+  truncated?: boolean
+  setSelection: (row: StatusRow | undefined) => void
   selectedRow?: StatusRow
   armedDiscard: { path: string; at: number } | null
   busy: boolean
@@ -54,8 +55,9 @@ export function GitChangesTab({
   visibleRowCount,
   changeFilter,
   setChangeFilter,
-  selectedPath,
-  setSelectedPath,
+  readOnly,
+  truncated,
+  setSelection,
   selectedRow,
   armedDiscard,
   busy,
@@ -68,6 +70,21 @@ export function GitChangesTab({
   onDiscardClick,
   onStageHunk,
 }: GitChangesTabProps) {
+  const selectedPath = selectedRow?.path
+  const fileRow = (row: StatusRow) => (
+    <FileRow
+      key={row.path}
+      row={row}
+      selected={row === selectedRow}
+      armed={armedDiscard?.path === row.path}
+      busy={busy}
+      busyOp={busyOp}
+      onSelect={() => setSelection(row === selectedRow ? undefined : row)}
+      onUnstage={() => void runOp(`unstage ${row.path}`, () => transport.gitUnstage({ cwd, paths: [row.path] }))}
+      onStage={() => void runOp(`stage ${row.path}`, () => transport.gitStage({ cwd, paths: [row.path] }))}
+      onDiscard={readOnly ? undefined : (e) => onDiscardClick(e, row)}
+    />
+  )
   return (
               statusError && !status ? (
                 <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
@@ -121,7 +138,7 @@ export function GitChangesTab({
                           ))}
                         </div>
                         <div className="flex items-center gap-1">
-                          {unstagedRows.length > 0 && (
+                          {!readOnly && unstagedRows.length > 0 && (
                             <button
                               type="button"
                               onClick={onStageAll}
@@ -133,7 +150,7 @@ export function GitChangesTab({
                               全部暂存
                             </button>
                           )}
-                          {stagedRows.length > 0 && (
+                          {!readOnly && stagedRows.length > 0 && (
                             <button
                               type="button"
                               onClick={onUnstageAll}
@@ -150,6 +167,7 @@ export function GitChangesTab({
                     </div>
 
                     <div className="gn-no-scrollbar min-h-0 flex-1 overflow-y-auto">
+                      {truncated && <div className="px-3 py-2 text-[11px] text-gn-yellow">改动较多，仅显示部分文件</div>}
                       {loading && rows.length === 0 && (
                         <div className="px-3 py-3 text-[11px] text-gn-muted">加载中…</div>
                       )}
@@ -167,61 +185,13 @@ export function GitChangesTab({
                       )}
 
                       <ChangeGroup title="已暂存" count={visibleStagedRows.length} tone="green">
-                        {visibleStagedRows.map((row) => (
-                          <FileRow
-                            key={row.path}
-                            row={row}
-                            selected={row.path === selectedPath}
-                            armed={armedDiscard?.path === row.path}
-                            busy={busy}
-                            busyOp={busyOp}
-                            onSelect={() => setSelectedPath(row.path === selectedPath ? undefined : row.path)}
-                            onUnstage={() =>
-                              void runOp(`unstage ${row.path}`, () =>
-                                transport.gitUnstage({ cwd, paths: [row.path] }),
-                              )
-                            }
-                            onDiscard={(e) => onDiscardClick(e, row)}
-                          />
-                        ))}
+                        {visibleStagedRows.map(fileRow)}
                       </ChangeGroup>
                       <ChangeGroup title="已修改" count={visibleUnstagedRows.length} tone="yellow">
-                        {visibleUnstagedRows.map((row) => (
-                          <FileRow
-                            key={row.path}
-                            row={row}
-                            selected={row.path === selectedPath}
-                            armed={armedDiscard?.path === row.path}
-                            busy={busy}
-                            busyOp={busyOp}
-                            onSelect={() => setSelectedPath(row.path === selectedPath ? undefined : row.path)}
-                            onStage={() =>
-                              void runOp(`stage ${row.path}`, () =>
-                                transport.gitStage({ cwd, paths: [row.path] }),
-                              )
-                            }
-                            onDiscard={(e) => onDiscardClick(e, row)}
-                          />
-                        ))}
+                        {visibleUnstagedRows.map(fileRow)}
                       </ChangeGroup>
                       <ChangeGroup title="未跟踪" count={visibleUntrackedRows.length} tone="red">
-                        {visibleUntrackedRows.map((row) => (
-                          <FileRow
-                            key={row.path}
-                            row={row}
-                            selected={row.path === selectedPath}
-                            armed={armedDiscard?.path === row.path}
-                            busy={busy}
-                            busyOp={busyOp}
-                            onSelect={() => setSelectedPath(row.path === selectedPath ? undefined : row.path)}
-                            onStage={() =>
-                              void runOp(`stage ${row.path}`, () =>
-                                transport.gitStage({ cwd, paths: [row.path] }),
-                              )
-                            }
-                            onDiscard={(e) => onDiscardClick(e, row)}
-                          />
-                        ))}
+                        {visibleUntrackedRows.map(fileRow)}
                       </ChangeGroup>
                     </div>
                   </div>
@@ -236,7 +206,7 @@ export function GitChangesTab({
                       <div className="flex shrink-0 items-center gap-2 border-b border-gn-prompt-border bg-gn-bg-base px-3 py-2 sm:hidden">
                         <button
                           type="button"
-                          onClick={() => setSelectedPath(undefined)}
+                          onClick={() => setSelection(undefined)}
                           className="flex min-h-8 items-center gap-1 text-[12px] text-gn-cyan"
                         >
                           <ChevronLeft size={16} /> 返回文件列表
@@ -285,7 +255,7 @@ export function GitChangesTab({
                                     <span className="truncate font-mono text-[11px] text-gn-cyan/90 select-all">
                                       {block.header}
                                     </span>
-                                    {selectedPath &&
+                                    {!readOnly && selectedPath &&
                                       selectedRow?.status !== 'staged' &&
                                       block.header !== 'New File' && (
                                         <button
@@ -313,9 +283,9 @@ export function GitChangesTab({
                       ) : (
                         <div className="flex h-full min-h-48 flex-col items-center justify-center gap-1 px-6 text-center font-mono text-[12px] text-gn-muted">
                           <span>选择左侧文件查看 diff</span>
-                          <span className="text-[10.5px] text-gn-gutter">
+                          {!readOnly && <span className="text-[10.5px] text-gn-gutter">
                             点击文件名预览改动，使用 + / − 暂存或取消暂存
-                          </span>
+                          </span>}
                         </div>
                       )}
                     </div>

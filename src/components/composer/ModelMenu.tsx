@@ -4,16 +4,44 @@ import {
   contextWindowOptions,
   formatContextWindow,
 } from '../../store/chat/model'
-import type { useModelMenu } from './useModelMenu'
+import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
+
+/**
+ * 菜单渲染所需的最小控制器契约。grok 的 useModelMenu 与其它 runtime（
+ * 见 RuntimeControls 的适配器）各自实现，菜单 JSX 只有这一份。
+ */
+export type ModelMenuController = {
+  reasoningEffort?: string
+  setAsDefault: boolean
+  setSetAsDefault: (value: boolean) => void
+  switchModel: (
+    modelId: string,
+    reasoningEffort?: string,
+    windowOverride?: number,
+  ) => void
+  pickOption: (
+    modelId: string,
+    categories: number,
+    patch: { effort?: string; window?: number },
+    fallbackEffort?: string,
+  ) => void
+  draftEffort: (modelId: string) => string | undefined
+  draftWindow: (modelId: string) => number | undefined
+  effortActive: (opt: { id: string; value: string }) => boolean
+  modelActive: (m: { modelId: string; name?: string }) => boolean
+}
 
 type ModelMenuProps = {
   models: ModelOption[]
-  /** useModelMenu 计算的固定定位矩形（视口钳制）。 */
-  pos: NonNullable<ReturnType<typeof useModelMenu>['modelMenuPos']>
-  menu: ReturnType<typeof useModelMenu>
+  /** 触发按钮的视口固定定位矩形（useAnchoredMenu 算出，钳制在视口内）。 */
+  pos: AnchoredMenuPos
+  menu: ModelMenuController
+  defaultScope?: 'browser' | 'config'
+  onResetDefault?: () => void
+  showAsDefault?: boolean
 }
 
-const EFFORT_TOKENS = ['xhigh', 'minimal', 'medium', 'high', 'max', 'low', 'none'] as const
+const EFFORT_TOKENS = ['xhigh', 'minimal', 'medium', 'high', 'max', 'low', 'none', 'off'] as const
 
 function normalizeToken(s: string): string {
   return s.trim().toLowerCase().replace(/[_\s-]/g, '')
@@ -48,6 +76,7 @@ export function formatEffortLabel(e: { id?: string; label?: string; value?: stri
 }
 
 const EFFORT_WEIGHTS: Record<string, number> = {
+  off: 0,
   none: 0,
   minimal: 1,
   low: 2,
@@ -71,7 +100,7 @@ export function effortWeight(e: { id?: string; label?: string; value?: string })
  * 组装。窗口 chips 只在目录给出 `_meta.contextWindows`（多于一个）时出现，
  * 且只渲染在那一行内。
  */
-export function ModelMenu({ models, pos, menu }: ModelMenuProps) {
+export function ModelMenu({ models, pos, menu, showAsDefault = true, defaultScope, onResetDefault }: ModelMenuProps) {
   const {
     reasoningEffort,
     setAsDefault,
@@ -218,22 +247,25 @@ export function ModelMenu({ models, pos, menu }: ModelMenuProps) {
           )
         })}
       </div>
-      <div className="shrink-0 flex items-center gap-2 border-t border-gn-prompt-border bg-gn-bg-dark px-3 py-1.5">
-        <input
-          id="set-as-default-model"
-          type="checkbox"
-          checked={setAsDefault}
-          onChange={(e) => setSetAsDefault(e.target.checked)}
-          className="accent-gn-magenta"
-        />
-        <label
-          htmlFor="set-as-default-model"
-          className="text-[10.5px] text-gn-muted"
-          title="切换时同时写入 ~/.grok/config.toml 的 [models] default（+effort），新会话默认使用"
-        >
-          设为默认模型（写入 config.toml）
-        </label>
-      </div>
+      {showAsDefault && (
+        <div className="shrink-0 flex items-center gap-2 border-t border-gn-prompt-border bg-gn-bg-dark px-3 py-1.5">
+          <input
+            id="set-as-default-model"
+            type="checkbox"
+            checked={setAsDefault}
+            onChange={(e) => setSetAsDefault(e.target.checked)}
+            className="accent-gn-magenta"
+          />
+          <label
+            htmlFor="set-as-default-model"
+            className="text-[10.5px] text-gn-muted"
+            title={defaultScope === 'browser' ? '当前浏览器仅对此设备和运行时的新对话生效' : '切换时同时写入 ~/.grok/config.toml 的 [models] default（+effort），新会话默认使用'}
+          >
+            {defaultScope === 'browser' ? '设为新对话默认（本浏览器）' : '设为默认模型（写入 config.toml）'}
+          </label>
+          {onResetDefault && <button type="button" onClick={onResetDefault} className="ml-auto shrink-0 text-[10.5px] text-gn-cyan hover:underline">恢复默认</button>}
+        </div>
+      )}
     </div>
   )
 }

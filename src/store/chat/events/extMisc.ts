@@ -1,3 +1,4 @@
+import { viewRuntime } from '../runtimes'
 import type { AcpEvent, AgentCommand } from '../../../api/types'
 import type { FileSearchMatch } from '../typesPublic'
 import { applyQueueChanged } from '../../promptQueue'
@@ -53,6 +54,10 @@ export function handleExtMiscEvent(
         // 期间模型状态以 HTTP load 响应为准。
         if (get().historyLoading) break
         const p = (ev.params ?? {}) as Record<string, unknown>
+        if (viewRuntime(get()) !== 'grok') {
+          if (ev.sessionId) set((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
+          break
+        }
         // Host/agent may push a full SessionModelState ({currentModelId,
         // availableModels}) — apply it as the authoritative session model
         // (catalog + current + effort). A pure catalog refresh keeps the

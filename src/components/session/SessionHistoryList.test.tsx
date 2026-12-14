@@ -661,3 +661,107 @@ describe('标记类操作不挪滚动位置', () => {
     document.body.removeChild(scroller)
   })
 })
+
+describe('文件夹组内的 agent 分类', () => {
+  const PI_ID = 'pi_0123456789abcdef0123456789abcdef'
+
+  function seedMixed(runtimes: { id: string; name: string }[]) {
+    useChatStore.setState({
+      sessionId: undefined,
+      cwd: '/multi',
+      historyLoading: false,
+      workspaceLoading: false,
+      completedNotices: {},
+      continueSession: vi.fn(),
+      renameSession: vi.fn(),
+      deleteSession: vi.fn(),
+      newSession: vi.fn(),
+      workspaceLoadMore: vi.fn(),
+      switchWorkspaceListMode: vi.fn(),
+      runtimes: runtimes.map((r) => ({
+        ...r,
+        available: true,
+        capabilities: {},
+      })),
+      workspaces: [
+        {
+          cwd: '/multi',
+          label: '/multi',
+          sessions: [
+            { sessionId: 'grok-live', cwd: '/multi', title: 'Grok 会话', updatedAt: T_NEW },
+            { sessionId: PI_ID, cwd: '/multi', title: 'Pi 会话', updatedAt: T_OLD },
+          ],
+        },
+      ],
+      sessions: [
+        { sessionId: 'grok-live', cwd: '/multi', runtimeId: 'grok', status: { state: 'idle' } },
+        { sessionId: PI_ID, cwd: '/multi', runtimeId: 'pi', status: { state: 'idle' } },
+      ],
+    } as never)
+  }
+
+  it('同一目录 ≥2 种 agent：出现「全部 / 各 agent」横向按钮，默认全部', () => {
+    seedMixed([
+      { id: 'grok', name: 'Grok' },
+      { id: 'pi', name: 'Pi' },
+    ])
+    render(<SessionHistoryList />)
+    const chips = [...document.querySelectorAll<HTMLElement>('[data-agent]')]
+    expect(chips.map((c) => c.getAttribute('data-agent'))).toEqual(['all', 'grok', 'pi'])
+    expect(chips.map((c) => c.textContent)).toEqual(['全部2', 'Grok1', 'Pi1'])
+    expect(chips[0].getAttribute('aria-pressed')).toBe('true')
+    // 默认「全部」：两个 agent 的会话都列出来
+    expect(row('Grok 会话')).toBeInTheDocument()
+    expect(row('Pi 会话')).toBeInTheDocument()
+  })
+
+  it('点某个 agent 按钮只列它的会话，再点「全部」恢复', () => {
+    seedMixed([
+      { id: 'grok', name: 'Grok' },
+      { id: 'pi', name: 'Pi' },
+    ])
+    render(<SessionHistoryList />)
+    fireEvent.click(screen.getByRole('button', { name: /^Pi/ }))
+    expect(row('Pi 会话')).toBeInTheDocument()
+    expect(screen.queryByText('Grok 会话')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Pi/ }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: /^全部/ }))
+    expect(screen.getByText('Grok 会话')).toBeInTheDocument()
+    expect(screen.getByText('Pi 会话')).toBeInTheDocument()
+  })
+
+  it('组内只有一种 agent：不画切换条', () => {
+    seedMixed([{ id: 'grok', name: 'Grok' }])
+    useChatStore.setState({
+      sessions: [
+        { sessionId: 'grok-live', cwd: '/multi', runtimeId: 'grok', status: { state: 'idle' } },
+      ],
+      workspaces: [
+        {
+          cwd: '/multi',
+          label: '/multi',
+          sessions: [
+            { sessionId: 'grok-live', cwd: '/multi', title: 'Grok 会话', updatedAt: T_NEW },
+          ],
+        },
+      ],
+    } as never)
+    render(<SessionHistoryList />)
+    expect(document.querySelectorAll('[data-agent]')).toHaveLength(0)
+  })
+
+  it('runtime 目录里没有名字时按 id 首字母大写兜底', () => {
+    seedMixed([
+      { id: 'grok', name: '  ' },
+      { id: 'pi', name: 'Pi' },
+    ])
+    render(<SessionHistoryList />)
+    const chips = [...document.querySelectorAll<HTMLElement>('[data-agent]')]
+    expect(chips.map((c) => c.textContent?.replace(/\d+$/, ''))).toEqual([
+      '全部',
+      'Grok',
+      'Pi',
+    ])
+  })
+})

@@ -63,6 +63,9 @@ describe('EmptyStatePicker', () => {
       emptyWorktree: false,
       emptyWorktreeLabel: undefined,
       emptyWorktreeBusy: false,
+      runtimeHost: undefined,
+      runtimes: undefined,
+      runtimeChoice: undefined,
       workspaces: [],
       sessions: [],
     })
@@ -75,6 +78,26 @@ describe('EmptyStatePicker', () => {
     branchesMock.mockRejectedValue(new Error('-32603 Internal error') as never)
   })
 
+  it('切到 Pi 清掉 Grok 专用的 worktree 意图和旧模型，不改变已选目录', () => {
+    useChatStore.setState({
+      hostId: 'mac',
+      runtimeHost: 'mac',
+      runtimes: ['grok', 'pi'].map((id) => ({ id, name: id, available: true, capabilities: {} })),
+      runtimeChoice: 'grok',
+      emptyCwd: '/project',
+      emptyWorktree: true,
+      pendingModel: { modelId: 'grok-old' },
+    })
+    render(<EmptyStatePicker />)
+    fireEvent.click(screen.getByRole('button', { name: 'pi' }))
+    expect(useChatStore.getState()).toMatchObject({
+      emptyCwd: '/project',
+      emptyWorktree: false,
+      runtimeChoice: 'pi',
+      pendingModel: undefined,
+    })
+  })
+
   it('渲染 AGENTS / HERNESS 字符画（两段 pre）与引导文案', () => {
     const { container } = render(<EmptyStatePicker />)
     // 字符画是 figlet 风格 ASCII（非字母组块），断言两段 pre 与关键行。
@@ -82,7 +105,7 @@ describe('EmptyStatePicker', () => {
     expect(pres).toHaveLength(2)
     expect(pres[0].textContent).toContain('|___/')
     expect(pres[1].textContent).toContain('\\__,_|_|')
-    expect(screen.getByText('for Grok Build')).toBeInTheDocument()
+    expect(screen.getByText('Grok Build')).toBeInTheDocument()
     // 未选目录 → 引导提示
     expect(
       screen.getByText('发送消息即可从此工作目录开始新对话'),

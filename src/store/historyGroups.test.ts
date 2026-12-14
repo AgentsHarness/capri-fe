@@ -7,6 +7,7 @@ import {
   sanitizeTitle,
   sessionContextPct,
   sessionGroupKey,
+  sessionRuntimeId,
   sessionSortRank,
   workspaceGroupLabel,
 } from './historyGroups'
@@ -139,6 +140,32 @@ describe('sessionContextPct', () => {
     }
     expect(sessionContextPct(mk(50, 100))).toBe(50)
     expect(sessionContextPct(mk(150, 100))).toBe(100)
+  })
+
+  it('pi 行不画右侧 token 条（不论 runtimeId 还是 sessionId 前缀）', () => {
+    const withRuntime = {
+      ...session({ sessionId: 'pi_0123456789abcdef0123456789abcdef' }),
+      runtimeId: 'pi',
+      contextUsed: 50_000,
+      contextSize: 100_000,
+    } as SessionInfo
+    expect(sessionContextPct(withRuntime)).toBeUndefined()
+    const prefixOnly = {
+      ...session({ sessionId: 'pi_0123456789abcdef0123456789abcdef' }),
+      contextUsed: 50_000,
+      contextSize: 100_000,
+    } as SessionInfo
+    expect(sessionContextPct(prefixOnly)).toBeUndefined()
+  })
+})
+
+describe('sessionRuntimeId', () => {
+  it('live 行的 runtimeId 优先，其次 sessionId 前缀，认不出按 grok', () => {
+    expect(sessionRuntimeId(session({ sessionId: 'x', runtimeId: 'pi' }))).toBe('pi')
+    expect(
+      sessionRuntimeId(session({ sessionId: 'dsh_0123456789abcdef0123456789abcdef' })),
+    ).toBe('dsh')
+    expect(sessionRuntimeId(session({ sessionId: 'plain-id' }))).toBe('grok')
   })
 })
 

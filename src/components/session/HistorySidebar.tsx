@@ -32,6 +32,9 @@ import {
  * below lg — so the mount refresh also serves the mobile dropdown.
  */
 export function HistorySidebar() {
+  // A direct connection learns its host ID from hello. A mount request
+  // started before hello is discarded by the host-scoped response guard.
+  const directHost = useChatStore((s) => s.mode === 'local' ? s.hostId : undefined)
   const refreshSessionLists = useChatStore((s) => s.refreshSessionLists)
   const resetToEmpty = useChatStore((s) => s.resetToEmpty)
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
@@ -51,7 +54,7 @@ export function HistorySidebar() {
 
   useEffect(() => {
     void refreshSessionLists()
-  }, [refreshSessionLists])
+  }, [refreshSessionLists, directHost])
 
   return (
     <aside

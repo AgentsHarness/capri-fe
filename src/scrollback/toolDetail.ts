@@ -7,6 +7,7 @@
  */
 
 import type { ToolCall } from '../api/types'
+import { normalizePiTool, piEditHunks } from './piTool'
 import { splitMcpToolName, uniqueDomains, workflowScriptName } from './toolPaths'
 
 /** Truncation windows matching TUI defaults. */
@@ -24,6 +25,7 @@ export type DiffLine = {
 }
 
 export type SearchMatch = {
+  context?: boolean
   lineNumber: number
   content: string
 }
@@ -833,6 +835,7 @@ function extractGrep(raw: unknown): {
                   ? m.lineNumber
                   : 0,
             content: bodyStr(m.content) ?? bodyStr(m.text) ?? '',
+            ...(m.context === true ? { context: true } : {}),
           })
         }
       }
@@ -982,66 +985,48 @@ function diffLines(a: string[], b: string[]): DiffOp[] {
 }
 
 function extractEditHunks(tc: ToolCall): { lines: DiffLine[]; ins: number; del: number } {
-  // Strategy 1: structured edits in rawOutput SearchReplace EditsApplied
-  const raw = tc.rawOutput ?? (tc as { raw_output?: unknown }).raw_output
-  if (raw) {
-    const tagged = unwrapTagged(raw)
-    let body: unknown = tagged && /search|replace|edit/i.test(tagged.tag) ? tagged.body : raw
-    const nested = unwrapTagged(body)
-    if (nested && /EditsApplied|applied/i.test(nested.tag)) {
-      body = nested.body
+  const pi = piEditHunks(tc)
+  if (pi) return pi
+  const raw = tc.rawOutput ?? tc.raw_output
+  const lines: DiffLine[] = []
+  let ins = 0
+  let del = 0
+  const append = (before: string, after: string, start: number) => {
+    const hunk = simpleDiffLines(before, after, start)
+    if (lines.length) lines.push({ kind: 'gap', text: hunkGapSeparator(lines, hunk) })
+    for (const line of hunk) {
+      if (line.kind === 'insert') ins++
+      if (line.kind === 'delete') del++
+      lines.push(line)
     }
-    if (isObj(body)) {
-      const edits = isObj(body.edits) ? body.edits : body
-      const details = (isObj(edits) ? edits.details : undefined) ?? (body as { details?: unknown }).details
-      if (Array.isArray(details)) {
-        const lines: DiffLine[] = []
-        let ins = 0
-        let del = 0
-        for (const d of details) {
-          if (!isObj(d)) continue
-          const oldT = asStr(d.old_string) ?? asStr(d.oldString) ?? asStr(d.old_text) ?? ''
-          const newT = asStr(d.new_string) ?? asStr(d.newString) ?? asStr(d.new_text) ?? ''
-          const start =
-            typeof d.start_line === 'number'
-              ? d.start_line
-              : typeof d.line === 'number'
-                ? d.line
-                : typeof d.new_line === 'number'
-                  ? d.new_line
-                  : 1
-          const hunk = simpleDiffLines(oldT, newT, start)
-          if (lines.length) lines.push({ kind: 'gap', text: hunkGapSeparator(lines, hunk) })
-          for (const hl of hunk) {
-            if (hl.kind === 'insert') ins++
-            if (hl.kind === 'delete') del++
-            lines.push(hl)
-          }
-        }
-        if (lines.length) return { lines, ins, del }
+  }
+  // Structured SearchReplace edits take precedence over ACP diff blocks.
+  const tagged = unwrapTagged(raw)
+  let body = tagged && /search|replace|edit/i.test(tagged.tag) ? tagged.body : raw
+  const nested = unwrapTagged(body)
+  if (nested && /EditsApplied|applied/i.test(nested.tag)) body = nested.body
+  if (isObj(body)) {
+    const details = (isObj(body.edits) ? body.edits.details : undefined) ?? body.details
+    if (Array.isArray(details)) {
+      for (const d of details) {
+        if (!isObj(d)) continue
+        const start = [d.start_line, d.line, d.new_line].find((n) => typeof n === 'number')
+        append(
+          asStr(d.old_string) ?? asStr(d.oldString) ?? asStr(d.old_text) ?? '',
+          asStr(d.new_string) ?? asStr(d.newString) ?? asStr(d.new_text) ?? '',
+          start ?? 1,
+        )
       }
     }
   }
-
-  // Strategy 2/3: content Diff blocks
-  const diffs = contentDiffs(tc)
-  if (diffs.length) {
-    const lines: DiffLine[] = []
-    let ins = 0
-    let del = 0
-    diffs.forEach((d, i) => {
-      const hunk = simpleDiffLines(d.oldText, d.newText, d.newLine ?? 1)
-      if (i > 0) lines.push({ kind: 'gap', text: hunkGapSeparator(lines, hunk) })
-      for (const hl of hunk) {
-        if (hl.kind === 'insert') ins++
-        if (hl.kind === 'delete') del++
-        lines.push(hl)
-      }
-    })
-    return { lines, ins, del }
+  if (!lines.length) {
+    for (const d of contentDiffs(tc)) append(d.oldText, d.newText, d.newLine ?? 1)
   }
-
-  return { lines: [], ins: 0, del: 0 }
+  if (tc.runtimeId === 'pi' && isObj(raw)) {
+    if (typeof raw.insertions === 'number') ins = raw.insertions
+    if (typeof raw.deletions === 'number') del = raw.deletions
+  }
+  return { lines, ins, del }
 }
 
 // ── search tool discovery (MCP) ──────────────────────────────────────
@@ -1277,6 +1262,7 @@ export function parseAskUserQaPairs(output: string): AskUserQaPair[] {
  */
 export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
   const kind = kindOf(tc, kindName)
+  if (tc.runtimeId === 'pi') tc = normalizePiTool(tc, contentText(tc))
   const riRaw = tc.rawInput ?? (tc as { raw_input?: unknown }).raw_input
   const ri = isObj(riRaw) ? riRaw : undefined
   const raw = tc.rawOutput ?? (tc as { raw_output?: unknown }).raw_output
@@ -1300,7 +1286,8 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
     const bash = extractBash(raw)
     let error: string | undefined
     if (bash) {
-      if (bash.signal) error = bash.signal
+      if (tc.runtimeId === 'pi' && isObj(raw) && raw.cancelled === true) error = '已取消'
+      else if (bash.signal) error = bash.signal
       else if (bash.exitCode != null && bash.exitCode !== 0) error = `exit code ${bash.exitCode}`
       else if (isFail) error = 'Command failed'
     } else if (isFail) {
@@ -1481,8 +1468,9 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       fileCount:
         (grep?.fileMatches.length ?? 0) ||
         (grep?.filePaths.length ?? 0) ||
+        (tc.runtimeId === 'pi' && isObj(raw) && typeof raw.fileCount === 'number' ? raw.fileCount : 0) ||
         (liteFoldStats(tc)?.files ?? 0),
-      error: isFail ? 'Search failed' : undefined,
+      error: isFail ? (tc.runtimeId === 'pi' && contentText(tc)) || 'Search failed' : undefined,
     }
   }
 
@@ -1503,8 +1491,9 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       kind: 'list_dir',
       path,
       output,
-      entryCount,
-      error: isFail ? 'List directory failed' : undefined,
+      entryCount: tc.runtimeId === 'pi' && isObj(tc.rawOutput) && typeof tc.rawOutput.entryCount === 'number'
+        ? tc.rawOutput.entryCount : entryCount,
+      error: isFail ? (tc.runtimeId === 'pi' && contentText(tc)) || 'List directory failed' : undefined,
     }
   }
 

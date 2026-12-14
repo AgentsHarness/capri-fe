@@ -548,7 +548,7 @@ describe('refreshHosts 选中 host 掉线时的在途回合', () => {
     return state
   }
 
-  it('本回合零 live 事件 → 收口为未送达，并给一条可重发的错误行', async () => {
+  it('本回合零 live 事件 → 标记送达未知，并给一条可重发的错误行', async () => {
     ;(transport.listHosts as ReturnType<typeof vi.fn>).mockResolvedValue({
       hosts: [host('a', { online: false })],
     })
@@ -560,7 +560,17 @@ describe('refreshHosts 选中 host 掉线时的在途回合', () => {
     expect(state.statusText).toBe('')
     const err = state.entries.find((e) => e.kind === 'error')
     expect(err).toMatchObject({ action: 'resend' })
-    expect(err && 'text' in err ? err.text : '').toContain('消息未送达')
+    expect(err && 'text' in err ? err.text : '').toContain('消息送达状态未知')
+  })
+
+  it('POST 还在等回执，离线通知不能抢先判定失败', async () => {
+    ;(transport.listHosts as ReturnType<typeof vi.fn>).mockResolvedValue({ hosts: [host('a', { online: false })] })
+    const state = offlineTurnState(undefined)
+    state.entries = [{ id: 'u-1', kind: 'user', text: 'hi', delivery: 'sending' }]
+    await bind(state).refreshHosts()
+    expect(state.turnStartedAt).toBe(1_000)
+    expect(state.entries).toHaveLength(1)
+    expect(state.phaseText).toContain('等待消息回执')
   })
 
   it('本回合收到过 live 事件 → 不动：回合确实在 host 上跑过', async () => {
@@ -649,7 +659,7 @@ describe('host 掉线时按「是否已受理」区分', () => {
     expect(state.statusText).toBe('')
   })
 
-  it('既无 200 也无 live 事件 → 判未送达（这是真正没出去的那一类）', async () => {
+  it('既无 200 也无 live 事件 → 送达未知', async () => {
     ;(transport.listHosts as ReturnType<typeof vi.fn>).mockResolvedValue({
       hosts: [host('a', { online: false })],
     })
@@ -736,7 +746,7 @@ describe('未送达重试挂在用户行上', () => {
   it('离线收口把标记打在刚发的那条用户行上，别的行不受影响', async () => {
     const state = await offlineState()
     const rows = state.entries.filter((e) => e.kind === 'user')
-    expect(rows.map((e) => (e.kind === 'user' ? !!e.undelivered : false))).toEqual([
+    expect(rows.map((e) => (e.kind === 'user' ? e.delivery === 'unknown' : false))).toEqual([
       false,
       true,
     ])

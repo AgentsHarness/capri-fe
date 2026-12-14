@@ -1,6 +1,7 @@
+import { parseSessionStats } from './sessionStats'
 import type { TransportCore } from '../transport'
 import type { SessionHistoryDetail, SessionHistoryPage, SessionHistoryProjected } from '../types'
-import { assertRpcOk, findArrayField, findObjectField, pickSummaryActivityAt, readRpcJson, requireRpcObject, unwrapExtResult, xaiCall } from './core'
+import { assertRpcOk, findArrayField, findObjectField, pickSummaryActivityAt, readRpcJson, requireRpcObject, unwrapExtResult, postResult, xaiCall } from './core'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type {
   HostStatus,
@@ -42,6 +43,7 @@ function parseSummaryRow(o: Record<string, unknown>, fallbackCwd: string): Works
   const activityAt = pickSummaryActivityAt(o)
   return {
     sessionId: id,
+    ...(typeof o.runtimeId === 'string' && o.runtimeId ? { runtimeId: o.runtimeId } : {}),
     cwd: (typeof info.cwd === 'string' && info.cwd) || fallbackCwd,
     ...(summary ? { title: summary } : {}),
     ...(typeof o.last_turn_summary === 'string' && o.last_turn_summary.trim()
@@ -98,6 +100,7 @@ function parseUsageModel(o: Record<string, unknown>): SessionUsageModel {
   set('modelCalls', usageNum(o.modelCalls ?? o.model_calls))
   set('apiDurationMs', usageNum(o.apiDurationMs ?? o.api_duration_ms))
   set('costUsdTicks', usageTicks(o.costUsdTicks ?? o.cost_usd_ticks))
+  if (o.costEstimated === true) out.costEstimated = true
   if (o.costIsPartial === true || o.cost_is_partial === true) out.costIsPartial = true
   return out
 }
@@ -118,7 +121,7 @@ export function parseSessionUsage(raw: unknown): SessionUsageData {
       if (row) modelUsage[k] = parseUsageModel(row)
     }
   }
-  const numTurns = usageNum(inner.numTurns ?? inner.num_turns)
+  const numTurns = usageNum(inner.numTurns ?? inner.num_turns ?? inner.turns)
   const usageIsIncomplete =
     inner.usageIsIncomplete === true || inner.usage_is_incomplete === true
   return {
@@ -131,6 +134,9 @@ export function parseSessionUsage(raw: unknown): SessionUsageData {
 
 export const sessionsRpc = {
   async newSession(this: TransportCore, config: {
+    runtimeId?: string
+    runtimeModel?: string
+    runtimeEffort?: string
     cwd?: string
     additionalDirectories?: string[]
     mcpServers?: unknown[]
@@ -246,6 +252,7 @@ export const sessionsRpc = {
     meta?: Record<string, unknown>,
     idempotencyKey?: string,
   ): Promise<{
+    runtimeId?: string
     models?: unknown
     modes?: unknown
     configOptions?: unknown
@@ -261,6 +268,7 @@ export const sessionsRpc = {
       throw new Error(data.error || `load session failed (${res.status})`)
     }
     return {
+      ...(typeof data.runtimeId === 'string' && data.runtimeId ? { runtimeId: data.runtimeId } : {}),
       models: data.models,
       modes: data.modes,
       configOptions: data.configOptions,
@@ -607,6 +615,7 @@ export const sessionsRpc = {
     /** 幂等键：同一次「恢复会话」重试复用。 */
     idempotencyKey?: string
   }): Promise<{
+    runtimeId?: string
     models?: unknown
     modes?: unknown
     configOptions?: unknown
@@ -617,6 +626,7 @@ export const sessionsRpc = {
       await xaiCall(this, '/api/session-resume', body, { idempotencyKey }),
     )) as Record<string, unknown> | null | undefined
     return {
+      ...(typeof res?.runtimeId === 'string' && res.runtimeId ? { runtimeId: res.runtimeId } : {}),
       models: res?.models,
       modes: res?.modes,
       configOptions: res?.configOptions,
@@ -676,11 +686,11 @@ export const sessionsRpc = {
   },
 
   async sessionInfoExt(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/session/info', opts))
+    return unwrapExtResult(await postResult(this, '/api/session/info', opts))
   },
 
   async sessionUsage(this: TransportCore, opts: { sessionId?: string } = {}): Promise<SessionUsageData> {
-    const raw = unwrapExtResult<unknown>(await xaiCall(this, '/api/session/usage', opts))
+    const raw = unwrapExtResult<unknown>(await postResult(this, '/api/session/usage', opts))
     return parseSessionUsage(raw)
   },
 
@@ -694,27 +704,7 @@ export const sessionsRpc = {
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `session stats failed (${res.status})`)
     }
-    const s = data.stats
-    if (!s || typeof s !== 'object' || Array.isArray(s)) {
-      throw new Error('session stats: 响应缺少 stats')
-    }
-    const o = s as Record<string, unknown>
-    const num = (v: unknown): number | undefined =>
-      typeof v === 'number' && Number.isFinite(v) ? v : undefined
-    return {
-      turns: num(o.turns) ?? 0,
-      steps: num(o.steps) ?? 0,
-      llmDurationMs: num(o.llmDurationMs) ?? 0,
-      ...(num(o.toolDurationMs) != null ? { toolDurationMs: num(o.toolDurationMs) } : {}),
-      ...(num(o.firstTokenAvgMs) != null ? { firstTokenAvgMs: num(o.firstTokenAvgMs) } : {}),
-      ...(num(o.tokensPerSec) != null ? { tokensPerSec: num(o.tokensPerSec) } : {}),
-      cacheHitRate: num(o.cacheHitRate) ?? 0,
-      inputTokens: num(o.inputTokens) ?? 0,
-      outputTokens: num(o.outputTokens) ?? 0,
-      totalTokens: num(o.totalTokens) ?? 0,
-      cachedReadTokens: num(o.cachedReadTokens) ?? 0,
-      modelCalls: num(o.modelCalls) ?? 0,
-    }
+    return parseSessionStats(data.stats)
   },
 
   async sessionSearch(this: TransportCore, opts: {

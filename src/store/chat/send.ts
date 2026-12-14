@@ -15,21 +15,18 @@ import { turnIsLive } from './turnStatus'
 import { pushToast } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
+import { runtimeFollowUp, sessionCapability } from './runtimes'
+import { uiString } from '../settings'
 
-/** 未送达错误行的固定前缀：重发时按它识别并清掉旧行。 */
-export const UNDELIVERED_PREFIX = '消息未送达'
-
-/**
- * 把一条用户行标成「未送达」。重发入口（行内按钮 / 错误行）都靠这个标记
- * 判断回收哪一条；send() 重发时会重新画行，标记自然消失。
- */
-export function markUndelivered(
+export function markPromptDelivery(
   entries: ChatState['entries'],
   userId: string | undefined,
+  delivery: 'accepted' | 'not_delivered' | 'unknown' | undefined,
+  retryBlocks?: ContentBlock[],
 ): ChatState['entries'] {
   if (!userId) return entries
   return entries.map((e) =>
-    e.kind === 'user' && e.id === userId ? { ...e, undelivered: true } : e,
+    e.kind === 'user' && e.id === userId ? { ...e, delivery, retryBlocks } : e,
   )
 }
 
@@ -38,7 +35,7 @@ export async function sendPrompt(
   get: () => ChatState,
   text: string,
   blocks?: ContentBlock[],
-  opts?: { fromShell?: boolean; promptId?: string }
+  opts?: Parameters<ChatState['send']>[2]
 ): Promise<void> {
     if (blockGuestWrite(get())) return
     // 回合身份在建会话之前 mint：无会话时 send() 会先 POST /api/session，
@@ -152,6 +149,7 @@ export async function sendPrompt(
       // 插乐观行，排队消息由 composer 上方的内联队列区展示（可收起为
       // "N queued"）。回合收口后 agent pop 队首，queue_changed 带
       // running_prompt_id → adoptTurn 渲染该条的用户行。
+      const steer = sessionCapability(live, 'steer') && (opts?.steer || runtimeFollowUp(live, uiString('follow_up_behavior')) === 'steer')
       usePromptQueue.getState().enqueue(
         {
           text: t,
@@ -161,7 +159,7 @@ export async function sendPrompt(
         live.sessionId,
         // 重发（resendUndeliveredPrompt 带 promptId）走忙时入队也要沿用
         // 同一身份：队列行 id = promptId = Idempotency-Key。
-        { promptId },
+        { promptId, ...(steer ? { steer: true } : {}) },
       )
       return
     }
@@ -183,6 +181,7 @@ export async function sendPrompt(
     const userEntry = {
       id: userId,
       kind: 'user' as const,
+      delivery: 'sending' as const,
       // 正文为空但有附图（纯图片 prompt）时按每张图给一个 `[image]` 标记，
       // 用户行才不是一条空白；wire 上发的仍是真 blocks，标记不外传。
       text: userRowText(t, blocks),
@@ -208,6 +207,7 @@ export async function sendPrompt(
       awaitingNext: false,
       turnStartedAt: Date.now(),
       currentPromptId: promptId,
+      promptAcceptedAt: undefined,
       // A manual send starts a new turn: the previous turn's suggestion
       // chips are retired (TUI clears follow_ups at turn start).
       followUps: undefined,
@@ -216,131 +216,72 @@ export async function sendPrompt(
       // 时静默复位，不发事件）。
       genRate: undefined,
     })
+    const sentBlocks = blocks?.length ? blocks : [{ type: 'text', text: t }]
+    // 同一 promptId 可能有多次发送尝试。迟到的回执只能更新原来的用户行。
+    const isCurrent = () => isAsyncScopeCurrent(get, sendScope) &&
+      get().currentPromptId === promptId && get().lastSentPromptId === userId
     try {
-      // Optional image blocks (Composer image chips): the caller passes
-      // the full block list; default is the plain text prompt.
-      // promptId：本回合身份（普通发送 mint 新 id；降级行重发保持与
-      // 镜像行同 id，agent 侧 queue_meta 一致）。
-      await transport.prompt(
-        blocks && blocks.length > 0 ? blocks : [{ type: 'text', text: t }],
-        // 显式绑定会话列表选中的会话：请求确定发往 get().sessionId
-        // （与 sendQueuedToSession 一致），而不是依赖 host 的活动会话——
-        // 避免 host 活动会话与 FE 列表选中会话在竞态窗口内不一致时发错会话。
-        { promptId, sessionId: get().sessionId },
-      )
-      // 200 = host 已受理（hub 等的是 host 的 respond，host 又受理即返回）。
-      // 这是「消息确实出去了」的正面证据：断线时前端可以据此判断回合是
-      // 真的在跑（等输出即可），而不是发不出去。只在同一回合仍有效时写，
-      // 换会话/换 host 后的迟到响应不能污染新视图。
-      if (isAsyncScopeCurrent(get, sendScope) && get().currentPromptId === promptId) {
-        set({ promptAcceptedAt: Date.now() })
+      const receipt = await transport.prompt(sentBlocks, { promptId, sessionId: live.sessionId })
+      if (isCurrent() && get().turnStartedAt != null) {
+        set({
+          promptAcceptedAt: Date.now(),
+          entries: markPromptDelivery(get().entries, userId, 'accepted'),
+        })
+        // 回放的是旧回执，回合可能早已结束，不能一直等下一条 done。
+        if (receipt === 'replayed' && live.sessionId) {
+          const status = await transport.status().catch(() => undefined)
+          if (!isCurrent() || get().turnStartedAt == null || get().pendingOptimisticUserId !== userId) return
+          const session = Array.isArray(status?.roster)
+            ? status.roster.find((item) => item?.sessionId === live.sessionId)
+            : undefined
+          if (session?.busy === false) {
+            set({
+              conn: 'ready', turnStartedAt: undefined, currentPromptId: undefined,
+              pendingOptimisticUserId: undefined, promptAcceptedAt: undefined,
+              phaseText: '', statusText: 'Host 已受理过这条消息，正在同步会话记录',
+            })
+            if (live.cwd) void get().loadHistory(live.sessionId, live.cwd)
+          }
+        }
       }
     } catch (e) {
-      if (!isAsyncScopeCurrent(get, sendScope)) return
-      const msg = e instanceof Error ? e.message : String(e)
-      // drop empty thinking shell on failure
+      if (!isCurrent()) return
       const s = get()
-      const after = sealThought(s)
-      // 回合失败 ≠ 连接失败：HTTP 错误响应说明 host 活着，错误来自 agent
-      // （host 只是透传，如模型 API 400 "Internal Error"）——滚动一条错误
-      // 行即可，连接保持就绪、不亮红色 Host 提示。只有网络级失败（fetch
-      // 拒绝 = host 不可达，即 AgentTurnError 之外的异常）才进 host 错误
-      // 处理（conn: 'error' + 顶栏提示）。
-      if (!(e instanceof AgentTurnError)) {
-        // 网络级失败（fetch 拒绝）。但 POST /api/prompt（回合 RPC）与
-        // live 通道（SSE/WS，回合输出）是两条独立连接——三种情形：
-        // 1) 回合已被 live 通道收口（done/turn_completed 先到，turnStartedAt
-        //    已清）：回合结果以 live 通道为准，SSE 侧已渲染过该渲染的
-        //    （成功标记或错误行）——HTTP 拒绝只是陈旧通道的产物，静默返回。
-        // 2) 回合仍在 live 通道上运行（自 turnStartedAt 以来有事件送达）：
-        //    fetch 失败只是通道瞬断（host 重启 / 代理抖动 / HTTP/2 reset），
-        //    输出照常流——不渲染错误行、不翻转 conn，武装看门狗兜底
-        //    （仅当回合卡死且通道断开才补错误态）。
-        // 3) 回合从未启动（本回合零 live 事件）：真 host 不可达 / prompt
-        //    丢失——保留原硬错误处理（conn: 'error' + 顶栏提示）。
-        const started = s.turnStartedAt
-        if (started == null) return
-        const lastLive = transport.lastLiveEventAt()
-        if (lastLive != null && lastLive >= started) {
-          armTurnBlipWatchdog(set, get, msg)
-          return
-        }
-        // 网络级失败（host 不可达）：丢弃未落库的流式缓冲并取消 rAF，
-        // 避免残留 flush 在错误态之后把 conn 重新顶回 busy。host 级
-        // 失败（会话无关）不滚时间线错误行——提示就地设置，不依赖
-        // live error 事件（SSE 与 POST 是两条独立连接，事件可能迟到
-        // 甚至缺失）。statusText 不写错误（stat/composer 不参与），
-        // 清空以防 stat 残留陈旧连接文案。
-        clearStreamBuf()
-        get().setLayerError('host', {
-          level: 'error',
-          message: msg,
-          at: Date.now(),
-        })
-        set({
-          ...after,
-          // 保留回合身份并标记用户行：这条 prompt 谁都没收到，重发入口
-          // 按同一个 promptId 复用身份（host 侧同号去重）。清掉的话用户
-          // 只剩顶部一条「host 已离线」，没有任何可点的恢复动作。
-          currentPromptId: promptId,
-          entries: markUndelivered(after.entries, userId),
-          pendingOptimisticUserId: undefined,
-          conn: 'error',
-          statusText: '',
-          awaitingNext: false,
-          turnStartedAt: undefined,
-          promptAcceptedAt: undefined,
-        })
+      if (s.turnStartedAt == null) return
+      const msg = e instanceof Error ? e.message : String(e)
+      const networkFailure = !(e instanceof AgentTurnError)
+      const delivery = networkFailure ? 'unknown' : e.delivery
+      // HTTP 与 live 独立。已有输出时，丢回执不能收掉运行中的回合。
+      if (delivery === 'unknown' && (s.pendingOptimisticUserId !== userId || s.openAssistantId || s.openThoughtId)) {
+        set({ entries: markPromptDelivery(s.entries, userId, 'accepted'), promptAcceptedAt: Date.now() })
+        armTurnBlipWatchdog(set, get, msg)
         return
       }
-      // host 的 SSE error 事件（同文本）通常先于 HTTP 响应到达、已滚过
-      // 一行——按文本去重，避免同一回合错误出现两行。
-      const last = after.entries[after.entries.length - 1]
-      const dup = last && last.kind === 'error' && last.text === msg
-      // hub 中继的快速失败：host 正在重连 / 不可达时，hub 不等回合结束
-      // 就直接回 503（AgentTurnError.status）。这条 prompt 根本没离开
-      // hub——判定只看状态码，不依赖错误文案（hub 可能换措辞）。
-      const offline503 =
-        e instanceof AgentTurnError && e.status === 503
-      const undeliveredMsg = offline503
-        ? `${UNDELIVERED_PREFIX}：${msg}`
-        : msg
+      const after = sealThought(s)
+      if (networkFailure) {
+        clearStreamBuf()
+        get().setLayerError('host', { level: 'error', message: msg, at: Date.now() })
+      }
+      const text = delivery === 'not_delivered'
+        ? `消息未送达：${msg}`
+        : delivery === 'unknown' ? `消息送达状态未知，请先核对会话记录。${msg}` : msg
+      const entries = markPromptDelivery(after.entries, userId, delivery, delivery ? sentBlocks : undefined)
+      const last = entries[entries.length - 1]
+      const duplicate = last?.kind === 'error' && last.text === text
       set({
         ...after,
         pendingOptimisticUserId: undefined,
-        conn: s.conn === 'busy' ? 'ready' : s.conn,
-        // unreachable（502/传输断）：agent 可能不可达——host 不再自动
-        // 重启，给恢复提示；rejected：agent 报错，直接显示错误文本。
-        // 503 是 hub 层的中继失败，状态行说清「未送达 + hub 的原话」。
-        statusText: offline503
-          ? undeliveredMsg
-          : e instanceof AgentTurnError && e.kind === 'unreachable'
-            ? 'agent 连接异常，可重启 agent'
-            : msg,
-        // 503 是 hub 层失败：host-offline 横幅正是这条错误的来源，别清掉
-        // （恢复在线时 refreshHosts 会按 id 清除）。其余回合级错误说明
-        // host 活着，清空分层错误栈。
-        layerErrors: offline503 ? s.layerErrors : {},
+        conn: networkFailure ? 'error' : s.conn === 'busy' ? 'ready' : s.conn,
+        statusText: networkFailure ? '' : text,
+        layerErrors: delivery ? get().layerErrors : {},
         awaitingNext: false,
         turnStartedAt: undefined,
-        // hub 回 503 说明这条 prompt 根本没离开 hub：回合身份留着，用户行
-        // 与错误行都挂重试，两条入口都指回 resendUndeliveredPrompt（同
-        // promptId，host 侧同号去重）。
-        ...(offline503 ? { currentPromptId: promptId } : { currentPromptId: undefined }),
+        currentPromptId: delivery ? promptId : undefined,
         promptAcceptedAt: undefined,
-        entries: offline503
-          ? [
-              ...markUndelivered(after.entries, userId),
-              {
-                id: nid(),
-                kind: 'error',
-                text: undeliveredMsg,
-                action: 'resend' as const,
-              },
-            ]
-          : dup
-            ? after.entries
-            : [...after.entries, { id: nid(), kind: 'error', text: msg }],
+        entries: duplicate ? entries : [...entries, {
+          id: nid(), kind: 'error', text,
+          ...(delivery ? { action: 'resend' as const, retryUserId: userId } : {}),
+        }],
       })
     }
   }

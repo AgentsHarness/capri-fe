@@ -67,6 +67,71 @@ describe('Composer 插话会话隔离', () => {
     }
   })
 
+  it('Pi 的 Ctrl+L 只引导本条，下一次 Enter 仍按队列设置发送', () => {
+    const sessionId = `pi_${'a'.repeat(32)}`
+    useChatStore.setState({ sessionId, currentPromptId: 'running' })
+    applyUiSettings({ follow_up_behavior: 'queue' })
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '先看这里' } })
+    fireEvent.keyDown(input, { key: 'l', ctrlKey: true })
+    expect(input).toHaveValue('')
+    fireEvent.change(input, { target: { value: '稍后处理' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    const [first, second] = usePromptQueue.getState().queue
+    expect(transport.prompt).toHaveBeenNthCalledWith(1, [{ type: 'text', text: '先看这里' }], {
+      sessionId, promptId: first.id, steer: true,
+    })
+    expect(transport.prompt).toHaveBeenNthCalledWith(2, [{ type: 'text', text: '稍后处理' }], {
+      sessionId, promptId: second.id,
+    })
+    expect(transport.interject).not.toHaveBeenCalled()
+    expect(useChatStore.getState().currentPromptId).toBe('running')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(transport.queueInterject).not.toHaveBeenCalled()
+  })
+
+  it('按新运行时声明的能力复用引导设置，不支持插话时保留草稿', () => {
+    const sessionId = `example_${'b'.repeat(32)}`
+    const runtime = { id: 'example', name: 'Example', available: true, capabilities: { followUp: true, steer: true } }
+    useChatStore.setState({ sessionId, runtimes: [runtime] })
+    applyUiSettings({ follow_up_behavior: 'steer' })
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '引导' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text: '引导' }],
+      expect.objectContaining({ sessionId, steer: true }))
+    act(() => useChatStore.setState({ runtimes: [{ ...runtime, capabilities: { followUp: true, steer: false } }] }))
+    fireEvent.change(input, { target: { value: '保留' } })
+    fireEvent.keyDown(input, { key: 'l', ctrlKey: true })
+    expect(input).toHaveValue('保留')
+    expect(transport.prompt).toHaveBeenCalledTimes(1)
+    expect(transport.interject).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(transport.prompt).toHaveBeenLastCalledWith([{ type: 'text', text: '保留' }],
+      { sessionId, promptId: expect.any(String) })
+  })
+
+  it('Pi 显式关闭忙时追加能力时 Enter 不清空草稿', () => {
+    useChatStore.setState({
+      sessionId: `pi_${'c'.repeat(32)}`,
+      runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: { followUp: false } }],
+    })
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '继续' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input).toHaveValue('继续')
+    expect(transport.prompt).not.toHaveBeenCalled()
+    expect(usePromptQueue.getState().queue).toHaveLength(0)
+  })
+
+  afterEach(() => {
+    applyUiSettings({})
+    useChatStore.setState({ runtimes: undefined, currentPromptId: undefined })
+  })
+
   it.each(['missing', 'loading'])('%s 时不发送也不清空草稿', (state) => {
     useChatStore.setState(state === 'missing' ? { sessionId: '' } : { historyLoading: true })
     render(<Composer />)

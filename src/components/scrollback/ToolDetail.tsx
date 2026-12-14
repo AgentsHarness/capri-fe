@@ -22,6 +22,8 @@ import {
   type DiffLine,
   type ToolDetail as Detail,
 } from '../../scrollback/toolDetail'
+import { readImageSrc, toolImages } from '../../scrollback/toolImages'
+import { toolResultNote } from '../../scrollback/piTool'
 import { makeRelativePath, mcpTitleizeSegment } from '../../scrollback/toolPaths'
 import { useChatStore } from '../../store/chat'
 import { IconGlyph } from '../ui/IconGlyph'
@@ -136,6 +138,9 @@ export function ToolDetail({
   loadState,
 }: Props) {
   const d = extractToolDetail(raw, kindName)
+  const images = toolImages(raw)
+  const note = toolResultNote(raw, images.length > 0)
+  const imageOnly = images.length > 0 && d.kind === 'generic' && detailIsEmpty(d)
   // Only edit rows merge (store-side rule); guard kind anyway.
   const extras = (mergedRaws ?? [])
     .map((r) => extractToolDetail(r, kindName))
@@ -152,9 +157,16 @@ export function ToolDetail({
     >
       {d.kind === 'edit' ? (
         <EditBody d={d} full={full} extra={extras} />
-      ) : (
+      ) : imageOnly ? null : (
         <DetailBody d={d} full={full} />
       )}
+      {images.map(({ data, mimeType }, i) => (
+        d.kind === 'read' && d.media === 'image' && d.content === data && i === 0 ? null : (
+          <ZoomableImage key={i} src={`data:${mimeType};base64,${data}`} mimeType={mimeType}
+            className="mx-auto max-h-[55vh] max-w-full rounded object-contain" />
+        )
+      ))}
+      {note && <MetaLine><span className="break-all whitespace-pre-wrap">{note}</span></MetaLine>}
     </div>
   )
 }
@@ -257,9 +269,7 @@ function StdoutPanel({
       : lines
   // Full view (viewer) with a very long output: page the rows instead of
   // mounting all of them at once.
-  const [visible, setVisible] = useState(() =>
-    Math.min(display.length, VIEWER_PAGE_LINES),
-  )
+  const [visible, setVisible] = useState(VIEWER_PAGE_LINES)
   const showMore = visible < display.length
   const rows = showMore ? display.slice(0, visible) : display
   return (
@@ -292,27 +302,6 @@ function StdoutPanel({
 }
 
 // ── read ─────────────────────────────────────────────────────────────
-
-/**
- * Turn read-tool image content (data URI or bare base64) into a usable
- * <img> src; undefined when the content is not image-shaped (→ the
- * existing "(image)" text fallback). Bare base64 is wrapped with the wire
- * mime when one is present (image/png default).
- */
-function readImageSrc(content?: string, mime?: string): string | undefined {
-  const c = content?.trim()
-  if (!c) return undefined
-  if (c.startsWith('data:')) return c
-  // Stray "image/png;base64,…" prefix without the data: scheme.
-  const m = c.match(/^([\w.+-]+\/[\w.+-]+);base64,(.+)$/)
-  if (m) return `data:${m[1]};base64,${m[2]}`
-  // Long base64-shaped payload → wrap (mime from the wire, default image/png).
-  if (c.length > 64 && /^[A-Za-z0-9+/=\s]+$/.test(c)) {
-    const mimeOk = mime && /^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime : 'image/png'
-    return `data:${mimeOk};base64,${c.replace(/\s+/g, '')}`
-  }
-  return undefined
-}
 
 function ReadBody({
   d,
@@ -503,7 +492,7 @@ function EditHunkPanel({
 
   const gutterW = Math.max(
     2,
-    ...lines.map((l) => String(l.newNo ?? l.oldNo ?? 0).length),
+    ...shown.map((l) => String(l.newNo ?? l.oldNo ?? 0).length),
   )
 
   return (
@@ -612,7 +601,7 @@ function SearchBody({ d }: { d: Extract<Detail, { kind: 'search' }> }) {
               <span className="w-10 shrink-0 text-right text-gn-muted tabular-nums">
                 {m.lineNumber}
               </span>
-              <span className="min-w-0 flex-1 pl-2 whitespace-pre-wrap break-all text-gn-fg">
+              <span className={`min-w-0 flex-1 pl-2 whitespace-pre-wrap break-all ${m.context ? 'text-gn-muted' : 'text-gn-fg'}`}>
                 {m.content.trimEnd()}
               </span>
             </div>

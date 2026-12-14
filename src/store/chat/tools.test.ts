@@ -138,6 +138,8 @@ describe('isBgExecuteTool / isTaskSpawnTool / isTodoTool / isGoalTool / isSchedu
   it('shouldSuppressToolFromScrollback 汇总', () => {
     expect(shouldSuppressToolFromScrollback(tc({ title: 'get_task_output' }))).toBe(true)
     expect(shouldSuppressToolFromScrollback(tc({ title: 'todo_write' }))).toBe(true)
+    expect(shouldSuppressToolFromScrollback(tc({ runtimeId: 'pi', title: 'todo_write' }))).toBe(false)
+    expect(shouldSuppressToolFromScrollback(tc({ runtimeId: 'pi', title: 'task' }))).toBe(false)
     expect(shouldSuppressToolFromScrollback(tc({ title: 'redirect stdout' }))).toBe(false)
   })
 })

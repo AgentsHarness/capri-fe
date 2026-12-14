@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useUiStore } from '../../store/ui'
-import { usePromptQueue } from '../../store/promptQueue'
+import { queueRowLocked, usePromptQueue } from '../../store/promptQueue'
 
 export type QueueDragState = {
   from: number
@@ -94,6 +94,7 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
   // over = 兼容旧命名。
   const [queueDrag, setQueueDrag] = useState<QueueDragState | null>(null)
   const queueDragRef = useRef<QueueDragState | null>(null)
+  const draggedQueue = useRef<typeof queue | null>(null)
   // 按住状态：记录起始坐标与触控标识
   const dragArmRef = useRef<{
     idx: number
@@ -142,10 +143,12 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
       if (n === 0) return
       const sel = Math.min(queueSel, n - 1)
       let handled = true
-      if (e.key === 'ArrowDown' || e.key === 'j') {
+      if ((e.key === 'ArrowDown' && !e.shiftKey && !e.ctrlKey) || e.key === 'j') {
         setQueueSel(Math.min(n - 1, sel + 1))
-      } else if (e.key === 'ArrowUp' || e.key === 'k') {
+      } else if ((e.key === 'ArrowUp' && !e.shiftKey && !e.ctrlKey) || e.key === 'k') {
         setQueueSel(Math.max(0, sel - 1))
+      } else if (queueRowLocked(q.queue[sel])) {
+        return
       } else if (e.key === 'x' || e.key === 'Delete' || e.key === 'Backspace') {
         q.removeAt(q.queue[sel].id)
       } else if (e.key === 'e' || e.key === 'Enter') {
@@ -190,13 +193,14 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
     i: number,
     e: ReactPointerEvent<HTMLElement>,
   ) => {
-    if (readonly) return
+    if (readonly || (queue[i] && queueRowLocked(queue[i]))) return
     if (queueEditIndex != null) return
     if (e.button !== 0) return
 
     const isTouch = e.pointerType === 'touch'
     const fromGrip = Boolean((e.target as HTMLElement).closest('[data-queue-grip]'))
 
+    draggedQueue.current = queue
     dragArmRef.current = {
       idx: i,
       x: e.clientX,
@@ -320,10 +324,11 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
     dragArmRef.current = null
     const drag = queueDragRef.current
     if (!drag) return
-    if (drag.from !== drag.to) {
+    if (drag.from !== drag.to && draggedQueue.current === usePromptQueue.getState().queue) {
       usePromptQueue.getState().moveTo(drag.from, drag.to)
       setQueueSel(drag.to)
     }
+    draggedQueue.current = null
     setQueueDragBoth(null)
   }
 

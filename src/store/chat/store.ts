@@ -18,6 +18,7 @@ import {
   registerHistoryFillStore,
 } from './historyFill'
 import { appendEntry, type EntryWithoutId } from './entries'
+import { sessionCapability, viewRuntime } from './runtimes'
 import { initChat } from './actions/init'
 import { goalActions } from './actions/goal'
 import { hostActions, resendUndeliveredPrompt } from './actions/hosts'
@@ -120,7 +121,11 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   openRewind: () => {
     // 访客只读：rewind 是写操作（会改会话与文件），不打开选择器。
     if (blockGuestWrite(get())) return
-    useUiStore.getState().openOverlay({ kind: 'rewind' })
+    const st = get()
+    if (viewRuntime(st) === 'grok') useUiStore.getState().openOverlay({ kind: 'rewind' })
+    else if (st.sessionId && sessionCapability(st, 'fork')) {
+      useUiStore.getState().openOverlay({ kind: 'branches', tab: 'list', sessionId: st.sessionId })
+    }
   },
   stashedDraft: null,
   setStashedDraft: (text) => set({ stashedDraft: text }),
@@ -206,7 +211,7 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
     set((s) => ({ layerErrors: { ...s.layerErrors, [layer]: err } })),
   /** 关闭顶栏的 hub/host 层错误提示（用户已确认该消息）。 */
   dismissNotice: () => set({ layerErrors: {} }),
-  resendUndeliveredPrompt: () => resendUndeliveredPrompt(set, get),
+  resendUndeliveredPrompt: (userId) => resendUndeliveredPrompt(set, get, userId),
 
   loadHistory: (sessionId, cwd, opts) => loadSessionHistory(set, get, sessionId, cwd, opts),
 

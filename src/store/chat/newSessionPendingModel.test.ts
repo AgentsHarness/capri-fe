@@ -41,6 +41,8 @@ describe('空状态选的模型随新会话下发', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      runtimeChoice: undefined,
+      runtimeHost: undefined,
       sessionId: undefined,
       cwd: undefined,
       entries: [],
@@ -63,6 +65,24 @@ describe('空状态选的模型随新会话下发', () => {
 
   afterEach(() => {
     useChatStore.getState().stopTopTaskPolling()
+  })
+
+  it('Pi 创建时携带模型和强度，采用 Host 返回的工作目录，不写入 Grok 默认模型', async () => {
+    const sessionId = `pi_${'3'.repeat(32)}`
+    vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId, cwd: '/home/pi' })
+    useChatStore.setState({
+      hostId: 'home',
+      runtimeHost: 'home',
+      runtimeChoice: 'pi',
+      pendingModel: { modelId: 'local/test', reasoningEffort: 'low' },
+    })
+    await useChatStore.getState().newSession()
+    expect(transport.newSession).toHaveBeenCalledWith({
+      runtimeId: 'pi', runtimeModel: 'local/test', runtimeEffort: 'low',
+    })
+    expect(useChatStore.getState()).toMatchObject({ sessionId, cwd: '/home/pi', pendingModel: undefined })
+    expect(transport.setDefaultModel).not.toHaveBeenCalled()
+    expect(transport.setModel).not.toHaveBeenCalled()
   })
 
   it('先选模型再建会话 → 锚定后补发，pendingModel 清空', async () => {

@@ -1,0 +1,117 @@
+import type { RuntimeInfo, RuntimeModels, RuntimeCommand } from '../../api/rpc/runtimes'
+import { KEY } from '../../lib/keys'
+import { loadJSON, loadStr, removeKey, saveJSON, saveStr } from '../../lib/storage'
+import type { ChatState } from './types'
+
+export type RuntimeSelection = {
+  runtimeHost?: string
+  runtimes?: RuntimeInfo[]
+  runtimeChoice?: string
+  runtimeCommands?: { key: string; items: RuntimeCommand[] }
+  runtimeModels?: { key: string; data: RuntimeModels }
+  runtimeModelRevision?: number
+  runtimeMenuRequest?: number
+  branchDraft?: { sessionId: string; text: string }
+  compactingSession?: string
+}
+
+type RuntimeState = RuntimeSelection & { hostId?: string }
+
+type RuntimeView = RuntimeState & Partial<Pick<ChatState, 'sessions' | 'sessionId' | 'workspaces'>>
+
+export function runtimeOf(sessionId?: string, state?: RuntimeView): string {
+  const declared = state?.sessions?.find((s) => s.sessionId === sessionId)?.runtimeId
+  if (declared) return declared
+  for (const group of state?.workspaces ?? []) {
+    const runtimeId = group.sessions.find((s) => s.sessionId === sessionId)?.runtimeId
+    if (runtimeId) return runtimeId
+  }
+  const prefix = sessionId?.match(/^(.+)_[0-9a-f]{32}$/)?.[1]
+  if (prefix && state?.runtimes?.some((runtime) => runtime.id === prefix)) return prefix
+  return sessionId?.match(/^(pi|dsh|codex)_[0-9a-f]{32}$/)?.[1] ?? 'grok'
+}
+
+export function runtimeCatalog(hostId?: string, runtimes?: RuntimeInfo[], preferred?: string): Partial<RuntimeState> {
+  const available = runtimes?.filter((item) => item.available)
+  const saved = hostId ? loadStr(`capri.runtime.${hostId}`) : null
+  const choice = available?.find((item) => item.id === saved)
+    ?? available?.find((item) => item.id === preferred)
+    ?? available?.[0]
+  return { runtimeHost: hostId, runtimes: available, runtimeChoice: choice?.id }
+}
+
+export function chooseRuntime(state: RuntimeState, id: string): Partial<ChatState> {
+  if (state.hostId !== state.runtimeHost || !state.runtimes?.some((item) => item.id === id)) return {}
+  if (state.hostId) saveStr(`capri.runtime.${state.hostId}`, id)
+  return { runtimeChoice: id, pendingModel: undefined, emptyWorktree: false }
+}
+
+export function newRuntime(state: RuntimeState): string | undefined {
+  if (state.hostId !== state.runtimeHost) return undefined
+  return state.runtimeChoice
+}
+
+export function viewRuntime(state: RuntimeView): string {
+  if (!state.sessionId) return newRuntime(state) ?? 'grok'
+  return runtimeOf(state.sessionId, state)
+}
+
+export function sessionCapability(state: RuntimeView, capability: 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
+  | 'commands' | 'compact' | 'clone' | 'fork' | 'branchTree' | 'queueClear' | 'queueEdit'
+  | 'fileSearch' | 'gitDiff' | 'modelSwitch' | 'modelPreview' | 'modelPreference' | 'reasoningEffort' | 'shell' | 'permissions'): boolean {
+  const id = viewRuntime(state)
+  const advertised = state.runtimes?.find((item) => item.id === id)?.capabilities[capability]
+  if (advertised != null) return advertised
+  if (capability === 'steer') return id === 'pi'
+  if (capability === 'followUp') return id === 'pi' || id === 'grok'
+  return id === 'grok' && !['clone', 'branchTree', 'modelPreference', 'commands'].includes(capability)
+}
+
+export function sessionCommand(state: RuntimeView, text: string) {
+  if (!state.sessionId) return
+  switch (text.trimEnd()) {
+    case '/context': return sessionCapability(state, 'contextUsage') ? 'context' : undefined
+    case '/usage': return sessionCapability(state, 'sessionUsage') ? 'session-usage' : undefined
+    case '/session-info': return sessionCapability(state, 'sessionInfo') ? 'session-info' : undefined
+  }
+}
+
+export function runtimeScope(hostId: string | undefined, runtimeId: string, sessionId?: string) {
+  return JSON.stringify([hostId, runtimeId, sessionId])
+}
+
+export function activeRuntimeScope(state: RuntimeView) {
+  return runtimeScope(state.hostId, viewRuntime(state), state.sessionId)
+}
+
+export function selectedRuntimeModel(state: RuntimeView & Pick<ChatState, 'pendingModel'>) {
+  const catalog = state.runtimeModels?.key === activeRuntimeScope(state) ? state.runtimeModels.data : undefined
+  const selection = !state.sessionId ? state.pendingModel ?? runtimeDefault(state.hostId, viewRuntime(state)) : undefined
+  return { catalog, modelId: selection?.modelId ?? catalog?.currentModelId,
+    effort: selection ? selection.reasoningEffort : catalog?.reasoningEffort }
+}
+
+type ModelChoice = { modelId: string; reasoningEffort?: string }
+
+export function runtimeDefault(hostId: string | undefined, id: string): ModelChoice | undefined {
+  if (!hostId || id === 'grok') return
+  const value = loadJSON<ModelChoice | null>(KEY.runtimeModel + runtimeScope(hostId, id), null)
+  if (typeof value?.modelId !== 'string' || !value.modelId) return
+  return { modelId: value.modelId, reasoningEffort: typeof value.reasoningEffort === 'string' ? value.reasoningEffort : undefined }
+}
+
+export function setRuntimeDefault(hostId: string, id: string, choice?: ModelChoice) {
+  const key = KEY.runtimeModel + runtimeScope(hostId, id)
+  if (choice) saveJSON(key, choice)
+  else removeKey(key)
+}
+
+export function runtimeFollowUp(state: RuntimeView, fallback?: string): 'steer' | 'queue' {
+  if (viewRuntime(state) === 'grok') return fallback === 'steer' ? 'steer' : 'queue'
+  const value = loadStr(KEY.runtimeFollowUp + runtimeScope(state.hostId, viewRuntime(state)))
+  return (value ?? fallback) === 'steer' ? 'steer' : 'queue'
+}
+
+export function setRuntimeFollowUp(state: RuntimeView, next: 'steer' | 'queue') {
+  saveStr(KEY.runtimeFollowUp + runtimeScope(state.hostId, viewRuntime(state)), next)
+}

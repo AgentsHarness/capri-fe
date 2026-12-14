@@ -145,20 +145,23 @@ function SessionUsageBody({ data }: { data: SessionUsageData }) {
     },
     {
       label: 'output tokens',
-      value: `${fmtCount(data.outputTokens ?? 0)} (${fmtCount(reasoning)} reasoning)`,
+      value: `${fmtCount(data.outputTokens ?? 0)}${reasoning ? ` (${fmtCount(reasoning)} reasoning)` : ''}`,
     },
     { label: 'total tokens', value: fmtCount(data.totalTokens ?? 0) },
     {
       label: 'model calls',
-      value: `${fmtCount(data.modelCalls ?? 0)} · API time: ${formatTurnDuration(data.apiDurationMs ?? 0)}`,
+      value: `${fmtCount(data.modelCalls ?? 0)}${data.apiDurationMs ? ` · API time: ${formatTurnDuration(data.apiDurationMs)}` : ''}`,
     },
     { label: 'cost', value: fmtCost(data) },
   ]
+  if (data.cacheCreationTokens) {
+    rows.splice(1, 0, { label: 'cache write', value: fmtCount(data.cacheCreationTokens) })
+  }
 
   return (
     <>
       <div className="px-4 pb-1 pt-3 text-[10px] uppercase tracking-wider text-gn-gutter">
-        Session usage (since start or last resume)
+        Session usage
       </div>
       {rows.map((r, i) => (
         <div
@@ -205,7 +208,7 @@ function isEmptyUsage(u?: SessionUsageData): boolean {
   if (!u) return true
   const calls = u.modelCalls ?? 0
   const models = u.modelUsage ? Object.keys(u.modelUsage).length : 0
-  return calls === 0 && models === 0
+  return calls === 0 && models === 0 && !u.totalTokens && !u.inputTokens && !u.outputTokens
 }
 
 function fmtCount(n: number): string {
@@ -215,7 +218,7 @@ function fmtCount(n: number): string {
 /** Absent cost is unknown, never free. Partial bills are labeled as such. */
 function fmtCost(m: SessionUsageModel): string {
   if (m.costUsdTicks != null && Number.isFinite(m.costUsdTicks)) {
-    return `$${(m.costUsdTicks / USD_TICKS_PER_USD).toFixed(4)}`
+    return `${m.costEstimated ? '≈ ' : ''}$${(m.costUsdTicks / USD_TICKS_PER_USD).toFixed(4)}`
   }
   if (m.costIsPartial) return 'not available (not reported for some calls)'
   return 'not available (not reported)'

@@ -24,6 +24,7 @@ import { ExtensionsModal } from './components/panels/tools/ExtensionsModal'
 import { SettingsModal } from './components/panels/settings/SettingsModal'
 import { GitPanel } from './components/panels/git/GitPanel'
 import { BlockViewer } from './components/shell/BlockViewer'
+import { SessionBranches } from './components/session/SessionBranches'
 import { SessionInfoModal } from './components/session/SessionInfoModal'
 import { ContextModal } from './components/session/ContextModal'
 import { SessionUsageModal } from './components/session/SessionUsageModal'
@@ -549,6 +550,7 @@ function AppShell({
       <SettingsModal role={role} />
       <GitPanel open={gitOpen} onClose={() => setGitOpen(false)} />
       <SessionInfoModal />
+      <SessionBranches />
       <ContextModal />
       <SessionUsageModal />
       <PlanViewerModal />

@@ -17,6 +17,7 @@
  * drops the collapsed-only suffixes — matching TUI `tool_summary`.
  */
 import type { ToolCall } from '../api/types'
+import { toolResultSummary } from './piTool'
 import { extractToolDetail, toolBodyOmitted } from './toolDetail'
 import {
   makeRelativePath,
@@ -102,6 +103,19 @@ export function toolHeaderExtra(
   failed: boolean,
   mergedRaws?: ToolCall[],
   paint: ToolHeaderPaint = {},
+): ToolHeaderExtra | null {
+  const header = headerForTool(raw, kindName, failed, mergedRaws, paint)
+  const summary = toolResultSummary(raw, mergedRaws)
+  if (!header || !summary || header.bare) return header
+  return { ...header, suffix: `${header.suffix ?? ''} · ${summary}` }
+}
+
+function headerForTool(
+  raw: ToolCall,
+  kindName: string | undefined,
+  failed: boolean,
+  mergedRaws: ToolCall[] | undefined,
+  paint: ToolHeaderPaint,
 ): ToolHeaderExtra | null {
   const surface: ToolPathPaint = paint.surface ?? 'raw'
   /** Paint a stored path for the current surface. */
@@ -193,7 +207,7 @@ export function toolHeaderExtra(
         return {
           ...pathTarget(d.path),
           suffix,
-          ...(d.creating ? { verb: 'Creating' } : {}),
+          ...(d.creating ? { verb: raw.runtimeId === 'pi' && raw.status === 'completed' ? 'Wrote' : 'Creating' } : {}),
         }
       }
       case 'search': {
@@ -237,6 +251,7 @@ export function toolHeaderExtra(
                 ? '(1 match)'
                 : `(${d.matchCount} matches)`
         }
+        if (raw.runtimeId === 'pi' && (failed || raw.status === 'in_progress')) summary = ''
         return { target, suffix: summary ? ` ${summary}` : undefined }
       }
       case 'list_dir': {

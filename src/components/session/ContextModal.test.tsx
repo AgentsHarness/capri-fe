@@ -21,6 +21,21 @@ beforeEach(() => {
 })
 
 describe('ContextModal', () => {
+  it('只提供窗口总量的运行时显示实际占用，不推断分类或压缩阈值', async () => {
+    extMock.mockResolvedValue({ context: { used: 30, total: 120, messageCount: 7 } })
+    render(<ContextModal />)
+    await screen.findByText(/30 \/ 120 tokens \(25.00%\)/)
+    expect(screen.getByText('90 tokens · 75.0%')).toBeInTheDocument()
+    expect(screen.queryByText(/Reasoning & overhead|System prompt|Auto-compact/)).toBeNull()
+  })
+
+  it('压缩后未知值与零占用分开显示', async () => {
+    extMock.mockResolvedValue({ context: { used: null, total: 128000 } })
+    render(<ContextModal />)
+    await screen.findByText(/当前用量待更新.*128K/)
+    expect(screen.queryByText(/0\.00%/)).toBeNull()
+  })
+
   it('未打开 → 不渲染', () => {
     useUiStore.setState({ overlay: null })
     const { container } = render(<ContextModal />)

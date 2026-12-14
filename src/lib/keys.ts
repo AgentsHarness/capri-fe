@@ -40,6 +40,8 @@ export const KEY = {
   historyGroupCollapse: 'capri-fe.historyGroupCollapse',
   /** /multiline 输入模式。 */
   multiline: 'capri-fe.multiline',
+  runtimeModel: 'capri-fe.runtimeModel',
+  runtimeFollowUp: 'capri-fe.runtimeFollowUp',
   /** 取消一轮时是否连带停掉子代理。 */
   cancelSubagentsOnTurnCancel: 'capri-fe.cancelSubagentsOnTurnCancel',
   /** rewind 前是否需要确认。 */

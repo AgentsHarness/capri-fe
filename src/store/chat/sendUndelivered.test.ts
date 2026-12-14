@@ -12,6 +12,7 @@ vi.mock('../../api/client', async () => {
     AgentTurnError: actual.AgentTurnError,
     transport: {
       prompt: vi.fn(),
+      status: vi.fn(),
       cancel: vi.fn(),
       onEvent: vi.fn(() => () => {}),
       getConnectionMode: vi.fn(() => 'hub'),
@@ -23,13 +24,6 @@ vi.mock('../../api/client', async () => {
 
 vi.mock('../toast', () => ({ pushToast: vi.fn(), dismissToast: vi.fn() }))
 
-/**
- * host 被判离线时「发消息」的两条失败路径都要留下可重试的行内入口：
- *  1. hub 直接回 503（host 正在重连 / host 不可达）——prompt 根本没离开 hub；
- *  2. fetch 网络级拒绝——请求没送达。
- * 两者此前都清掉 currentPromptId 与用户行的身份，用户只能看到顶部一条
- * 「Host 已离线」，没有任何可点的恢复动作。
- */
 describe('host 离线时发出的消息可重试', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -58,17 +52,17 @@ describe('host 离线时发出的消息可重试', () => {
     })
   })
 
-  it('hub 回 503 → 用户行带 undelivered，错误行带 resend，身份保留', async () => {
+  it('明确未投递时保留用户行和重试身份', async () => {
     const { AgentTurnError } = await import('../../api/transport')
     vi.mocked(transport.prompt).mockRejectedValue(
-      new AgentTurnError('unreachable', 'host mba 当前离线', 503),
+      new AgentTurnError('unreachable', 'host mba 当前离线', 503, 'not_delivered'),
     )
 
     await useChatStore.getState().send('这条没送出去')
 
     const state = useChatStore.getState()
     const userRow = state.entries.find((e) => e.kind === 'user')
-    expect(userRow).toMatchObject({ undelivered: true })
+    expect(userRow).toMatchObject({ delivery: 'not_delivered' })
     const errRow = state.entries.find((e) => e.kind === 'error')
     expect(errRow).toMatchObject({ action: 'resend' })
     // 身份留着：重发要用同一个 promptId，host 侧同号去重。
@@ -76,19 +70,17 @@ describe('host 离线时发出的消息可重试', () => {
     expect(state.lastSentPromptId).toBe(userRow?.id)
   })
 
-  it('503 只看 status、不看中文文案：rejected 分类同样标未送达并可重发', async () => {
+  it('以 not_delivered 为准，不依赖文案或错误分类', async () => {
     const { AgentTurnError } = await import('../../api/transport')
-    // promptRpc 把非 502 的非 2xx 归为 rejected；hub 的 fast-503 正好落在
-    // 这一类。判定必须按状态码，不能要求 kind === 'unreachable'。
     vi.mocked(transport.prompt).mockRejectedValue(
-      new AgentTurnError('rejected', 'host 正在重连', 503),
+      new AgentTurnError('rejected', 'host 正在重连', 503, 'not_delivered'),
     )
 
     await useChatStore.getState().send('重连时发的')
 
     const state = useChatStore.getState()
     const userRow = state.entries.find((e) => e.kind === 'user')
-    expect(userRow).toMatchObject({ undelivered: true })
+    expect(userRow).toMatchObject({ delivery: 'not_delivered' })
     const errRow = state.entries.find((e) => e.kind === 'error')
     expect(errRow).toMatchObject({ action: 'resend' })
     expect(errRow && 'text' in errRow ? errRow.text : '').toContain('消息未送达')
@@ -108,18 +100,63 @@ describe('host 离线时发出的消息可重试', () => {
     })
   })
 
+  it.each([
+    [503, 'unknown'], [503, undefined], [504, undefined], [409, 'idempotency_outcome_unknown'],
+  ] as const)('回执丢失 %s %s 只标未知，重试保留图片块和身份', async (status, code) => {
+    const { AgentTurnError } = await import('../../api/transport')
+    vi.mocked(transport.prompt).mockRejectedValueOnce(new AgentTurnError('rejected', '断线', status, code))
+      .mockResolvedValueOnce(undefined)
+    const blocks = [{ type: 'image', data: 'AA==', mimeType: 'image/png' }]
+    await useChatStore.getState().send('', blocks)
+    const state = useChatStore.getState()
+    const row = state.entries.find((e) => e.kind === 'user')
+    expect(row).toMatchObject({ delivery: 'unknown' })
+    expect(state.statusText).toContain('送达状态未知')
+    expect(state.resendUndeliveredPrompt('older')).toBe(false)
+    expect(state.resendUndeliveredPrompt(row?.id)).toBe(true)
+    expect(vi.mocked(transport.prompt).mock.calls[1]).toEqual(vi.mocked(transport.prompt).mock.calls[0])
+  })
+
+  it('网络超时只标未知，迟到的 503 不能覆盖已结束的回合', async () => {
+    const { AgentTurnError } = await import('../../api/transport')
+    // hosts_changed 等非回合事件也会刷新 lastLiveEventAt。
+    vi.mocked(transport.lastLiveEventAt).mockReturnValueOnce(Date.now() + 1000)
+    vi.mocked(transport.prompt).mockRejectedValueOnce(new Error('timeout'))
+    await useChatStore.getState().send('hello')
+    expect(useChatStore.getState().entries[0]).toMatchObject({ delivery: 'unknown' })
+    vi.mocked(transport.prompt).mockImplementationOnce(async () => {
+      useChatStore.setState({ conn: 'ready', turnStartedAt: undefined, currentPromptId: undefined })
+      throw new AgentTurnError('rejected', '断线', 503, 'unknown')
+    })
+    await useChatStore.getState().send('next')
+    expect(useChatStore.getState().currentPromptId).toBeUndefined()
+    expect(useChatStore.getState().entries.at(-1)?.kind).toBe('user')
+  })
+
+  it.each([true, false])('回放已有回执后按目标会话的 busy=%s 同步', async (busy) => {
+    const loadHistory = vi.fn().mockResolvedValue(undefined)
+    useChatStore.setState({ loadHistory })
+    vi.mocked(transport.prompt).mockResolvedValueOnce('replayed')
+    vi.mocked(transport.status).mockResolvedValueOnce({
+      roster: [{ sessionId: 'other', busy: !busy }, { sessionId: 's1', busy }],
+    })
+    await useChatStore.getState().send('重试')
+    expect(useChatStore.getState().conn).toBe(busy ? 'busy' : 'ready')
+    expect(loadHistory).toHaveBeenCalledTimes(busy ? 0 : 1)
+  })
+
   it('重发把那一条回收重画，标记随之消失', async () => {
     const { AgentTurnError } = await import('../../api/transport')
     vi.mocked(transport.prompt)
       .mockRejectedValueOnce(
-        new AgentTurnError('unreachable', 'host mba 当前离线', 503),
+        new AgentTurnError('unreachable', 'host mba 当前离线', 503, 'not_delivered'),
       )
       .mockResolvedValue(undefined as never)
 
     await useChatStore.getState().send('这条没送出去')
     expect(
       useChatStore.getState().entries.some(
-        (e) => e.kind === 'user' && e.undelivered,
+        (e) => e.kind === 'user' && e.delivery === 'not_delivered',
       ),
     ).toBe(true)
 
@@ -134,7 +171,7 @@ describe('host 离线时发出的消息可重试', () => {
         .entries.filter((e) => e.kind === 'user')
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({ text: '这条没送出去' })
-      expect(rows[0]?.kind === 'user' && rows[0].undelivered).toBeFalsy()
+      expect(rows[0]?.kind === 'user' && rows[0].delivery === 'not_delivered').toBeFalsy()
     })
   })
 
@@ -148,7 +185,7 @@ describe('host 离线时发出的消息可重试', () => {
 
     const state = useChatStore.getState()
     expect(
-      state.entries.some((e) => e.kind === 'user' && e.undelivered),
+      state.entries.some((e) => e.kind === 'user' && e.delivery === 'not_delivered'),
     ).toBe(false)
     expect(state.entries.some((e) => e.kind === 'error')).toBe(true)
   })
@@ -156,7 +193,7 @@ describe('host 离线时发出的消息可重试', () => {
   it('忙时重发：队列行沿用原 promptId（幂等键不换）', async () => {
     const { AgentTurnError } = await import('../../api/transport')
     vi.mocked(transport.prompt).mockRejectedValueOnce(
-      new AgentTurnError('unreachable', 'host 不在线', 503),
+      new AgentTurnError('unreachable', 'host 不在线', 503, 'not_delivered'),
     )
     await useChatStore.getState().send('忙时重发')
 

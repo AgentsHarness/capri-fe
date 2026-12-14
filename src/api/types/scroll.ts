@@ -1,4 +1,5 @@
 import type { ToolCall } from './tools'
+import type { ContentBlock } from './core'
 
 /**
  * Scrollback entry kinds — TUI RenderBlock surface + FE plan/status.
@@ -31,14 +32,9 @@ export type ScrollEntry =
       isShell?: boolean
       /** Mid-turn interjection (steer) — TUI UserPromptBlock::is_interjection. */
       isInterjection?: boolean
-      /**
-       * The host went offline before this prompt was accepted, so the row's
-       * turn never started. Renders an inline retry on the prompt itself
-       * (the row is where the user looks when "my message didn't go
-       * through"), reusing the same promptId so a retry cannot double-run a
-       * turn the host did accept after all.
-       */
-      undelivered?: boolean
+      delivery?: 'sending' | 'accepted' | 'not_delivered' | 'unknown'
+      /** 失败时保存原始块，重试不能从显示文案重建图片、顺序和块元数据。 */
+      retryBlocks?: ContentBlock[]
       /** 回放归一化序号（host msgSeq）：产生该条目的首条信封序号；live 条目无此字段 → 排序/归并回退现有行为。 */
       msgSeq?: number
       /**
@@ -169,6 +165,7 @@ export type ScrollEntry =
       text: string
       /** 可执行的恢复动作（传输级错误 → 重启 agent / 未送达 → 重发）。 */
       action?: 'restart-agent' | 'resend'
+      retryUserId?: string
       msgSeq?: number
     }
   | { id: string; kind: 'status'; text: string; msgSeq?: number }

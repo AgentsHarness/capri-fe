@@ -104,25 +104,21 @@ export function ContextChip({
   )
 }
 
-/**
- * Session cost chip — TUI status-line `cost` item: session cost from the
- * live `session_status` snapshot, hidden below $0.005 so it never shows a
- * misleading `$0.00`. The tooltip carries the attach-to-now wall clock
- * (`cost.total_duration_ms`); 该快照 send-only、不持久化，刷新后由下一次
- * 广播补回。
- */
+/** Capri 会话费用优先，旧版回退到 session_status。低于半美分时隐藏。 */
 export function SessionCostChip() {
   const status = useChatStore((s) => s.sessionStatus)
-  const usd = status?.totalCostUsd
+  const statsCost = useChatStore((s) => s.sessionStats?.costUsd)
+  const estimated = useChatStore((s) => s.sessionStats?.costEstimated)
+  const usd = statsCost ?? status?.totalCostUsd
   if (usd == null || usd < 0.005) return null
   const durMs = status?.totalDurationMs
   const dur = durMs != null && durMs > 0 ? fmtElapsedCompact(durMs) : null
   return (
     <span
       className="inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums text-gn-gray-dim"
-      title={`会话费用 $${usd.toFixed(4)}${dur ? ` · 已运行 ${dur}` : ''}`}
+      title={`${estimated ? '预估' : ''}会话费用 $${usd.toFixed(4)}${dur ? ` · 已运行 ${dur}` : ''}`}
     >
-      ${usd.toFixed(4)}
+      {estimated && '≈'}${usd.toFixed(4)}
     </span>
   )
 }

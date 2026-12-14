@@ -30,6 +30,7 @@ export function summaryToSessionRow(
 ): SessionRow {
   return {
     sessionId: summary.sessionId,
+    ...(summary.runtimeId ? { runtimeId: summary.runtimeId } : {}),
     cwd: summary.cwd || fallbackCwd,
     title: summary.title,
     lastTurnSummary: summary.lastTurnSummary,

@@ -19,6 +19,7 @@ import { KEY } from '../../../lib/keys'
 import { usePins } from '../../historyPins'
 import { blockGuestWrite, isGuestState } from '../guestMode'
 import { createRefreshGate } from '../refreshGate'
+import { newRuntime, runtimeDefault, runtimeOf } from '../runtimes'
 
 /** workspace-list-recent 每页条数（初始 limit，「加载更多」每次 +50）。 */
 const WORKSPACE_RECENT_PAGE = 50
@@ -92,6 +93,7 @@ function fallbackGroupsFromSessions(sessions: SessionInfo[]): WorkspaceGroup[] {
     const list = byCwd.get(s.cwd) ?? []
     list.push({
       sessionId: s.sessionId,
+      ...(s.runtimeId ? { runtimeId: s.runtimeId } : {}),
       cwd: s.cwd,
       ...(s.title ? { title: s.title } : {}),
       ...(s.updatedAt ? { updatedAt: s.updatedAt } : {}),
@@ -328,6 +330,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
   },
 
   refreshSessionStats: async () => {
+    const request = ++runtime.statsRequest
     const s = get()
     // 无会话锚点 → 无统计可拉（newSession 后 resetSessionState 已清空）。
     if (!s.sessionId || !s.cwd) {
@@ -338,8 +341,13 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     try {
       const stats = await transport.sessionStats(s.sessionId, s.cwd)
       // 拉取期间可能已切换会话（async 竞态）：结果只对发起时的会话有效。
-      if (isAsyncScopeCurrent(get, scope)) {
-        set({ sessionStats: stats })
+      if (request === runtime.statsRequest && isAsyncScopeCurrent(get, scope)) {
+        // A newer live context event takes precedence over a slow poll.
+        const context = get().usage === s.usage ? stats?.context : undefined
+        set({
+          sessionStats: stats,
+          ...(context ? { usage: { used: context.used ?? undefined, size: context.size } } : {}),
+        })
       }
     } catch {
       // 旧 host 无此端点 / 瞬断：保留旧值，状态条自然退化为上次快照。
@@ -406,6 +414,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // the anchor reset clears it). An explicit cwd (sidebar group
     // right-click "新建会话") wins; empty cwd (no session yet) → host default.
     const startCwd = cwd ?? cur.cwd
+    const runtimeId = newRuntime(cur)
+    const runtimeModel = runtimeId && runtimeId !== 'grok'
+      ? cur.pendingModel ?? (cur.runtimes?.find((r) => r.id === runtimeId)?.capabilities.modelPreference
+        ? runtimeDefault(cur.hostId, runtimeId) : undefined) : undefined
     // 窗口期标记：resetSessionState 清锚（sessionId=null）后到 POST 响应
     // 回填前，宿主的 hello/busy 广播（hub 双连接 SSE 重连 / WS 缺口回放）
     // 会穿过所有会话守卫——hello handler 凭此标志只吸收快照、不重锚。
@@ -416,8 +428,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     let res: unknown
     try {
       res = await transport.newSession({
+        ...(runtimeId ? { runtimeId } : {}),
+        ...(runtimeModel ? { runtimeModel: runtimeModel.modelId, runtimeEffort: runtimeModel.reasoningEffort } : {}),
         ...(startCwd ? { cwd: startCwd } : {}),
-        ...(inheritMeta ? { meta: inheritMeta } : {}),
+        ...(inheritMeta && (!runtimeId || runtimeId === 'grok') ? { meta: inheritMeta } : {}),
         ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       })
     } finally {
@@ -441,7 +455,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // 排队而不是直发，且可能被双 Enter 再次发送）。
       set({
         sessionId: sid,
-        cwd: startCwd || undefined,
+        cwd: (res as { cwd?: string }).cwd || startCwd || undefined,
         conn: 'ready',
         phaseText: '就绪',
         awaitingNext: false,
@@ -467,7 +481,9 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // 可切。新会话刚建好、没有回合在跑，此刻切换安全；失败只提示（
       // setModel 内部滚一行），不阻塞建会话本身。
       const pendingModel = get().pendingModel
-      if (pendingModel) {
+      if (runtimeModel) {
+        set({ pendingModel: undefined })
+      } else if (pendingModel) {
         set({ pendingModel: undefined })
         await get().setModel(
           pendingModel.modelId,
@@ -488,7 +504,11 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // 丢弃——之后 done 不触发、空闲会话不发 git_head_changed、hello 只
       // 在重连时来，分支就一直缺失。与 continueSession 锚定后补拉同款。
       void get().refreshGitInfo()
-      void get().syncMcpServers()
+      if ((runtimeId ?? runtimeOf(sid, get())) === 'grok') {
+        void get().syncMcpServers()
+      } else {
+        void get().refreshSessions()
+      }
       return sid
     }
     return undefined

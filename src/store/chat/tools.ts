@@ -192,6 +192,8 @@ export function isWorkflowTool(tc: ToolCall): boolean {
  * they live in the bg_task entry (double-click / Enter → BlockViewer).
  */
 export function shouldSuppressToolFromScrollback(tc: ToolCall): boolean {
+  // Pi extensions can share these names without emitting Grok's replacement rows.
+  if (tc.runtimeId === 'pi') return false
   return (
     isBgPlumbingTool(tc) ||
     isBgExecuteTool(tc) ||

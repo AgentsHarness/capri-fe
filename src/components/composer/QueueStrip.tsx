@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { GripVertical } from 'lucide-react'
-import { usePromptQueue, imageMarkerLabels, queueRowText, queuedImages } from '../../store/promptQueue'
+import { usePromptQueue, imageMarkerLabels, queueRowLocked, queueRowText, queuedImages } from '../../store/promptQueue'
 import { COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
 import { ImageLightbox, type InlineImage } from '../ui/ImageLightbox'
 import { Spinner } from '../ui/Spinner'
@@ -26,6 +26,7 @@ type QueueStripProps = {
    * 编辑、删除按钮，也不接受拖拽排序——那些都是写操作。
    */
   readonly?: boolean
+  canClear?: boolean
 }
 
 /**
@@ -46,6 +47,7 @@ export function QueueStrip({
   togglingMode,
   sendingId,
   readonly = false,
+  canClear = false,
 }: QueueStripProps) {
   // 行内 `[image N]` 标记点开的全屏预览（null = 关闭）。
   const [preview, setPreview] = useState<{ images: InlineImage[]; index: number } | null>(
@@ -66,20 +68,50 @@ export function QueueStrip({
     onQueueGripPointerUp,
   } = nav
   if (queue.length === 0 || !queuePanelOpen) return null
+  const hosted = queue.some((row) => row.behavior)
+  const canReorder = !readonly && (!hosted || !queue.some((row) => row.optimistic || row.degraded))
   return (
     <div
       ref={queuePanelRef}
       className="select-none pb-2 pr-0.5 font-ui text-[13.5px] leading-[1.4]"
       style={{ paddingLeft: COMPOSER_BODY_PAD_LEFT_PX }}
     >
+      {hosted && !readonly ? (
+        <div className="mb-1 flex items-center gap-3 text-xs text-gn-gray">
+          {onToggleMode ? (
+            <button
+              type="button"
+              disabled={togglingMode}
+              onClick={onToggleMode}
+              title="切换下一条消息的发送方式，已排队的消息不变"
+              className="rounded px-1 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-fg"
+            >
+              下条：{headSteer ? '引导' : '队列'}
+            </button>
+          ) : null}
+          {canClear ? (
+            <button
+              type="button"
+              title="清空尚未送达的引导和排队消息，不中止当前回合"
+              disabled={queue.some((row) => row.optimistic)}
+              onClick={() => usePromptQueue.getState().clear()}
+              className="ml-auto rounded px-1.5 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-red disabled:opacity-40"
+            >
+              清空队列
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {/* 行距固定 gap-1：条目变多时滚动，不压缩行间距；启用 touch-pan-y 优化触屏手势 */}
       <div className="gn-no-scrollbar flex max-h-40 flex-col gap-1 overflow-y-auto touch-pan-y overscroll-contain">
         {queue.map((q: QueuedPrompt, i: number) => {
+          const locked = readonly || queueRowLocked(q)
+          const draggable = !locked && canReorder
           const editing = queueEditIndex === i
           const selected = queueFocus && queueSel === i
           const actionClass =
             'shrink-0 rounded px-1.5 py-1 sm:py-[2px] min-h-6 sm:min-h-0 text-gn-gray hover:bg-gn-bg-highlight hover:text-gn-fg'
-          const labels = imageMarkerLabels(q.blocks)
+          const labels = imageMarkerLabels(q.blocks, q.imageCount)
           const images = queuedImages(q.blocks)
           const rowText = queueRowText(q)
 
@@ -114,7 +146,7 @@ export function QueueStrip({
               }}
               onPointerDown={(e) => {
                 // 访客只读：不接受拖拽排序（它是写操作）。
-                if (readonly) return
+                if (!draggable) return
                 // 按钮上按住不触发整行拖拽（按钮照常点）。
                 if ((e.target as HTMLElement).closest('button')) return
                 onQueueGripPointerDown(i, e)
@@ -129,7 +161,7 @@ export function QueueStrip({
               }}
               style={{ WebkitTouchCallout: 'none' }}
               className={`relative flex min-h-5 shrink-0 items-center gap-1.5 rounded py-0.5 ${
-                readonly ? '' : 'cursor-grab'
+                draggable ? 'cursor-grab' : ''
               } ${
                 selected || editing ? 'bg-gn-bg-highlight/70' : ''
               } ${dragging ? 'cursor-grabbing opacity-40' : ''}`}
@@ -147,13 +179,13 @@ export function QueueStrip({
                   只读态不带拖拽钩子（data-queue-grip）、光标与 tooltip——
                   图标在，但它不是可抓的东西。 */}
               <span
-                data-queue-grip={readonly ? undefined : ''}
+                data-queue-grip={draggable ? '' : undefined}
                 className={`inline-flex h-6 w-[1.25em] sm:h-[1.2em] shrink-0 items-center justify-center select-none ${
-                  readonly
+                  !draggable
                     ? 'text-gn-gutter'
                     : 'touch-none text-gn-gray hover:text-gn-fg active:text-gn-cyan cursor-grab active:cursor-grabbing'
                 }`}
-                title={readonly ? undefined : '拖拽排序'}
+                title={draggable ? '拖拽排序' : undefined}
                 aria-hidden
               >
                 <GripVertical size={17} className="h-[17px] w-[17px] sm:h-[13px] sm:w-[13px]" strokeWidth={2.25} />
@@ -162,7 +194,7 @@ export function QueueStrip({
                 className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-gn-gray"
                 title={q.degraded ? `发送失败：${q.errorText ?? ''}` : rowText}
                 onDoubleClick={() => {
-                  if (readonly) return
+                  if (locked) return
                   setQueueSel(i)
                   setQueueFocus(true)
                   usePromptQueue.getState().startEdit(i)
@@ -180,6 +212,7 @@ export function QueueStrip({
                       <button
                         key={label}
                         type="button"
+                        disabled={!images[k]}
                         title={
                           images[k] ? '点击查看图片' : `第 ${k + 1} 张附图（本端无图片数据）`
                         }
@@ -197,7 +230,7 @@ export function QueueStrip({
                   </span>
                 ) : null}
               </div>
-              {!readonly && i === 0 && !q.degraded ? (
+              {!hosted && !readonly && i === 0 && !q.degraded ? (
                 <button
                   type="button"
                   disabled={togglingMode}
@@ -221,14 +254,19 @@ export function QueueStrip({
               ) : null}
               {/* 访客只读：队首模式 / 立即发送 / 编辑 / 删除都是写操作，
                   只保留正文与附图预览。 */}
-              {readonly ? null : (
+              {!readonly && !q.degraded && q.behavior && locked ? (
+                <span className="shrink-0 px-1.5 text-xs text-gn-muted">
+                  {q.optimistic ? '发送中' : '等待引导'}
+                </span>
+              ) : null}
+              {locked ? null : (
                 <>
                   <button
                     type="button"
                     disabled={sendingId === q.id}
                     onClick={() => sendQueuedItem(q.id)}
                     className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 sm:py-[2px] min-h-6 sm:min-h-0 text-gn-cyan hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
-                    title="立即发送这条"
+                    title={q.behavior && !q.degraded ? '立即发送：当前回合仍在运行时转为引导，提交后不能单独撤回' : '立即发送这条'}
                   >
                     {/* 转圈槽位只在真正发送时占位：常驻会让按钮左右内边距
                         不均（左侧多 12px 槽 + 4px gap），高亮底色伸到文字左边。 */}

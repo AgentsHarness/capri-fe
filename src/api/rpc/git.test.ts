@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import { gitRpc } from './git'
+import { searchRpc } from './search'
 import type { TransportCore } from '../transport'
 
 function coreWithShell(stdout: string, status = 200): TransportCore & { fetch: ReturnType<typeof vi.fn> } {
@@ -137,5 +138,38 @@ describe('gitRpc.gitRepoState', () => {
     } as unknown as TransportCore & { fetch: ReturnType<typeof vi.fn> }
 
     await expect(gitRpc.gitRepoState.call(core, { cwd: '/tmp' })).rejects.toThrow('not a git repository')
+  })
+})
+
+describe('工作区只读 RPC', () => {
+  it('POST 工作区目录、会话和单文件预览范围，不带幂等键或 shell 命令', async () => {
+    const core = coreWithShell('')
+    const scope = { cwd: '/work', sessionId: 'pi-session' }
+    const search = { ...scope, query: 'src', limit: 20 }
+    const diff = { ...scope, path: 'src/t.ts', staged: false }
+    const signal = new AbortController().signal
+    const results = [
+      { matches: [{ path: 'src/t.ts' }], total: 1 },
+      { staged: [], unstaged: [{ path: 'src/t.ts' }] },
+      { files: [{ path: 'src/t.ts', patch: '+test' }], note: 'truncated' },
+    ]
+    for (const result of results) core.fetch.mockResolvedValueOnce(Response.json({ ok: true, result }))
+    expect(await searchRpc.workspaceSearch.call(core, search, signal)).toEqual(results[0])
+    expect(await gitRpc.workspaceGitStatus.call(core, scope)).toEqual(results[1])
+    expect(await gitRpc.workspaceGitDiff.call(core, diff)).toEqual(results[2])
+    const headers = { 'Content-Type': 'application/json' }
+    expect(core.fetch.mock.calls).toEqual([
+      ['http://host.test/api/workspace/search', { method: 'POST', headers, body: JSON.stringify(search), signal }],
+      ['http://host.test/api/workspace/git/status', { method: 'POST', headers, body: JSON.stringify(scope) }],
+      ['http://host.test/api/workspace/git/diff', { method: 'POST', headers, body: JSON.stringify(diff) }],
+    ])
+  })
+
+  it('错误保留 Host 原因，不把无效响应当成干净的工作区', async () => {
+    const core = coreWithShell('')
+    core.fetch.mockResolvedValueOnce(Response.json({ ok: false, error: 'not allowed' }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ ok: true, result: { staged: [] } }))
+    await expect(searchRpc.workspaceSearch.call(core, { cwd: '/w', query: 'x' })).rejects.toThrow('not allowed')
+    await expect(gitRpc.workspaceGitStatus.call(core, { cwd: '/w' })).rejects.toThrow()
   })
 })

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FileSearchState } from '../../store/chat/typesPublic'
 
 // chat store 用可变替身（hook 既读 selector 也读 getState/写 setState），
-// transport 只给 fuzzy 三件套。
+// Grok 走 fuzzy 三件套，Pi 直接取快照。
 vi.mock('../../store/chat', () => ({
   useChatStore: Object.assign(vi.fn((sel?: (s: unknown) => unknown) => sel?.(fakeChat)), {
     getState: vi.fn(() => fakeChat),
@@ -15,6 +15,7 @@ vi.mock('../../store/chat', () => ({
 }))
 vi.mock('../../api/client', () => ({
   transport: {
+    workspaceSearch: vi.fn(),
     searchFuzzyOpen: vi.fn(() => Promise.resolve({ searchId: 'sr-1', sessionId: 'agent' })),
     searchFuzzyChange: vi.fn(() => Promise.resolve({})),
     searchFuzzyClose: vi.fn(() => Promise.resolve({ closed: true })),
@@ -27,6 +28,10 @@ import { useAtPicker } from './useAtPicker'
 
 const fakeChat = {
   cwd: '/ws/acp-fe',
+  runtimeChoice: undefined as string | undefined,
+  emptyCwd: undefined as string | undefined,
+  sessionId: undefined as string | undefined,
+  runtimes: [{ id: 'pi', capabilities: { fileSearch: true } }],
   fileSearch: null as FileSearchState | null,
 }
 
@@ -64,14 +69,19 @@ function harness() {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   fakeChat.cwd = '/ws/acp-fe'
   fakeChat.fileSearch = null
+  fakeChat.runtimeChoice = undefined
+  fakeChat.emptyCwd = undefined
+  fakeChat.sessionId = undefined
+  fakeChat.runtimes[0].capabilities.fileSearch = true
+  mockedTransport.workspaceSearch.mockReset()
   vi.useFakeTimers()
 })
 
 afterEach(() => {
   vi.useRealTimers()
-  vi.clearAllMocks()
 })
 
 describe('useAtPicker — @ 触发与 fuzzy 引擎', () => {
@@ -172,5 +182,73 @@ describe('useAtPicker — @ 触发与 fuzzy 引擎', () => {
       query: 'sro',
       limit: 20,
     })
+  })
+})
+
+describe('useAtPicker — 工作区搜索', () => {
+  const sessionId = 'pi_' + 'a'.repeat(32)
+  const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(150) })
+
+  it('空态只查明确选择的目录；复用相对路径插入，不开 Grok 引擎', async () => {
+    fakeChat.runtimeChoice = 'pi'
+    mockedTransport.workspaceSearch.mockResolvedValue({ matches: [{ path: 'src/test.ts' }], total: 1 })
+    const { type, view, state } = harness()
+    type('@te', 3)
+    await tick()
+    expect(view.result.current.atOpen).toBe(false)
+    expect(mockedTransport.workspaceSearch).not.toHaveBeenCalled()
+    fakeChat.emptyCwd = '/selected'
+    fakeChat.fileSearch = { searchId: 'other', matches: [{ path: 'old' }], done: true }
+    type('@te', 3)
+    type('@tes', 4)
+    expect(view.result.current.fileSearch).toEqual({ matches: [], done: false })
+    await tick()
+    expect(mockedTransport.workspaceSearch).toHaveBeenCalledTimes(1)
+    expect(mockedTransport.workspaceSearch.mock.calls[0][0]).toEqual({ cwd: '/selected', query: 'tes', limit: 20 })
+    expect(view.result.current.fileSearch).toEqual({ matches: [{ path: 'src/test.ts' }], total: 1, done: true })
+    act(() => view.result.current.pickAtMatch(view.result.current.fileSearch!.matches[0].path))
+    expect(state.text).toBe('@src/test.ts ')
+    expect(view.result.current.fileSearch).toBeNull()
+    expect(mockedTransport.searchFuzzyOpen).not.toHaveBeenCalled()
+    expect(mockedTransport.searchFuzzyClose).not.toHaveBeenCalled()
+    expect(fakeChat.fileSearch?.searchId).toBe('other')
+  })
+
+  it('相同查询在途后重输，旧响应不能回填；切会话时释放请求', async () => {
+    fakeChat.sessionId = sessionId
+    let stale!: (v: { matches: { path: string }[]; total: number }) => void
+    mockedTransport.workspaceSearch.mockImplementationOnce(() => new Promise((resolve) => { stale = resolve }))
+      .mockResolvedValueOnce({ matches: [{ path: 'new.ts' }], total: 1 })
+    const { type, view } = harness()
+    type('@n', 2)
+    await tick()
+    const [body, signal] = mockedTransport.workspaceSearch.mock.calls[0]
+    expect(body).toMatchObject({ cwd: '/ws/acp-fe', sessionId, query: 'n' })
+    type('@', 1)
+    expect(signal?.aborted).toBe(true)
+    type('@n', 2)
+    await tick()
+    await act(async () => stale({ matches: [{ path: 'old.ts' }], total: 1 }))
+    expect(view.result.current.fileSearch?.matches).toEqual([{ path: 'new.ts' }])
+    fakeChat.sessionId = 'pi_' + 'b'.repeat(32)
+    view.rerender()
+    expect(view.result.current.atOpen).toBe(false)
+    expect(view.result.current.fileSearch).toBeNull()
+    expect(mockedTransport.workspaceSearch.mock.calls[1][1]?.aborted).toBe(true)
+  })
+
+  it('搜索失败清空候选，运行时禁用后不回退到 Grok', async () => {
+    fakeChat.sessionId = sessionId
+    mockedTransport.workspaceSearch.mockRejectedValue(new Error('offline'))
+    const { type, view } = harness()
+    type('@s', 2)
+    await tick()
+    expect(view.result.current.fileSearch).toEqual({ matches: [], done: true })
+    fakeChat.runtimes[0].capabilities.fileSearch = false
+    type('@src', 4)
+    await tick()
+    expect(view.result.current.atOpen).toBe(false)
+    expect(mockedTransport.workspaceSearch).toHaveBeenCalledTimes(1)
+    expect(mockedTransport.searchFuzzyOpen).not.toHaveBeenCalled()
   })
 })

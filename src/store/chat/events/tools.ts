@@ -401,7 +401,7 @@ export function handleToolEvent(
         // the context-window `used`.
         set((s) => ({
           usage: {
-            used: ev.used ?? s.usage?.used,
+            used: ev.used === null ? undefined : ev.used ?? s.usage?.used,
             size: ev.size ?? s.usage?.size,
           },
         }))

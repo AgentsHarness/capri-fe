@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
+import { runtimeFollowUp, sessionCapability, setRuntimeFollowUp, viewRuntime } from '../../store/chat/runtimes'
 import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
 import { usePromptQueue } from '../../store/promptQueue'
@@ -50,6 +51,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const isTouch = useTouchUi()
   const taRef = useRef<HTMLTextAreaElement>(null)
   const conn = useChatStore((s) => s.conn)
+  const runtimeId = useChatStore(viewRuntime)
   const busy = conn === 'busy'
 
   const draft = useComposerDraft({ taRef, guest, isTouch })
@@ -68,6 +70,17 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     onPaste,
     clampCaret,
   } = draft
+
+  const branchDraft = useChatStore((s) => s.branchDraft)
+  useEffect(() => {
+    if (!branchDraft) return
+    const st = useChatStore.getState()
+    if (st.sessionId === branchDraft.sessionId && !text && !chips.length && !shellMode) {
+      setText(branchDraft.text)
+      taRef.current?.focus()
+    }
+    useChatStore.setState({ branchDraft: undefined })
+  }, [branchDraft, chips.length, setText, shellMode, text])
 
   const composerClearNonce = useChatStore((s) => s.composerClearNonce)
   const clearNonceRef = useRef(composerClearNonce)
@@ -140,13 +153,19 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     onUiSettingsReady(() => forceQueueBadgeRender())
     return onUiSettingsChange(() => forceQueueBadgeRender())
   }, [])
-  const headSteer = busy && uiString('follow_up_behavior') === 'steer'
+  const headSteer = busy && runtimeFollowUp(useChatStore.getState(), uiString('follow_up_behavior')) === 'steer'
 
   const [togglingFollowUp, setTogglingFollowUp] = useState(false)
   const toggleFollowUpBehavior = useCallback(async () => {
     if (togglingFollowUp) return
-    const current = uiString('follow_up_behavior') === 'steer' ? 'steer' : 'queue'
+    const st = useChatStore.getState()
+    const current = runtimeFollowUp(st, uiString('follow_up_behavior'))
     const next = current === 'steer' ? 'queue' : 'steer'
+    if (viewRuntime(st) !== 'grok') {
+      setRuntimeFollowUp(st, next)
+      forceQueueBadgeRender()
+      return
+    }
     setTogglingFollowUp(true)
     try {
       const res = await transport.updateSettings({ follow_up_behavior: next })
@@ -195,7 +214,10 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   // ── TUI mid-turn send queue (Enter during a turn → queued) —
   // 选择/焦点/拖拽/键盘操作状态机 — composer/useQueueNav.ts ──
-  const queueNav = useQueueNav({ readonly: guest })
+  const queueWritable = useChatStore((s) => sessionCapability(s, 'queueEdit'))
+  const canClearQueue = useChatStore((s) => sessionCapability(s, 'queueClear'))
+  const queueReadonly = guest || !queueWritable
+  const queueNav = useQueueNav({ readonly: queueReadonly })
   const {
     queue,
     setQueuePanelOpen,
@@ -242,7 +264,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
 
   const slashState = useSlashMenu({
-    text,
+    text: guest || (runtimeId !== 'grok' && chips.length) ? '' : text,
     setText,
     taRef,
     composerChromeRef,
@@ -320,7 +342,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     // chips），等创建收口后按序补发（见 pendingSendsRef 的 effect）。
     // 直接放行会让 send 的无会话分支再触发一次建会话，丢失右键 cwd。
     if (newSessionPending) {
-      const { expandedText, blocks } = buildBlocks(literalSlashPayload(text), chips)
+      const { expandedText, blocks } = buildBlocks(literalSlashPayload(text, runtimeId), chips)
       consumeDraftForSend()
       pendingSendsRef.current.push({ text: expandedText, blocks })
       if (isTouch) {
@@ -332,7 +354,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     }
     // 原文发送写法（`\/…` / 行首空白 + `/…`）的前缀是 composer 语法，
     // 发给 agent 前去掉；未命中的 `/…` 行到这里已是纯文本，原样保留。
-    const { expandedText, blocks } = buildBlocks(literalSlashPayload(text), chips)
+    const { expandedText, blocks } = buildBlocks(literalSlashPayload(text, runtimeId), chips)
     consumeDraftForSend()
     await sendLocal(expandedText, blocks)
     // Record history only when the host accepted the prompt (send
@@ -415,6 +437,15 @@ export function Composer({ guest = false }: { guest?: boolean }) {
    */
   const submitShell = async (cmd: string) => {
     if (!cmd.trim()) return
+    const state = useChatStore.getState()
+    if (!sessionCapability(state, 'shell') || state.historyLoading || state.newSessionPending) {
+      pushToast('当前会话暂时无法执行命令')
+      return
+    }
+    if (runtimeId !== 'grok' && (state.conn === 'busy' || chips.length > 0)) {
+      pushToast('请在会话空闲时单独输入命令')
+      return
+    }
     setShellMode(false)
     consumeDraftForSend()
     // 忙时（含上一回合未收口）走 send() 的权威队列分支，与 TUI 的
@@ -432,16 +463,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     }
   }
 
-  /**
-   * TUI queue semantics: Enter during a turn queues; empty Enter sends head.
-   *
-   * ── 补全入口（预留）──────────────────────────────────────────────
-   * transport.suggest() / transport.suggestPrompt()（x.ai/suggest /
-   * x.ai/suggestPrompt）已就绪。将来在此处挂补全候选 UI：输入暂停后调
-   * suggest({text, cwd, cursor, limit, generation, includeAi, aiModel,
-   * tokenOnly}) 取候选行渲染在输入框下方（generation 由 suggestPrompt
-   * 递增轮换），当前不做完整补全 UI — Composer 保持纯手输。
-   */
+  // Enter while busy enqueues. Empty Enter sends the head.
   const onSubmit = async () => {
     const q = usePromptQueue.getState()
     if (q.sending) return
@@ -450,7 +472,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     // `[Image: …]` text in the buffer). Empty input with no images still
     // means Double-Enter → send the queue head now.
     if (!trimmed && !chips.some((c) => c.image)) {
-      if (q.queue.length > 0) void sendQueuedItem()
+      if (!queueReadonly && q.queue.length > 0) void sendQueuedItem()
       return
     }
     // 空状态首条消息正在建 worktree：任何发送入口都先拦住（shell 命令同理），
@@ -471,13 +493,17 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       return
     }
     if (st.conn === 'busy' && st.sessionId) {
+      if (!sessionCapability(st, 'followUp')) {
+        pushToast('请等当前回合结束后再发送')
+        return
+      }
       // TUI: Enter during a running turn → server-authoritative enqueue。
       // 走 send() 的忙分支（共享实现）：只入 agent 权威队列，不进
       // transcript——排队消息本身由 composer 上方的内联队列区展示
       // （默认展开，可收起为 "N queued"）；回合收口后 agent pop 队首，
       // 收养广播把该条渲染为用户行。RPC 失败 → 行保留 degraded（队列
       // 区红点 + 失败徽标，可手动重发）。
-      const { expandedText, blocks } = buildBlocks(literalSlashPayload(text), chips)
+      const { expandedText, blocks } = buildBlocks(literalSlashPayload(text, runtimeId), chips)
       // 队列行的正文就是真正文（纯图片 prompt 为空串）——图片由 blocks
       // 说话：队列条按每张图渲染一个可点的 `[image]` 标记（QueueStrip）。
       consumeDraftForSend()
@@ -554,7 +580,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
         </span>
       ) : (
         <span>
-          再按一次 <span className="gn-kbd">Esc</span> 打开 rewind 选择器
+          再按一次 <span className="gn-kbd">Esc</span> {runtimeId === 'grok' ? '打开 rewind 选择器' : '选择分叉点'}
         </span>
       )}
     </div>
@@ -610,7 +636,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     closeAtPicker,
     pickAtMatch,
     queueFocus,
-    queue,
+    queue: queueReadonly ? { length: 0 } : queue,
     queueSel,
     setQueueSel,
     setQueuePanelOpen,
@@ -650,7 +676,8 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           headSteer={headSteer}
           onToggleMode={() => void toggleFollowUpBehavior()}
           togglingMode={togglingFollowUp}
-          readonly={guest}
+          readonly={queueReadonly}
+          canClear={canClearQueue}
         />
         {/* 排队消息正文的编辑弹窗（store 的 editIndex 打开它）。 */}
         <QueueEditModal />

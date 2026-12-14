@@ -1,5 +1,5 @@
 import type { TransportCore } from '../transport'
-import { assertHubOk, readRpcJson, responseError } from './core'
+import { assertHubOk, readRpcJson, requireRpcObject, responseError } from './core'
 import { newIdempotencyKey } from '../idempotency'
 import type { HostInfo, HubPrefsDoc, HubStats } from '../types'
 
@@ -43,6 +43,30 @@ export function clearHostRegistryHandoff(): void {
   registryHandoff.clear()
 }
 
+export type ProcessPerformance = {
+  name: string
+  pid: number
+  cpuPercent: number | null
+  rss: number | null
+}
+
+export type HostPerformance = {
+  hostId: string
+  logicalCpus: number
+  cpuPercent: number | null
+  memoryUsed: number
+  memoryTotal: number
+  capri: ProcessPerformance
+  agents: ProcessPerformance[]
+}
+
+function isProcessPerformance(value: unknown): value is ProcessPerformance {
+  const row = value as Partial<ProcessPerformance> | null
+  return typeof row?.name === 'string' && Number.isInteger(row.pid) &&
+    (row.cpuPercent === null || Number.isFinite(row.cpuPercent)) &&
+    (row.rss === null || Number.isFinite(row.rss))
+}
+
 export type HubInfo = {
   service?: string
   version?: string
@@ -50,6 +74,24 @@ export type HubInfo = {
 
 /** host/hub 管理：host 注册表、配对码、agent 重启、置顶/待办偏好文档。 */
 export const hostsRpc = {
+  async hostPerformance(this: TransportCore, hostId: string, signal?: AbortSignal): Promise<HostPerformance> {
+    const path = '/api/host/performance'
+    const res = await this.fetch(this.url(path), { cache: 'no-store' }, { signal, timeoutMs: 10_000 })
+    if (res.status === 404 || res.status === 405) throw new Error('请升级这台机器的 Capri Host 以查看性能数据。')
+    const raw = await readRpcJson(res)
+    assertHubOk(res, raw, '无法读取 Host 性能数据')
+    const data = requireRpcObject(raw, path, res.status)
+    if (data.hostId !== hostId) throw new Error('Host 已切换，请重新打开性能面板。')
+    if (
+      !Number.isInteger(data.logicalCpus) ||
+      (data.cpuPercent !== null && !Number.isFinite(data.cpuPercent)) ||
+      !Number.isFinite(data.memoryUsed) || !Number.isFinite(data.memoryTotal) ||
+      !isProcessPerformance(data.capri) || !Array.isArray(data.agents) ||
+      !data.agents.every(isProcessPerformance)
+    ) throw new Error('Host 性能数据格式错误')
+    return data as HostPerformance
+  },
+
   /**
    * GET /api/info — hub 自报的服务名与构建版本。公开端点；local 模式没有
    * hub 可问，调用方先用 prefsOrigin() 判断。

@@ -566,3 +566,33 @@ describe('ToolDetail — lite 裁空正文的占位', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 })
+
+describe('Pi 工具结果', () => {
+  it('累积快照增加行数时直接显示新行，无需手动加载下一页', () => {
+    const snapshot = (text: string) => tc({
+      runtimeId: 'pi', title: 'bash', kind: 'execute', status: 'in_progress',
+      rawOutput: {}, content: [{ type: 'content', content: { type: 'text', text } }],
+    })
+    const { rerender, container } = render(<ToolDetail raw={snapshot('one')} />)
+    rerender(<ToolDetail raw={snapshot('one\ntwo\nthree')} />)
+    expect(container.textContent).toBe('onetwothree')
+    expect(container.querySelector('button')).toBeNull()
+  })
+
+  it('读取图片和扩展的混合输出复用放大预览，不重复首张图或打印 base64', () => {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const image = { type: 'content', content: { type: 'image', mimeType: 'image/png', data: png } }
+    const result = tc({ runtimeId: 'pi', title: 'read', kind: 'read', content: [
+      { type: 'content', content: { type: 'text', text: 'caption' } }, image, image,
+    ], rawOutput: { details: { imageUnsupportedByModel: 'text-only-model' } } })
+    const { rerender, container } = render(<ToolDetail raw={result} />)
+    expect(container.querySelectorAll('img')).toHaveLength(2)
+    expect(container.textContent).toContain('text-only-model')
+    expect(container.textContent).not.toContain(png)
+    rerender(<ToolDetail raw={{ ...result, title: 'preview', kind: 'other' }} />)
+    expect(container.textContent).toContain('caption')
+    expect(container.querySelectorAll('img')).toHaveLength(2)
+    fireEvent.click(container.querySelector('img')!)
+    expect(screen.getByRole('dialog').querySelector('img')?.getAttribute('src')).toBe(`data:image/png;base64,${png}`)
+  })
+})

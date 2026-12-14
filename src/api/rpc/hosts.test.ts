@@ -90,6 +90,34 @@ describe('listHosts 注册表交接', () => {
   })
 })
 
+describe('hostPerformance', () => {
+  it('向选中的 Host 查询，拒绝错台和格式错误的快照', async () => {
+    const t = new LocalTransport('', '')
+    t.setConnectionMode('hub', 'https://hub.example')
+    t.setHost('alpha')
+    const snapshot = {
+      hostId: 'alpha', logicalCpus: 8, cpuPercent: 25, memoryUsed: 100, memoryTotal: 200,
+      capri: { pid: 123, name: 'Capri Host', cpuPercent: 0, rss: 10 }, agents: [],
+    }
+    const fetchMock = vi.fn((url: string) => {
+      expect(url).toBe('https://hub.example/api/host/performance?host=alpha')
+      return json(snapshot)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      expect(await t.hostPerformance('alpha')).toEqual(snapshot)
+      fetchMock.mockImplementationOnce(() => json({ ...snapshot, hostId: 'beta' }))
+      await expect(t.hostPerformance('alpha')).rejects.toThrow()
+      fetchMock.mockImplementationOnce(() => json({ ...snapshot, agents: [null] }))
+      await expect(t.hostPerformance('alpha')).rejects.toThrow()
+      fetchMock.mockImplementationOnce(async () => new Response('not found', { status: 404 }))
+      await expect(t.hostPerformance('alpha')).rejects.toThrow(/升级/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('hubInfo', () => {
   it('GET /api/info → 解析 service/version，且走 hub origin', async () => {
     const fetchMock = vi.fn(() => json({ service: 'capri-hub', version: 'v0.5.0' }))

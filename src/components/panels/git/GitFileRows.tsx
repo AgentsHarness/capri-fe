@@ -67,7 +67,7 @@ export function FileRow({
   onSelect: () => void
   onStage?: () => void
   onUnstage?: () => void
-  onDiscard: (e: React.MouseEvent) => void
+  onDiscard?: (e: React.MouseEvent) => void
 }) {
   const { fileName, dirPath } = splitPath(row.path)
   const statusConfig = statusBadge(row)
@@ -103,7 +103,7 @@ export function FileRow({
         )}
       </button>
 
-      <div className="flex shrink-0 items-center gap-0.5">
+      {onDiscard && <div className="flex shrink-0 items-center gap-0.5">
         {row.status === 'staged' ? (
           <button
             type="button"
@@ -147,7 +147,7 @@ export function FileRow({
         >
           {op ? <Spinner size={12} /> : armed ? '确认？' : <RotateCcw size={13} />}
         </button>
-      </div>
+      </div>}
     </div>
   )
 }

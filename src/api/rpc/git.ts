@@ -1,7 +1,11 @@
 import type { TransportCore } from '../transport'
-import { findArrayField, unwrapExtResult, xaiCall } from './core'
+import { findArrayField, postResult, unwrapExtResult, xaiCall } from './core'
+import type { GitDiffsData, GitStatusData } from '../types/tools'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type { GitBranch, GitBranchesData, GitLogEntry, GitRepoStateData, GitStashItem } from '../types'
+
+export type WorkspaceGitStatus = GitStatusData & { unavailable?: string; truncated?: boolean }
+export type WorkspaceGitDiff = GitDiffsData & { note?: string }
 
 type HostShellResponse = {
   ok?: boolean
@@ -90,6 +94,24 @@ async function postGitEndpoint<T>(
 }
 
 export const gitRpc = {
+  async workspaceGitStatus(
+    this: TransportCore,
+    opts: { cwd: string; sessionId?: string },
+  ): Promise<WorkspaceGitStatus> {
+    const data = await postResult(this, '/api/workspace/git/status', opts) as WorkspaceGitStatus | undefined
+    if (!Array.isArray(data?.staged) || !Array.isArray(data.unstaged)) throw new Error('工作区状态格式错误')
+    return data
+  },
+
+  async workspaceGitDiff(
+    this: TransportCore,
+    opts: { cwd: string; sessionId?: string; path: string; staged: boolean },
+  ): Promise<WorkspaceGitDiff> {
+    const data = await postResult(this, '/api/workspace/git/diff', opts) as WorkspaceGitDiff | undefined
+    if (!Array.isArray(data?.files)) throw new Error('工作区 diff 格式错误')
+    return data
+  },
+
   async gitInfo(this: TransportCore, 
     sessionId: string,
     cwd: string,

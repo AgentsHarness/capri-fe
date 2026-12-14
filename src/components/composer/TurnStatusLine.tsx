@@ -5,6 +5,7 @@ import {
   ShieldQuestion,
 } from 'lucide-react'
 import { formatTurnDuration, stillRunningCue, useChatStore } from '../../store/chat'
+import { viewRuntime } from '../../store/chat/runtimes'
 import { useUiStore } from '../../store/ui'
 import { tailAlreadyTurnEnded } from '../../store/chat/turnLifecycle'
 import { transport } from '../../api/client'
@@ -33,6 +34,7 @@ const HEARTBEAT_REPROBE_MS = 1_000
 
 /** Composer 回合状态行：busy 活动 / 回放 / 建会话 / 访客等待 / 空闲回执。 */
 export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
+  const canBackground = useChatStore(viewRuntime) === 'grok'
   const conn = useChatStore((s) => s.conn)
   const historyLoading = useChatStore((s) => s.historyLoading)
   const newSessionPending = useChatStore((s) => s.newSessionPending)
@@ -489,7 +491,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
                 {/* [↓] send-to-background (TUI DemoteToBackground) — hover
                     label "send to bg", accent_running on hover. 访客只读：
                     转后台是写操作（x.ai/terminal/background），不渲染。 */}
-                {runningExecute && !guest && (
+                {runningExecute && canBackground && !guest && (
                   <button
                     type="button"
                     title="将当前命令转入后台继续运行（TUI [send to bg]）"

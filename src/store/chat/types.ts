@@ -55,7 +55,6 @@ export type {
 } from './typesPublic'
 
 /**
- * forkSession 选项：
  * - targetPromptIndex — 按轮截断（agent ForkSessionRequest.target_prompt_index，
  *   0-based 含端点：副本保留第 0..=k 轮）。缺省 = 完整副本。
  * - worktree — TUI /fork --worktree：经 x.ai/git/worktree/resume_session 在
@@ -63,6 +62,7 @@ export type {
  */
 export type ForkSessionOpts = {
   targetPromptIndex?: number
+  entryId?: string
   worktree?: boolean
 }
 
@@ -897,8 +897,8 @@ export interface ChatActions {
   send: (
     text: string,
     blocks?: ContentBlock[],
-    /** `fromShell`：本次是 `!` 的 direct-bash 提交，用户行按 `$` 前缀渲染。 */
-    opts?: { fromShell?: boolean; promptId?: string },
+    /** `fromShell` 标记直接执行的命令，`steer` 仅对本次忙时插话生效。 */
+    opts?: { fromShell?: boolean; promptId?: string; steer?: boolean },
   ) => Promise<void>
   cancel: () => Promise<void>
   handleEvent: (ev: AcpEvent) => void
@@ -943,7 +943,7 @@ export interface ChatActions {
    * 重发上一轮那条「未送达 host」的用户消息（沿用同一 promptId，host 侧
    * 去重）。无可重发回合时返回 false。
    */
-  resendUndeliveredPrompt: () => boolean
+  resendUndeliveredPrompt: (userId?: string) => boolean
   /** x.ai/recap — fire-and-forget "where was I" summary. */
   requestRecap: () => Promise<void>
   /**
@@ -1159,7 +1159,7 @@ export interface ChatActions {
   exitGuestSession: () => void
 }
 
-export type ChatState = ChatConnState &
+export type ChatState = ChatConnState & import('./runtimes').RuntimeSelection &
   ChatTimelineState &
   ChatHistoryState &
   ChatTurnState &

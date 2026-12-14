@@ -1,7 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import { parseSessionUsage, sessionsRpc } from './sessions'
+import { parseSessionStats } from './sessionStats'
 import type { TransportCore } from '../transport'
+
+it('Capri separates context occupancy, missing data and cumulative consumption', () => {
+  const snapshot = { totalTokens: 90000, costUsd: 1.2, cacheCreationTokens: 234, context: { used: 0, size: 64000 } }
+  expect(parseSessionStats(snapshot)).toMatchObject(snapshot)
+  expect(parseSessionStats({ context: { used: null, size: 64000 } }).context).toEqual({ used: null, size: 64000 })
+  expect(parseSessionStats({ totalTokens: 100 }).context).toBeUndefined()
+  expect(parseSessionStats({ context: { used: -1, size: 64000 } }).context).toBeUndefined()
+})
 
 /** 最小 TransportCore：只提供 rewindExecute 用到的 fetch/url。 */
 function rpcThis(respond: unknown) {
@@ -14,6 +23,15 @@ function rpcThis(respond: unknown) {
     }),
   } as unknown as TransportCore
 }
+
+it('保留工作区摘要和恢复响应中的运行时标识', async () => {
+  const row = { info: { id: 'opaque', cwd: '/repo' }, runtimeId: 'example' }
+  const t = rpcThis({ ok: true, result: { all_sessions: { '/repo': [row] } } })
+  const groups = await sessionsRpc.workspaceList.call(t)
+  expect(groups[0]?.sessions[0]?.runtimeId).toBe('example')
+  const loaded = await sessionsRpc.loadSession.call(rpcThis({ ok: true, runtimeId: 'example' }), 'opaque', '/repo')
+  expect(loaded.runtimeId).toBe('example')
+})
 
 describe('sessionsRpc.rewindExecute', () => {
   it('透传 targetIndex/mode，解析 snake_case 回退结果字段', async () => {

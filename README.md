@@ -5,7 +5,7 @@
 <h1 align="center">Capri FE</h1>
 
 <p align="center">
-  <strong>Grok Build Web UI</strong>
+  <strong>远程 Agent Web UI</strong>
 </p>
 
 <p align="center">
@@ -24,11 +24,10 @@
 
 [AgentsHarness](https://github.com/AgentsHarness) 让你随时随地远程使用 Agents。
 
-**Capri**（Capricorn）是 [Grok Build](https://x.ai/cli) 的具体适配项目，我们基于 ACP 协议，搭配 capri-host、capri-hub 实现远程数据传输。
+**Capri** 支持通过 capri-host、capri-hub 访问不同设备上的 Pi 和 Grok Build。新建对话时选择运行时，打开历史会话时使用原来的运行时。DSH 和 Codex 可在新版 Host 上显式启用。
 
 > 快速开始：
-> 安装 Grok Build
-> 启动 [capri-host](https://github.com/AgentsHarness/capri-host) 后会自动拉起 Grok Build 核心以及开放 `http://localhost:8765`，WebUI 已经自动嵌入。
+> 在目标设备上配置 Pi 或 Grok Build，启动 [capri-host](https://github.com/AgentsHarness/capri-host) 后打开 `http://localhost:8765`。新版 Host 的运行时选项和工具权限说明见其 `docs/runtimes.md`。
 
 ## 截图
 

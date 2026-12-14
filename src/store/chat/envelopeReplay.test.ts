@@ -320,6 +320,22 @@ describe('replayUpdates', () => {
     expect(users.map((h) => (h as { text?: string }).text)).toEqual(['A', 'steer prompt', 'B'])
   })
 
+  it('连续到达的引导消息与原始输入分别回放', () => {
+    const handled: unknown[] = []
+    const getStore = () =>
+      ({ handleEvent: (ev: unknown) => handled.push(ev), appendLocalEntry: () => {}, topTasks: [] }) as unknown as ChatState
+    replayUpdates(getStore as never, [
+      env('user_message_chunk', { content: '原始输入' }),
+      env('user_message_chunk', { content: '补充一', _meta: { isInterjection: true } }),
+      env('user_message_chunk', { content: '补充二', _meta: { isInterjection: true } }),
+    ])
+    expect(handled).toMatchObject([
+      { type: 'user_message', text: '原始输入', isInterjection: undefined },
+      { type: 'user_message', text: '补充一', isInterjection: true },
+      { type: 'user_message', text: '补充二', isInterjection: true },
+    ])
+  })
+
   it('回放解析 interjection 包装文本并带上 isInterjection 标志', () => {
     const handled: unknown[] = []
     const getStore = () =>

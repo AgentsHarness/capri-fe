@@ -5,21 +5,19 @@ import type {
   GitLogEntry,
   GitRepoStateData,
   GitStashItem,
-  GitStatusData,
 } from '../../../api/types'
+import type { WorkspaceGitStatus } from '../../../api/rpc/git'
+import { activeRuntimeScope, sessionCapability, viewRuntime } from '../../../store/chat/runtimes'
+import { useGitPreview } from './useGitPreview'
 import { Spinner } from '../../ui/Spinner'
 import { useChatStore } from '../../../store/chat'
 import { transport } from '../../../api/client'
 import {
   CONFIRM_WINDOW_MS,
-  PREVIEW_MAX_LINES,
-  parseUnifiedDiffBlocks,
   toRows,
   type ActiveTab,
   type ChangeFilter,
   type DiffHunkBlock,
-  type DiffRowKind,
-  type DiffState,
   type StatusRow,
 } from '../../../lib/gitPanel'
 import { GitChangesTab } from './GitChangesTab'
@@ -44,13 +42,24 @@ import { GitRepoStateBanner } from './GitRepoStateBanner'
  * 3. 'sync': Remote push / pull / fetch, branch switching & creation & deletion, and stash management.
  */
 
-export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const cwd = useChatStore((s) => s.cwd)
+type PanelProps = { open: boolean; onClose: () => void }
+
+export function GitPanel(props: PanelProps) {
+  const scope = useChatStore(activeRuntimeScope)
+  const enabled = useChatStore((s) => sessionCapability(s, 'gitDiff'))
+  const readOnly = useChatStore(viewRuntime) !== 'grok'
+  const cwd = useChatStore((s) => readOnly && !s.sessionId ? s.emptyCwd : s.cwd)
+  if (!enabled || (readOnly && !props.open)) return null
+  return <WorkspaceGitPanel key={`${scope}:${cwd}`} {...props} cwd={cwd} readOnly={readOnly} />
+}
+
+function WorkspaceGitPanel({ open, onClose, cwd, readOnly }: PanelProps & { cwd?: string; readOnly: boolean }) {
+  const sessionId = useChatStore((s) => s.sessionId)
   const gitInfo = useChatStore((s) => s.gitInfo)
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('changes')
   const [changeFilter, setChangeFilter] = useState<ChangeFilter>('all')
-  const [status, setStatus] = useState<GitStatusData>()
+  const [status, setStatus] = useState<WorkspaceGitStatus>()
   const [statusError, setStatusError] = useState<string>()
   const [loading, setLoading] = useState(false)
   const [statusSeq, setStatusSeq] = useState(0)
@@ -91,8 +100,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
   const [openCommitFile, setOpenCommitFile] = useState<string>()
 
   // Selection & Diff
-  const [selectedPath, setSelectedPath] = useState<string>()
-  const [diff, setDiff] = useState<DiffState>()
+  const [selection, setSelection] = useState<StatusRow>()
 
   // Ops state
   const [busyOp, setBusyOp] = useState<string>()
@@ -117,16 +125,15 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
   const visibleRowCount =
     visibleStagedRows.length + visibleUnstagedRows.length + visibleUntrackedRows.length
 
+  const selectedRow = rows.find((r) => r.path === selection?.path && r.status === selection.status)
+  const selectedPath = selectedRow?.path
+  const diff = useGitPreview(open, selectedRow, cwd, sessionId, readOnly, statusSeq)
+
   useEffect(() => {
-    if (!selectedPath || changeFilter === 'all') return
-    const selected = rows.find((r) => r.path === selectedPath)
-    if (
-      (changeFilter === 'staged' && selected?.status !== 'staged') ||
-      (changeFilter === 'unstaged' && selected?.status === 'staged')
-    ) {
-      setSelectedPath(undefined)
-    }
-  }, [changeFilter, rows, selectedPath])
+    if (!selection) return
+    if (!selectedRow || (changeFilter === 'staged' && selectedRow.status !== 'staged') ||
+        (changeFilter === 'unstaged' && selectedRow.status === 'staged')) setSelection(undefined)
+  }, [changeFilter, selection, selectedRow])
 
   const refresh = useCallback(
     async (opts: { silent?: boolean } = {}) => {
@@ -134,7 +141,13 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
       if (!opts.silent) setLoading(true)
       setStatusError(undefined)
       try {
-        const data = await transport.gitStatus({ cwd, includeUntracked: true })
+        if (readOnly && !cwd) {
+          setStatus({ staged: [], unstaged: [], unavailable: '请先选择工作目录' })
+          return
+        }
+        const data = readOnly && cwd
+          ? await transport.workspaceGitStatus({ cwd, sessionId })
+          : await transport.gitStatus({ cwd, includeUntracked: true })
         if (seq !== reqSeq.current) return
         setStatus(data)
         setStatusSeq((n) => n + 1)
@@ -146,7 +159,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
         if (seq === reqSeq.current) setLoading(false)
       }
     },
-    [cwd],
+    [cwd, readOnly, sessionId],
   )
 
   const refreshBranches = useCallback(async () => {
@@ -218,6 +231,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
   useEffect(() => {
     if (!open) return
     void refresh()
+    if (readOnly) return
     void refreshBranches()
     void refreshRepoState()
     void refreshHead()
@@ -234,19 +248,28 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
     return () => {
       alive = false
     }
-  }, [open, refresh, refreshBranches, refreshRepoState, refreshHead, cwd])
+  }, [open, refresh, refreshBranches, refreshRepoState, refreshHead, cwd, readOnly])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || readOnly) return
     if (activeTab === 'log') void refreshLog()
     if (activeTab === 'sync') void refreshStashes()
-  }, [open, activeTab, refreshLog, refreshStashes])
+  }, [open, activeTab, refreshLog, refreshStashes, readOnly])
 
   // Live refresh: host sessions_changed / git_head_changed while open.
   useEffect(() => {
     if (!open) return
+    let timer: number | undefined
     const unsub = transport.onEvent((ev) => {
       if (ev.type === 'sessions_changed' || ev.type === 'git_head_changed') {
+        if (readOnly) {
+          if (!cwd || !sessionId || (ev.params?.sessionId && ev.params.sessionId !== sessionId)) return
+          if (timer == null) timer = window.setTimeout(() => {
+            timer = undefined
+            void refresh({ silent: true })
+          }, 500)
+          return
+        }
         void refresh({ silent: true })
         void refreshBranches()
         void refreshRepoState()
@@ -254,8 +277,11 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
         if (activeTab === 'log') void refreshLog()
       }
     })
-    return unsub
-  }, [open, refresh, refreshBranches, refreshLog, refreshRepoState, refreshHead, activeTab])
+    return () => {
+      window.clearTimeout(timer)
+      unsub()
+    }
+  }, [open, refresh, refreshBranches, refreshLog, refreshRepoState, refreshHead, activeTab, readOnly, cwd, sessionId])
 
   // Esc closes; focus panel for keyboard capture.
   useEffect(() => {
@@ -275,8 +301,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
   // Reset transient state per open.
   useEffect(() => {
     if (!open) return
-    setSelectedPath(undefined)
-    setDiff(undefined)
+    setSelection(undefined)
     setChangeFilter('all')
     setSelectedCommitHash(undefined)
     setCommitFilter('')
@@ -297,7 +322,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
 
   // Load commit diff for selected commit in history tab
   useEffect(() => {
-    if (!open || activeTab !== 'log' || !selectedCommitHash) {
+    if (!open || readOnly || activeTab !== 'log' || !selectedCommitHash) {
       setCommitDiff(undefined)
       setOpenCommitFile(undefined)
       return
@@ -333,7 +358,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
     return () => {
       alive = false
     }
-  }, [open, activeTab, selectedCommitHash, cwd])
+  }, [open, activeTab, selectedCommitHash, cwd, readOnly])
 
   const filteredBranches = useMemo(() => {
     const q = branchFilter.trim().toLowerCase()
@@ -361,88 +386,9 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
     return commits.find((c) => c.hash === selectedCommitHash)
   }, [commits, selectedCommitHash])
 
-  // Diff preview for selected row.
-  useEffect(() => {
-    if (!open) return
-    if (!selectedPath) {
-      setDiff(undefined)
-      return
-    }
-    let alive = true
-    setDiff({ loading: true })
-    const row = rows.find((r) => r.path === selectedPath)
-    void transport
-      .gitDiffs({ cwd, from: 'HEAD', to: 'working', paths: [selectedPath] })
-      .then((d) => {
-        if (!alive) return
-        const f = (d.files ?? []).find((x) => x.path === selectedPath)
-        if (f?.patch) {
-          const blocks = parseUnifiedDiffBlocks(f.patch)
-          const flatRows = blocks.flatMap((b) => b.rows)
-          setDiff({ blocks, rows: flatRows, file: f })
-          return
-        }
-        if (row?.status === 'untracked') {
-          void transport
-            .gitFiles({ cwd, paths: [selectedPath], version: 'working' })
-            .then((fd) => {
-              if (!alive) return
-              const file = (fd.files ?? []).find((x) => x.path === selectedPath)
-              if (file && !file.isBinary) {
-                const lines = file.content.replace(/\n$/, '').split('\n')
-                const shown = lines.slice(0, PREVIEW_MAX_LINES)
-                const rows2: { kind: DiffRowKind; text: string }[] = shown.map(
-                  (t) => ({ kind: 'insert' as const, text: t }),
-                )
-                if (lines.length > PREVIEW_MAX_LINES) {
-                  rows2.push({
-                    kind: 'hunk' as const,
-                    text: `… +${lines.length - PREVIEW_MAX_LINES} lines`,
-                  })
-                }
-                const block: DiffHunkBlock = { header: 'New File', rows: rows2 }
-                setDiff({
-                  blocks: [block],
-                  rows: rows2,
-                  file: f,
-                  note: 'untracked 文件 — 工作区内容预览（git diff 不包含 untracked）',
-                })
-              } else {
-                setDiff({
-                  blocks: [],
-                  rows: [],
-                  file: f,
-                  note: file?.isBinary ? '二进制文件，无内容预览' : '文件内容不可读',
-                })
-              }
-            })
-            .catch((e) => {
-              if (alive) {
-                setDiff({ error: e instanceof Error ? e.message : String(e) })
-              }
-            })
-          return
-        }
-        setDiff({
-          blocks: [],
-          rows: [],
-          file: f,
-          note:
-            f == null
-              ? '该文件不在 diff 范围内（untracked？）'
-              : 'host 未返回 patch 内容（/api/git/diffs 不带 includePatch）— 仅统计',
-        })
-      })
-      .catch((e) => {
-        if (alive) setDiff({ error: e instanceof Error ? e.message : String(e) })
-      })
-    return () => {
-      alive = false
-    }
-  }, [open, selectedPath, rows, statusSeq, cwd])
-
   const runOp = useCallback(
     async (label: string, fn: () => Promise<unknown>): Promise<boolean> => {
+      if (readOnly) return false
       setBusyOp(label)
       setOpError(undefined)
       try {
@@ -458,7 +404,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
         setBusyOp(undefined)
       }
     },
-    [refresh, refreshRepoState],
+    [refresh, refreshRepoState, readOnly],
   )
 
   const onDiscardClick = (e: React.MouseEvent, row: StatusRow) => {
@@ -589,8 +535,8 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
 
   if (!open) return null
 
-  const branch = status?.branch ?? gitInfo?.branch
-  const notRepo =
+  const branch = status?.branch ?? (readOnly ? undefined : gitInfo?.branch)
+  const notRepo = status?.unavailable ||
     /not a git repository/i.test(statusError ?? '') ||
     /could not find repository/i.test(statusError ?? '') ||
     /notgitrepo/i.test(statusError ?? '') ||
@@ -600,7 +546,6 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
   const spin = (op: string, size = 11) =>
     busyOp === op || (busyOp ?? '').startsWith(`${op} `) ? <Spinner size={size} /> : null
   const canCommit = Boolean(commitMsg.trim()) && !busy && (amend || stagedRows.length > 0)
-  const selectedRow = selectedPath ? rows.find((r) => r.path === selectedPath) : undefined
 
   return (
     <div
@@ -619,6 +564,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
       >
         {/* Top bar: identity + branch + actions. Tabs live on their own strip. */}
         <GitPanelHeader
+          readOnly={readOnly}
           onClose={onClose}
           notRepo={Boolean(notRepo)}
           branch={branch}
@@ -644,7 +590,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
           unpushed={unpushed}
         />
 
-        {!notRepo && (
+        {!readOnly && !notRepo && (
           <GitPanelTabs activeTab={activeTab} setActiveTab={setActiveTab} rowCount={rows.length} />
         )}
 
@@ -661,6 +607,8 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
         {/* Content area */}
         {notRepo ? (
           <GitNotRepoState
+            readOnly={readOnly}
+            unavailable={status?.unavailable}
             cwd={cwd}
             statusError={statusError}
             busy={busy}
@@ -672,6 +620,8 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
           <div className="flex min-h-0 flex-1 flex-col">
             {activeTab === 'changes' && (
               <GitChangesTab
+                readOnly={readOnly}
+                truncated={status?.truncated}
                 statusError={statusError}
                 status={status}
                 loading={loading}
@@ -685,8 +635,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
                 visibleRowCount={visibleRowCount}
                 changeFilter={changeFilter}
                 setChangeFilter={setChangeFilter}
-                selectedPath={selectedPath}
-                setSelectedPath={setSelectedPath}
+                setSelection={setSelection}
                 selectedRow={selectedRow}
                 armedDiscard={armedDiscard}
                 busy={busy}
@@ -701,7 +650,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
               />
             )}
 
-            {activeTab === 'log' && (
+            {!readOnly && activeTab === 'log' && (
               <GitLogTab
                 commits={commits}
                 filteredCommits={filteredCommits}
@@ -720,7 +669,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
               />
             )}
 
-            {activeTab === 'sync' && (
+            {!readOnly && activeTab === 'sync' && (
               <GitSyncTab
                 status={status}
                 branches={branches}
@@ -751,7 +700,7 @@ export function GitPanel({ open, onClose }: { open: boolean; onClose: () => void
           </div>
         )}
 
-        {!notRepo && activeTab === 'changes' && (
+        {!readOnly && !notRepo && activeTab === 'changes' && (
           <GitCommitFooter
             selectedPath={selectedPath}
             commitMsg={commitMsg}

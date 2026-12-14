@@ -2,15 +2,15 @@
  * ── TUI slash command port (/help, /model, /theme, …) ─────────────────
  * The TUI's `/<command> [args]` system: input starting with "/" opens a
  * fuzzy command menu (SlashMenu); a full `/name args` line Enter also
- * executes. Commands run LOCALLY against existing store / transport
- * capabilities — an unknown command appends an error row and is NEVER
- * sent to the agent (TUI semantics).
+ * executes. Unrecognized commands pass through as ordinary prompts.
  *
  * Commands can also offer a second level: `suggestArgs` mirrors TUI
  * `SlashCommand::suggest_args`, so a `/effort` Enter completes to
  * `/effort ` and lists the levels instead of erroring about a missing
  * argument (see `filterSlashArgs` / `isSlashInvocationComplete`).
  */
+import { runtimeSlashCommands } from './runtime'
+import { viewRuntime } from '../store/chat/runtimes'
 import { loadBool, saveBool } from '../lib/storage'
 import { useChatStore, type ExtensionsTab } from '../store/chat'
 import { useUiStore } from '../store/ui'
@@ -1251,6 +1251,7 @@ export const slashCommands: SlashCommand[] = [
 export function mergedSlashCommands(
   agentCommandsOverride?: AgentCommand[],
 ): SlashCommand[] {
+  if (viewRuntime(useChatStore.getState()) !== 'grok') return runtimeSlashCommands(slashCommands)
   const agentCommands = agentCommandsOverride ?? useChatStore.getState().agentCommands
   const claimed = new Set<string>()
   for (const c of slashCommands) {
@@ -1277,11 +1278,7 @@ export function mergedSlashCommands(
       },
     })
   }
-  // Skills sink below the commands (TUI slash/mod.rs MenuGroup: Command <
-  // BundledSkill < OtherSkill — "there can be far more of them than fit on
-  // screen"). Invoked the same way as agent commands: the `/name args`
-  // line goes to the agent as a prompt. If the agent already advertises a
-  // skill as an ACP command, that entry wins (claimed-dedupe).
+  // Agent commands take priority over skills with the same name.
   for (const sk of cachedSkills()) {
     const name = (sk?.name ?? '').trim()
     if (!name) continue
@@ -1347,7 +1344,9 @@ export function isSlashLiteral(input: string): boolean {
 }
 
 /** 把「原文发送」的写法还原成真正要发给 agent 的文本。 */
-export function literalSlashPayload(input: string): string {
+export function literalSlashPayload(input: string, runtimeId?: string): string {
+  // Pi recognizes extensions/templates again on RPC input at column zero.
+  if (runtimeId === 'pi' && isSlashLiteral(input)) return ` ${unescapeSlash(input).trimStart()}`
   const unescaped = unescapeSlash(input)
   return isSlashLiteral(unescaped) ? unescaped.trimStart() : unescaped
 }
@@ -1369,7 +1368,7 @@ export function matchSlash(
   if (!name) return null
   const args = sp === -1 ? '' : body.slice(sp).trim()
   const cmd = mergedSlashCommands().find(
-    (c) => c.name === name || (c.aliases ?? []).includes(name),
+    (c) => c.name.toLowerCase() === name || (c.aliases ?? []).includes(name),
   )
   return cmd ? { cmd, args } : null
 }
@@ -1471,7 +1470,7 @@ export function parseSlashLine(
   const token = (sp === -1 ? body : body.slice(0, sp)).toLowerCase()
   if (!token) return null
   const cmd = mergedSlashCommands(agentCommands).find(
-    (c) => c.name === token || (c.aliases ?? []).includes(token),
+    (c) => c.name.toLowerCase() === token || (c.aliases ?? []).includes(token),
   )
   if (!cmd) return null
   if (sp === -1) {

@@ -15,6 +15,8 @@ import { memoryFlushOutcome } from '../../../lib/memory'
 import { noteHistoryProjection } from '../historyFill'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
 import { usePins } from '../../historyPins'
+import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
+import { sessionCapability, viewRuntime } from '../runtimes'
 import { clearPlanMode } from '../modePersist'
 import { pushToast } from '../../toast'
 import { blockGuestWrite } from '../guestMode'
@@ -282,7 +284,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
    */
   forkSession: async (opts) => {
     if (blockGuestWrite(get())) return
-    const { worktree, targetPromptIndex, ...rest } = opts ?? {}
+    const { worktree, targetPromptIndex, entryId, ...rest } = opts ?? {}
     const st = get()
     const sid = st.sessionId
     const cwd = st.cwd
@@ -297,10 +299,19 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       pushToast('会话运行中：等回合结束或先取消当前回合再 fork')
       return
     }
+    const scope = captureAsyncScope(get, sid, cwd)
     try {
       let newId: string | undefined
+      let draft: string | undefined
       let newCwd = cwd
-      if (worktree) {
+      if (viewRuntime(st) !== 'grok') {
+        const action = entryId ? 'fork' : 'clone'
+        if (!sessionCapability(st, action) || worktree || targetPromptIndex != null) throw new Error('当前会话不支持此分支方式')
+        if (st.historyLoading || st.historyLoadingMore || st.compactingSession === sid) throw new Error('会话处理中，请稍候')
+        const r = await transport.sessionBranch(sid, action, entryId)
+        newId = r.sessionId
+        draft = r.text
+      } else if (worktree) {
         // TUI /fork --worktree (effects.rs CreateWorktreeSession): derive the
         // session into a fresh git worktree (full history, no truncation).
         // resume_session keys on the host's ACTIVE session — the FE forks the
@@ -337,6 +348,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
             | undefined
       }
       if (!newId) throw new Error('fork 响应缺少新会话 id')
+      if (!isAsyncScopeCurrent(get, scope)) return
       // Switch FIRST, then refresh the lists: continueSession bumps
       // sessionSwitchGen, so refreshes dispatched before it capture the
       // pre-switch generation and get their results dropped by
@@ -345,12 +357,20 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       // refreshes land.
       await get().continueSession(newId, newCwd)
       void get().refreshSessionLists()
+      if (viewRuntime(st) !== 'grok') {
+        if (get().sessionId === newId && get().hostId === st.hostId) {
+          if (draft) set({ branchDraft: { sessionId: newId, text: draft } })
+          pushToast(entryId ? '已创建分支，原会话保留' : '已复制当前会话')
+        }
+        return
+      }
       set({
         statusText: worktree
           ? `已在 worktree 中派生新会话 ${newId.slice(0, 8)}…`
           : `已 fork 新会话 ${newId.slice(0, 8)}…`,
       })
     } catch (e) {
+      if (!isAsyncScopeCurrent(get, scope)) return
       const msg = e instanceof Error ? e.message : String(e)
       set({
         entries: [...get().entries, { id: nid(), kind: 'error', text: `fork 失败: ${msg}` }],
@@ -359,10 +379,14 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   },
 
   renameSession: async (title) => {
+    const scope = captureAsyncScope(get, get().sessionId)
     try {
-      await transport.renameSession(title, get().sessionId)
+      await transport.renameSession(title, scope.sessionId)
+      if (!isAsyncScopeCurrent(get, scope)) return
       set({ sessionTitle: title, statusText: `已重命名为「${title}」` })
+      void get().refreshSessionLists()
     } catch (e) {
+      if (!isAsyncScopeCurrent(get, scope)) return
       const msg = e instanceof Error ? e.message : String(e)
       set({
         entries: [...get().entries, { id: nid(), kind: 'error', text: `重命名失败: ${msg}` }],
@@ -477,6 +501,29 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     const s = get()
     if (!s.sessionId || !s.cwd) {
       set({ statusText: '压缩失败: 无活动会话' })
+      return
+    }
+    if (blockGuestWrite(s)) return
+    if (viewRuntime(s) !== 'grok') {
+      if (!sessionCapability(s, 'compact') || s.conn === 'busy' || s.compactingSession === s.sessionId || s.historyLoading) {
+        pushToast('请在会话空闲时压缩上下文')
+        return
+      }
+      const scope = captureAsyncScope(get, s.sessionId)
+      set({ compactingSession: s.sessionId, statusText: '正在压缩上下文…' })
+      try {
+        await transport.runtimeCompact(s.sessionId, note)
+        if (!isAsyncScopeCurrent(get, scope)) return
+        set({ statusText: '上下文已压缩', phaseText: '就绪' })
+        void get().refreshSessionStats()
+      } catch (e) {
+        if (isAsyncScopeCurrent(get, scope)) {
+          set({ statusText: '', phaseText: '就绪' })
+          pushToast(`压缩失败: ${e instanceof Error ? e.message : String(e)}`)
+        }
+      } finally {
+        if (get().compactingSession === s.sessionId) set({ compactingSession: undefined })
+      }
       return
     }
     try {

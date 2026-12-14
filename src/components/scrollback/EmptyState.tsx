@@ -6,6 +6,7 @@ import { repoNameFromCwd } from '../../store/historyGroups'
 import { DirectoryPickerModal } from './DirectoryPickerModal'
 import { ChipDropdown } from '../ui/ChipDropdown'
 import { useWorktreeGate } from './useWorktreeGate'
+import { chooseRuntime, newRuntime } from '../../store/chat/runtimes'
 
 /** "Agents" 与 "Herness" 两段字符画（空状态居中 logo）。figlet「lean」风格，
  *  纯 ASCII 字符（_ / \ |），各平台等宽字体里对齐稳定。构建时去掉每行尾随
@@ -72,7 +73,10 @@ export function EmptyStatePicker() {
   const workspaces = useChatStore((s) => s.workspaces)
   const sessions = useChatStore((s) => s.sessions)
   const [picking, setPicking] = useState(false)
-  const gate = useWorktreeGate(emptyCwd)
+  const runtimeId = useChatStore(newRuntime)
+  const runtimes = useChatStore((state) => state.hostId === state.runtimeHost ? state.runtimes : undefined)
+  const isGrok = !runtimeId || runtimeId === 'grok'
+  const gate = useWorktreeGate(isGrok ? emptyCwd : undefined)
   const [cwdOpen, setCwdOpen] = useState(false)
   const cwdRef = useRef<HTMLDivElement>(null)
   const recentDirs = recentWorkspaceDirs(workspaces, sessions)
@@ -110,9 +114,27 @@ export function EmptyStatePicker() {
           </pre>
         </div>
       </div>
-      <div className="mt-6 select-none text-[13px] font-normal tracking-wide text-gn-muted/80">
-        for Grok Build <span className="text-gn-gutter/60">1.0.70</span>
+      <div className="mt-5 flex max-w-full flex-wrap items-center justify-center gap-1 text-[12px] text-gn-muted">
+        {runtimes && runtimes.length > 1 ? runtimes.map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            aria-pressed={runtimeId === item.id}
+            disabled={emptyWorktreeBusy}
+            onClick={() => useChatStore.setState((state) => chooseRuntime(state, item.id))}
+            className="min-h-8 rounded-md border border-transparent px-3 transition-colors hover:bg-gn-bg-highlight aria-pressed:border-gn-cyan/30 aria-pressed:bg-gn-cyan/10 aria-pressed:text-gn-cyan"
+          >
+            {item.name}
+          </button>
+        )) : <span>{runtimes?.[0]?.name ?? 'Grok Build'}</span>}
       </div>
+      {runtimeId === 'pi' && (
+        <p className="mt-2 text-center text-[11px] text-gn-gutter">
+          {runtimes?.find((item) => item.id === 'pi')?.capabilities.permissions
+            ? 'Pi 将在调用工具前请求确认'
+            : 'Pi 使用主机权限执行工具，默认不会逐次询问'}
+        </p>
+      )}
       <div className="mt-6 flex flex-col items-center text-center">
         <div ref={cwdRef} className="relative inline-flex">
           <button
@@ -193,7 +215,7 @@ export function EmptyStatePicker() {
             {/* Worktree 开关：仅在已选目录时出现；非 git 仓库 / 探测中置灰。
                 按下只翻转意图，首条消息发出时才真正建 worktree。名称输入
                 只在开关打开时出现，避免空状态里多一行没有作用的输入框。 */}
-            <div className="mx-auto mt-3 flex w-full max-w-[320px] flex-col items-center gap-2">
+            {isGrok && <div className="mx-auto mt-3 flex w-full max-w-[320px] flex-col items-center gap-2">
               {gate.status === 'ready' ? (
                 <button
                   type="button"
@@ -247,7 +269,7 @@ export function EmptyStatePicker() {
                   </div>
                 </>
               )}
-            </div>
+            </div>}
           </>
         ) : (
           <div className="mt-1.5 text-[11px] text-gn-gutter">

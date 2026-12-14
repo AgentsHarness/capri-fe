@@ -1,4 +1,5 @@
 import { sessionsRpc } from './sessions'
+import { runtimesRpc } from './runtimes'
 import { gitRpc } from './git'
 import { toolsRpc } from './tools'
 import { promptRpc } from './prompt'
@@ -17,6 +18,7 @@ import { usersRpc } from './users'
 
 export const rpcMixins = {
   ...sessionsRpc,
+  ...runtimesRpc,
   ...gitRpc,
   ...toolsRpc,
   ...promptRpc,

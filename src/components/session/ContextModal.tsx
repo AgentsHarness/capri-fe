@@ -77,19 +77,21 @@ export function ContextModal() {
       }
       if (ctx) {
         info.context = {
+          aggregateOnly: ctx.systemPromptTokens == null && ctx.messageTokens == null,
+          usagePending: ctx.used === null,
           used: num(ctx.used) ?? 0,
           total: num(ctx.total) ?? 0,
           systemPromptTokens: num(ctx.systemPromptTokens) ?? 0,
           toolDefinitionsCount: num(ctx.toolDefinitionsCount) ?? 0,
           toolDefinitionsTokens: num(ctx.toolDefinitionsTokens) ?? 0,
-          compactionCount: num(ctx.compactionCount) ?? 0,
+          compactionCount: num(ctx.compactionCount),
           turnCount: num(ctx.turnCount) ?? 0,
           toolCallCount: num(ctx.toolCallCount) ?? 0,
           messageCount: num(ctx.messageCount) ?? 0,
           messageTokens: num(ctx.messageTokens) ?? 0,
-          freeTokens: num(ctx.freeTokens) ?? 0,
+          freeTokens: num(ctx.freeTokens) ?? Math.max(0, (num(ctx.total) ?? 0) - (num(ctx.used) ?? 0)),
           usagePct: num(ctx.usagePct) ?? 0,
-          autoCompactThresholdPercent: num(ctx.autoCompactThresholdPercent) ?? 85,
+          autoCompactThresholdPercent: num(ctx.autoCompactThresholdPercent) ?? 0,
           usageCategories: cats,
         }
       }
@@ -122,7 +124,7 @@ export function ContextModal() {
   if (!open) return null
 
   const ctx = data?.context
-  const hasCtx = !!ctx && ctx.total > 0
+  const hasCtx = !!ctx && ctx.total > 0 && !ctx.usagePending
   const used = ctx?.used ?? 0
   const total = ctx?.total ?? 0
   // TUI precise_usage_percent: two decimals from used/total — clamped to
@@ -140,7 +142,7 @@ export function ContextModal() {
   const pctOf = (t: number) => (hasCtx ? Math.min(100, (t / total) * 100) : 0)
   const seg = (t: number) => ({ w: pctOf(t), show: t > 0 })
 
-  const autoCompact = ctx
+  const autoCompact = ctx && ctx.autoCompactThresholdPercent > 0
     ? (() => {
         const threshold = ctx.autoCompactThresholdPercent
         const thresholdTokens = Math.ceil((total * threshold) / 100)
@@ -155,13 +157,13 @@ export function ContextModal() {
     tokens: number
     color: string
     detail?: string
-  }> = [
+  }> = ctx?.aggregateOnly ? [] : [
     { label: 'System prompt', tokens: systemTokens, color: 'var(--color-gn-gray)' },
     { label: 'Messages', tokens: messageTokens, color: 'var(--color-gn-fg)' },
   ]
   if (overheadTokens > 0) {
     legendRows.push({
-      label: 'Reasoning & overhead',
+      label: ctx?.aggregateOnly ? 'Used' : 'Reasoning & overhead',
       tokens: overheadTokens,
       color: 'var(--color-gn-accent-verify)',
     })
@@ -199,7 +201,9 @@ export function ContextModal() {
         loading={loading}
         error={error}
         empty={!hasCtx}
-        emptyText="暂无上下文明细（会话未就绪或宿主未返回 context）"
+        emptyText={ctx?.usagePending
+          ? `当前用量待更新${total > 0 ? ` · 窗口 ${fmtTokBig(total)} tokens` : ''}`
+          : ctx?.used ? `已使用 ${fmtTokBig(used)} tokens · 窗口大小未知` : '暂无上下文明细（会话未就绪或宿主未返回 context）'}
         onRetry={() => void fetchInfo()}
       >
         {hasCtx && (
@@ -214,7 +218,7 @@ export function ContextModal() {
             </div>
             <div className="font-mono text-[10.5px] leading-none text-gn-gray-dim">
               {modelLabel}
-              {ctx.compactionCount > 0 ? ` · compacted ×${ctx.compactionCount}` : ''}
+              {ctx.compactionCount ? ` · compacted ×${ctx.compactionCount}` : ''}
             </div>
 
             {/* Categorical bar: system · messages · overhead · free. */}
@@ -282,8 +286,9 @@ export function ContextModal() {
 
             {/* Footer stats — TUI ContextInfoBlock's last line. */}
             <div className="font-mono text-[11px] leading-snug text-gn-gutter">
-              Turns: {ctx.turnCount} · Tool calls: {ctx.toolCallCount} · Compactions:{' '}
-              {ctx.compactionCount}
+              Turns: {ctx.turnCount} · Tool calls: {ctx.toolCallCount}
+              {ctx.compactionCount != null && ` · Compactions: ${ctx.compactionCount}`}
+              {ctx.messageCount > 0 && ` · Messages: ${ctx.messageCount}`}
             </div>
             </div>
         )}

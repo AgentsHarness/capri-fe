@@ -72,7 +72,7 @@ describe('UserEntry', () => {
       id: 'u3',
       kind: 'user',
       text: '没发出去的那条',
-      undelivered: true,
+      delivery: 'not_delivered',
     }
     const { unmount } = render(
       <UserEntry e={undelivered} chrome={makeChrome(undelivered)} />,
@@ -94,7 +94,7 @@ describe('UserEntry', () => {
       id: 'u5',
       kind: 'user',
       text: '只读会话',
-      undelivered: true,
+      delivery: 'not_delivered',
     }
     render(
       <UserEntry e={e} chrome={{ ...makeChrome(e), readonly: true }} />,

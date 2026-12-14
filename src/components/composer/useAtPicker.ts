@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useChatStore } from '../../store/chat'
+import { activeRuntimeScope, sessionCapability, viewRuntime } from '../../store/chat/runtimes'
+import type { FileSearchState } from '../../store/chat/typesPublic'
 import { transport } from '../../api/client'
 import { atTokenAt } from '../../lib/atToken'
 import { pruneChips, type PasteChip } from './pasteChips'
@@ -22,16 +24,22 @@ type AtPickerOpts = {
 /**
  * TUI @ file picker (fuzzy file search) — hook 形态。Typing `@` (word
  * start) opens the file popover; the token after `@` is the fuzzy query.
- * Matches stream through the store's `fileSearch` state
- * (search_fuzzy_status SSE event) — the change RPC itself only arms the
- * query. Enter/Tab insert `@path ` at the token, Esc/whitespace close.
+ * Grok streams matches through `fileSearch` (search_fuzzy_status SSE).
+ * Local workspace searches return one snapshot per query.
+ * Enter/Tab insert `@path ` at the token, Esc/whitespace close.
  * Mutually exclusive with the slash menu (token detection runs only when
  * it's closed) and shell mode.
  */
 export function useAtPicker(opts: AtPickerOpts) {
   const { text, setText, setChips, setPendingCaret, taRef, composerChromeRef, shellMode, slashOpen } = opts
-  const fileSearch = useChatStore((s) => s.fileSearch)
-  const cwd = useChatStore((s) => s.cwd)
+  const streamed = useChatStore((s) => s.fileSearch)
+  const local = useChatStore((s) => viewRuntime(s) !== 'grok')
+  const enabled = useChatStore((s) => sessionCapability(s, 'fileSearch'))
+  const scope = useChatStore(activeRuntimeScope)
+  const sessionId = useChatStore((s) => s.sessionId)
+  const cwd = useChatStore((s) => local && !s.sessionId ? s.emptyCwd : s.cwd)
+  const [snapshot, setSnapshot] = useState<Pick<FileSearchState, 'matches' | 'done' | 'total'> | null>(null)
+  const request = useRef<AbortController | null>(null)
   const [atOpen, setAtOpen] = useState(false)
   const [atQuery, setAtQuery] = useState('')
   const [atSel, setAtSel] = useState(0)
@@ -42,12 +50,19 @@ export function useAtPicker(opts: AtPickerOpts) {
   /** 共享的 open promise：连打时后来的 keystroke 等同一发 open，不再被丢弃。 */
   const atSessionRef = useRef<Promise<string | null> | null>(null)
 
+  const generation = useRef(0)
+  const engine = useRef<{ searchId: string; hostId?: string } | null>(null)
+
   /** Open — or join the in-flight open of — the engine session; null = no engine. */
   const atSession = (): Promise<string | null> => {
     const existing = useChatStore.getState().fileSearch?.searchId
-    if (existing) return Promise.resolve(existing)
+    if (existing) {
+      engine.current = { searchId: existing, hostId: useChatStore.getState().hostId }
+      return Promise.resolve(existing)
+    }
     const running = atSessionRef.current
     if (running) return running
+    const current = generation.current
     const opening = (async () => {
       try {
         const st = useChatStore.getState()
@@ -57,6 +72,11 @@ export function useAtPicker(opts: AtPickerOpts) {
             ? res.searchId
             : undefined
         if (!sid) return null
+        if (generation.current !== current) {
+          if (st.hostId === useChatStore.getState().hostId) void transport.searchFuzzyClose({ searchId: sid }).catch(() => {})
+          return null
+        }
+        engine.current = { searchId: sid, hostId: st.hostId }
         // root: match paths come back absolute under it — the store cuts it
         // off so the popover shows/inserts the relative path (the wire's
         // highlight indices are relative offsets too).
@@ -88,11 +108,26 @@ export function useAtPicker(opts: AtPickerOpts) {
       atTimerRef.current = null
     }
     atQueryRef.current = query
+    request.current?.abort()
+    if (local) setSnapshot(query ? { done: false, matches: [] } : null)
     if (query === '') return // engine requires a non-empty query
     // Debounce: the engine owns per-query versioning; this only limits
     // request spam while typing.
     atTimerRef.current = window.setTimeout(() => {
       atTimerRef.current = null
+      if (local) {
+        if (!cwd) return
+        const controller = new AbortController()
+        request.current = controller
+        void transport.workspaceSearch({ cwd, sessionId, query, limit: 20 }, controller.signal)
+          .then(({ matches, total, truncated }) => {
+            if (!controller.signal.aborted) setSnapshot({ matches, total: truncated ? undefined : total, done: true })
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setSnapshot({ matches: [], done: true })
+          })
+        return
+      }
       void (async () => {
         const searchId = await atSession()
         if (!searchId) return
@@ -121,9 +156,17 @@ export function useAtPicker(opts: AtPickerOpts) {
       window.clearTimeout(atTimerRef.current)
       atTimerRef.current = null
     }
-    const searchId = useChatStore.getState().fileSearch?.searchId
-    useChatStore.setState({ fileSearch: null })
-    if (searchId) void transport.searchFuzzyClose({ searchId }).catch(() => {})
+    generation.current++
+    request.current?.abort()
+    request.current = null
+    setSnapshot(null)
+    const active = engine.current
+    engine.current = null
+    if (active) {
+      const state = useChatStore.getState()
+      if (active.searchId === state.fileSearch?.searchId) useChatStore.setState({ fileSearch: null })
+      if (active.hostId === state.hostId) void transport.searchFuzzyClose({ searchId: active.searchId }).catch(() => {})
+    }
     atQueryRef.current = ''
     atSessionRef.current = null
     atTokenStartRef.current = -1
@@ -137,7 +180,7 @@ export function useAtPicker(opts: AtPickerOpts) {
    * moving out of the token closes the picker, moving within re-queries).
    */
   const detectAtToken = (value: string, caret: number) => {
-    if (shellMode || slashOpen) {
+    if (!enabled || (local && !cwd) || shellMode || slashOpen) {
       if (atOpen) closeAtPicker()
       return
     }
@@ -192,11 +235,11 @@ export function useAtPicker(opts: AtPickerOpts) {
   useEffect(() => {
     if (atOpen) closeAtPicker()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cwd])
+  }, [cwd, scope, enabled])
   useEffect(() => closeAtPicker, [])
 
   return {
-    fileSearch,
+    fileSearch: local ? snapshot : streamed,
     atOpen,
     atQuery,
     atSel,

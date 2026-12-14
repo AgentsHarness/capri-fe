@@ -2,6 +2,7 @@ import { useEffect, useRef, type Ref } from 'react'
 import { GitBranch } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
+import { viewRuntime } from '../../store/chat/runtimes'
 import { activeContextWindow } from '../../store/chat/model'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import {
@@ -43,6 +44,7 @@ export function WorkspaceBar({
    *  无障碍树。 */
   fadeHidden?: boolean
 }) {
+  const grok = useChatStore(viewRuntime) === 'grok'
   const gitInfo = useChatStore((s) => s.gitInfo)
   const cwd = useChatStore((s) => s.cwd)
   const homeDir = useChatStore((s) => s.homeDir)
@@ -157,14 +159,14 @@ export function WorkspaceBar({
           <DetachedChip readonly={guest} />
           <GoalChip goalState={goalState} contextUsed={usage?.used} readonly={guest} />
           {/* 访客没有 MCP 面板，但连接数照样是只读状态读数。 */}
-          {(onOpenMcp || guest) && <McpChip onOpen={onOpenMcp ?? (() => {})} readonly={guest} />}
+          {((grok && onOpenMcp) || guest) && <McpChip onOpen={onOpenMcp ?? (() => {})} readonly={guest} />}
           {/* 精简回放的正文补全进度（只在有 lite 行欠着正文时出现）。
               访客唯一保留可点的芯片：补全是只读拉取。 */}
           <LiteFillChip />
           <ContextChip
             used={usage?.used}
             size={
-              usage?.size ??
+              !grok ? usage?.size : usage?.size ??
               // 目录回退用「生效中的窗口」（会话选择优先），不能只看模型默认
               // totalContextTokens——选了 500k 却显示 256k 会与菜单里高亮的
               // chip 自相矛盾。

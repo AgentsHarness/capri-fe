@@ -787,7 +787,7 @@ function envelopeToEventsRaw(e: RawEnvelope): AcpEvent[] {
             type: 'user_message',
             text: classified.text,
             isCron: classified.isCron || undefined,
-            isInterjection: classified.isInterjection || undefined,
+            isInterjection: chunkMeta?.isInterjection === true || classified.isInterjection || undefined,
             isShell: isShell || undefined,
             ts,
           })
@@ -803,7 +803,7 @@ function envelopeToEventsRaw(e: RawEnvelope): AcpEvent[] {
     case 'plan':
       return [{ type: 'plan', entries: up.entries, ...(finiteMetaNumber(meta.agentTimestampMs) != null ? { agentTimestampMs: finiteMetaNumber(meta.agentTimestampMs) } : {}) }]
     case 'usage_update':
-      return [{ type: 'usage', used: up.used as number | undefined, size: up.size as number | undefined, cost: up.cost }]
+      return [{ type: 'usage', used: up.used as number | null | undefined, size: up.size as number | undefined, cost: up.cost }]
     case 'current_mode_update': {
       const ms = up.modeState ?? (typeof up.currentModeId === 'string' ? { currentModeId: up.currentModeId } : undefined)
       return ms ? [{ type: 'modes_update', modes: ms }] : []

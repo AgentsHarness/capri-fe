@@ -40,7 +40,7 @@ export function InfoModalFrame({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="mt-8 w-full gn-modal-panel"
+        className="mt-8 flex max-h-[calc(100dvh-4rem)] w-full flex-col gn-modal-panel"
         style={{ maxWidth }}
       >
         <header className="gn-modal-header">
@@ -57,7 +57,7 @@ export function InfoModalFrame({
         </header>
         <UsageInfoTabs active={tab} />
 
-        <div className="py-1">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain py-1">{children}</div>
       </div>
     </div>
   )

@@ -51,6 +51,17 @@ beforeEach(() => {
 })
 
 describe('队列基础操作', () => {
+  it('权威队列已确认后，迟到的 HTTP 超时不能把消息降级成待重发', async () => {
+    vi.mocked(transport.prompt).mockRejectedValueOnce(new Error('timeout'))
+    const blocks: ContentBlock[] = [{ type: 'text', text: 'hi' }]
+    usePromptQueue.getState().enqueue({ text: 'hi', blocks }, 's1', { promptId: 'p1' })
+    applyQueueChanged({ entries: [{ id: 'p1', text: 'hi', version: 2 }] }, 's1')
+    await Promise.resolve()
+    expect(usePromptQueue.getState().queue[0]).toMatchObject({
+      id: 'p1', optimistic: false, degraded: false, version: 2,
+    })
+  })
+
   it('enqueue 插入乐观回显行并 fire-and-forget 发 prompt RPC', () => {
     const blocks: ContentBlock[] = [{ type: 'text', text: 'hi' }]
     usePromptQueue.getState().enqueue({ text: 'hi', blocks }, 'sess-1')
@@ -563,5 +574,108 @@ describe('删除晚于出队的竞态（remove/clear 没赶上 agent pop 队首�
     expect(st.deletedRows.size).toBe(DELETED_ROWS_MAX)
     expect(st.deletedRows.has('p0')).toBe(false)
     expect(st.deletedRows.has(`p${many.length - 1}`)).toBe(true)
+  })
+})
+
+describe('Host 托管队列', () => {
+  const sid = `pi_${'1'.repeat(32)}`
+  const state = () => usePromptQueue.getState()
+  const first = { id: 'a', text: 'same', behavior: 'followUp', version: 1, imageCount: 1 }
+  const second = { ...first, id: 'b' }
+  const image = { type: 'image', data: 'AAA', mimeType: 'image/png' }
+  const snapshot = (entries: unknown[], runningPromptId = 'running') =>
+    applyQueueChanged({ hostQueue: true, runningPromptId, runningText: 'same', entries }, sid)
+
+  beforeEach(() => {
+    useToastStore.setState({ toasts: [] })
+    state().switchSession(sid)
+  })
+
+  it('降级行本端删除后主机仍可证实已受理，出队采用主机最新正文', () => {
+    usePromptQueue.setState({ queue: [row('a', 'same', { behavior: 'followUp', degraded: true })] })
+    state().removeAt('a')
+    snapshot([first])
+    expect(state().queue[0].id).toBe('a')
+    const adoption = applyQueueChanged({ hostQueue: true, runningPromptId: 'a', runningText: 'changed', entries: [] }, sid)
+    expect(adoption?.text).toBe('changed')
+    expect(adoption?.blocks[0]).toEqual({ type: 'text', text: 'changed' })
+  })
+
+  it('同文异图只按 promptId 认领，远端纯图行不借用本端图片', () => {
+    state().enqueue({ text: 'same', blocks: [{ type: 'text', text: 'same' }, image] }, sid, { promptId: 'a' })
+    expect(snapshot([second, { ...second, id: 'remote', text: '' }])).toBeNull()
+    const [b, remote, a] = state().queue
+    expect(queuedImages(b.blocks)).toEqual([])
+    expect(queueRowText(remote)).toBe('[image]')
+    expect(remote.blocks.some((b) => b.type === 'image')).toBe(false)
+    expect(queuedImages(a.blocks)[0]?.data).toBe('data:image/png;base64,AAA')
+    expect(a.optimistic).toBe(true)
+    snapshot([first, second])
+    expect(state().queue.map((q) => q.id)).toEqual(['a', 'b'])
+    const adopted = snapshot([second], 'a')
+    expect(adopted?.blocks[1]).toEqual(image)
+    expect(queuedImages(state().queue[0].blocks)).toEqual([])
+  })
+
+  it('只请求编辑正文，快照确认前不替换旧值、不删旧行重发、不申请 Grok 编辑锁', () => {
+    usePromptQueue.setState({ queue: [row('a', 'same', { blocks: [image] })] })
+    snapshot([first])
+    state().startEdit(0)
+    state().setEditDraft('changed')
+    state().setEditImages([])
+    state().saveEdit()
+    expect(transport.queueEdit).toHaveBeenCalledWith({ id: 'a', newText: 'changed' }, sid)
+    expect(transport.queueHoldEdit).not.toHaveBeenCalled()
+    expect(transport.queueReleaseEdit).not.toHaveBeenCalled()
+    expect(transport.queueRemove).not.toHaveBeenCalled()
+    expect(transport.prompt).not.toHaveBeenCalled()
+    expect(state().queue[0].text).toBe('same')
+    snapshot([{ ...first, text: 'changed', version: 2 }])
+    expect(state().queue[0].blocks).toEqual([{ type: 'text', text: 'changed' }, image])
+  })
+
+  it('重排、删除和清空均等主机确认，失败时不吞行，出队仍可收养', async () => {
+    snapshot([first, second])
+    state().moveUp(1)
+    expect(transport.queueReorder).toHaveBeenCalledWith({ ids: ['b', 'a'] }, sid)
+    expect(state().queue.map((q) => q.id)).toEqual(['a', 'b'])
+    snapshot([second, first])
+    state().removeAt('b')
+    expect(transport.queueRemove).toHaveBeenCalledWith({ id: 'b', expectedVersion: 1 }, sid)
+    expect(state().queue.map((q) => q.id)).toEqual(['b', 'a'])
+    vi.mocked(transport.queueClear).mockRejectedValueOnce(new Error('offline'))
+    state().clear()
+    await Promise.resolve()
+    expect(useToastStore.getState().toasts.at(-1)?.text).toContain('offline')
+    expect(state().drainedIds.size).toBe(0)
+    expect(state().queue).toHaveLength(2)
+    expect(snapshot([first], 'b')?.id).toBe('b')
+    state().clear()
+    expect(transport.queueClear).toHaveBeenCalledWith(sid)
+    expect(state().queue).toHaveLength(1)
+    snapshot([])
+    expect(state().queue).toEqual([])
+  })
+
+  it('原生引导与在途行不可编辑、删除或拖动，晚到快照使过期草稿失效', () => {
+    state().enqueue({ text: 'same', blocks: [image] }, sid, { promptId: 'a', steer: true })
+    state().clear()
+    state().startEdit(0)
+    state().removeAt('a')
+    expect(transport.queueClear).not.toHaveBeenCalled()
+    expect(state().editIndex).toBeNull()
+    snapshot([first, second])
+    state().startEdit(0)
+    state().setEditDraft('stale')
+    snapshot([{ ...first, behavior: 'steer' }, second])
+    expect(state().editIndex).toBeNull()
+    state().saveEdit()
+    state().startEdit(0)
+    state().removeAt('a')
+    state().moveUp(1)
+    expect(transport.queueReorder).not.toHaveBeenCalled()
+    expect(transport.queueRemove).not.toHaveBeenCalled()
+    expect(transport.queueEdit).not.toHaveBeenCalled()
+    expect(state().queue.map((q) => q.id)).toEqual(['a', 'b'])
   })
 })

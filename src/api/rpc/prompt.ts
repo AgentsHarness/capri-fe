@@ -63,12 +63,12 @@ export const promptRpc = {
    */
   async prompt(this: TransportCore,
     blocks: ContentBlock[],
-    opts: { sessionId?: string; timeoutMs?: number; promptId?: string } = {},
-  ): Promise<void> {
+    opts: { sessionId?: string; timeoutMs?: number; promptId?: string; steer?: boolean } = {},
+  ): Promise<void | 'replayed'> {
     const body: Record<string, unknown> = { blocks }
     if (opts.sessionId) body.sessionId = opts.sessionId
     // Host JSON 键是 `meta`（http.go promptBody），再转发为 agent `_meta`。
-    if (opts.promptId) body.meta = { promptId: opts.promptId }
+    if (opts.promptId) body.meta = { promptId: opts.promptId, ...(opts.steer ? { streamingBehavior: 'steer' } : {}) }
     const res = await this.fetch(
       this.url('/api/prompt'),
       {
@@ -84,21 +84,19 @@ export const promptRpc = {
         idempotencyKey: opts.promptId ?? newIdempotencyKey(),
       },
     )
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    if (!res.ok || data.ok === false) {
-      // 三档 wire 约定（host writeAgentError）：
-      //   200 + {ok:false, error}            → agent 拒绝了请求（RPCError）
-      //   502 + {ok:false, error}            → agent 不可达（传输级失败）
-      //   其余非 2xx（400/404/409/500）       → host 语义/内部错误
-      // 全部说明 host 活着 → 回合级错误；只有 fetch 网络拒绝才是 host 级。
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
+    if (!res.ok || data?.ok !== true) {
+      const missingReceipt = res.ok && data?.ok !== false
       throw new AgentTurnError(
         res.status === 502 ? 'unreachable' : 'rejected',
-        typeof data.error === 'string' && data.error
+        typeof data?.error === 'string' && data.error
           ? data.error
-          : `prompt failed (${res.status})`,
+          : missingReceipt ? '没有收到有效的受理回执' : `prompt failed (${res.status})`,
         res.status,
+        missingReceipt ? 'unknown' : typeof data?.code === 'string' ? data.code : undefined,
       )
     }
+    if (data.replayed === true) return 'replayed'
   },
 
   /**

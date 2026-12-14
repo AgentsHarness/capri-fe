@@ -22,7 +22,8 @@ import {
   syncDefaultModeFlagsFromUi,
   type PermissionModeLabel,
 } from '../../../store/chat/modePersist'
-import { applyUiSettings, applyToolsetSettings } from '../../../store/settings'
+import { sessionCapability, runtimeFollowUp, setRuntimeFollowUp, viewRuntime } from '../../../store/chat/runtimes'
+import { applyUiSettings, applyToolsetSettings, uiString } from '../../../store/settings'
 import { pushToast } from '../../../store/toast'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
@@ -151,26 +152,9 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
   { id: 'full', label: '全路径' },
 ]
 
-/**
- * Settings modal — web counterpart of the TUI `/settings` modal (F2).
- *
- * Data comes from GET /api/settings (every scalar config.toml table except
- * custom-model definitions).
- * The FE-consumed [ui] scalars are editable (POST /api/settings);
- * remaining keys stay read-only. Permission_mode / yolo / approval_mode
- * collapse to one effective default.
- *
- * Layout: a left category rail (会话与权限 / 外观与显示 / 模型 / 访问与分享 /
- * 高级) and a right pane rendering ONLY the selected category. 高级 holds the
- * read-only Host config.toml dump, grouped by table.
- * Narrow viewports render a full-screen sheet and fold the rail into a
- * horizontal strip above the pane.
- *
- * F2 opens the modal (mounted here, not in useScrollbackKeys — that file
- * is shared); the binding is ignored while an input/textarea is focused.
- * Esc / backdrop click close it.
- */
+/** Grok owns config.toml. Other runtimes share browser preferences and host management. */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
+  const grok = useChatStore(viewRuntime) === 'grok'
   const open = useUiStore((s) => s.overlay?.kind === 'settings')
   const openSettings = useUiStore((s) => s.openOverlay)
   const close = useUiStore((s) => s.closeOverlay)
@@ -245,7 +229,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
 
   useEffect(() => {
     if (!open) return
-    void fetchSettings()
+    if (grok) void fetchSettings()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -256,7 +240,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, fetchSettings, close])
+  }, [open, grok, fetchSettings, close])
 
   // 只读分组：host 返回的每张 config.toml 表各成一节。已由「会话与权限 /
   // 外观与显示」编辑的 [ui] 标量和提问超时 pair 不重复列出。
@@ -320,8 +304,8 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
         shortLabel: '高级',
       })
     }
-    return list
-  }, [dumpSections.length, role])
+    return grok ? list : list.filter((c) => c.key !== 'custom' && c.key !== 'advanced')
+  }, [dumpSections.length, role, grok])
 
   // 分类按数据动态增减；选中项找不到时落回首项。
   const current: Category = cats.find((c) => c.key === active) ?? cats[0]
@@ -376,7 +360,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   // 用户管理与账号面板是 hub 级数据，不依赖当前 host 的 settings 应答。
   // hub 还没配对任何 host 时，管理员仍必须能创建第一个用户。
   const needsHostSettings =
-    current.key === 'session' || current.key === 'display' || current.key === 'custom' || current.key === 'advanced'
+    grok && (current.key === 'session' || current.key === 'display' || current.key === 'custom' || current.key === 'advanced')
 
   const pane = () => {
     switch (current.key) {
@@ -709,7 +693,10 @@ function SessionSettings({
   onPatch: (patch: SettingsPatch) => Promise<void>
 }) {
   const perm = effectivePermissionLabelFromUi(ui)
-  const followUp = ui?.follow_up_behavior === 'steer' ? 'steer' : 'queue'
+  const grok = useChatStore(viewRuntime) === 'grok'
+  const canSteer = useChatStore((s) => sessionCapability(s, 'steer'))
+  const [followUp, setFollowUp] = useState<'queue' | 'steer'>(() => runtimeFollowUp(useChatStore.getState(), uiString('follow_up_behavior')))
+  const preferred = grok ? ui?.follow_up_behavior === 'steer' ? 'steer' : 'queue' : followUp
   const autoTodoNewSession = useFePrefs((s) => s.fePrefs.autoTodoNewSession)
   const setFePrefs = useFePrefs((s) => s.setFePrefs)
   const [defaultSelectedPermission, setDefaultSelectedPermission] = useState<
@@ -717,7 +704,7 @@ function SessionSettings({
   >(() => loadDefaultSelectedPermission())
   return (
     <section>
-      <SettingsGroup title="权限与审批">
+      {grok && <SettingsGroup title="权限与审批">
         <SettingRow
           label="权限默认"
           code="permission_mode"
@@ -766,9 +753,9 @@ function SessionSettings({
             </SettingRow>
           )
         })}
-      </SettingsGroup>
+      </SettingsGroup>}
       <SettingsGroup title="会话行为">
-        <SettingRow
+        {(grok || canSteer) && <SettingRow
           label="忙时处理"
           code="follow_up_behavior"
           hint="引导：工具调用完成后注入（不取消回合）；排队：等当前回合结束后发送。"
@@ -776,12 +763,18 @@ function SessionSettings({
         >
           <ChoiceTabs
             choices={FOLLOW_UP_CHOICES}
-            value={followUp}
+            value={preferred}
             disabled={disabled}
-            busyId={savingKey === 'follow_up_behavior' ? followUp : undefined}
-            onPick={(id) => void onPatch({ follow_up_behavior: id })}
+            busyId={savingKey === 'follow_up_behavior' ? preferred : undefined}
+            onPick={(id) => {
+              if (grok) void onPatch({ follow_up_behavior: id })
+              else {
+                setRuntimeFollowUp(useChatStore.getState(), id)
+                setFollowUp(id)
+              }
+            }}
           />
-        </SettingRow>
+        </SettingRow>}
         <SettingRow
           label="新对话自动待办"
           code="auto_todo_new_session"
@@ -794,14 +787,14 @@ function SessionSettings({
           />
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="提问卡片">
+      {grok && <SettingsGroup title="提问卡片">
         <AskTimeoutRows
           toolset={toolset}
           savingKey={savingKey}
           disabled={disabled}
           onPatch={onPatch}
         />
-      </SettingsGroup>
+      </SettingsGroup>}
     </section>
   )
 }
@@ -898,6 +891,7 @@ function DisplaySettings({
   disabled: boolean
   onPatch: (patch: SettingsPatch) => Promise<void>
 }) {
+  const grok = useChatStore(viewRuntime) === 'grok'
   const workspaceFullPath = useFePrefs((s) => s.fePrefs.workspaceFullPath)
   const entryFadeIn = useFePrefs((s) => s.fePrefs.entryFadeIn)
   const streamTextSmooth = useFePrefs((s) => s.fePrefs.streamTextSmooth)
@@ -930,7 +924,7 @@ function DisplaySettings({
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup title="滚动区与动画">
-        <SettingRow
+        {grok && <SettingRow
           label="工具调用密度"
           code="tool_call_density"
           hint={`滚动区里每条工具调用显示多少、怎么分组。${densityDesc}`}
@@ -943,7 +937,7 @@ function DisplaySettings({
             busyId={savingKey === 'tool_call_density' ? density : undefined}
             onPick={(id) => void onPatch({ tool_call_density: id })}
           />
-        </SettingRow>
+        </SettingRow>}
         <SettingRow
           label="新块预览停留"
           code="group_hold_ms"
@@ -1022,7 +1016,7 @@ function DisplaySettings({
             )}
           </select>
         </SettingRow>
-        <SettingRow
+        {grok && <SettingRow
           label={PAGE_FLIP_ROW.label}
           code={PAGE_FLIP_ROW.key}
           hint={PAGE_FLIP_ROW.hint}
@@ -1034,7 +1028,7 @@ function DisplaySettings({
             title={PAGE_FLIP_ROW.hint}
             onClick={() => void onPatch({ page_flip_on_send: !pageFlipOnSend })}
           />
-        </SettingRow>
+        </SettingRow>}
         <SettingRow
           label="精简回放"
           code="lite_replay"

@@ -13,6 +13,7 @@ import type { GitLogEntry, GitStatusData } from '../../../api/types'
 import type { ActiveTab } from '../../../lib/gitPanel'
 
 type GitPanelHeaderProps = {
+  readOnly: boolean
   onClose: () => void
   notRepo: boolean
   branch?: string | null
@@ -44,6 +45,7 @@ type GitPanelHeaderProps = {
 
 /** Git 面板顶栏：分支读数、HEAD 锚点、刷新/关闭与未推送提交展开条。 */
 export function GitPanelHeader({
+  readOnly,
   onClose,
   notRepo,
   branch,
@@ -73,7 +75,14 @@ export function GitPanelHeader({
         <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-gn-prompt-border bg-gn-bg-base px-3 py-1.5 sm:px-4">
           <span className="text-[14px] font-bold text-gn-fg">git</span>
 
-          {!notRepo && branch ? (
+          {readOnly && <span className="text-[11px] text-gn-muted">只读</span>}
+          {readOnly && !notRepo && branch && (
+            <span className="flex min-w-0 items-center gap-1 font-mono text-[12px] text-gn-cyan" title={branch}>
+              <GitBranchIcon size={12} className="shrink-0" aria-hidden />
+              <span className="truncate">{branch}</span>
+            </span>
+          )}
+          {!readOnly && !notRepo && branch ? (
             <div className="flex min-w-0 items-center gap-1">
               <button
                 type="button"
@@ -166,6 +175,7 @@ export function GitPanelHeader({
                 type="button"
                 onClick={() => {
                   void refresh()
+                  if (readOnly) return
                   void refreshBranches()
                   if (activeTab === 'log') void refreshLog()
                   if (activeTab === 'sync') void refreshStashes()

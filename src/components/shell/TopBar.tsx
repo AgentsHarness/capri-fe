@@ -15,6 +15,7 @@ import {
   Settings,
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { sessionCapability, viewRuntime } from '../../store/chat/runtimes'
 import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
 import { useMinWidth } from '../../hooks/useMinWidth'
@@ -55,6 +56,11 @@ export function TopBar({
    */
   onEnterGuest?: () => void
 }) {
+  const canViewGit = useChatStore((s) => sessionCapability(s, 'gitDiff'))
+  const grok = useChatStore(viewRuntime) === 'grok'
+  const gitTitle = grok
+    ? 'Git 面板 — 工作区状态 / diff / 提交'
+    : 'Git 面板 — 工作区状态 / diff（只读）'
   const feSubscribers = useChatStore((s) => s.feSubscribers)
   const mode = useChatStore((s) => s.mode)
   const layerErrors = useChatStore((s) => s.layerErrors)
@@ -184,7 +190,7 @@ export function TopBar({
         {/* Desktop-only inline actions — on mobile they fold into the ⋮ menu below. */}
         <div className="hidden shrink-0 items-center gap-2 lg:flex">
           <ThemePicker />
-          {onOpenMcp && (
+          {grok && onOpenMcp && (
             <button
               type="button"
               onClick={onOpenMcp}
@@ -196,19 +202,19 @@ export function TopBar({
               mcp
             </button>
           )}
-          {onOpenGit && (
+          {canViewGit && onOpenGit && (
             <button
               type="button"
               onClick={onOpenGit}
               aria-pressed={!!gitOpen}
               className={chromeBtnClass(!!gitOpen)}
-              title="Git 面板 — 工作区状态 / diff / 提交"
+              title={gitTitle}
             >
               <GitBranch size={13} strokeWidth={2} aria-hidden />
               git
             </button>
           )}
-          <button
+          {grok && <button
             type="button"
             onClick={() =>
               extensionsOpen
@@ -221,7 +227,7 @@ export function TopBar({
           >
             <Puzzle size={13} strokeWidth={2} aria-hidden />
             ext
-          </button>
+          </button>}
           <button
             type="button"
             onClick={() => (usageOpen ? closeOverlay() : openOverlay({ kind: 'usage' }))}
@@ -403,7 +409,7 @@ export function TopBar({
                     />
                   </div>
                 )}
-                {onOpenMcp && (
+                {grok && onOpenMcp && (
                   <button
                     type="button"
                     onClick={() => {
@@ -417,7 +423,7 @@ export function TopBar({
                     mcp
                   </button>
                 )}
-                {onOpenGit && (
+                {canViewGit && onOpenGit && (
                   <button
                     type="button"
                     onClick={() => {
@@ -425,13 +431,13 @@ export function TopBar({
                       onOpenGit()
                     }}
                     className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-                    title="Git 面板 — 工作区状态 / diff / 提交"
+                    title={gitTitle}
                   >
                     <GitBranch size={14} strokeWidth={2} aria-hidden />
                     git
                   </button>
                 )}
-                <button
+                {grok && <button
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
@@ -442,7 +448,7 @@ export function TopBar({
                 >
                   <Puzzle size={14} strokeWidth={2} aria-hidden />
                   ext
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => {

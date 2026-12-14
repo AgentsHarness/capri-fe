@@ -1,6 +1,7 @@
 import type { AcpEvent, PendingReq } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
+import { runtimeCatalog, runtimeOf } from '../runtimes'
 import {
   partitionPendingRequests,
 } from '../pending'
@@ -94,6 +95,25 @@ export function handleConnEvent(
         // （models/modes/pending 都是会话级的——套用会把当前会话的
         // 模型/审批卡覆盖成别的会话的）。`ready` 事件有同款守卫；
         // hello 是唯一无条件重新锚定的入口。
+        set({ ...runtimeCatalog(ev.hostId, ev.runtimes, ev.defaultRuntimeId), runtimeCommands: undefined })
+        const localSession = get().sessionId
+        if (localSession && runtimeOf(localSession, get()) !== 'grok') {
+          const pending = partitionPendingRequests(ev.pendingRequests, localSession)
+          const busy = Array.isArray(ev.roster) && ev.roster.some((item) => item?.sessionId === localSession && item.busy)
+          set({
+            ...pending,
+            hostId: ev.hostId, hostName: ev.hostName, homeDir: ev.homeDir,
+            conn: busy ? 'busy' : 'ready',
+            phaseText: busy ? get().phaseText : '就绪',
+          })
+          const cwd = get().cwd
+          if (!get().historyLoading && cwd) {
+            void get().loadHistory(localSession, cwd).then(() => {
+              if (get().sessionId === localSession) void get().refreshSessionStats()
+            })
+          }
+          break
+        }
         const foreign =
           get().sessionId != null &&
           ev.sessionId != null &&

@@ -288,6 +288,21 @@ describe('QuestionModal 键盘选择 + 提交', () => {
     ],
   }
 
+  it('Capri 审批按选项 ID 区分同名操作，禁用自由输入', async () => {
+    renderCard({
+      interactionKind: 'permission',
+      allowInput: false,
+      questions: [{ question: '执行？', options: [{ id: 'once', label: '允许' }, { id: 'always', label: '允许' }] }],
+    })
+    const choices = await screen.findAllByText('允许')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    fireEvent.click(choices[1]!)
+    fireEvent.click(screen.getByRole('button', { name: '提交' }))
+    await waitFor(() => expect(respondXaiMock).toHaveBeenCalledWith('r1', {
+      outcome: 'accepted', optionId: 'always', answers: { '执行？': ['允许'] },
+    }))
+  })
+
   it('最后一题按 Enter → 提交刚选中的那一项（不是上一次渲染的旧选择）', async () => {
     renderCard(twoOptions)
     await waitFor(() => expect(screen.getByText('Q?')).not.toBeNull())
@@ -432,4 +447,16 @@ describe('QuestionModal 提交等待态', () => {
     fireEvent.click(submit)
     expect(respondXaiMock).toHaveBeenCalledTimes(2)
   })
+})
+
+it('保留编辑请求的多行预填与提交时的缩进', async () => {
+  respondXaiMock.mockReset().mockResolvedValue(undefined)
+  renderCard({ interactionKind: 'input', multiline: true, prefill: '  one\ntwo', questions: [{ question: 'edit', options: [] }] }, 'editor')
+  const input = screen.getByRole('textbox', { name: 'edit' })
+  expect(input).toHaveValue('  one\ntwo')
+  fireEvent.change(input, { target: { value: '  three\n    four\n' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
+  await waitFor(() => expect(respondXaiMock).toHaveBeenCalledWith('editor', expect.objectContaining({
+    annotations: { edit: { notes: '  three\n    four\n' } },
+  })))
 })

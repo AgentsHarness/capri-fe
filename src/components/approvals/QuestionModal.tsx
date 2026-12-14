@@ -166,6 +166,10 @@ export function QuestionModal() {
   const req = xaiRequests.find((r) => r.method === 'x.ai/ask_user_question')
   const questions = (req?.params?.questions as AskQuestion[] | undefined) ?? []
   const planMode = (req?.params?.mode as string | undefined) === 'plan'
+  const interaction = req?.params?.interactionKind
+  const allowInput = req?.params?.allowInput !== false
+  const multiline = interaction === 'input' && req?.params?.multiline === true
+  const prefill = multiline && typeof req?.params?.prefill === 'string' ? req.params.prefill : ''
 
   // Per-question selection: question idx -> set of option idxs (multi) / single idx.
   const [selected, setSelected] = useState<Record<number, Set<number>>>({})
@@ -177,7 +181,7 @@ export function QuestionModal() {
   const [cursor, setCursor] = useState<Record<number, number>>({})
   // Whether the freeform input owns the keyboard (TUI QuestionFocus::InputMode).
   const [inputActive, setInputActive] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
   /**
    * 已发出、等 host 回执的出口（`submit` / `discuss` / `skip` / `cancel`）。
    *
@@ -198,10 +202,10 @@ export function QuestionModal() {
   // 拉取失败时保持现状，deadline 回落到 agent 默认预算（enabled / 1800s）。
   const requestId = req?.requestId
   useEffect(() => {
-    if (!requestId) return
+    if (!requestId || interaction) return
     void ensureToolsetSettings()
     void refreshToolsetSettings()
-  }, [requestId])
+  }, [requestId, interaction])
 
   // Deadline, per request: the wire `deadlineAt` when present, else the
   // arrival anchor + configured timeout_secs (agent default 1800s).
@@ -236,13 +240,13 @@ export function QuestionModal() {
   // Reset local state when a new request arrives.
   useEffect(() => {
     setSelected({})
-    setFreeform({})
+    setFreeform(prefill ? { 0: prefill } : {})
     setActiveTab(0)
     setCursor({})
     setInputActive(false)
     setSubmitting(null)
     submittingRef.current = false
-  }, [req?.requestId])
+  }, [req?.requestId, prefill])
 
   /** Toggle (multi) / set (single) an option — pure, stable. */
   const toggleOption = useCallback((qi: number, oi: number, multi?: boolean) => {
@@ -270,8 +274,8 @@ export function QuestionModal() {
     questions.forEach((q, qi) => {
       const set = sel[qi] ?? new Set<number>()
       const labels = [...set].map((oi) => q.options[oi]?.label).filter(Boolean)
-      const notes = (freeform[qi] ?? '').trim()
-      if (notes) {
+      const notes = multiline ? freeform[qi] ?? '' : (freeform[qi] ?? '').trim()
+      if (notes || multiline) {
         labels.push('Other')
         annotations[q.question] = { notes }
       }
@@ -294,11 +298,15 @@ export function QuestionModal() {
    * previous pick — or nothing at all).
    */
   const submitAccepted = (nextSelected?: Record<number, Set<number>>) => {
-    const { answers, annotations } = buildAnswers(nextSelected ?? selected)
+    const choices = nextSelected ?? selected
+    const { answers, annotations } = buildAnswers(choices)
     if (Object.keys(answers).length === 0) return
+    const pick = choices[0]?.values().next().value
+    const optionId = interaction && pick != null ? questions[0]?.options[pick]?.id : undefined
     void submit('submit', {
       outcome: 'accepted',
       answers,
+      ...(optionId ? { optionId } : {}),
       ...(Object.keys(annotations).length ? { annotations } : {}),
     })
   }
@@ -474,7 +482,7 @@ export function QuestionModal() {
     >
       <header className="flex min-h-[38px] items-center gap-2 border-b border-gn-prompt-border/70 bg-gn-bg-dark/60 px-3.5 py-1.5">
         <Diamond size={12} strokeWidth={2.5} className="shrink-0 text-gn-magenta" aria-hidden />
-        <span className="text-[13px] font-bold text-gn-fg">{planMode ? '设计问题' : '提问'}</span>
+        <span className="text-[13px] font-bold text-gn-fg">{interaction === 'permission' ? '操作审批' : planMode ? '设计问题' : '提问'}</span>
         {multi ? (
           <span className="rounded border border-gn-magenta/30 bg-gn-magenta/10 px-1.5 py-0.5 text-[10.5px] font-medium text-gn-magenta">
             可多选
@@ -574,7 +582,7 @@ export function QuestionModal() {
                   </button>
                 )
               })}
-              <div
+              {allowInput && <div
                 className={`flex items-center gap-2.5 rounded-md border px-3 py-1.5 transition-all ${
                   inputActive
                     ? 'border-gn-magenta bg-gn-bg-dark ring-1 ring-inset ring-gn-magenta/50'
@@ -587,8 +595,19 @@ export function QuestionModal() {
                 <span className="flex w-4 shrink-0 items-center justify-center text-gn-gutter">
                   <Circle size={12} strokeWidth={2} />
                 </span>
-                <input
-                  ref={inputRef}
+                {multiline ? (
+                  <textarea
+                    ref={(el) => { inputRef.current = el }}
+                    rows={5}
+                    aria-label={q.question}
+                    value={freeform[activeTab] ?? ''}
+                    onChange={(e) => setFreeform((prev) => ({ ...prev, [activeTab]: e.target.value }))}
+                    onFocus={() => setInputActive(true)}
+                    onBlur={() => setInputActive(false)}
+                    className="min-w-0 flex-1 resize-y bg-transparent font-mono text-[12.5px] text-gn-fg outline-none"
+                  />
+                ) : <input
+                  ref={(el) => { inputRef.current = el }}
                   type="text"
                   value={freeform[activeTab] ?? ''}
                   onChange={(e) =>
@@ -601,10 +620,10 @@ export function QuestionModal() {
                     if (!multi) setSelected((prev) => ({ ...prev, [activeTab]: new Set() }))
                   }}
                   onBlur={() => setInputActive(false)}
-                  placeholder="其他…（自由输入）"
+                  placeholder={typeof req.params?.placeholder === 'string' ? req.params.placeholder : '其他…（自由输入）'}
                   className="min-w-0 flex-1 bg-transparent text-[12.5px] text-gn-fg outline-none placeholder:text-gn-gray"
-                />
-              </div>
+                />}
+              </div>}
             </div>
           </fieldset>
         ) : null}

@@ -20,7 +20,7 @@ import { refreshDefaultModeFlags } from '../modePersist'
 import { KEY } from '../../../lib/keys'
 import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
-import { markUndelivered, UNDELIVERED_PREFIX } from '../send'
+import { markPromptDelivery } from '../send'
 import { sealThought } from '../stream'
 import { nid } from '../ids'
 
@@ -81,21 +81,7 @@ export async function probeHostHeartbeat(
   return ageMs >= HOST_HEARTBEAT_STALE_MS ? 'silent' : 'alive'
 }
 
-/**
- * host 被判离线时，收掉一个「已经上屏、但可能从未送达」的回合。
- *
- * 这个洞的形状：POST /api/prompt 经 hub 中继，上行链路静默死掉时请求会
- * 停在 hub 的 pending 表里，前端既不抛错也没有回音；而乐观用户行在发出
- * 请求之前就已经画好，于是界面看起来像个正常进行中的回合。等到 hub 把
- * host 标离线（心跳静默 / 传输层 drop），才第一次拿到"对方没了"的证据。
- *
- * 三档判定，按证据强弱排列：
- * 1) 收到过本回合的 live 事件 → 回合确实在 host 上跑过，什么都不做
- *    （重连的 gap-pull 会补齐输出）。
- * 2) 拿到过 200（promptAcceptedAt）→ host 已受理，回合在跑，只是输出
- *    回不来。不改回合状态，只在状态行提示"已送达，等待 Host 恢复连接…"。
- * 3) 两者都没有 → 消息很可能根本没到 host。收掉假 busy，给可重发的错误行。
- */
+/** 注册表只证明链路断开。仍在等待 HTTP 回执的发送由请求自身收口。 */
 function handleHostOfflineTurn(
   set: SetState,
   get: () => ChatState,
@@ -120,13 +106,18 @@ function handleHostOfflineTurn(
   }
 
   if (!turnIsLive(s) || started == null) return
-  const msg = `消息未送达 Host「${hostName}」（连接已断开）`
+  const row = s.entries.find((e) => e.id === s.lastSentPromptId)
+  if (row?.kind === 'user' && row.delivery === 'sending') {
+    set({ phaseText: 'Host 已离线，等待消息回执…', statusText: '' })
+    return
+  }
+  const msg = `消息送达状态未知，Host「${hostName}」已断开。请先核对会话记录。`
   const after = sealThought(s)
   clearStreamBuf()
   // 用户行本身也要能重试：错误行在时间线末尾，用户回头看的是自己那条
   // prompt。标记跟随 lastSentPromptId（send() 写的是同一条），重发成功后
   // send() 重新画行，标记自然消失。
-  const marked = markUndelivered(after.entries, s.lastSentPromptId)
+  const marked = markPromptDelivery(after.entries, s.lastSentPromptId, 'unknown')
   set({
     ...after,
     // 用户行与 currentPromptId 保留：线上那条"我发的没出去"还在，重发入口
@@ -141,49 +132,35 @@ function handleHostOfflineTurn(
     turnStartedAt: undefined,
     entries: [
       ...marked,
-      { id: nid(), kind: 'error', text: msg, action: 'resend' },
+      { id: nid(), kind: 'error', text: msg, action: 'resend', retryUserId: s.lastSentPromptId },
     ],
   })
 }
 
-/**
- * 重发上一轮那条「未送达」的用户消息：把它原样再发一次，并沿用同一个
- * promptId。host 侧按 promptId 去重（见 capri-host PromptWithOpts 的
- * claimPromptIDLocked），所以万一原请求其实已经受理，重发也不会跑出
- * 第二个回合。
- *
- * 没有可重发的回合（已送达 / 已收口）时返回 false。
- */
+/** 入口绑定用户行，避免点击旧消息时误发最新一条。 */
 export function resendUndeliveredPrompt(
   set: SetState,
   get: () => ChatState,
+  userId?: string,
 ): boolean {
   const s = get()
   const promptId = s.currentPromptId
   const row = s.entries.find((e) => e.id === s.lastSentPromptId)
   if (!promptId || !row || row.kind !== 'user') return false
-  // 两个入口共用：时间线末尾的错误行（conn 已翻成 error）与用户行上的
-  // 行内重试。后者在 host 恢复 ready 之后仍要可用——用户行上的按钮是
-  // 「这条没送到」的持久标记，不随连接状态被清掉。
-  if (s.conn !== 'error' && row.undelivered !== true) return false
-  // 把失败回合的痕迹一起收走（用户行 + 未送达错误行）：重发会重新画出
-  // 用户行，否则时间线上会留下两遍同样的内容。
-  const kept = s.entries.filter(
-    (e) =>
-      e.id !== row.id &&
-      !(e.kind === 'error' && e.text.startsWith(UNDELIVERED_PREFIX)),
+  if (userId && row.id !== userId) return false
+  if (row.delivery !== 'not_delivered' && row.delivery !== 'unknown') return false
+  if (s.historyLoading) return false
+  const kept = s.entries.filter((e) =>
+    e.id !== row.id && !(e.kind === 'error' && e.retryUserId === row.id),
   )
-  const blocks =
-    row.kind === 'user' && row.images?.length
-      ? [
-          ...(row.text ? [{ type: 'text' as const, text: row.text }] : []),
-          ...row.images.map((img) => ({
-            type: 'image' as const,
-            data: img.data,
-            mimeType: img.mimeType ?? 'image/png',
-          })),
-        ]
-      : undefined
+  const blocks = row.retryBlocks ?? (row.images?.length ? [
+    ...(row.text ? [{ type: 'text' as const, text: row.text }] : []),
+    ...row.images.map((img) => ({
+      type: 'image' as const,
+      data: img.data,
+      mimeType: img.mimeType ?? 'image/png',
+    })),
+  ] : undefined)
   set({ ...sealThought({ ...s, entries: kept }), layerErrors: {} })
   void get().send(row.text, blocks, { promptId })
   return true
@@ -336,6 +313,9 @@ export function hostActions(set: SetState, get: () => ChatState) {
     resetSessionState(set, {
       selectedHostId: hostId,
       hostId,
+      runtimeHost: undefined,
+      runtimes: undefined,
+      runtimeChoice: undefined,
       hostName: host?.hostName,
       historyOpen: false,
       // 空状态工作目录按 host 隔离：切换到哪个 host 就显示哪个 host

@@ -70,7 +70,11 @@ export function useAnchoredMenu({
       }
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape' || e.isComposing) return
+      // /model leaves focus in the composer, which owns its own Esc ladder.
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
     }
     const onScroll = (e: Event) => {
       if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
@@ -81,12 +85,12 @@ export function useAnchoredMenu({
     window.addEventListener('resize', place)
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
     }
   }, [open, anchorRef, menuRef, setOpen, minHeight, maxHeight, maxWidth, gap, pad])
 

@@ -15,6 +15,7 @@ import { permissionSeedMeta, restorePlanMode } from './modePersist'
 import { sessionModesPatch } from './modeApply'
 import { applySessionModelState, parseConfigOptions } from './model'
 import { buildSessionRowIndex } from './sessionRows'
+import { runtimeOf } from './runtimes'
 export async function continueSession(
   set: SetState,
   get: () => ChatState,
@@ -22,6 +23,7 @@ export async function continueSession(
   cwd: string
 ): Promise<void> {
     if (get().historyLoading || get().historyLoadingMore) return
+    let isGrok = runtimeOf(sessionId, get()) === 'grok'
     // A previous session's grace-window callback must never fire after we
     // start switching again (it would re-anchor the OLD session's snapshot).
     clearContinueSessionTimer()
@@ -146,16 +148,27 @@ export async function continueSession(
       // 运行中任务必须先于历史回放落地（replayUpdates 跳过仍在跑任务的
       // started 行）：作为 awaitBeforeReplay 传给 loadHistory，与快照的
       // 网络往返重叠，回放应用仍严格等它完成。
-      const tasksP = get().prefetchRunningTasks(sessionId, cwd)
+      const tasksP = isGrok ? get().prefetchRunningTasks(sessionId, cwd) : Promise.resolve()
       // 在跑子代理注册表只能取数（defer）：回放会整体替换 entries，
       // 提前写的行会被覆盖——回放收口后再 apply（见下方 await historyP 之后）。
-      const subsP = get().syncLiveSubagents(sessionId, 'defer')
+      const subsP = isGrok ? get().syncLiveSubagents(sessionId, 'defer') : Promise.resolve([])
       historyP = get().loadHistory(sessionId, cwd, { awaitBeforeReplay: tasksP })
 
       const loaded = await resumeP
       // The user may have switched host / opened another session while we
       // were loading — never write this session's data into that view.
       if (myGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, scope)) return
+      if (loaded.runtimeId) {
+        const runtimeId = loaded.runtimeId
+        isGrok = runtimeId === 'grok'
+        const rows = get().sessions
+        const existing = rows.find((row) => row.sessionId === sessionId)
+        if (existing?.runtimeId !== runtimeId) {
+          set({ sessions: existing
+            ? rows.map((row) => row === existing ? { ...row, runtimeId } : row)
+            : [...rows, { sessionId, cwd, runtimeId }] })
+        }
+      }
       if (loaded.models != null || loaded.modes != null || loaded.configOptions != null) {
         const modelSnap = applyLoadedModels(loaded.models)
         // configOptions 是本次 load/resume 的权威选择（模型 + 档位）；models
@@ -182,9 +195,9 @@ export async function continueSession(
       // git branch/worktree state instead of waiting on the ready event.
       void get().refreshGitInfo()
       // 会话切换：拉取新会话的聚合统计（composer 状态条）。
-      void get().refreshSessionStats()
+      if (isGrok) void get().refreshSessionStats()
       // 会话切换：对齐 TUI，拉取当前活跃会话的权威 MCP 服务器列表与连接状态
-      void get().syncMcpServers()
+      if (isGrok) void get().syncMcpServers()
       // Probe the still-running set BEFORE history replay: replayUpdates
       // skips the "Task started" row of any task that is still running
       // (that state lives in the top task strip only — see replayUpdates).
@@ -197,12 +210,14 @@ export async function continueSession(
       // 无需按会话恢复；plan 按会话从副本补充（权威是 replay 的
       // current_mode_update）。
       set({ ...restorePlanMode(sessionId) })
+      // 回放可能含切模型前的旧窗口，结束后用运行时快照校正。
+      if (!isGrok) void get().refreshSessionStats()
       // 回放已收口：这时才把在跑子代理折进视图（defer 的原因见上方 subsP
       // 的注释）。注册表行是「当前仍在跑」的权威，也是顶部条目的唯一来源。
       const subs = await subsP
       if (myGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, scope)) return
       get().applyRunningSubagents(subs)
-      get().startTopTaskPolling(sessionId, cwd)
+      if (isGrok) get().startTopTaskPolling(sessionId, cwd)
       // Rehydrate pending permission / ask_user_question cards for THIS
       // session. Live client_request SSE while another session was active
       // was filtered out at init — without this pull, the agent stays
@@ -272,12 +287,12 @@ export async function continueSession(
         // TUI rebuilds the tasks pane from the live registry after load —
         // history page + the historyLoading SSE drop can miss a still-
         // running task. Align bg_task rows with x.ai/task/list.
-        void get().syncLiveTasks()
+        if (isGrok) void get().syncLiveTasks()
         // 子代理同理，且这里必须再拉一次（不能只靠提交流程里那次 defer）：
         // 那次请求与 session/load 并发发出，会话在 agent 侧可能还没 resident
         // / 注册表还没就绪，会返回空表。宽限窗口结束时会话已加载完，这一次
         // 拿到的是权威结果（折进视图是幂等的：已有行只合并进度）。
-        void get().syncLiveSubagents(sessionId)
+        if (isGrok) void get().syncLiveSubagents(sessionId)
         // 方案 A：grace window 期间（快照后 500ms）缓冲的 live 内容
         // 事件在此回放——loadHistory 已回放过快照重建前的事件，这里
         // 补上窗口尾巴（resume 无重放，缓冲里只有真实 live 事件）。
@@ -314,4 +329,3 @@ export async function continueSession(
       })
     }
   }
-

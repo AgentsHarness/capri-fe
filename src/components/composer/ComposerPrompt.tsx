@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from 'react'
 import { ImagePlus, X } from 'lucide-react'
 import { Glyphs } from '../../theme/glyphs'
+import { sessionCapability } from '../../store/chat/runtimes'
 import { useChatStore } from '../../store/chat'
 import { COMPOSER_BODY_PAD_LEFT_PX, IMAGE_THUMB_CLASS } from '../../theme/layout'
 import { IconGlyph } from '../ui/IconGlyph'
@@ -258,7 +259,7 @@ export function ComposerPrompt({
                   const v = e.target.value
                   // TUI shell mode: typing `!` into an empty buffer enters
                   // shell mode — the `!` lives in the prefix, not the buffer.
-                  if (!shellMode && v === '!' && text === '') {
+                  if (!shellMode && v === '!' && text === '' && sessionCapability(useChatStore.getState(), 'shell')) {
                     setShellMode(true)
                     setHistOpen(false)
                     return

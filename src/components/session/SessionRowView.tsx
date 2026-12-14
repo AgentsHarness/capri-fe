@@ -169,6 +169,7 @@ export function SessionRowView({
                             <span
                               className={`block min-w-0 flex-1 truncate text-[12px] ${s.title ? (active ? 'text-gn-cyan' : 'text-gn-fg') : 'text-gn-muted'}`}
                             >
+                              {s.runtimeId && <span className="mr-1.5 font-mono text-[10px] uppercase text-gn-cyan">{s.runtimeId}</span>}
                               {s.title || 'New Chat'}
                             </span>
                           </span>

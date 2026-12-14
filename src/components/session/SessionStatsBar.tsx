@@ -49,7 +49,7 @@ function readStats(stats: SessionStats): StatsReadout {
     hitPct: stats.cacheHitRate > 0 ? Math.round(stats.cacheHitRate * 100) : null,
     // 老 host 可能只给 input/output；total 缺失时按二者之和兜底。
     totalTokens: stats.totalTokens || stats.inputTokens + stats.outputTokens,
-    uncachedInput: Math.max(0, stats.inputTokens - stats.cachedReadTokens),
+    uncachedInput: Math.max(0, stats.inputTokens - stats.cachedReadTokens - (stats.cacheCreationTokens ?? 0)),
   }
 }
 
@@ -250,6 +250,9 @@ export function SessionStatsBar() {
     ['缓存读取', `${fmtExact(stats.cachedReadTokens)} tok`],
     ['输出', `${fmtExact(stats.outputTokens)} tok`],
   ]
+  if (stats.cacheCreationTokens) {
+    tokenRows.splice(3, 0, ['缓存写入', `${fmtExact(stats.cacheCreationTokens)} tok`])
+  }
 
   return (
     <div

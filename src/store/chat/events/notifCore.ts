@@ -120,7 +120,7 @@ export function handleNotifCore(
             set({ phaseText: 'Compacting…' })
             appendEntry(set, {
               kind: 'session_event',
-              text: `自动压缩上下文… (${pct ?? '?'}%)`,
+              text: `${fields.reason === 'manual' ? '' : '自动'}压缩上下文…${pct == null ? '' : ` (${pct}%)`}`,
               streaming: false,
             })
             break
@@ -132,13 +132,13 @@ export function handleNotifCore(
             const before = fields.tokens_before ?? fields.tokensBefore
             const after = fields.tokens_after ?? fields.tokensAfter
             const elapsedMs = fields.elapsed_ms ?? fields.elapsedMs
-            let text = '自动压缩完成'
+            let text = fields.reason === 'manual' ? '压缩完成' : '自动压缩完成'
             if (typeof after === 'number' && after > 0) {
               const beforePart =
                 typeof before === 'number' && before > 0
                   ? `${fmtTok(before)} → `
                   : ''
-              text = `自动压缩完成: ${beforePart}${fmtTok(after)} tokens`
+              text = `${text}: ${beforePart}${fmtTok(after)} tokens`
               if (typeof elapsedMs === 'number' && elapsedMs >= 0) {
                 text += ` (${(elapsedMs / 1000).toFixed(1)}s)`
               }
@@ -152,7 +152,7 @@ export function handleNotifCore(
           case 'auto_compact_failed': {
             appendEntry(set, {
               kind: 'session_event',
-              text: `自动压缩失败: ${String(fields.error ?? '未知错误')}`,
+              text: `${fields.reason === 'manual' ? '' : '自动'}压缩失败: ${String(fields.error ?? '未知错误')}`,
               warning: true,
             })
             set({ phaseText: 'Waiting for response…' })

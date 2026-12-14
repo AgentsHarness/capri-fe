@@ -79,7 +79,7 @@ export function ErrorEntry({
     if (resending) return
     setResending(true)
     try {
-      await resend()
+      await resend(e.retryUserId)
     } finally {
       setResending(false)
     }
@@ -110,7 +110,7 @@ export function ErrorEntry({
             label="重发"
             busyLabel="重发"
             busy={resending}
-            title="重新发送这条消息（沿用原 promptId，已受理时不会重复执行）"
+            title="使用原消息 ID 重试"
             onRun={() => void onResend()}
           />
         )}

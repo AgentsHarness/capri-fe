@@ -26,11 +26,24 @@ export class AgentTurnError extends Error {
   kind: AgentTurnKind
   /** HTTP 状态码（有则带上）——409 = mid-turn 竞态（渲染错误行）。 */
   status?: number
-  constructor(kind: AgentTurnKind, message: string, status?: number) {
+  code?: string
+  constructor(kind: AgentTurnKind, message: string, status?: number, code?: string) {
     super(message)
     this.name = 'AgentTurnError'
     this.kind = kind
     if (status != null) this.status = status
+    if (code) this.code = code
+  }
+
+  get delivery(): 'not_delivered' | 'unknown' | undefined {
+    if (this.code === 'not_delivered' || this.code === 'idempotency_store_unavailable') {
+      return 'not_delivered'
+    }
+    if (this.code === 'unknown' || this.code === 'idempotency_outcome_unknown' ||
+        this.code === 'idempotency_in_progress' || this.code === 'idempotency_result_unavailable' ||
+        this.status === 408 || (this.status != null && this.status >= 500)) {
+      return 'unknown'
+    }
   }
 }
 

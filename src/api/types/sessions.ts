@@ -28,6 +28,7 @@ export type HostInfo = {
 
 
 export type SessionInfo = {
+  runtimeId?: string
   sessionId: string
   cwd?: string
   title?: string
@@ -75,6 +76,7 @@ export type SessionInfo = {
  */
 export type WorkspaceSummary = {
   sessionId: string
+  runtimeId?: string
   cwd: string
   /** Display title (agent-backfilled session_summary; absent for untitled
    *  sessions — the list UI shows "New Chat" + a 12-char id prefix). */
@@ -232,6 +234,7 @@ export type RewindMode = 'conversation_only' | 'all'
  * active session, served by the host on demand (TUI /session-info analog).
  */
 export type SessionInfoDetail = {
+  runtimeId?: string
   sessionId: string
   title?: string
   cwd?: string
@@ -267,6 +270,10 @@ export type SessionInfoDetail = {
  * 会话无历史时为全零。
  */
 export type SessionStats = {
+  context?: { used: number | null; size: number }
+  costUsd?: number
+  costEstimated?: boolean
+  cacheCreationTokens?: number
   /** 回合数（user_message_chunk 去重计数）。 */
   turns: number
   /** 步数（tool_call 事件数）。 */
@@ -309,12 +316,14 @@ export type ContextUsageCategory = {
  * auto-compact estimate.
  */
 export type ContextInfoDetail = {
+  usagePending?: boolean
+  aggregateOnly?: boolean
   used: number
   total: number
   systemPromptTokens: number
   toolDefinitionsCount: number
   toolDefinitionsTokens: number
-  compactionCount: number
+  compactionCount?: number
   turnCount: number
   toolCallCount: number
   messageCount: number
@@ -335,6 +344,8 @@ export type ContextInfoDetail = {
  * POST /api/session-info (SessionInfoDetail).
  */
 export type SessionInfoExt = {
+  runtimeId?: string
+  reasoningEffort?: string
   sessionId?: string
   cwd?: string
   model?: string
@@ -426,6 +437,7 @@ export type SessionUsageModel = {
   costUsdTicks?: number
   /** Some folded calls lacked cost, so any shown cost is untrustworthy. */
   costIsPartial?: boolean
+  costEstimated?: boolean
 }
 
 /**

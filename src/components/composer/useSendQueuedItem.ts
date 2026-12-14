@@ -1,6 +1,6 @@
 import type { ContentBlock } from '../../api/types'
 import { useChatStore } from '../../store/chat'
-import { usePromptQueue } from '../../store/promptQueue'
+import { queueRowLocked, usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
 import { transport } from '../../api/client'
 import { escapeSlash } from '../../commands/registry'
@@ -33,14 +33,6 @@ export function useSendQueuedItem({
     const q = usePromptQueue.getState()
     if (q.sending) return null
 
-    if (!skipConfirm) {
-      const hasPendingReqs = st.xaiRequests.length > 0 || st.pending.length > 0
-      if (hasPendingReqs) {
-        setInterjectTarget({ id })
-        return null
-      }
-    }
-
     // Stale-queue guard: the queue is tagged with the session it was
     // queued in. If that session is no longer active (a sessionId change
     // path missed the tracking subscription, or the host switched
@@ -52,7 +44,11 @@ export function useSendQueuedItem({
       return null
     }
     const item = id ? q.queue.find((x) => x.id === id) : q.queue[0]
-    if (!item) return null
+    if (!item || queueRowLocked(item)) return null
+    if (!skipConfirm && (st.xaiRequests.length > 0 || st.pending.length > 0)) {
+      setInterjectTarget({ id: item.id })
+      return null
+    }
     q.setSending(true)
     return (async () => {
       try {
@@ -74,6 +70,11 @@ export function useSendQueuedItem({
             )
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e)
+            if (item.behavior) {
+              // The host still owns the original row, even on a stale-version error.
+              pushToast(`立即发送失败：${msg}`)
+              return
+            }
             usePromptQueue.getState().markDegraded(item.id, msg)
             pushToast(`立即发送失败（未送达）：${msg}`)
           }

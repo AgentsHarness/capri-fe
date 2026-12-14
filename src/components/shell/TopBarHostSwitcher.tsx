@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ChevronDown, LogOut, Plus, ShieldQuestion } from 'lucide-react'
+import { ChevronDown, Gauge, LogOut, Plus, ShieldQuestion } from 'lucide-react'
+import { HostPerformancePanel } from '../panels/host/HostPerformancePanel'
 import { useChatStore } from '../../store/chat'
 import { transport } from '../../api/client'
 import {
@@ -91,6 +92,7 @@ export function TopBarHostSwitcher({
   const layerErrors = useChatStore((s) => s.layerErrors)
 
   const [openHosts, setOpenHosts] = useState(false)
+  const [performanceOpen, setPerformanceOpen] = useState(false)
   // 单个 host 的操作菜单（右键 / 行内 ⋮ 打开，fixed 坐标）。
   const [menuHost, setMenuHost] = useState<{ host: HostInfo; pos: { x: number; y: number } } | null>(null)
   // 添加 Host（配对码）模态框。
@@ -252,7 +254,7 @@ export function TopBarHostSwitcher({
                           setOpenHosts(false)
                           void switchHost(h.hostId)
                         }}
-                        className={`flex w-full items-center gap-2 px-3 py-2 pr-9 text-left text-[12px] hover:bg-gn-bg-highlight ${current ? 'bg-gn-bg-highlight' : ''}`}
+                        className={`flex w-full items-center gap-2 pl-3 py-2 text-left text-[12px] hover:bg-gn-bg-highlight ${current ? 'pr-16 bg-gn-bg-highlight' : 'pr-9'}`}
                         title={
                           h.online
                             ? stateLabel
@@ -294,6 +296,22 @@ export function TopBarHostSwitcher({
                           </div>
                         </div>
                       </button>
+                      {current && (
+                        <button
+                          type="button"
+                          aria-label={`${h.hostName} 性能面板`}
+                          title="性能面板"
+                          aria-haspopup="dialog"
+                          onClick={() => {
+                            setMenuHost(null)
+                            setOpenHosts(false)
+                            setPerformanceOpen(true)
+                          }}
+                          className="absolute right-8 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-gn-cyan hover:bg-gn-bg-base hover:text-gn-fg"
+                        >
+                          <Gauge size={15} aria-hidden />
+                        </button>
+                      )}
                       {/* 行内 ⋮ 菜单图标：移动端（无右键）的主要入口，桌面端悬停可见。 */}
                       <button
                         type="button"
@@ -395,6 +413,13 @@ export function TopBarHostSwitcher({
               // 重启作用于当前选中 host 的 agent（transport 按选中
               // host 路由）；非当前 host 行不显示重启项，避免误解。
               canRestart={menuHost.host.hostId === selectedHostId}
+            />
+          )}
+          {performanceOpen && mode === 'hub' && currentHost && currentHost.hostId === selectedHostId && (
+            <HostPerformancePanel
+              key={currentHost.hostId}
+              host={currentHost}
+              onClose={() => setPerformanceOpen(false)}
             />
           )}
           {renameTarget && (

@@ -265,6 +265,13 @@ describe('turnCompletedEvent / completionEndMs', () => {
 })
 
 describe('envelopeToEvents', () => {
+  it('回放时保留运行时标记的引导消息', () => {
+    const events = envelopeToEvents(env('session/update', {
+      sessionUpdate: 'user_message_chunk', _meta: { isInterjection: true },
+      content: { type: 'text', text: '补充说明' },
+    }))
+    expect(events).toMatchObject([{ type: 'user_message', text: '补充说明', isInterjection: true }])
+  })
   it('非 session/update → 空数组', () => {
     expect(envelopeToEvents({ method: 'other' })).toEqual([])
     expect(envelopeToEvents(env('session/update', undefined))).toEqual([])

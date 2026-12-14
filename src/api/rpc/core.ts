@@ -58,12 +58,12 @@ export function requireRpcObject(
 }
 
 /**
- * x.ai 扩展方法调用：POST {path} → `{ok, result}`, 返回 `result`。
+ * Capri 结果信封：POST {path} → `{ok, result}`, 返回 `result`。
  * `opts.timeoutMs = 0` 关掉传输层的硬超时（默认 30s）——时长由模型调用
  * 决定的命令（memory flush / dream）用它对齐 TUI：pager 的那两个命令
  * 一直等到 agent 回复，不设截止。
  */
-export async function xaiCall(
+export async function postResult(
   core: TransportCore,
   path: string,
   body: Record<string, unknown>,
@@ -90,6 +90,8 @@ export async function xaiCall(
     assertRpcOk(res, data, path + ' failed')
     return isJsonObject(data) ? data.result : undefined
   }
+
+export const xaiCall = postResult
 
 export function findField(root: unknown, key: string): unknown {
   const seen = new Set<unknown>()

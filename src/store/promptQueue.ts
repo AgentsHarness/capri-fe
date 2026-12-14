@@ -3,70 +3,17 @@ import type { ContentBlock } from '../api/types'
 import { transport } from '../api/client'
 import { imageSrc } from './chat/format'
 import { pushToast } from './toast'
+import { runtimeOf } from './chat/runtimes'
+import { parseQueueSnapshot, textBlockWithMeta } from './promptQueueSnapshot'
 
-/**
- * ── Server-authoritative prompt queue (TUI 对齐：agent 是权威) ───────
- * 本地 `queue` 只是"显示镜像"：真正的队列住在 agent 的 pending_inputs
- * （x.ai/queue/changed 广播 = 权威快照）。行为与 Grok Build TUI 一致：
- *
- * 1. 回合运行中 Enter（纯文本/图片）→ enqueue 立即发 session/prompt RPC
- *    （`_meta.promptId` = 本端 mint 的 UUID，fire-and-forget，不 await
- *    回合完成）→ agent 从 promptId 提取 queue_meta 插进权威队列 → 本地
- *    插入乐观回显行（optimistic: true）→ 广播确认后去掉 optimistic 并
- *    补 version。
- * 2. 回合结束 → agent 自动 pop 队首开下一回合 → 广播带 running_prompt_id
- *    → applyQueueChanged 收养：渲染用户行、从镜像移除、conn 进 busy
- *    （chat.ts adoptTurn；FE 不再自己发队首）。
- * 3. 队列行 send-now（[发送现在]/双 Enter）→ x.ai/queue/interject
- *    {id, expectedVersion}（version 取自广播副本）→ agent 版本校验后
- *    提升为下一个运行；运行中回合 front 已提交时 agent 会取消它、该行
- *    立即开跑（send_now_cancels_running_turn——goal 活跃或 front 未提交
- *    则豁免）；版本不符是 no-op 并重广播。
- *    乐观回显行（无 version）是 agent-owned——FE 只等收养广播，绝不
- *    cancel-then-send（重发会双跑）；仅 RPC 失败降级行（degraded，
- *    agent 从没见过）保留 cancel-then-send 兜底（Composer.sendQueuedItem）。
- * 4. RPC 失败（网络 / agent 拒绝 / 竞态 409）：行标记 degraded
- *    （FE-owned，agent 从未见过），行上渲染红色失败徽标（失败原因作
- *    tooltip）；不再自动重发——由用户手动双 Enter / [发送现在] 投递
- *    （server-authoritative 下 mid-turn prompt 由 agent 排队，失败即
- *    异常，不静默兜底；也不向 scrollback 渲染错误行，主输出流不被打断）。
- *
- * `sending` 是互斥锁：自动发送 effect 与用户手势（双 Enter / [发送现在]）
- * 共享同一条 drain 路径，Enter 永远不会与自动发送竞态出双 prompt。
- *
- * 队列面板行操作（TUI queue.rs / queue_edit.rs）：
- *   - `e` / Enter / 双击进入行编辑；Enter 保存，Esc 取消，Shift+Enter 换行
- *   - `x` 删除行
- *   - Shift+K / Shift+J（TUI SwapUp / SwapDown）重排行
- * 行编辑/删除/重排/清空在本地同步的同时通知 host（queueEdit/queueRemove/
- * queueReorder/queueClear）——行 id 与 agent queue_meta.id 一致（都是
- * promptId），所以这些通知现在对 agent 侧队列真实生效。
- *
- * 删除/清空与出队是异步竞态：本地立即移除、host 通知随后才到 agent。若
- * agent 已把该行 pop 进 running 槽位，remove 追不上、消息照常开回合——
- * 此时删除登记（deletedRows）让 applyQueueChanged 认出竞态：该行仍收养出
- * 用户行（不留没有用户行的隐形回合），并 toast 告知「删除未生效」（见
- * settleDeletedRunning）。
- *
- * ── Session scoping ─────────────────────────────────────────────────
- * 队列是 PER-SESSION 的 prompt-widget 状态（永远不全局）：store 维护
- * per-session stash（`queues` map），活跃会话的队列在 `queue`；chat.ts
- * 在每次 sessionId 变化时调 switchSession()（当前会话队列入 stash、
- * 目标会话队列恢复）。drain 路径在会话标签不匹配活跃会话时拒绝发送——
- * 排队的 prompt 绝不会被投递进别的会话；切走再切回后它仍可见
- * （切走期间的 queue_changed 广播以 stash 模式喂给该会话的镜像——
- * applyQueueChanged 的 toStash 分支——切回时 stash 即权威快照，
- * agent 已收养开跑的行绝不会仍显示 queued）。
- *
- * ── 广播 rails（chat.ts 路由）──────────────────────────────────────
- * x.ai/queue/changed 在 v2 host 以 typed `queue_changed` 事件到达，统一
- * 进 applyQueueChanged()：防御性解析（envelope 走查 + 多键名兼容），解析
- * 成功即用权威快照替换本地镜像。drainedIds 只防 "已发送/已删除"行的 stale
- * 广播复活（TUI retire_optimistic_echo 语义）。
- */
-
+// Grok edits are optimistic. Host-owned follow-ups wait for queue_changed:
+// a stale action may have lost the race with delivery or another client.
 export type QueuedPrompt = {
   id: string
+  /** Only host-managed queues distinguish mutable follow-ups from native steers. */
+  behavior?: 'steer' | 'followUp'
+  /** Other clients see attachment counts, not the owner's image payloads. */
+  imageCount?: number
   /**
    * The prompt's real text body — '' for an image-only prompt. Display
    * adds one `[image …]` marker per image block (see `imageMarkerLabels`);
@@ -117,16 +64,15 @@ export function qid(): string {
  * 里的图片一致。agent 侧队列正文只由 text blocks 拼成，纯图片 prompt 的
  * 权威 text 因此是空的——没有这些标记，队列行和用户行就只剩一条空行。
  */
-export function imageMarkerLabels(blocks: ContentBlock[]): string[] {
-  let n = 0
-  for (const b of blocks) if (b.type === 'image') n++
+export function imageMarkerLabels(blocks: ContentBlock[], count?: number): string[] {
+  const n = count ?? imageBlocksOf(blocks).length
   if (n === 0) return []
   return Array.from({ length: n }, (_, i) => (n === 1 ? '[image]' : `[image ${i + 1}]`))
 }
 
 /** 队列行展示正文：真正文在前，每张图一个标记在后。 */
-export function queueRowText(row: { text: string; blocks: ContentBlock[] }): string {
-  return [row.text.trim(), imageMarkerLabels(row.blocks).join(' ')]
+export function queueRowText(row: { text: string; blocks: ContentBlock[]; imageCount?: number }): string {
+  return [row.text.trim(), imageMarkerLabels(row.blocks, row.imageCount).join(' ')]
     .filter(Boolean)
     .join(' ')
 }
@@ -166,12 +112,6 @@ export function isBashBlocks(blocks?: ContentBlock[]): boolean {
   return typeof cmd === 'string' && cmd !== ''
 }
 
-/** 重建 text 块时保住原块的 `_meta`（bash 标记 / displayText 等）。 */
-export function textBlockWithMeta(prev: ContentBlock | undefined, text: string): ContentBlock {
-  const meta = (prev as { _meta?: Record<string, unknown> } | undefined)?._meta
-  return meta ? { type: 'text', text, _meta: meta } : { type: 'text', text }
-}
-
 /** 图片块的稳定身份（mime + data），用于比对附图有没有被改过。 */
 function imageKeys(blocks: ContentBlock[]): string[] {
   return imageBlocksOf(blocks).map(
@@ -190,19 +130,24 @@ export function sameImages(a: ContentBlock[], b: ContentBlock[]): boolean {
  * 这条排队消息的附图现在能不能改。
  * - degraded（RPC 失败，agent 从没见过）：能——本端 blocks 就是真身，
  *   手动重发用的就是改后的那份。
- * - 已确认（agent-owned）：能——保存时删旧行重新入队（见 saveEdit）。
+ * - Grok 已确认行可删旧重排；Host 托管行只允许改正文，绝不删旧重发。
  * - optimistic（prompt RPC 在飞）：不能——agent 那份随时落地，换图的
  *   remove/prompt 到达顺序没有保证，等它进队再改。
  */
 export function canEditQueuedImages(row: QueuedPrompt): boolean {
-  return row.degraded === true || row.optimistic !== true
+  return row.degraded === true || (!row.behavior && row.optimistic !== true)
 }
 
 /** 附图改动的后果（弹窗里的提示文案按这个说，不含糊）。 */
 export function queuedImageEditNote(row: QueuedPrompt): string {
+  if (row.behavior && !row.degraded) return '只改正文，原附图由主机保留'
   if (row.optimistic) return '这条正在发送，进队后即可增删附图'
   if (row.degraded) return '附图改动会在手动重发时生效'
   return '改附图会把这条重新排队（移到队尾）'
+}
+
+export function queueRowLocked(row: QueuedPrompt): boolean {
+  return !!row.behavior && !row.degraded && (row.behavior === 'steer' || !!row.optimistic)
 }
 
 /** Max sessions kept in the per-session queue stash (oldest dropped). */
@@ -292,7 +237,7 @@ function failPromptRow(promptId: string, sessionId: string, errorText: string): 
     const list = active ? s.queue : s.queues[sessionId]
     if (!list) return s
     const idx = list.findIndex((q) => q.id === promptId)
-    if (idx === -1) return s
+    if (idx === -1 || !list[idx].optimistic) return s
     const nextList = list.map((q) =>
       q.id === promptId ? { ...q, optimistic: false, degraded: true, errorText } : q,
     )
@@ -365,7 +310,7 @@ type PromptQueueState = {
     item: Omit<QueuedPrompt, 'id' | 'ts' | 'version' | 'optimistic' | 'degraded' | 'errorText'>,
     sessionId: string,
     /** 指定行 id（= promptId）；重发路径传原 id 复用幂等键，不传则现 mint。 */
-    opts?: { promptId?: string },
+    opts?: { promptId?: string; steer?: boolean },
   ) => void
   /** Put an item back at the front of a session's stash (send rejected). */
   requeueFront: (sessionId: string, item: QueuedPrompt) => void
@@ -422,6 +367,7 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
       id: promptId,
       ts: Date.now(),
       optimistic: true,
+      ...(runtimeOf(sessionId) === 'pi' ? { behavior: opts?.steer ? 'steer' : 'followUp' } : {}),
     }
     set((s) => {
       if (!opts?.promptId) return { queue: [...s.queue, entry], sessionId }
@@ -443,7 +389,7 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     // drainedIds 滤掉，UI 上 queued 闪一下就消失，但 agent 侧已经入队。
     //
     // reject（网络 / agent 拒绝 / 409）→ 行标记 degraded，手动重发。
-    void transport.prompt(item.blocks, { sessionId, promptId }).catch((e: unknown) => {
+    void transport.prompt(item.blocks, { sessionId, promptId, ...(opts?.steer ? { steer: true } : {}) }).catch((e: unknown) => {
       // 任何失败（网络 / agent 拒绝 / 竞态 409）→ 行标记 degraded
       // （FE-owned，不丢用户意图，手动重发）并记录失败原因（队列
       // 行红色徽标 + tooltip）。不再向 scrollback 渲染错误行。
@@ -488,7 +434,15 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     // 过的行——编辑过的行（version ≥ 1）不带 expectedVersion 会被 no-op，
     // 行照常执行（「以为删了实际会发出去」）。无 version 的 FE-owned 行
     // （乐观/降级）省略键，与 agent 默认 0 同义。
-    const targetVersion = s.queue.find((q) => q.id === id)?.version
+    const target = s.queue.find((q) => q.id === id)
+    if (!target || queueRowLocked(target)) return
+    const targetVersion = target.version
+    if (target.behavior && !target.degraded) {
+      syncQueue(() => transport.queueRemove({ id, expectedVersion: targetVersion }, s.sessionId), {
+        onError: (e) => queueSyncToast('删除队列消息失败', e),
+      })
+      return
+    }
     // 被删的正是编辑中的行：编辑锁须随行释放（清 editIndex 前先留证）。
     const editedId =
       s.editIndex != null && s.queue[s.editIndex]?.id === id
@@ -519,9 +473,10 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     })
     // 编辑中的行被删除：释放它的编辑锁（TUI combine-hold 语义），否则
     // host 侧队列保持组合、后续新条目被合并。
-    if (editedId) {
+    if (editedId && !s.queue[s.editIndex ?? -1]?.behavior) {
       syncQueue(() => transport.queueReleaseEdit({ id: editedId }, s.sessionId))
     }
+    if (target.behavior && target.degraded) return
     // 删除失败必须提醒：行已从本地镜像移除（drainedIds），但 agent 侧
     // 队列里仍在——回合结束会照常执行，用户以为删了实际会发出去。
     syncQueue(
@@ -539,6 +494,17 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
   },
   clear: () => {
     const s = get()
+    if (s.queue.some((row) => row.behavior)) {
+      if (s.queue.some((row) => row.optimistic)) {
+        pushToast('请等消息进队后再清空')
+        return
+      }
+      for (const row of s.queue) if (row.degraded) s.removeAt(row.id)
+      syncQueue(() => transport.queueClear(s.sessionId), {
+        onError: (e) => queueSyncToast('清空队列失败', e),
+      })
+      return
+    }
     // 清空前留证：队列清空时若编辑锁在飞，须一并释放。
     const editedId = s.editIndex != null ? s.queue[s.editIndex]?.id : undefined
     set((st) => ({
@@ -555,7 +521,7 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
       deletedRows: rememberDeleted(st.deletedRows, st.queue),
     }))
     // 清空时编辑锁在飞 → 释放，防止 host 侧队列永久保持组合。
-    if (editedId) {
+    if (editedId && !s.queue[s.editIndex ?? -1]?.behavior) {
       syncQueue(() => transport.queueReleaseEdit({ id: editedId }, s.sessionId))
     }
     // 清空失败必须提醒：本地镜像已空，但 agent 侧队列原样保留，
@@ -583,7 +549,7 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
         delete queues[k]
       }
     }
-    if (editedId) {
+    if (editedId && !s.queue[s.editIndex ?? -1]?.behavior) {
       syncQueue(() => transport.queueReleaseEdit({ id: editedId }, s.sessionId))
     }
     set({
@@ -599,8 +565,9 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
   setSending: (v) => set({ sending: v }),
   startEdit: (index) => {
     const item = get().queue[index]
-    if (!item) return
+    if (!item || queueRowLocked(item)) return
     set({ editIndex: index, editDraft: item.text, editImages: imageBlocksOf(item.blocks) })
+    if (item.behavior) return
     // 编辑锁（TUI combine-hold 语义）：agent 在编辑期间保持队列组合。
     syncQueue(() => transport.queueHoldEdit({ id: item.id }, get().sessionId))
   },
@@ -620,6 +587,16 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     // TUI: an empty edit keeps the original row text — a queued prompt
     // must never be blanked by Save (queue_edit.rs).
     const text = typed || row.text
+    if (row.behavior && !row.degraded) {
+      if (queueRowLocked(row)) return
+      set({ editIndex: null, editDraft: '', editImages: [] })
+      if (text !== row.text) {
+        syncQueue(() => transport.queueEdit({ id, newText: text }, sid), {
+          onError: (e) => queueSyncToast('修改队列消息失败', e),
+        })
+      }
+      return
+    }
     const oldImages = imageBlocksOf(row.blocks)
     const imagesChanged = !sameImages(oldImages, editImages)
     // 乐观回显行的附图改不动：prompt RPC 还在飞，agent 那份（旧图）随时
@@ -664,13 +641,13 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     }
     // 编辑锁是在旧 id 上拿的（startEdit 的 hold-edit）：换 id 后仍按旧 id
     // 释放，新 id 从未 hold。
-    syncQueue(() => transport.queueReleaseEdit({ id }, sid))
+    if (!row.behavior) syncQueue(() => transport.queueReleaseEdit({ id }, sid))
   },
   cancelEdit: () => {
     const s = get()
     const id = s.queue[s.editIndex ?? -1]?.id
     set({ editIndex: null, editDraft: '', editImages: [] })
-    if (id) syncQueue(() => transport.queueReleaseEdit({ id }, s.sessionId))
+    if (id && !s.queue[s.editIndex ?? -1]?.behavior) syncQueue(() => transport.queueReleaseEdit({ id }, s.sessionId))
   },
   moveUp: (index) => get().moveTo(index, index - 1),
   moveDown: (index) => get().moveTo(index, index + 1),
@@ -681,6 +658,13 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     const next = [...s.queue]
     const [item] = next.splice(from, 1)
     next.splice(to, 0, item)
+    if (s.queue.some((q) => q.behavior)) {
+      if (queueRowLocked(item) || queueRowLocked(s.queue[to]) || s.queue.some((q) => q.optimistic || q.degraded)) return
+      syncQueue(() => transport.queueReorder({ ids: next.map((q) => q.id) }, s.sessionId), {
+        onError: (e) => queueSyncToast('队列排序失败', e),
+      })
+      return
+    }
     let editIndex = s.editIndex
     if (editIndex != null) {
       if (editIndex === from) editIndex = to
@@ -691,70 +675,6 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     syncQueue(() => transport.queueReorder({ ids: next.map((q) => q.id) }, s.sessionId))
   },
 }))
-
-function str(v: unknown): string | undefined {
-  return typeof v === 'string' && v ? v : undefined
-}
-
-function num(v: unknown): number | undefined {
-  return typeof v === 'number' && Number.isFinite(v) ? v : undefined
-}
-
-/**
- * Depth-first search for a `queue: unknown[]` field in the queue_changed
- * params (walks `result` / `data` / `payload` envelopes — the params
- * shape is not part of any contract and varies by agent version).
- * 新 agent 广播（QueueChanged wire）用 `entries`，旧形状用 `queue`，
- * 再兜底 `items`。
- */
-function findQueueArray(root: unknown): unknown[] | null {
-  const seen = new Set<unknown>()
-  const walk = (v: unknown, depth: number): unknown[] | null => {
-    if (v == null || depth > 5) return null
-    if (typeof v !== 'object' || Array.isArray(v)) return null
-    if (seen.has(v)) return null
-    seen.add(v)
-    const o = v as Record<string, unknown>
-    if (Array.isArray(o.entries)) return o.entries
-    if (Array.isArray(o.queue)) return o.queue
-    if (Array.isArray(o.items)) return o.items
-    for (const k of ['result', 'data', 'payload']) {
-      const found = walk(o[k], depth + 1)
-      if (found) return found
-    }
-    return null
-  }
-  return walk(root, 0)
-}
-
-/** running 标记的字段名：新 agent camelCase，旧形状 / 信封走查兜底 snake_case。 */
-const RUNNING_ID_KEYS = ['runningPromptId', 'running_prompt_id', 'runningId', 'running_prompt']
-const RUNNING_TEXT_KEYS = ['runningText', 'running_text']
-
-/**
- * 在广播 params 中深度优先找第一个非空字符串字段（result / data / payload /
- * params 信封都走查——广播形状不属任何约定，随 agent 版本变化）。
- */
-function findStringField(root: unknown, keys: readonly string[]): string | undefined {
-  const seen = new Set<unknown>()
-  const walk = (v: unknown, depth: number): string | undefined => {
-    if (v == null || depth > 5 || typeof v !== 'object' || Array.isArray(v) || seen.has(v)) {
-      return undefined
-    }
-    seen.add(v)
-    const o = v as Record<string, unknown>
-    for (const k of keys) {
-      const val = o[k]
-      if (typeof val === 'string' && val) return val
-    }
-    for (const k of ['result', 'data', 'payload', 'params']) {
-      const found = walk(o[k], depth + 1)
-      if (found) return found
-    }
-    return undefined
-  }
-  return walk(root, 0)
-}
 
 /**
  * 收养结果：广播的 running_prompt_id 命中本地镜像中的某行 —— agent 已
@@ -803,142 +723,13 @@ export function applyQueueChanged(
   const toStash = sessionId != null && st.sessionId !== sessionId
   const prev = toStash ? st.queues[sessionId ?? ''] ?? [] : st.queue
   const { drainedIds } = st
-  const runningId = findStringField(params, RUNNING_ID_KEYS)
-  const list = findQueueArray(params)
-  // 既没有可识别的快照数组、也没有 running 标记 → 不是我们的形状。
-  if (!list && !runningId) return null
-  const byId = new Map(prev.map((q) => [q.id, q]))
-  // 可按 text 对齐的在途行：id 对不上时（host 丢了 meta.promptId、agent
-  // 自造 id）用全文匹配把乐观/降级行并进权威 id，避免「广播一条 + 本地
-  // 乐观一条」重复两条。每个本地行最多被认领一次。
-  const adoptableByText = prev.filter((q) => q.optimistic || q.degraded)
-  const claimedLocalIds = new Set<string>()
-  const built: QueuedPrompt[] = []
-  // 解析成功（id+text 齐全）的行数——区分「广播里没有可解析行」与
-  // 「行都合法但已被 drainedIds 过滤」，前者才判定为形状不符。
-  let parsed = 0
-  if (list) {
-    for (const raw of list) {
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue
-      const o = raw as Record<string, unknown>
-      const id = str(o.id) || str(o.queue_id) || ''
-      if (!id) continue
-      const text = str(o.text) || str(o.content) || str(o.prompt) || ''
-      const known = byId.get(id)
-      // 权威条目可以没有正文：agent 侧的 queue text 只由 text blocks 拼成，
-      // 纯图片 prompt 因此是空的。本地认得这个 id（乐观回显/降级行）就保留
-      // 它的正文与图片继续参与快照；无正文又不认得 → 无从展示，跳过。
-      if (!text && !known) continue
-      parsed++
-      // 已出队/已删除的行：stale 广播不得复活它们。
-      if (drainedIds.has(id)) continue
-      // 正在运行的行（防御：某些 agent 版本把 running 行留在 entries
-      // 里）——收养逻辑会处理它，不留在镜像队列。
-      if (runningId && id === runningId) continue
-      const version =
-        num(o.version) ?? num(o.queue_version) ?? num(o.queueVersion) ?? num(o.v)
-      let existing = known
-      if (!existing) {
-        // id 未命中：按 text 认领一条尚未占用的乐观/降级行（见上方注释）。
-        const hit = adoptableByText.find(
-          (q) => !claimedLocalIds.has(q.id) && q.text === text,
-        )
-        if (hit) {
-          existing = hit
-          claimedLocalIds.add(hit.id)
-        }
-      } else if (existing.optimistic || existing.degraded) {
-        claimedLocalIds.add(existing.id)
-      }
-      built.push(
-        existing
-          ? {
-              ...existing,
-              // 权威 id 以 server 为准（text 对齐时本地 id 可能不同）。
-              id,
-              // 无权威的正文（纯图片行）时保留本地正文，且不动 blocks——
-              // 本地那份才带真图。
-              text: text || existing.text,
-              // 权威正文换掉本地 text 块时保留它的 `_meta`（direct-bash 的
-              // `bash_command` 标记）——否则出队重发就变成普通 prompt。
-              blocks: text
-                ? [
-                    textBlockWithMeta(existing.blocks[0], text),
-                    ...existing.blocks.slice(1),
-                  ]
-                : existing.blocks,
-              // 广播确认：乐观/降级行拿到权威 version，归 agent-owned。
-              optimistic: false,
-              degraded: false,
-              ...(version !== undefined ? { version } : {}),
-            }
-          : {
-              id,
-              text,
-              blocks: [{ type: 'text', text }],
-              ts: num(o.ts) ?? num(o.created_at) ?? num(o.createdAt) ?? Date.now(),
-              ...(version !== undefined ? { version } : {}),
-            },
-      )
-    }
-  }
-  // 快照可应用？（非空数组但无可解析行 = 形状不符 → 跳过快照替换，
-  // 收养仍可独立生效。list 为 null = 只有 running 标记的广播 → 同样
-  // 不做快照替换，否则空数组会把本地镜像清空。）
-  const snapshot: QueuedPrompt[] | null =
-    list == null ? null : parsed === 0 && list.length > 0 ? null : built
-
-  // ── 收养：running_prompt_id 命中本地镜像行 ─────────────────────
-  // 例外：命中的是本端删除过的行（deletedRunning）时，说明 queue/remove
-  // 晚于 agent 出队——删除已经追不上，这条消息正在开它的回合。drainedIds
-  // 的「永别」过滤针对的是 stale 广播复活，不能把它吞成一个没有用户行的
-  // 隐形回合：照常收养出用户行，并提示删除未生效（settleDeletedRunning）。
-  const deletedRunning =
-    runningId && !toStash && drainedIds.has(runningId)
-      ? st.deletedRows.get(runningId)
-      : undefined
-  let adoption: QueueAdoption | null = null
-  if (runningId && (deletedRunning || !drainedIds.has(runningId))) {
-    let row = byId.get(runningId) ?? deletedRunning
-    if (!row) {
-      // running id 与本地乐观 id 不同时（meta.promptId 丢失）仍按 text
-      // 对齐：QueueChanged 带 runningText。
-      const runningText = findStringField(params, RUNNING_TEXT_KEYS)
-      if (runningText) {
-        row = adoptableByText.find(
-          (q) => !claimedLocalIds.has(q.id) && q.text === runningText,
-        )
-      }
-    }
-    if (row) {
-      claimedLocalIds.add(row.id)
-      adoption = {
-        id: row.id,
-        text: row.text,
-        blocks: row.blocks,
-        fromOptimistic: row.optimistic === true,
-      }
-    }
+  const parsed = parseQueueSnapshot(params, prev, drainedIds, toStash ? undefined : st.deletedRows)
+  if (!parsed) return null
+  const { snapshot, adoption, deletedRunning, remoteImages } = parsed
+  if (adoption && !adoption.text && remoteImages) {
+    adoption.text = imageMarkerLabels([], remoteImages).join(' ')
   }
   if (adoption && deletedRunning) settleDeletedRunning(adoption.id, queueRowText(adoption))
-
-  if (snapshot) {
-    // 本地在途行（乐观回显 / 降级，FE 侧尚悬而未决）不在快照里 → 保留
-    // 显示：agent 从没见过它（RPC 失败降级），或 RPC 结果会结算它。
-    // 已被 text 对齐认领 / drained / 收养的行绝不回挂（防重复两条）。
-    const snapIds = new Set(snapshot.map((q) => q.id))
-    for (const row of prev) {
-      if (
-        (row.optimistic || row.degraded) &&
-        row.id !== runningId &&
-        !snapIds.has(row.id) &&
-        !claimedLocalIds.has(row.id) &&
-        !drainedIds.has(row.id)
-      ) {
-        snapshot.push(row)
-      }
-    }
-  }
 
   usePromptQueue.setState((s) => {
     if (toStash) {
@@ -958,7 +749,8 @@ export function applyQueueChanged(
         const editedId = s.queue[s.editIndex]?.id
         if (editedId != null) {
           const newIdx = snapshot.findIndex((q) => q.id === editedId)
-          if (newIdx === -1) {
+          const updated = snapshot[newIdx]
+          if (!updated || queueRowLocked(updated) || (updated.behavior && updated.version !== s.queue[s.editIndex].version)) {
             return {
               queue: snapshot,
               editIndex: null,

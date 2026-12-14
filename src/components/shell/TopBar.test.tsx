@@ -38,6 +38,11 @@ vi.mock('../../api/client', () => ({
     getAccessToken: () => accessToken,
     sessionSearch: vi.fn(async () => ({ results: [] })),
     hubStats: vi.fn(async () => ({})),
+    hostPerformance: vi.fn(async (id: string) => ({
+      hostId: id, logicalCpus: 12, cpuPercent: 17.3, memoryUsed: 4 * 1024 ** 3, memoryTotal: 16 * 1024 ** 3,
+      capri: { name: 'Capri Host', pid: 111, cpuPercent: 0, rss: 16 * 1024 ** 2 },
+      agents: [{ name: id, pid: 1234, cpuPercent: 150, rss: null }],
+    })),
     listSubscribers,
   },
 }))
@@ -103,6 +108,29 @@ describe('TopBar', () => {
     // 切换 host（title 带通路提示）
     fireEvent.click(screen.getByTitle(/切换到 MyHost（.*右键可管理）/))
     expect(useChatStore.getState().switchHost).toHaveBeenCalledWith('h1')
+  })
+
+  it('仅选中行能打开性能面板；切换后丢弃旧数据，离线时等恢复再读取', async () => {
+    const alpha = { hostId: 'alpha', hostName: 'Studio', online: true }
+    const beta = { hostId: 'beta', hostName: 'Server', online: false }
+    resetChat({ mode: 'hub', hostName: 'Studio', selectedHostId: 'alpha', hosts: [alpha, beta], conn: 'ready' })
+    render(<TopBar />)
+    fireEvent.click(screen.getByTitle(/右键可管理/))
+    fireEvent.click(screen.getByRole('button', { name: /性能面板/ }))
+    expect(useChatStore.getState().switchHost).not.toHaveBeenCalled()
+    const dialog = within(screen.getByRole('dialog'))
+    expect(await dialog.findByText('25.0%')).toBeInTheDocument()
+    const agent = within(dialog.getByRole('row', { name: /1234/ }))
+    expect(agent.getByText('alpha')).toBeInTheDocument()
+    expect(agent.getByText('150.0%')).toBeInTheDocument()
+    expect(agent.getByText('—')).toBeInTheDocument()
+    act(() => useChatStore.setState({ selectedHostId: 'beta', hostName: 'Server' }))
+    expect(screen.queryByRole('table')).toBeNull()
+    act(() => useChatStore.setState({ hosts: [alpha, { ...beta, online: true }] }))
+    const next = await screen.findByRole('row', { name: /1234/ })
+    expect(within(next).getByText('beta')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('hub 模式在 host 块右侧显示在线 FE 订阅数；本地模式与旧 hub 不显示', () => {
@@ -461,6 +489,22 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByTitle(/右键可管理/))
     expect(container.textContent).not.toContain('退出')
     expect(onLogout).not.toHaveBeenCalled()
+  })
+
+  it('Pi 的 gitDiff 能力同时控制桌面和移动端入口', () => {
+    const pi = { id: 'pi', name: 'Pi', available: true, capabilities: { gitDiff: false } }
+    resetChat({ sessionId: 'pi_' + 'a'.repeat(32), runtimes: [pi] })
+    const onOpenGit = vi.fn()
+    render(<TopBar onOpenGit={onOpenGit} />)
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
+    expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
+    act(() => useChatStore.setState({ runtimes: [{ ...pi, capabilities: { gitDiff: true } }] }))
+    const buttons = screen.getAllByRole('button', { name: 'git' })
+    expect(buttons).toHaveLength(2)
+    fireEvent.click(buttons[1])
+    expect(onOpenGit).toHaveBeenCalledOnce()
+    expect(screen.getAllByRole('button', { name: 'git' })).toHaveLength(1)
+    act(() => useChatStore.setState({ sessionId: undefined, runtimes: undefined }))
   })
 
   it('桌面操作按钮：mcp / git / ext / usage / settings', () => {

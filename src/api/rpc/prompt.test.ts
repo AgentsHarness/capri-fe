@@ -23,6 +23,21 @@ function fetchMock(): ReturnType<typeof vi.fn> {
 }
 
 describe('promptRpc.prompt 的幂等键', () => {
+  it('识别经中继返回的旧回执', async () => {
+    const core = coreWith(vi.fn(async () => response({ ok: true, replayed: true })))
+    await expect(promptRpc.prompt.call(core, BLOCKS)).resolves.toBe('replayed')
+  })
+
+  it.each([
+    [503, { ok: false, code: 'not_delivered' }, 'not_delivered'],
+    [503, { ok: false, code: 'unknown' }, 'unknown'],
+    [503, { ok: false }, 'unknown'],
+    [200, {}, 'unknown'],
+  ] as const)('回执 %s %o → %s', async (status, body, delivery) => {
+    const core = coreWith(vi.fn(async () => response(body, status)))
+    await expect(promptRpc.prompt.call(core, BLOCKS)).rejects.toMatchObject({ status, delivery })
+  })
+
   it('promptId 同时进 body.meta 与 idempotencyKey', async () => {
     const fetch = fetchMock()
     const core = coreWith(fetch)
@@ -34,6 +49,14 @@ describe('promptRpc.prompt 的幂等键', () => {
       blocks: BLOCKS,
       sessionId: 's1',
       meta: { promptId: 'pid-1' },
+    })
+  })
+
+  it('单次引导在对应的 prompt 上携带 streamingBehavior', async () => {
+    const fetch = fetchMock()
+    await promptRpc.prompt.call(coreWith(fetch), BLOCKS, { promptId: 'p1', sessionId: 's1', steer: true })
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      blocks: BLOCKS, sessionId: 's1', meta: { promptId: 'p1', streamingBehavior: 'steer' },
     })
   })
 

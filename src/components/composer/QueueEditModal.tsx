@@ -86,10 +86,10 @@ export function QueueEditModal() {
 
   const q = usePromptQueue.getState()
   const images = queuedImages(draftImages)
-  const labels = imageMarkerLabels(draftImages)
+  const labels = imageMarkerLabels(draftImages, row.imageCount)
   const imagesEditable = canEditQueuedImages(row)
   // 正文与附图全空 = 没东西可发（store 会保留原文），禁用保存。
-  const blank = draft.trim() === '' && images.length === 0
+  const blank = draft.trim() === '' && (images.length === 0 || (!!row.behavior && !row.degraded))
 
   /** 追加图片文件 → image blocks 草稿（与 composer 的贴图同一条读取路径）。 */
   const addFiles = async (files: File[]) => {
@@ -241,15 +241,17 @@ export function QueueEditModal() {
           </div>
 
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] leading-snug text-gn-gutter">
-            {draft.trim() === '' && images.length > 0 ? (
+            {draft.trim() === '' && images.length > 0 && imagesEditable ? (
               <span className="text-gn-muted">正文为空：只发附图</span>
             ) : null}
             {blank ? (
               <span className="text-gn-warning">
-                正文与附图都为空：不保存这条改动，改回内容或取消
+                {row.behavior && !row.degraded ? '请输入正文，或取消编辑' : '正文与附图都为空：不保存这条改动，改回内容或取消'}
               </span>
             ) : null}
-            {images.length > 0 ? <span>{queuedImageEditNote(row)}</span> : null}
+            {row.behavior && labels.length > images.length ? (
+              <span>主机保留 {labels.length} 张附图，本端无法预览</span>
+            ) : images.length > 0 ? <span>{queuedImageEditNote(row)}</span> : null}
           </div>
         </div>
 

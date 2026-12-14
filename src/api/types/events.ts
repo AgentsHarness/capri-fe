@@ -5,6 +5,8 @@ import type { ToolCall } from './tools'
 export type AcpEvent =
   | {
       type: 'hello'
+      runtimes?: import('../rpc/runtimes').RuntimeInfo[]
+      defaultRuntimeId?: string
       ready?: boolean
       busy?: boolean
       sessionId?: string
@@ -99,6 +101,7 @@ export type AcpEvent =
   | {
       type: 'user_chunk'
       text: string
+      isShell?: boolean
       /** Forwarded chunk meta (update._meta): system-injected prompts are hidden. */
       hideFromScrollback?: boolean
       /** Forwarded content-block meta (content._meta): display override + cron framing. */
@@ -188,7 +191,7 @@ export type AcpEvent =
       sessionId?: string
       /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
       msgSeq?: number
-      used?: number
+      used?: number | null
       size?: number
       cost?: unknown
       /** Standard TurnCompleted/ResponseCompleted usage object (passed
@@ -251,6 +254,7 @@ export type AcpEvent =
   /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
   | {
       type: 'error'
+      runtimeId?: string
       message: string
       sessionId?: string
       /**
@@ -267,6 +271,7 @@ export type AcpEvent =
   | {
       type: 'status'
       text: string
+      notice?: boolean
       sessionId?: string
       /** 该状态的恢复动作（host 侧标注；如进程退出/通道损坏 → 重启 agent）。 */
       action?: 'restart-agent'
@@ -561,6 +566,8 @@ export type AcpEvent =
  * 版本演进，前端按需收紧）。
  */
 export type HostStatus = {
+  runtimes?: import('../rpc/runtimes').RuntimeInfo[]
+  defaultRuntimeId?: string
   ready?: boolean
   busy?: boolean
   booting?: boolean

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, GitFork } from 'lucide-react'
 import { Spinner } from '../../ui/Spinner'
 import type { ScrollEntry } from '../../../api/types'
+import { openBranches } from '../../../commands/runtime'
+import { sessionCapability, viewRuntime } from '../../../store/chat/runtimes'
 import { useChatStore } from '../../../store/chat'
 import { useFePrefs } from '../../../store/historyPins'
 import { mergeLiveText } from '../../../scrollback/liveText'
@@ -63,6 +65,8 @@ export function AssistantEntry({
     },
     [],
   )
+  const canFork = useChatStore((s) => sessionCapability(s, 'fork'))
+  const nativeFork = useChatStore(viewRuntime) !== 'grok'
   const [forking, setForking] = useState(false)
 
   /** 复制：text/plain 带 markdown 原文，text/html 带渲染后内容——
@@ -124,6 +128,7 @@ export function AssistantEntry({
    */
   const forkMessage = () => {
     if (forking) return
+    if (nativeFork) return openBranches()
     setForking(true)
     void (async () => {
       try {
@@ -197,16 +202,16 @@ export function AssistantEntry({
               )}
               {copied ? '已复制' : '复制'}
             </button>
-            {!inMini && !readonly && (
+            {!inMini && !readonly && canFork && (
               <button
                 type="button"
                 onClick={forkMessage}
                 disabled={forking}
-                title="从该消息分叉出新会话（含这轮及之前的全部历史）"
+                title={nativeFork ? '选择提问，从该处创建新分支' : '从该消息分叉出新会话（含这轮及之前的全部历史）'}
                 className={`${rowBtn} text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-50`}
               >
                 {forking ? <Spinner size={11} /> : <GitFork size={11} strokeWidth={2} aria-hidden />}
-                {forking ? 'Fork 中…' : 'Fork'}
+                {forking ? 'Fork 中…' : nativeFork ? '选择分叉点' : 'Fork'}
               </button>
             )}
           </div>

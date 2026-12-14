@@ -31,6 +31,7 @@ export const runtime = {
    * 响应不得用事件前的探盘结果盖掉新分支（外部 checkout 的常见竞态）。
    */
   gitInfoEpoch: 0,
+  statsRequest: 0,
   /**
    * 切会话窗口期（historyLoading）缓冲的 live 内容事件：快照拉取期间
    * 到达的本会话 chunk/thought/user_chunk 不丢弃，loadHistory 快照

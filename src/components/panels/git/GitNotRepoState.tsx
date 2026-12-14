@@ -4,6 +4,8 @@ import { Spinner } from '../../ui/Spinner'
 
 /** 目录不是 git 仓库时的空态：说明 + 初始化 / 重试。 */
 export function GitNotRepoState({
+  readOnly,
+  unavailable,
   cwd,
   statusError,
   busy,
@@ -11,6 +13,8 @@ export function GitNotRepoState({
   runOp,
   refresh,
 }: {
+  readOnly: boolean
+  unavailable?: string
   cwd: string | undefined
   statusError?: string
   busy: boolean
@@ -24,17 +28,17 @@ export function GitNotRepoState({
               <GitBranchIcon size={26} />
             </div>
             <div className="mt-4 text-[16px] font-semibold text-gn-fg">
-              当前目录不是 git 仓库
+              {unavailable ?? '当前目录不是 git 仓库'}
             </div>
-            <p className="mt-2 max-w-md text-[12.5px] leading-relaxed text-gn-muted">
+            {!readOnly && <p className="mt-2 max-w-md text-[12.5px] leading-relaxed text-gn-muted">
               当前工作区路径 <span className="font-mono text-gn-cyan">{cwd || '当前路径'}</span> 尚未初始化 Git 版本控制 (not a git repository)。
               一键初始化后即可直接使用暂存、提交、分支管理等功能。
-            </p>
-            <div className="mt-2 font-mono text-[11px] text-gn-gutter">
+            </p>}
+            {!readOnly && <div className="mt-2 font-mono text-[11px] text-gn-gutter">
               ({statusError})
-            </div>
+            </div>}
             <div className="mt-6 flex w-full max-w-sm flex-col items-stretch gap-2 sm:max-w-none sm:flex-row sm:items-center sm:justify-center sm:gap-3">
-              <button
+              {!readOnly && <button
                 type="button"
                 disabled={busy}
                 onClick={() =>
@@ -47,14 +51,14 @@ export function GitNotRepoState({
               >
                 {busyOp === 'init' ? <Spinner size={15} /> : <Plus size={15} />}
                 初始化 Git 仓库 (git init)
-              </button>
-              <button
+              </button>}
+              {(!readOnly || cwd) && <button
                 type="button"
                 onClick={() => void refresh()}
                 className="rounded-lg border border-gn-prompt-border bg-gn-bg-base px-3.5 py-2.5 text-[12px] text-gn-fg hover:bg-gn-bg-highlight sm:py-2"
               >
                 重试
-              </button>
+              </button>}
             </div>
           </div>
   )
