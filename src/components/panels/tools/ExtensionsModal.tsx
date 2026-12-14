@@ -19,7 +19,6 @@ const TABS = [
   { id: 'plugins', label: 'plugins' },
   { id: 'skills', label: 'skills' },
   { id: 'workflows', label: 'workflows' },
-  { id: 'marketplace', label: 'marketplace' },
 ] as const
 
 // ── grouping / filtering helpers (TUI extensions_modal.rs) ─────────────
@@ -221,7 +220,7 @@ function GroupHeader({
 
 /**
  * Extensions modal — web counterpart of the TUI extensions modal
- * (/hooks /plugins /skills /marketplace all open it on their own tab).
+ * (/hooks /plugins /skills /workflows all open it on their own tab).
  *
  * The hooks tab renders the AGENT's live hook registry
  * (POST /api/hooks/list → x.ai/hooks/list — the same source as the TUI
@@ -491,9 +490,9 @@ export function ExtensionsModal() {
         </div>
 
         {/* Status filter — TUI StatusFilter (All / Enabled / Disabled).
-            Workflows/Marketplace 除外：TUI 这两 tab 恒为 StatusFilter::All。
+            Workflows 始终显示全部条目。
             hooks tab 专属：重载按钮右对齐（ml-auto）与过滤条同行。 */}
-        {tab !== 'marketplace' && tab !== 'workflows' && (
+        {tab !== 'workflows' && (
           <div className="flex items-center gap-1 border-b border-gn-prompt-border/50 px-3 py-1.5">
             {STATUS_FILTERS.map((f) => (
               <button
@@ -563,15 +562,13 @@ export function ExtensionsModal() {
               skillBusyName={skillBusyName}
               onToggleSkill={(s) => void toggleAgentSkill(s)}
             />
-          ) : tab === 'workflows' ? (
+          ) : (
             <WorkflowsTab
               loading={workflowsLoading}
               error={workflowsError}
               workflows={workflows}
               onRetry={() => void fetchWorkflows()}
             />
-          ) : (
-            <MarketplaceTab />
           )}
         </div>
       </div>
@@ -1022,19 +1019,5 @@ function WorkflowsTab({
         <WorkflowItem key={w.name} w={w} />
       ))}
     </>
-  )
-}
-
-function MarketplaceTab() {
-  return (
-    <div className="px-4 py-4">
-      <div className="rounded border border-gn-prompt-border bg-gn-bg-dark px-3 py-3 text-[12px] leading-relaxed text-gn-muted">
-        <div className="mb-1 text-[11px] font-bold text-gn-fg">marketplace（占位）</div>
-        市场浏览与安装依赖插件生态 API，web 端暂不可用。请使用
-        TUI 的 <span className="font-mono text-gn-cyan">/marketplace</span>{' '}
-        或命令行（<span className="font-mono text-gn-cyan">grok plugins install &lt;source&gt;</span>）安装插件；
-        已安装的插件会在本面板的 plugins tab 中列出。
-      </div>
-    </div>
   )
 }

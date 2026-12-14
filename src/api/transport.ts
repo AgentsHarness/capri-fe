@@ -211,14 +211,6 @@ export type SettingsPatch = {
   }
 }
 
-
-/** x.ai/terminal/output — cumulative snapshot for piped terminals. */
-export type TerminalOutput = {
-  output: string
-  truncated: boolean
-  exitStatus?: { exitCode?: number | null; signal?: string }
-}
-
 /** RPC 模块可见的传输核心能力（LocalTransport 实现）。 */
 export interface TransportCore {
   url(path: string): string

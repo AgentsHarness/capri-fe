@@ -107,7 +107,7 @@ function setMultilineEnabled(on: boolean): void {
   saveBool(MULTILINE_KEY, on)
 }
 
-/** /hooks /plugins /skills /marketplace /workflows — extensions modal on its tab. */
+/** /hooks /plugins /skills /workflows — extensions modal on its tab. */
 function openExtensionsCmd(tab: ExtensionsTab) {
   useChatStore.getState().openExtensions(tab)
 }
@@ -1195,7 +1195,7 @@ export const slashCommands: SlashCommand[] = [
     description: 'MCP 服务器管理（列表/增删/启停/认证）',
     run: () => mcpPanelOpener?.(),
   },
-  // ── 扩展模态（TUI /hooks /plugins /skills /marketplace）─────────────
+  // ── 扩展模态（TUI /hooks /plugins /skills）─────────────
   {
     name: 'hooks',
     description: '打开扩展面板 — Hooks',
@@ -1210,11 +1210,6 @@ export const slashCommands: SlashCommand[] = [
     name: 'skills',
     description: '打开扩展面板 — Skills',
     run: () => openExtensionsCmd('skills'),
-  },
-  {
-    name: 'marketplace',
-    description: '打开扩展面板 — Marketplace',
-    run: () => openExtensionsCmd('marketplace'),
   },
   {
     name: 'agents',

@@ -51,8 +51,8 @@ export type McpInitProgress = {
   startedAt: number
 }
 
-/** Extensions modal tabs (TUI /hooks /plugins /skills /marketplace). */
-export type ExtensionsTab = 'hooks' | 'plugins' | 'skills' | 'workflows' | 'marketplace'
+/** Extensions modal tabs (TUI /hooks /plugins /skills /workflows). */
+export type ExtensionsTab = 'hooks' | 'plugins' | 'skills' | 'workflows'
 
 /**
  * TUI TodoCounts — derived from session/update `plan` entries (plan →

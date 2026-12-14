@@ -667,10 +667,6 @@ export const sessionsRpc = {
     return unwrapExtResult(await xaiCall(this, '/api/session-rehydrate', body, { idempotencyKey }))
   },
 
-  async sessionLoadHistory(this: TransportCore, opts: { beforeId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/session-load-history', opts))
-  },
-
   async sessionUpdateMcpServers(this: TransportCore, opts: { mcpServers: unknown[]; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return unwrapExtResult(await xaiCall(this, '/api/session-update-mcp-servers', body, { idempotencyKey }))

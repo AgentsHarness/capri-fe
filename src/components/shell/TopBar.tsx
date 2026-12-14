@@ -223,7 +223,7 @@ export function TopBar({
             }
             aria-pressed={extensionsOpen}
             className={chromeBtnClass(extensionsOpen)}
-            title="扩展（/hooks /plugins /skills /marketplace）"
+            title="扩展（/hooks /plugins /skills /workflows）"
           >
             <Puzzle size={13} strokeWidth={2} aria-hidden />
             ext
@@ -444,7 +444,7 @@ export function TopBar({
                     openOverlay({ kind: 'extensions', tab: 'hooks' })
                   }}
                   className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-                  title="扩展（/hooks /plugins /skills /marketplace）"
+                  title="扩展（/hooks /plugins /skills /workflows）"
                 >
                   <Puzzle size={14} strokeWidth={2} aria-hidden />
                   ext

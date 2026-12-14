@@ -21,7 +21,6 @@ export type {
   SettingsPayload,
   SettingsPatch,
   ToolCallDensity,
-  TerminalOutput,
 } from './transport'
 export type { ExtensionHook, ExtensionPlugin, ExtensionSkill } from './types'
 export type { LocalRoute, LocalProbe, DetectModeResult } from './localTransport'

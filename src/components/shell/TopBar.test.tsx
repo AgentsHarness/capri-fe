@@ -515,7 +515,7 @@ describe('TopBar', () => {
     expect(onOpenMcp).toHaveBeenCalled()
     fireEvent.click(screen.getByTitle('Git 面板 — 工作区状态 / diff / 提交'))
     expect(onOpenGit).toHaveBeenCalled()
-    fireEvent.click(screen.getByTitle('扩展（/hooks /plugins /skills /marketplace）'))
+    fireEvent.click(screen.getByTitle('扩展（/hooks /plugins /skills /workflows）'))
     expect(useUiStore.getState().overlay).toEqual({ kind: 'extensions', tab: 'hooks' })
     fireEvent.click(screen.getByTitle('usage — token 用量聚合（按模型/时间窗口）+ billing credits'))
     expect(useUiStore.getState().overlay).toEqual({ kind: 'usage' })
@@ -533,7 +533,7 @@ describe('TopBar', () => {
     }
     for (const [title, overlay] of [
       [
-        '扩展（/hooks /plugins /skills /marketplace）',
+        '扩展（/hooks /plugins /skills /workflows）',
         { kind: 'extensions', tab: 'hooks' },
       ],
       [

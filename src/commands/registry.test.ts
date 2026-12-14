@@ -405,15 +405,13 @@ describe('slash command runs — 会话类', () => {
     expect(fake.forkSession.mock.calls.length).toBe(callsBefore)
   })
 
-  it('扩展命令 /hooks /plugins /skills /marketplace', () => {
+  it('扩展命令 /hooks /plugins /skills', () => {
     run('hooks')
     expect(fake.openExtensions).toHaveBeenCalledWith('hooks')
     run('plugins')
     expect(fake.openExtensions).toHaveBeenCalledWith('plugins')
     run('skills')
     expect(fake.openExtensions).toHaveBeenCalledWith('skills')
-    run('marketplace')
-    expect(fake.openExtensions).toHaveBeenCalledWith('marketplace')
   })
 
   it('/workflows → 扩展面板的 workflows tab（目录浏览），不再是运行面板', () => {

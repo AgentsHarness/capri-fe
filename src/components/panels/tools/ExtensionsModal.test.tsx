@@ -206,16 +206,12 @@ describe('ExtensionsModal', () => {
     expect(await screen.findByText('on:pre_tool_use /spawn_subagent|send_subagent_message')).not.toBeNull()
   })
 
-  it('切换 tabs：plugins（按 source 分组）/ marketplace（无过滤条）', async () => {
+  it('plugins tab：按 source 分组展示已安装插件', async () => {
     render(<ExtensionsModal />)
     clickText('plugins')
     expect(await screen.findByText('plug')).not.toBeNull()
     // source 出现在组头 + 插件行
     expect(screen.getAllByText('github.com/x').length).toBeGreaterThan(0)
-    // marketplace：占位文案 + 无状态过滤条
-    clickText('marketplace')
-    expect(screen.getByText(/市场浏览与安装依赖插件生态 API/)).not.toBeNull()
-    expect(screen.queryByText('Enabled')).toBeNull()
   })
 
   it('skills tab：本地 + agent 注册表合并，agent 覆盖 enabled；启停调 skillsToggle', async () => {

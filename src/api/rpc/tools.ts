@@ -1,8 +1,8 @@
 import type { TransportCore } from '../transport'
-import { findArrayField, findField, unwrapExtResult, xaiCall } from './core'
+import { findArrayField, unwrapExtResult, xaiCall } from './core'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type { AgentSkill, CustomModelConfig, CustomModelFilters, ExtensionHook, WorkflowInfo } from '../types'
-import type { ExtensionsPayload, McpListServer, McpToolInfo, SettingsPatch, SettingsPayload, TerminalOutput } from '../transport'
+import type { ExtensionsPayload, McpListServer, McpToolInfo, SettingsPatch, SettingsPayload } from '../transport'
 
 /**
  * set-model / set-default-model 共用的请求体：空的可选字段不发送，
@@ -297,73 +297,6 @@ export const toolsRpc = {
     return data
   },
 
-  async terminalCreate(this: TransportCore, params: {
-    command: string
-    args?: string[]
-    env?: Record<string, string>
-    cwd?: string
-    outputByteLimit?: number
-  }, idempotencyKey?: string): Promise<{ terminalId: string }> {
-    const res = await this.fetch(this.url('/api/terminal/create'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `terminal create failed (${res.status})`)
-    }
-    const id = findField(data, 'terminalId')
-    if (typeof id !== 'string' || !id) {
-      throw new Error('terminal create: 响应缺少 terminalId')
-    }
-    return { terminalId: id }
-  },
-
-  async terminalOutput(this: TransportCore, terminalId: string): Promise<TerminalOutput> {
-    const res = await this.fetch(this.url('/api/terminal/output'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ terminalId }),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `terminal output failed (${res.status})`)
-    }
-    const raw = findField(data, 'output')
-    const esRaw = findField(data, 'exitStatus') ?? findField(data, 'exit_status')
-    const es =
-      esRaw && typeof esRaw === 'object' && !Array.isArray(esRaw)
-        ? (esRaw as Record<string, unknown>)
-        : undefined
-    return {
-      output: typeof raw === 'string' ? raw : '',
-      truncated: findField(data, 'truncated') === true,
-      ...(es
-        ? {
-            exitStatus: {
-              ...(es.exitCode != null || es.exit_code != null
-                ? { exitCode: ((es.exitCode ?? es.exit_code) as number) ?? null }
-                : {}),
-              ...(typeof es.signal === 'string' && es.signal ? { signal: es.signal } : {}),
-            },
-          }
-        : {}),
-    }
-  },
-
-  async terminalRelease(this: TransportCore, terminalId: string, idempotencyKey?: string): Promise<void> {
-    const res = await this.fetch(this.url('/api/terminal/release'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ terminalId }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `terminal release failed (${res.status})`)
-    }
-  },
-
   async terminalBackground(this: TransportCore, terminalId: string, idempotencyKey?: string): Promise<void> {
     const res = await this.fetch(this.url('/api/terminal/background'), {
       method: 'POST',
@@ -373,23 +306,6 @@ export const toolsRpc = {
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `terminal background failed (${res.status})`)
-    }
-  },
-
-  async terminalWaitForExit(this: TransportCore, 
-    terminalId: string,
-  ): Promise<{ exitCode?: number | null; signal?: string }> {
-    const raw = unwrapExtResult<unknown>(
-      await xaiCall(this, '/api/terminal/wait-for-exit', { terminalId }),
-    )
-    const o =
-      raw && typeof raw === 'object' && !Array.isArray(raw)
-        ? (raw as Record<string, unknown>)
-        : {}
-    const code = o.exitCode ?? o.exit_code
-    return {
-      ...(code != null ? { exitCode: code as number | null } : {}),
-      ...(typeof o.signal === 'string' && o.signal ? { signal: o.signal } : {}),
     }
   },
 
@@ -439,28 +355,6 @@ export const toolsRpc = {
 
   async skillsConfig(this: TransportCore, opts: { cwd?: string } = {}): Promise<unknown> {
     return unwrapExtResult(await xaiCall(this, '/api/skills/config', opts))
-  },
-
-  async pluginsList(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/plugins/list', opts))
-  },
-
-  async pluginsAction(this: TransportCore, opts: { sessionId?: string; action: unknown; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/plugins/action', body, { idempotencyKey }))
-  },
-
-  async pluginsReload(this: TransportCore, idempotencyKey?: string): Promise<unknown> {
-    return unwrapExtResult(
-      await xaiCall(this, '/api/plugins/reload', {}, {
-        idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
-      }),
-    )
-  },
-
-  async pluginsNotifyUpdates(this: TransportCore, opts: { sessionId?: string; updates: unknown[]; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/plugins/notify-updates', body, { idempotencyKey }))
   },
 
   /**
@@ -518,15 +412,6 @@ export const toolsRpc = {
   async hooksAction(this: TransportCore, opts: { sessionId?: string; action: unknown; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return unwrapExtResult(await xaiCall(this, '/api/hooks/action', body, { idempotencyKey }))
-  },
-
-  async marketplaceList(this: TransportCore): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/marketplace/list', {}))
-  },
-
-  async marketplaceAction(this: TransportCore, opts: { action: unknown; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/marketplace/action', body, { idempotencyKey }))
   },
 
   /** x.ai/workflows/list — 已安装 workflow 目录（会话级注册表）。
