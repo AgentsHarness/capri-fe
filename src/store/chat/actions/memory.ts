@@ -103,14 +103,15 @@ export function memoryActions(set: SetState, get: () => ChatState) {
      * automatic Dream and render nothing.
      */
     memoryDream: async () => {
-      if (!commandAccess(get()).idle) return
-      const current = currentExtension(get, 'grok.memory', true)
-      const sessionId = sessionExtension(get(), 'grok.memory', true) ? sessionOf(get) : undefined
+      const state = get()
+      const { sessionId } = state
       if (!sessionId) {
         appendEntry(set, { kind: 'error', text: '记忆整合失败: 无活动会话' })
         return
       }
-      const prevStatus = get().statusText ?? ''
+      if (!commandAccess(state).idle || !sessionExtension(state, 'grok.memory', true)) return
+      const current = currentExtension(get, 'grok.memory', true)
+      const prevStatus = state.statusText ?? ''
       appendEntry(set, { kind: 'session_event', text: '正在整合记忆…' })
       set({
         statusText: DREAM_STATUS,

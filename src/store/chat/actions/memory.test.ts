@@ -5,6 +5,7 @@ import type { ChatState, SetState } from '../types'
 
 vi.mock('../../../api/client', () => ({
   transport: {
+    onEvent: () => () => {},
     memoryDream: vi.fn(),
     memoryList: vi.fn(),
     memoryToggle: vi.fn(),
@@ -15,7 +16,13 @@ vi.mock('../../../api/client', () => ({
 import { transport } from '../../../api/client'
 
 function makeStore(initial: Partial<ChatState> = {}) {
-  let state = { entries: [], sessionId: 's1', statusText: '', ...initial } as unknown as ChatState
+  let state = {
+    entries: [], sessionId: 's1', statusText: '', conn: 'ready', hostId: 'device', runtimeHost: 'device',
+    sessions: [{ sessionId: 's1', cwd: '/ws', runtimeId: 'worker' }],
+    runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9,
+      capabilities: { 'grok.memory': true, 'grok.memory.manage': true } }],
+    ...initial,
+  } as unknown as ChatState
   const set: SetState = (patch) => {
     state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }
   }
@@ -85,6 +92,15 @@ describe('memoryActions.memoryDream', () => {
       kind: 'error',
       text: expect.stringContaining('无活动会话'),
     })
+  })
+
+  it('只能读取记忆时，直接调用整合命令也不应发送或进入等待态', async () => {
+    const store = makeStore({ runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9,
+      capabilities: { 'grok.memory': true, 'grok.memory.manage': false } }] })
+    await memoryActions(store.set, store.get).memoryDream()
+    expect(transport.memoryDream).not.toHaveBeenCalled()
+    expect(store.state().memoryCommandPending).toBeUndefined()
+    expect(store.state().entries).toEqual([])
   })
 
   it('命令在飞时置状态行项，落定后按会话清空', async () => {
