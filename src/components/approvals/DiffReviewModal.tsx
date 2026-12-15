@@ -1,3 +1,4 @@
+import { interactionKind } from '../../api/interaction'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Diamond, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -195,7 +196,7 @@ export function DiffReviewModal() {
   const closeDiffReview = useUiStore((s) => s.closeOverlay)
 
   // Request path wins over the notification payload when both exist.
-  const req = xaiRequests.find((r) => r.method === 'x.ai/diff_review')
+  const req = xaiRequests.find((r) => interactionKind(r) === 'diff_review')
   const notifOpen = diffReviewOpen && Array.isArray(diffReview) && diffReview.length > 0
   const visible = !!req || notifOpen
 
@@ -222,7 +223,7 @@ export function DiffReviewModal() {
     setSelectedIdx(0)
     setDecisions({})
     setComment('')
-  }, [req?.requestId])
+  }, [req?.sessionId, req?.requestId, req?.receivedAt])
 
   /** 取消回执（Esc / 背景点击 / 关闭按钮同一入口）：请求路径 dismissXai，
    *  通知路径只关弹窗。往返期间重复调用是 no-op——第二笔应答会撞上

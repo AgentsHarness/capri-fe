@@ -1,3 +1,4 @@
+import { SESSION_PATH, type Capability } from '../types/session.generated'
 import type { RewindExecuteResult, RewindMode, RewindPoint } from '../types/sessions'
 import type { TransportCore } from '../transport'
 import { newIdempotencyKey } from '../idempotency'
@@ -9,7 +10,8 @@ export type RuntimeInfo = {
   available: boolean
   runningSessions?: number
   capabilityVersion?: number
-  capabilities: Record<string, boolean>
+  // Known keys are optional. Newer hosts can advertise extra provider grants.
+  capabilities: Partial<Record<Capability, boolean>> & Record<string, boolean | undefined>
 }
 
 export type RuntimeModels = {
@@ -97,14 +99,14 @@ export type BranchResult = {
 
 export const runtimesRpc = {
   async runtimeCommands(this: TransportCore, sessionId: string, runtimeId?: string, cwd?: string): Promise<RuntimeCommand[]> {
-    const commands = await postResult(this, '/api/session/commands', { sessionId, runtimeId, cwd })
+    const commands = await postResult(this, SESSION_PATH.Commands, { sessionId, runtimeId, cwd })
     if (!Array.isArray(commands)) throw new Error('命令列表格式错误')
     return publicCommands(commands)
   },
 
   async compactSession(this: TransportCore, sessionId: string, customInstructions?: string, legacy = false) {
     // Choose once, before sending. An unknown outcome must keep its URI and key.
-    const result = await postResult(this, legacy ? '/api/compact' : '/api/session/compact',
+    const result = await postResult(this, legacy ? '/api/compact' : SESSION_PATH.Compact,
       legacy ? { sessionId, note: customInstructions } : { sessionId, customInstructions },
       { timeoutMs: 0, idempotencyKey: newIdempotencyKey() })
     if (result === undefined) throw new Error('未收到压缩结果，请检查会话状态')
@@ -113,7 +115,7 @@ export const runtimesRpc = {
 
   async sessionBranch(this: TransportCore, sessionId: string, action: 'clone' | 'fork' | 'list' | 'tree', entryId?: string, target?: HistoryTarget, key?: string): Promise<BranchResult> {
     if ((action === 'fork') !== (entryId != null) || entryId?.trim() === '') throw new Error('分叉点无效')
-    const result = await postResult(this, '/api/session/branch', { sessionId, action, entryId, ...target }, {
+    const result = await postResult(this, SESSION_PATH.Branch, { sessionId, action, entryId, ...target }, {
       idempotencyKey: action === 'clone' || action === 'fork' ? key ?? newIdempotencyKey() : undefined,
     })
     if (!result || typeof result !== 'object') throw new Error('会话分支格式错误')
@@ -133,7 +135,7 @@ export const runtimesRpc = {
   },
 
   async sessionRewind(this: TransportCore, req: RewindRequest, key?: string): Promise<RewindExecuteResult & { points?: RewindPoint[] }> {
-    const result = await postResult(this, '/api/session/rewind', req, {
+    const result = await postResult(this, SESSION_PATH.Rewind, req, {
       idempotencyKey: req.action === 'execute' ? key ?? newIdempotencyKey() : undefined,
     }) as RewindExecuteResult & { points?: RewindPoint[]; success?: boolean; error?: unknown }
     if (!result || result.success === false || result.error) throw new Error('原生回退未获确认')
@@ -151,14 +153,14 @@ export const runtimesRpc = {
   },
 
   async runtimeModels(this: TransportCore, runtimeId: string, sessionId?: string): Promise<RuntimeModels> {
-    const response = await this.fetch(this.url('/api/runtime-models'), {
+    const response = await this.fetch(this.url(SESSION_PATH.RuntimeModels), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ runtimeId, sessionId }),
     })
     const raw = await readRpcJson(response)
     assertRpcOk(response, raw, '无法加载模型')
-    const data = requireRpcObject(raw, '/api/runtime-models', response.status)
+    const data = requireRpcObject(raw, SESSION_PATH.RuntimeModels, response.status)
     const models = data.models as RuntimeModels | undefined
     if (!Array.isArray(models?.availableModels)) throw new Error('模型列表格式错误')
     return models

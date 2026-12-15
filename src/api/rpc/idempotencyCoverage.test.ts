@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SESSION_PATH } from '../types/session.generated'
 
 /**
  * RPC mutation 的静态覆盖检查（v3 relay 幂等）。
@@ -235,7 +236,7 @@ function callWindow(src: string, at: number): string {
 function isPostCallSite(src: string, at: number): boolean {
   const before = src.slice(Math.max(0, at - 200), at)
   const helperRe =
-    /\b(?:xaiCall|postResult|postGitEndpoint|postJsonRpc|postJson|postLocalFs)\s*(?:<[^()]*>)?\(/g
+    /\b(?:postResult|postGitEndpoint|postJsonRpc|postJson|postLocalFs)\s*(?:<[^()]*>)?\(/g
   // 取离字面量最近的那个 helper：窗口里可能还含上一个已闭合的调用。
   let helper: RegExpExecArray | null = null
   for (const m of before.matchAll(helperRe)) helper = m
@@ -250,7 +251,11 @@ function isPostCallSite(src: string, at: number): boolean {
 type Occurrence = { file: string; path: string; at: number; window: string; post: boolean }
 
 const occurrences: Occurrence[] = []
-for (const [file, src] of SOURCES) {
+for (const [file, source] of SOURCES) {
+  // Resolve generated constants before measuring call windows, including
+  // workspace operations that append a literal to the shared Git prefix.
+  const src = source.replace(/\bSESSION_PATH\.(\w+)(?:\s*\+\s*'([^']+)')?/g,
+    (_, key: keyof typeof SESSION_PATH, suffix = '') => JSON.stringify(SESSION_PATH[key] + suffix))
   for (const m of src.matchAll(/['"](\/api\/[^'"]+)['"]/g)) {
     const path = m[1].split('?')[0] ?? ''
     const at = m.index ?? 0
@@ -259,6 +264,18 @@ for (const [file, src] of SOURCES) {
 }
 
 describe('RPC mutation 幂等键静态覆盖', () => {
+  it('标准 RPC 直接使用生成的路径，避免与 Host 的路由定义分叉', () => {
+    const standard = new Set<string>(Object.values(SESSION_PATH))
+    const duplicates: string[] = []
+    for (const [file, source] of SOURCES) {
+      if (!file.startsWith('./')) continue
+      for (const [, path] of source.matchAll(/['"](\/api\/[^'"]+)['"]/g)) {
+        if (standard.has(path) || path.startsWith(SESSION_PATH.WorkspaceGit)) duplicates.push(`${file}: ${path}`)
+      }
+    }
+    expect(duplicates).toEqual([])
+  })
+
   it('每个端点字面量都已归类（新增 mutation 必须进 MUTATIONS 并带键）', () => {
     const unknown = occurrences
       .filter((o) => !KNOWN.has(o.path))

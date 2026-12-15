@@ -1,4 +1,5 @@
 import type { RuntimeInfo } from '../../api/rpc/runtimes'
+import { CAPABILITY_SINCE, EXTENSION_REQUIRES, PROTOCOL_SINCE, type Capability, type ExtensionKey, type WorkspaceCapabilities } from '../../api/types/session.generated'
 import { KEY } from '../../lib/keys'
 import { loadJSON, loadStr, removeKey, saveJSON, saveStr } from '../../lib/storage'
 import type { ChatState } from './types'
@@ -6,7 +7,7 @@ import type { ChatState } from './types'
 export type RuntimeSelection = {
   runtimeHost?: string
   guestActivity?: boolean
-  workspace?: import('../../api/types/events').WorkspaceCapabilities
+  workspace?: WorkspaceCapabilities
   workspaceEpoch?: number
   workspaceGitRevision?: number
   runtimes?: RuntimeInfo[]
@@ -34,9 +35,17 @@ export function runtimeOf(sessionId?: string, state?: RuntimeView): string {
     const runtimeId = group.sessions.find((s) => s.sessionId === sessionId)?.runtimeId
     if (runtimeId) return runtimeId
   }
+  return inferredRuntime(sessionId, state?.runtimes)
+}
+
+/** Shared by the history sidebar and the active session when a row has no owner. */
+export function inferredRuntime(sessionId?: string, runtimes?: RuntimeInfo[]): string {
   const prefix = sessionId?.match(/^(.+)_[0-9a-f]{32}$/)?.[1]
-  if (prefix && state?.runtimes?.some((runtime) => runtime.id === prefix)) return prefix
-  return sessionId?.match(/^(pi|dsh|codex)_[0-9a-f]{32}$/)?.[1] ?? 'grok'
+  if (prefix && runtimes?.some((runtime) => runtime.id === prefix)) return prefix
+  if (runtimes?.some(item => (item.capabilityVersion ?? 0) >= PROTOCOL_SINCE.providerPaths)) {
+    return runtimes.length === 1 ? runtimes[0].id : ''
+  }
+  return prefix && /^[a-z][a-z0-9-]*$/.test(prefix) ? prefix : 'grok'
 }
 
 export function runtimeCatalog(hostId?: string, runtimes?: RuntimeInfo[], preferred?: string): Partial<RuntimeState> {
@@ -69,6 +78,13 @@ export function viewRuntime(state: RuntimeView): string {
   return runtimeOf(state.sessionId, state)
 }
 
+export function negotiatedVersion(state: RuntimeView, hostId: string | null): number | undefined {
+  if (!state.hostId || state.runtimeHost !== state.hostId || (hostId && hostId !== state.hostId) ||
+      (state.selectedHostId && state.selectedHostId !== state.hostId)) return
+  const owner = viewRuntime(state)
+  return state.runtimes?.find(item => item.available && item.id === owner)?.capabilityVersion
+}
+
 // Before capabilityVersion 1 only Grok omitted compact and used the old
 // URI. Require a matching catalog or a completed pre-catalog handshake.
 export function legacyCompact(state: RuntimeView): boolean {
@@ -88,11 +104,11 @@ export function queueCapabilities(state: RuntimeView) {
     : state.hostId !== state.runtimeHost || (state.selectedHostId && state.selectedHostId !== state.hostId) ? 'stale'
     : state.runtimes && !runtime?.available ? 'unavailable' : 'ready'
   const ready = status === 'ready'
-  const standard = (runtime?.capabilityVersion ?? 0) >= 6
+  const standard = (runtime?.capabilityVersion ?? 0) >= CAPABILITY_SINCE.hostQueue
   const oldNative = !standard && id === 'grok'
   const oldHost = !standard && id === 'pi'
   const caps = runtime?.capabilities ?? {}
-  const allowed = (key: string, fallback = false) => ready && (caps[key] ?? (!standard && fallback))
+  const allowed = (key: Capability, fallback = false) => ready && (caps[key] ?? (!standard && fallback))
   const edit = allowed('queueEdit', oldNative)
   const followUp = allowed('followUp', oldNative || oldHost)
   const steer = allowed('steer', oldHost && caps.followUp !== false)
@@ -108,35 +124,44 @@ export function queueCapabilities(state: RuntimeView) {
   }
 }
 
+const requires: Partial<Record<ExtensionKey, Capability>> = EXTENSION_REQUIRES
+
+// The old native group may veto individual actions. Its fallback grants
+// only apply to the original backend and its native goal engine.
+export function extensionGranted(info: RuntimeInfo | undefined, id: string, key: ExtensionKey): boolean {
+  const caps = info?.capabilities ?? {}
+  const version = info?.capabilityVersion ?? 0
+  const namespaced = version >= PROTOCOL_SINCE.providerPaths
+  if (namespaced && !key.startsWith('host.') && !key.startsWith(`${id}.`)) return false
+  const native = key.startsWith('grok.') || (!namespaced && key.startsWith('host.goal'))
+  if (native && caps.grokExtensions === false) return false
+  const oldGroup = caps.grokExtensions ?? (id === 'grok' && version < CAPABILITY_SINCE.grokExtensions)
+  const legacy = native && version < CAPABILITY_SINCE[key] && (oldGroup || key === 'grok.billing')
+  if (!(caps[key] ?? legacy)) return false
+  const base = requires[key]
+  if (!base) return true
+  if (base === 'permissions') return caps.permissions ?? (version < CAPABILITY_SINCE.permissions && id === 'grok')
+  if (base === 'billing') return caps.billing === true
+  return caps[base] ?? legacy
+}
+
 export function sessionCapability(state: RuntimeView, capability: 'sessionStats' | 'billing' | 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
   | 'compact' | 'queueClear' | 'queueEdit'
   | 'fileSearch' | 'gitDiff' | 'shell' | 'permissions'): boolean {
-  const id = viewRuntime(state)
-  const runtime = state.runtimes?.find((item) => item.id === id)
-  const advertised = runtime?.capabilities[capability]
-  if (['sessionStats', 'sessionInfo', 'contextUsage', 'sessionUsage', 'billing'].includes(capability)) {
-    if (!state.hostId || state.runtimeHost !== state.hostId || (state.selectedHostId && state.selectedHostId !== state.hostId)) return false
-    if (state.runtimes && !runtime?.available) return false
-    if (capability === 'billing') {
-      const caps = runtime?.capabilities
-      if (caps?.grokExtensions === false || caps?.billing !== true || caps?.['grok.billing'] === false) return false
-      return caps?.['grok.billing'] ?? ((runtime?.capabilityVersion ?? 0) < 9 && advertised === true)
-    }
-    if (advertised != null) return advertised === true
-    if ((runtime?.capabilityVersion ?? 0) >= 4) return false
-    return capability === 'sessionStats' || capability === 'sessionInfo' || id === 'grok'
-  }
-  if (capability === 'shell' || capability === 'permissions' || capability === 'compact') {
-    if (!state.hostId || state.runtimeHost !== state.hostId || (state.selectedHostId && state.selectedHostId !== state.hostId) ||
-      (state.runtimes && !runtime?.available)) return false
-    if (capability !== 'compact') return advertised ?? ((runtime?.capabilityVersion ?? 0) < 9 && id === 'grok')
-    return advertised == null ? legacyCompact(state) : !!runtime?.available && advertised === true
-  }
   if (capability === 'steer' || capability === 'followUp') return queueCapabilities(state)[capability]
   if (capability === 'queueEdit') return queueCapabilities(state).edit
   if (capability === 'queueClear') return queueCapabilities(state).clear
-  if (advertised != null) return advertised
-  return id === 'grok'
+  const id = viewRuntime(state)
+  const runtime = state.runtimes?.find((item) => item.id === id)
+  const advertised = runtime?.capabilities[capability]
+  if (capability === 'fileSearch' || capability === 'gitDiff') return advertised ?? id === 'grok'
+  if (!state.hostId || state.runtimeHost !== state.hostId || (state.selectedHostId && state.selectedHostId !== state.hostId) ||
+    (state.runtimes && !runtime?.available)) return false
+  if (capability === 'billing') return extensionGranted(runtime, id, 'grok.billing')
+  if (advertised != null) return advertised === true
+  if (capability === 'compact') return legacyCompact(state)
+  if ((runtime?.capabilityVersion ?? 0) >= CAPABILITY_SINCE[capability]) return false
+  return capability === 'sessionStats' || capability === 'sessionInfo' || id === 'grok'
 }
 
 export function sessionCommand(state: RuntimeView, text: string) {

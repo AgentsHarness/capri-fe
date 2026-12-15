@@ -1,9 +1,10 @@
 import type { AcpEvent } from '../../../api/types'
+import { interactionKind } from '../../../api/interaction'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import {
   partitionPendingRequests, resolvedPatch,
-  syncPendingForSession,
+  syncPendingForSession, unifiedResponse,
 } from '../pending'
 import { appendEntry } from '../entries'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
@@ -56,11 +57,11 @@ export function handleSessionCtrlEvent(
           break
         }
         // Only untagged live requests from pre-v7 hosts can inherit a view.
-        if (!ev.sessionId && ev.interactionKind) break
+        if (!ev.sessionId && (ev.interactionKind || unifiedResponse(s))) break
         const row = { ...ev, sessionId: ev.sessionId ?? s.sessionId }
         const cards = partitionPendingRequests([...s.pending, ...s.xaiRequests, row], s.sessionId, s)
         if (cards.unsupported.length) {
-          if (!ev.interactionKind && ev.method?.startsWith('x.ai/')) {
+          if (!ev.interactionKind && !unifiedResponse(s) && ev.method?.startsWith('x.ai/')) {
             void s.respondXai(ev.requestId, undefined, `前端不支持方法 ${ev.method}`)
           } else {
             appendEntry(set, { kind: 'error', text: '无法显示当前交互请求，请检查运行时版本' })
@@ -85,8 +86,8 @@ export function handleSessionCtrlEvent(
         const rid = ev.requestId
         if (!rid) break
         const s = get()
+        if (unifiedResponse(s) && (!ev.sessionId || !ev.receivedAt)) break
         const card = s.xaiRequests.find((p) => p.requestId === rid && (!ev.receivedAt || !p.receivedAt || p.receivedAt === ev.receivedAt))
-        const method = ev.method || card?.method
         const outcome =
           ev.outcome ||
           (ev.result && typeof ev.result.outcome === 'string' ? ev.result.outcome : undefined)
@@ -94,8 +95,7 @@ export function handleSessionCtrlEvent(
           ev.cancelled === true ||
           outcome === 'cancelled' ||
           (typeof ev.error === 'string' && ev.error.length > 0)
-        const leavePlan =
-          !!card && method === 'x.ai/exit_plan_mode' && !cancelled
+        const leavePlan = !!card && interactionKind(card) === 'plan' && !cancelled
         set({
           ...resolvedPatch(s, rid, ev.receivedAt),
           ...(leavePlan

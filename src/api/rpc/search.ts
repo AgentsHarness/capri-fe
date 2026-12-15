@@ -1,5 +1,6 @@
+import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
-import { assertRpcOk, readRpcJson, requireRpcObject, unwrapExtResult, xaiCall } from './core'
+import { assertRpcOk, readRpcJson, requireRpcObject, unwrapExtResult, postResult } from './core'
 
 type WorkspaceSearch = {
   matches: { path: string; matchedIndices?: number[]; score?: number }[]
@@ -10,7 +11,7 @@ type WorkspaceSearch = {
 /** 搜索：workspace 内容全文检索与 @ 文件模糊选择器。 */
 export const searchRpc = {
   async workspaceContent(this: TransportCore, opts: { cwd: string; sessionId?: string; query: string; limit: number }, signal: AbortSignal) {
-    const path = '/api/workspace/content'
+    const path = SESSION_PATH.WorkspaceContent
     const response = await this.fetch(this.url(path), {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts), signal,
     })
@@ -26,7 +27,7 @@ export const searchRpc = {
     opts: { cwd: string; sessionId?: string; query: string; limit?: number },
     signal?: AbortSignal,
   ): Promise<WorkspaceSearch> {
-    const path = '/api/workspace/search'
+    const path = SESSION_PATH.WorkspaceSearch
     const response = await this.fetch(this.url(path), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -71,7 +72,7 @@ export const searchRpc = {
     if (opts.excludeGlobs?.length) body.excludeGlobs = opts.excludeGlobs
     if (opts.maxMatches !== undefined) body.maxMatches = opts.maxMatches
     if (opts.maxFiles !== undefined) body.maxFiles = opts.maxFiles
-    return unwrapExtResult(await xaiCall(this, '/api/search/content', body))
+    return unwrapExtResult(await postResult(this, '/api/search/content', body))
   },
 
   /**
@@ -88,7 +89,7 @@ export const searchRpc = {
     const body: Record<string, unknown> = {}
     if (opts.cwd) body.cwd = opts.cwd
     if (opts.root) body.root = opts.root
-    return unwrapExtResult(await xaiCall(this, '/api/search/fuzzy/open', body))
+    return unwrapExtResult(await postResult(this, '/api/search/fuzzy/open', body))
   },
 
   async searchFuzzyChange(this: TransportCore, opts: {
@@ -103,14 +104,14 @@ export const searchRpc = {
       dirsOnly: opts.dirsOnly ?? false,
     }
     if (opts.limit !== undefined) body.limit = opts.limit
-    return unwrapExtResult(await xaiCall(this, '/api/search/fuzzy/change', body))
+    return unwrapExtResult(await postResult(this, '/api/search/fuzzy/change', body))
   },
 
   async searchFuzzyClose(this: TransportCore, opts: {
     searchId: string
   }): Promise<{ closed?: boolean } | undefined> {
     return unwrapExtResult(
-      await xaiCall(this, '/api/search/fuzzy/close', { searchId: opts.searchId }),
+      await postResult(this, '/api/search/fuzzy/close', { searchId: opts.searchId }),
     )
   },
 }

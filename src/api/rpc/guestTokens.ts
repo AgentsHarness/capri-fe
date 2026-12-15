@@ -1,3 +1,4 @@
+import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { AccessTokenError } from '../transport'
 import type {
@@ -255,7 +256,7 @@ export const guestTokensRpc = {
     this: TransportCore,
     hostId: string,
   ): Promise<Array<{ sessionId: string; cwd?: string; title?: string }>> {
-    const url = this.urlForHost(hostId, '/api/sessions')
+    const url = this.urlForHost(hostId, SESSION_PATH.List)
     if (!url) throw new Error('仅 Hub 模式支持跨 Host 读取会话')
     const res = await this.fetch(
       url,

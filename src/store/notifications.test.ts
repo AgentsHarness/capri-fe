@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { useChatStore } from './chat'
 import { initUiNotifications } from './notifications'
+import { shouldNotify, systemNotify } from './notifyConfig'
+
+vi.mock('./notifyConfig', () => ({ shouldNotify: vi.fn(), systemNotify: vi.fn(() => true) }))
 
 // 标题 / 通知配置按默认值走：settings 的 HTTP 拉取与本测试无关（其余
 // 导出保持真实实现——store 的其它模块也从这里读密度等偏好）。
@@ -22,6 +25,37 @@ const row = (sessionId: string, busy: boolean) => ({
 
 // 订阅只装一次（inited 保护），与 App 挂载时同款。
 beforeAll(() => initUiNotifications())
+
+it('普通权限和范围审批按会话与收到时间去重，遵循通知设置并排除普通问题', async () => {
+  const req = { sessionId: 's', requestId: 'r', method: 'provider/confirm', receivedAt: 5,
+    interactionKind: 'permission', params: { questions: [{ question: 'run', options: [{ label: 'Yes' }, { label: 'No' }] }] } }
+  const previous = useChatStore.getState()
+  try {
+    vi.mocked(shouldNotify).mockReturnValue(false)
+    useChatStore.setState({
+      conn: 'ready', sessionId: 's', hostId: 'h', runtimeHost: 'h', sessions: [{ sessionId: 's', runtimeId: 'custom' }],
+      runtimes: [{ id: 'custom', name: 'Worker', available: true, capabilityVersion: 10, capabilities: { clientResponse: true } }],
+      pending: [], xaiRequests: [req],
+    })
+    await Promise.resolve()
+    expect(systemNotify).not.toHaveBeenCalled()
+    vi.mocked(shouldNotify).mockImplementation(event => event === 'approval_required')
+    useChatStore.setState({ xaiRequests: [{ ...req, interactionKind: 'question' }] })
+    await Promise.resolve()
+    expect(systemNotify).not.toHaveBeenCalled()
+    useChatStore.setState({ xaiRequests: [req] })
+    useChatStore.setState({ xaiRequests: [{ ...req }] })
+    await Promise.resolve()
+    expect(systemNotify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Worker'), 'Yes / No')
+    useChatStore.setState({ xaiRequests: [], pending: [{ ...req, receivedAt: 6, permissionMeta: true, params: { options: [{ name: 'Once' }] } }] })
+    await Promise.resolve()
+    expect(systemNotify).toHaveBeenCalledTimes(2)
+    expect(systemNotify).toHaveBeenLastCalledWith(expect.stringContaining('Worker'), 'Once')
+  } finally {
+    useChatStore.setState(previous)
+    vi.mocked(shouldNotify).mockReset()
+  }
+})
 
 describe('完成提醒：sessions 状态转移的统一订阅', () => {
   it('busy true → false 的会话各记一次完成（当前会话除外）', async () => {

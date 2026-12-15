@@ -36,6 +36,7 @@ class LocalTransportImpl {
   handlers = new Set<TransportHandler>()
   base: string
   selectedHostId: string | null = null
+  runtimeVersion?: TransportCtx['runtimeVersion']
   /** 显式连接模式：由 detectMode() 判定（host 配置 HUB_URL → hub）。 */
   mode: TransportMode = 'local'
   /** hub 模式的 hub 浏览器侧地址（跨源直连用；空则退回 base）。 */

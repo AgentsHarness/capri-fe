@@ -1,6 +1,13 @@
 import type { TransportCtx } from './ctx'
-import type { FetchOpts } from './types'
+import type { FetchOpts, RuntimeVersionSource } from './types'
 import { DEFAULT_FETCH_TIMEOUT_MS } from './types'
+import { EXTENSION_PATH, PROTOCOL_SINCE } from '../types/session.generated'
+
+function withQuery(path: string, query: string): string {
+  return query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path
+}
+
+const providerPaths: Readonly<Record<string, string>> = EXTENSION_PATH
 
 /**
  * HTTP：URL 拼装、鉴权头、超时、在途请求分桶与 401 归因。
@@ -12,6 +19,11 @@ import { DEFAULT_FETCH_TIMEOUT_MS } from './types'
  */
 
 export const netMixin = {
+  // Read the accepted handshake at dispatch time. A late status response
+  // from a previous connection must never update transport routing.
+  setRuntimeVersionSource(this: TransportCtx, source?: RuntimeVersionSource) {
+    this.runtimeVersion = source
+  },
 
   url(this: TransportCtx, path: string): string {
     // 访客：恒走 hub 中继 + 选中 host。本机直连没有 hub 承担白名单，
@@ -23,7 +35,7 @@ export const netMixin = {
       // （host 的活动会话可能是别人的）。其余端点忽略这个参数。
       if (this.guestSessionId) params.set('session', this.guestSessionId)
       const qs = params.toString()
-      return `${this.apiBase()}${path}${qs ? `?${qs}` : ''}`
+      return this.apiBase() + withQuery(path, qs)
     }
     // hub 模式：base 指向 hub，带 ?host= 由 hub 中转到目标 host；
     // 但选中本机 host 时直连本地（不绕 hub 中继，省一跳网络往返）。
@@ -34,12 +46,18 @@ export const netMixin = {
     // 心跳的那台，多台在线时会随心跳漂移。页面由某台 capri-host 自己
     // 提供时（内嵌前端 / tray 打开的 /settings），请求必须钉死在这台，
     // 否则同一个设置页每次轮询都可能读到另一台机器的状态。
-    const hostId = this.selectedHostId ?? this.pageHostId()
+    const hostId = this.mode === 'hub' ? this.selectedHostId ?? this.pageHostId() : null
+    const [pathname] = path.split('?', 1)
+    const providerPath = providerPaths[pathname]
+    if (providerPath && (this.mode === 'local' || hostId) &&
+        (this.runtimeVersion?.(hostId) ?? 0) >= PROTOCOL_SINCE.providerPaths) {
+      path = providerPath + path.slice(pathname.length)
+    }
     const qs =
       !local && this.mode === 'hub' && hostId
-        ? `?host=${encodeURIComponent(hostId)}`
+        ? `host=${encodeURIComponent(hostId)}`
         : ''
-    return `${base}${path}${qs}`
+    return base + withQuery(path, qs)
   },
 
 
@@ -63,7 +81,7 @@ export const netMixin = {
   urlForHost(this: TransportCtx, hostId: string, path: string): string | null {
     const id = hostId.trim()
     if (this.mode !== 'hub' || !id) return null
-    return `${this.apiBase()}${path}?host=${encodeURIComponent(id)}`
+    return this.apiBase() + withQuery(path, `host=${encodeURIComponent(id)}`)
   },
 
 

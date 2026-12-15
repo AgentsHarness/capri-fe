@@ -1,4 +1,5 @@
 import { transport } from '../../api/client'
+import { CAPABILITY_SINCE } from '../../api/types/session.generated'
 import type { RuntimeModels } from '../../api/rpc/runtimes'
 import type { ModelOption } from '../../api/types'
 import { pushToast } from '../toast'
@@ -16,7 +17,7 @@ export function modelAccess(s: ChatState) {
   const info = s.runtimes?.find((r) => r.id === id)
   const caps = info?.capabilities
   const ready = !!s.hostId && s.runtimeHost === s.hostId && (!s.selectedHostId || s.selectedHostId === s.hostId)
-  const modern = (info?.capabilityVersion ?? 0) >= 2
+  const modern = (info?.capabilityVersion ?? 0) >= CAPABILITY_SINCE.modelCatalog
   const snapshot = !modern && id === 'grok' && caps?.modelPreview !== true
   const allowed = ready && !s.guestIdentity && (info?.available ?? (snapshot && !s.runtimes))
   const change = allowed && (caps?.modelSwitch ?? snapshot)
@@ -70,7 +71,7 @@ export function canUseImages(s: ChatState) {
   if (!info) return !s.runtimes && viewRuntime(s) === 'grok' && negotiated !== false
   if (!info.available || info.capabilities.images === false || negotiated === false) return false
   if (info.capabilities.imageHandshake && (!s.sessionId || negotiated !== true)) return false
-  const allowed = info.capabilities.images ?? ((info.capabilityVersion ?? 0) < 9 && info.id === 'grok')
+  const allowed = info.capabilities.images ?? ((info.capabilityVersion ?? 0) < CAPABILITY_SINCE.images && info.id === 'grok')
   return allowed && activeModel(s)?.supportsImages !== false
 }
 

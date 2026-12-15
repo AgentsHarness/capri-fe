@@ -1,5 +1,6 @@
 import { extension } from './extensions'
 import { transport } from '../../api/client'
+import { CAPABILITY_SINCE } from '../../api/types/session.generated'
 import { usePromptQueue } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 import {
@@ -167,7 +168,7 @@ export async function continueSession(
       // 网络往返重叠，回放应用仍严格等它完成。
       // A new provider needs the resident session before its registry is
       // authoritative. Legacy probes still overlap resume and history.
-      const tasksP = activityAccess(get()).snapshot || prepared || get().runtimes?.some(info => (info.capabilityVersion ?? 0) >= 8)
+      const tasksP = activityAccess(get()).snapshot || prepared || get().runtimes?.some(info => (info.capabilityVersion ?? 0) >= CAPABILITY_SINCE.taskList)
         ? resumeP.then(() => current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
         : get().prefetchRunningTasks(sessionId, cwd)
       historyP = get().loadHistory(sessionId, cwd, { awaitBeforeReplay: tasksP, ...(prepared && { page: prepared.page }) })
@@ -232,7 +233,7 @@ export async function continueSession(
       // be in flight (SSE and fetch are separate channels) — keep dropping
       // them briefly before reopening the live pipeline.
       set({ historyLoading: true })
-      runtime.continueSessionTimer = window.setTimeout(() => {
+      runtime.continueSessionTimer = setTimeout(() => {
         runtime.continueSessionTimer = null
         // Another switch happened inside the grace window: do NOT re-anchor
         // this (now stale) session's snapshot.

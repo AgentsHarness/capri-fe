@@ -1,14 +1,5 @@
-export type WorkspaceCapabilities = {
-  version: number
-  dirs?: boolean
-  mkdir?: boolean
-  pathSearch?: boolean
-  contentSearch?: boolean
-  gitRead?: boolean
-  gitWrite?: boolean
-  gitSync?: boolean
-  worktree?: boolean
-}
+import type { WorkspaceCapabilities } from './session.generated'
+export type { WorkspaceCapabilities } from './session.generated'
 
 import type { GuestSessionState, HostInfo } from './sessions'
 import type { HubPrefsDoc } from './core'
@@ -304,6 +295,7 @@ export type AcpEvent =
    */
   | {
       type: 'client_request_resolved'
+      interactionKind?: string
       msgSeq?: number
       hostId?: string
       receivedAt?: number
@@ -619,9 +611,7 @@ export type HostStatus = {
   permissionMode?: string
 }
 
-/** One question in an x.ai/ask_user_question request (camelCase wire). */
-
-
+/** Live interaction. The original method is retained for older clients. */
 export type PendingReq = {
   interactionKind?: string
   permissionMeta?: boolean

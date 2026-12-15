@@ -1,3 +1,4 @@
+import { interactionKind } from '../api/interaction'
 import type { PendingReq, ScrollEntry } from '../api/types'
 
 /**
@@ -47,7 +48,7 @@ export function planDocFromRequests(
 ): string | undefined {
   for (let i = reqs.length - 1; i >= 0; i--) {
     const r = reqs[i]
-    if (r.method !== 'x.ai/exit_plan_mode') continue
+    if (interactionKind(r) !== 'plan') continue
     const p = r.params as { planContent?: unknown } | undefined
     const c = p?.planContent
     if (typeof c === 'string' && c.trim()) return c

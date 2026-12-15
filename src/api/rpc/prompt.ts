@@ -2,6 +2,7 @@ import type { TransportCore } from '../transport'
 import { AgentTurnError } from '../transport'
 import { assertRpcOk, readRpcJson } from './core'
 import type { ContentBlock, PermissionScope } from '../types'
+import { SESSION_PATH } from '../types/session.generated'
 
 import { DEFAULT_FETCH_TIMEOUT_MS } from '../local/types'
 import { newIdempotencyKey } from '../idempotency'
@@ -30,9 +31,16 @@ function respondKey(requestId: string, fingerprint: string, explicit?: string): 
   return key
 }
 
-type ResponseTarget = { sessionId?: string; receivedAt?: number }
+type ResponseTarget = { sessionId?: string; receivedAt?: number; interactionKind?: string }
 
-async function checkAnswer(res: Response, identity: string, body: string) {
+async function sendAnswer(core: TransportCore, requestId: string, target: ResponseTarget | undefined,
+  payload: Record<string, unknown>, idempotencyKey?: string, legacyPermission = false) {
+  const body = JSON.stringify({ requestId, ...target, ...payload })
+  const url = core.url(legacyPermission ? '/api/permission-response' : SESSION_PATH.Respond)
+  const identity = JSON.stringify([url, requestId, target])
+  const res = await core.fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+  }, { idempotencyKey: respondKey(identity, body, idempotencyKey) })
   const data = await readRpcJson(res) as Record<string, unknown> | undefined
   if (!res.ok || data?.ok !== true) {
     throw new AgentTurnError('rejected', typeof data?.error === 'string' ? data.error : `应答未确认 (${res.status})`,
@@ -77,7 +85,7 @@ export const promptRpc = {
     // Host JSON 键是 `meta`（http.go promptBody），再转发为 agent `_meta`。
     if (opts.promptId) body.meta = { promptId: opts.promptId, ...(opts.steer ? { streamingBehavior: 'steer' } : {}) }
     const res = await this.fetch(
-      this.url('/api/prompt'),
+      this.url(SESSION_PATH.Prompt),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -116,7 +124,7 @@ export const promptRpc = {
    * Ctrl+C, "Always continue" preference).
    */
   async cancel(this: TransportCore, opts: { cancelSubagents?: boolean; idempotencyKey?: string } = {}, sessionId?: string): Promise<void> {
-    const res = await this.fetch(this.url('/api/cancel'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Cancel), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -131,16 +139,11 @@ export const promptRpc = {
     assertRpcOk(res, data, 'cancel failed')
   },
 
+  /** Compatibility for rich permission cards from pre-v10 hosts only. */
   async respondPermission(this: TransportCore,
     requestId: string,
     optionId?: string,
     cancelled?: boolean,
-    /**
-     * Structured "always allow" scope (TUI BashCommandSelectedTerms) —
-     * sent only when an always-allow option is selected. Host contract
-     * (parallel): `scope: { commandParts: string[], isGlob: boolean }`,
-     * parsed verbatim — field names must match exactly.
-     */
     scope?: PermissionScope,
     /** Optional followup message on a reject (TUI RejectOnce followup). */
     followupMessage?: string,
@@ -148,24 +151,11 @@ export const promptRpc = {
     idempotencyKey?: string,
     target?: ResponseTarget,
   ) {
-    const body = JSON.stringify({ requestId, ...target, optionId, cancelled,
-      ...(scope ? { scope } : {}), ...(followupMessage ? { followupMessage } : {}) })
-    const url = this.url('/api/permission-response')
-    const identity = JSON.stringify([url, requestId, target])
-    const res = await this.fetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-    }, { idempotencyKey: respondKey(identity, body, idempotencyKey) })
-    await checkAnswer(res, identity, body)
+    return sendAnswer(this, requestId, target, { optionId, cancelled, scope, followupMessage }, idempotencyKey, true)
   },
 
   async respondClientRequest(this: TransportCore, requestId: string, result?: Record<string, unknown>, error?: string,
     idempotencyKey?: string, target?: ResponseTarget) {
-    const body = JSON.stringify({ requestId, ...target, result, error })
-    const url = this.url('/api/client-response')
-    const identity = JSON.stringify([url, requestId, target])
-    const res = await this.fetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-    }, { idempotencyKey: respondKey(identity, body, idempotencyKey) })
-    await checkAnswer(res, identity, body)
+    return sendAnswer(this, requestId, target, { result, error }, idempotencyKey)
   },
 }

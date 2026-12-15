@@ -1,3 +1,4 @@
+import { interactionKind } from './api/interaction'
 import { extension, extensionScope } from './store/chat/extensions'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChatStore } from './store/chat'
@@ -498,7 +499,7 @@ function AppShell({
 }) {
   const init = useChatStore((s) => s.init)
   const interactive = useChatStore(canRespond)
-  const readOnlyDiff = useChatStore(s => !s.xaiRequests.some(r => r.method === 'x.ai/diff_review'))
+  const readOnlyDiff = useChatStore(s => !s.xaiRequests.some(r => interactionKind(r) === 'diff_review'))
   const privateScope = useChatStore(extensionScope)
   const [mcpScope, setMcpScope] = useState<string>()
   const mcpOpen = useChatStore(s => extension(s, 'grok.mcp')) && mcpScope === privateScope

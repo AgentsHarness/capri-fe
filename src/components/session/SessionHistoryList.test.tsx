@@ -715,6 +715,24 @@ describe('文件夹组内的 agent 分类', () => {
     expect(row('Pi 会话')).toBeInTheDocument()
   })
 
+  it('多运行时设备上归属待确认的旧摘要可单独筛选，恢复后归入所属 Agent', () => {
+    seedMixed([{ id: 'custom', name: 'Custom' }, { id: 'pi', name: 'Pi' }])
+    useChatStore.setState(state => ({
+      runtimes: state.runtimes?.map(item => ({ ...item, capabilityVersion: 10 })),
+      sessions: state.sessions.filter(item => item.runtimeId === 'pi'),
+    }))
+    render(<SessionHistoryList />)
+    expect(document.querySelector('[data-agent="grok"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /^待确认/ }))
+    expect(row('Grok 会话')).toBeInTheDocument()
+    expect(screen.queryByText('Pi 会话')).toBeNull()
+    act(() => useChatStore.setState(state => ({
+      sessions: [...state.sessions, { sessionId: 'grok-live', cwd: '/multi', runtimeId: 'custom' }],
+    })))
+    expect(screen.queryByRole('button', { name: /^待确认/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /^Custom/ })).toBeInTheDocument()
+  })
+
   it('点某个 agent 按钮只列它的会话，再点「全部」恢复', () => {
     seedMixed([
       { id: 'grok', name: 'Grok' },

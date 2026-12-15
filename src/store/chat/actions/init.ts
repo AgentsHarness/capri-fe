@@ -34,6 +34,7 @@ import { handleResyncRebuild } from '../resync'
 import { resolvedPatch, syncPendingForSession, watchPending } from '../pending'
 import { dropsForeignEvent } from '../events/attribution'
 import { notifSessionId, type WireEvent } from '../events/wire'
+import { negotiatedVersion } from '../runtimes'
 
 /**
  * 状态栏 git 分支的补拉触发：聚焦 / 回到前台。
@@ -67,6 +68,7 @@ export function initChat(
   get: () => ChatState,
   api: StoreApi<ChatState>,
 ): () => void {
+    transport.setRuntimeVersionSource?.(hostId => negotiatedVersion(get(), hostId))
     const unsub = transport.onEvent((ev) => {
       const s = get()
       if (ev.type === 'local_sse_disconnected' && s.mode === 'local') {
@@ -318,6 +320,7 @@ export function initChat(
       clearPeerSessionLoad()
       get().stopTopTaskPolling()
       set({ runtimeHost: undefined, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
+      transport.setRuntimeVersionSource?.(undefined)
       transport.disconnect()
     }
   }

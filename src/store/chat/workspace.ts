@@ -1,4 +1,4 @@
-import type { WorkspaceCapabilities } from '../../api/types/events'
+import { CAPABILITY_SINCE, WORKSPACE_VERSION, type WorkspaceCapabilities } from '../../api/types/session.generated'
 import { runtime } from './globals'
 import { activeRuntimeScope, sessionCapability, viewRuntime } from './runtimes'
 import type { ChatState } from './types'
@@ -19,7 +19,7 @@ export function workspaceMode(state: ChatState) {
   if (state.guestIdentity) return 'guest'
   if (!state.hostId || !state.runtimeHost) return 'pending'
   if (state.hostId !== state.runtimeHost || (state.selectedHostId && state.selectedHostId !== state.hostId)) return 'stale'
-  if (state.workspace) return state.workspace.version >= 1 ? 'host' : 'unsupported'
+  if (state.workspace) return state.workspace.version >= WORKSPACE_VERSION ? 'host' : 'unsupported'
   return viewRuntime(state) === 'grok' ? 'legacy-native' : 'legacy-local'
 }
 
@@ -44,7 +44,8 @@ export function canReferenceFiles(state: ChatState) {
 
 export function canResumeWorktree(state: ChatState) {
   const current = state.runtimes?.find((item) => item.id === viewRuntime(state))
-  if ((current?.capabilityVersion ?? 0) >= 5 && workspaceMode(state) !== 'host') return false
+  const standard = (current?.capabilityVersion ?? 0) >= CAPABILITY_SINCE.worktreeResume
+  if (standard && workspaceMode(state) !== 'host') return false
   return !!state.sessionId && !!state.cwd && workspaceCan(state, 'gitWrite') && workspaceCan(state, 'worktree') &&
-    (current?.capabilities.worktreeResume ?? ((current?.capabilityVersion ?? 0) < 5 && workspaceMode(state) === 'legacy-native'))
+    (current?.capabilities.worktreeResume ?? (!standard && workspaceMode(state) === 'legacy-native'))
 }

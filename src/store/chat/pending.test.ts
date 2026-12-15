@@ -49,7 +49,7 @@ it('快照保留在途实时新卡，跨会话已解决卡、过期卡和乱序�
   const fresh = { ...row, requestId: 'new' }
   state.xaiRequests = [fresh]
   const cards = latest([row, fresh, { ...row, requestId: 'expired', deadlineAt: 30 }])
-  expect(cards?.xaiRequests).toEqual([expect.objectContaining({ requestId: 'new', method: 'x.ai/ask_user_question', receivedAt: 20 })])
+  expect(cards?.xaiRequests).toEqual([expect.objectContaining({ requestId: 'new', method: 'unknown/legacy', interactionKind: 'editor', receivedAt: 20 })])
   expect(first([row])).toBeUndefined()
   expect(partitionPendingRequests([row], undefined, state).xaiRequests).toEqual([])
   expect(partitionPendingRequests([{ ...row, receivedAt: 32 }], 'opaque', state).xaiRequests).toHaveLength(1)
@@ -64,6 +64,17 @@ it('按绝对时限移除已超时请求，不触发网络应答', () => {
   vi.advanceTimersByTime(250)
   expect(state.xaiRequests).toEqual([])
   stop()
+})
+
+it('同一会话复用 requestId 时保留时间戳最新的交互，乱序旧结算无法清除新卡', () => {
+  const { state, set } = store()
+  const fresh = { ...row, receivedAt: 35, method: 'different/provider' }
+  for (const rows of [[row, fresh], [fresh, row]]) {
+    const { xaiRequests } = partitionPendingRequests(rows, state.sessionId, state)
+    set({ xaiRequests })
+    set(resolvedPatch(state, row.requestId, row.receivedAt))
+    expect(state.xaiRequests).toEqual([expect.objectContaining(fresh)])
+  }
 })
 
 it('同卡并发只发一次，网络结果未知时先对账，查不到原卡则停止', async () => {

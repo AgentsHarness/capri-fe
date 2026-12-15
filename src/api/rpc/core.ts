@@ -93,8 +93,6 @@ export async function postResult(
     return isJsonObject(data) ? data.result : undefined
   }
 
-export const xaiCall = postResult
-
 export function findField(root: unknown, key: string): unknown {
   const seen = new Set<unknown>()
   const walk = (v: unknown, depth: number): unknown => {

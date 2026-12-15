@@ -1,7 +1,8 @@
+import { SESSION_PATH } from '../types/session.generated'
 import { parseSessionStats } from './sessionStats'
 import type { TransportCore } from '../transport'
 import type { SessionHistoryDetail, SessionHistoryPage, SessionHistoryProjected } from '../types'
-import { assertRpcOk, findArrayField, findObjectField, pickSummaryActivityAt, readRpcJson, requireRpcObject, unwrapExtResult, postResult, xaiCall } from './core'
+import { assertRpcOk, findArrayField, findObjectField, pickSummaryActivityAt, readRpcJson, requireRpcObject, unwrapExtResult, postResult } from './core'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type {
   HostStatus,
@@ -150,7 +151,7 @@ export const sessionsRpc = {
     idempotencyKey?: string
   } = {}) {
     const { idempotencyKey, ...body } = config
-    const res = await this.fetch(this.url('/api/session'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Create), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -161,14 +162,14 @@ export const sessionsRpc = {
   },
 
   async listSessions(this: TransportCore): Promise<{ sessions: SessionInfo[]; nextCursor?: string; meta?: Record<string, unknown> }> {
-    const res = await this.fetch(this.url('/api/sessions'), {
+    const res = await this.fetch(this.url(SESSION_PATH.List), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     })
     const raw = await readRpcJson(res)
     assertRpcOk(res, raw, 'sessions failed')
-    const data = requireRpcObject(raw, '/api/sessions', res.status)
+    const data = requireRpcObject(raw, SESSION_PATH.List, res.status)
     const out: { sessions: SessionInfo[]; nextCursor?: string; meta?: Record<string, unknown> } = {
       sessions: Array.isArray(data.sessions) ? (data.sessions as SessionInfo[]) : [],
     }
@@ -181,7 +182,7 @@ export const sessionsRpc = {
   },
 
   async workspaceList(this: TransportCore): Promise<WorkspaceGroup[]> {
-    const res = await this.fetch(this.url('/api/session-summaries/workspace-list'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Workspaces), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
@@ -218,7 +219,7 @@ export const sessionsRpc = {
     limit: number,
   ): Promise<{ groups: WorkspaceGroup[]; count: number }> {
     const raw = unwrapExtResult(
-      await xaiCall(this, '/api/session-summaries/workspace-list-recent', { limit }),
+      await postResult(this, SESSION_PATH.Recent, { limit }),
     )
     // 防御：老 agent 没有该 ext 方法时返回空对象而非数组——按失败处理，
     // 让调用方走降级路径（全量 workspace-list），避免把现有列表清空。
@@ -260,7 +261,7 @@ export const sessionsRpc = {
     busy?: boolean
     compacting?: boolean
   }> {
-    const res = await this.fetch(this.url('/api/session-load'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Load), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd, ...(meta ? { meta } : {}) }),
@@ -295,7 +296,7 @@ export const sessionsRpc = {
       detail?: SessionHistoryDetail
     } = {},
   ): Promise<SessionHistoryPage> {
-    const res = await this.fetch(this.url('/api/session-updates'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Updates), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd, ...opts }),
@@ -337,7 +338,7 @@ export const sessionsRpc = {
      */
     detached?: Array<Record<string, unknown>>
   }> {
-    const res = await this.fetch(this.url('/api/session-running-tasks'), {
+    const res = await this.fetch(this.url(SESSION_PATH.RunningTasks), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd }),
@@ -350,14 +351,14 @@ export const sessionsRpc = {
   },
 
   async status(this: TransportCore): Promise<HostStatus> {
-    const res = await this.fetch(this.url('/api/status'))
+    const res = await this.fetch(this.url(SESSION_PATH.Status))
     const raw = await readRpcJson(res)
     assertRpcOk(res, raw, 'status failed')
-    return requireRpcObject(raw, '/api/status', res.status) as HostStatus
+    return requireRpcObject(raw, SESSION_PATH.Status, res.status) as HostStatus
   },
 
   async sessionInfo(this: TransportCore, sessionId?: string): Promise<SessionInfoDetail> {
-    const res = await this.fetch(this.url('/api/session-info'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Info), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // 可选：目标会话（缺省 = host active 会话）。
@@ -407,7 +408,7 @@ export const sessionsRpc = {
   },
 
   async renameSession(this: TransportCore, title: string, sessionId?: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/session-rename'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Rename), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -435,7 +436,7 @@ export const sessionsRpc = {
   },
 
   async sessionDelete(this: TransportCore, sessionId: string, cwd: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/session-delete'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Delete), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd }),
@@ -572,7 +573,7 @@ export const sessionsRpc = {
   },
 
   async sessionState(this: TransportCore, sessionId: string): Promise<SessionState> {
-    const res = await this.fetch(this.url('/api/session-state'), {
+    const res = await this.fetch(this.url(SESSION_PATH.State), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId }),
@@ -623,7 +624,7 @@ export const sessionsRpc = {
   }> {
     const { body, idempotencyKey } = idempotentBody(opts)
     const res = (await unwrapExtResult(
-      await xaiCall(this, '/api/session-resume', body, { idempotencyKey }),
+      await postResult(this, SESSION_PATH.Resume, body, { idempotencyKey }),
     )) as Record<string, unknown> | null | undefined
     return {
       ...(typeof res?.runtimeId === 'string' && res.runtimeId ? { runtimeId: res.runtimeId } : {}),
@@ -637,7 +638,7 @@ export const sessionsRpc = {
 
   async sessionClose(this: TransportCore, opts: { sessionId?: string; idempotencyKey?: string } = {}): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/session-close', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.Close, body, { idempotencyKey }))
   },
 
   async sessionImport(this: TransportCore, opts: {
@@ -649,12 +650,12 @@ export const sessionsRpc = {
   }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
     if (opts.updates && opts.updates.length === 0) delete body.updates
-    return unwrapExtResult(await xaiCall(this, '/api/session-import', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/session-import', body, { idempotencyKey }))
   },
 
   async sessionRepair(this: TransportCore, opts: { dryRun?: boolean; idempotencyKey?: string } = {}): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/session-repair', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/session-repair', body, { idempotencyKey }))
   },
 
   async sessionRehydrate(this: TransportCore, opts: {
@@ -665,34 +666,34 @@ export const sessionsRpc = {
     idempotencyKey?: string
   }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/session-rehydrate', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/session-rehydrate', body, { idempotencyKey }))
   },
 
   async sessionUpdateMcpServers(this: TransportCore, opts: { mcpServers: unknown[]; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/session-update-mcp-servers', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/session-update-mcp-servers', body, { idempotencyKey }))
   },
 
   async sessionAddLocalWorkspace(this: TransportCore, opts: { meta?: Record<string, unknown>; idempotencyKey?: string } = {}): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/session-add-local-workspace', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/session-add-local-workspace', body, { idempotencyKey }))
   },
 
   async sessionResolveWorktreeResume(this: TransportCore, opts: { cwd: string }): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/session-resolve-worktree-resume', opts))
+    return unwrapExtResult(await postResult(this, '/api/session-resolve-worktree-resume', opts))
   },
 
   async sessionInfoExt(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, '/api/session/info', opts))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.Details, opts))
   },
 
   async sessionUsage(this: TransportCore, opts: { sessionId?: string } = {}): Promise<SessionUsageData> {
-    const raw = unwrapExtResult<unknown>(await postResult(this, '/api/session/usage', opts))
+    const raw = unwrapExtResult<unknown>(await postResult(this, SESSION_PATH.Usage, opts))
     return parseSessionUsage(raw)
   },
 
   async sessionStats(this: TransportCore, sessionId: string, cwd: string, signal?: AbortSignal): Promise<SessionStats> {
-    const res = await this.fetch(this.url('/api/session-stats'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Stats), {
       signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -725,24 +726,24 @@ export const sessionsRpc = {
       body.offset = Math.max(0, Math.min(Math.floor(opts.offset), 1000))
     }
     if (opts.includeContent !== undefined) body.includeContent = opts.includeContent
-    return unwrapExtResult(await xaiCall(this, '/api/session/search', body))
+    return unwrapExtResult(await postResult(this, '/api/session/search', body))
   },
 
   async sessionShare(this: TransportCore, opts: { sessionId?: string; idempotencyKey?: string } = {}): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/session/share', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/session/share', body, { idempotencyKey }))
   },
 
   async sessionsListExt(this: TransportCore): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/sessions/list', {}))
+    return unwrapExtResult(await postResult(this, '/api/sessions/list', {}))
   },
 
   async sessionSummariesSessionList(this: TransportCore, opts: { workspaceDirectory: string }): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/session-summaries/session-list', opts))
+    return unwrapExtResult(await postResult(this, '/api/session-summaries/session-list', opts))
   },
 
   async subagentListRunning(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/subagent/list-running', opts))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.SubagentList, opts))
   },
 
   async subagentGet(this: TransportCore, opts: {
@@ -753,7 +754,7 @@ export const sessionsRpc = {
     const body: Record<string, unknown> = { subagentId: opts.subagentId }
     if (opts.block !== undefined) body.block = opts.block
     if (opts.timeoutMs !== undefined) body.timeoutMs = opts.timeoutMs
-    return unwrapExtResult(await xaiCall(this, '/api/subagent/get', body))
+    return unwrapExtResult(await postResult(this, '/api/subagent/get', body))
   },
 
   async workspacesList(this: TransportCore, opts: {
@@ -767,17 +768,17 @@ export const sessionsRpc = {
     if (opts.pageToken !== undefined && opts.pageToken !== '') body.pageToken = opts.pageToken
     if (opts.query !== undefined && opts.query !== '') body.query = opts.query
     if (opts.kind !== undefined && opts.kind !== '') body.kind = opts.kind
-    return unwrapExtResult(await xaiCall(this, '/api/workspaces/list', body))
+    return unwrapExtResult(await postResult(this, '/api/workspaces/list', body))
   },
 
   async promptHistory(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<unknown> {
     const body: Record<string, unknown> = {}
     if (opts.cwd) body.cwd = opts.cwd
     if (opts.sessionId) body.sessionId = opts.sessionId
-    return unwrapExtResult(await xaiCall(this, '/api/prompt-history', body))
+    return unwrapExtResult(await postResult(this, '/api/prompt-history', body))
   },
 
   async commandsList(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/commands-list', opts))
+    return unwrapExtResult(await postResult(this, '/api/commands-list', opts))
   }
 }

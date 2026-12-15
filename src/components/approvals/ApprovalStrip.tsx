@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
+import { sameInteraction } from '../../api/interaction'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
@@ -276,14 +277,9 @@ export function ApprovalStrip() {
       cancelled: boolean,
       scope?: PermissionScope,
       followupMessage?: string,
-      /**
-       * 调用形状：取消类应答在改动前就是三参（requestId, undefined, true），
-       * 选项类应答是四参。多传/少传不改变语义，但既有调用契约按原样断言，
-       * 这里保留原形状，避免为了加载态去改动一个正交的契约。
-       */
       shape: 'cancel' | 'option' = 'option',
     ) => {
-      if (submittingRef.current) return
+      if (submittingRef.current || !req || !sameInteraction(useChatStore.getState().pending[0], req)) return
       submittingRef.current = true
       setSubmitting(optionId ?? (cancelled ? '__cancel__' : '__respond__'))
       try {
@@ -295,11 +291,13 @@ export function ApprovalStrip() {
           await respond(requestId, optionId, cancelled, optionId === 'allow-always-command' || optionId === 'allow-always-mcp' || !req?.interactionKind ? scope : undefined)
         }
       } finally {
-        submittingRef.current = false
-        setSubmitting(null)
+        if (sameInteraction(useChatStore.getState().pending[0], req)) {
+          submittingRef.current = false
+          setSubmitting(null)
+        }
       }
     },
-    [respond, req?.interactionKind],
+    [respond, req],
   )
 
   // Keyboard ownership while a permission request is open. Capture phase +
@@ -313,7 +311,7 @@ export function ApprovalStrip() {
       // Fullscreen block viewer owns keys while open (TUI viewer layer).
       if (st.viewerEntryId || st.viewerTask) return
       // The request was resolved while this listener was live.
-      if (st.pending.length === 0 || st.pending[0].requestId !== req.requestId) return
+      if (!sameInteraction(st.pending[0], req)) return
       const opts = displayedRef.current
       // Fresh MCP facts (allow-always-mcp option meta / toolCall variant).
       const tc = st.pending[0].params?.toolCall as

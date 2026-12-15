@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import { useChatStore } from '../../../store/chat'
 import type { ScrollEntry } from '../../../api/types'
 import type { EntryChrome } from '../chrome'
 import { ErrorEntry } from './MiscEntries'
@@ -56,13 +57,21 @@ const err = (
   }) as Extract<ScrollEntry, { kind: 'error' }>
 
 describe('ErrorEntry — 行内重启动作', () => {
-  it('传输级错误行渲染 [重启] 纯文本动作（无外边框，不撑高行）', () => {
+  it('传输级错误只在当前设备授予重启能力时开放操作', () => {
     const e = err({ id: 'e1', action: 'restart-agent' })
     render(<ErrorEntry e={e} chrome={makeChrome(e)} />)
+    expect(screen.queryByRole('button', { name: /重启/ })).toBeNull()
+    act(() => useChatStore.setState({
+      hostId: 'h', runtimeHost: 'h', conn: 'error', runtimeChoice: 'grok',
+      runtimes: [{ id: 'grok', name: 'Grok', available: true, capabilityVersion: 10, capabilities: { 'grok.restart': true } }],
+    }))
     const btn = screen.getByRole('button', { name: '[重启]' })
     expect(btn.textContent).toBe('[重启]')
     expect(btn.className).not.toMatch(/border/)
     expect(btn.className).not.toMatch(/\bpy-/)
+    act(() => useChatStore.setState({ selectedHostId: 'another' }))
+    expect(screen.queryByRole('button', { name: /重启/ })).toBeNull()
+    act(() => useChatStore.setState(useChatStore.getInitialState(), true))
   })
 
   it('无 action 的普通错误行不渲染动作', () => {

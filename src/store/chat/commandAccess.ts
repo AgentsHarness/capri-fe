@@ -1,3 +1,4 @@
+import { CAPABILITY_SINCE, PROTOCOL_SINCE, WORKSPACE_VERSION } from '../../api/types/session.generated'
 import { extension, sessionExtension } from './extensions'
 import { queueAccess } from './queueAccess'
 import { viewRuntime } from './runtimes'
@@ -11,7 +12,7 @@ import type { ExtensionsTab } from './typesPublic'
 export function commandAccess(s: ChatState) {
   const id = viewRuntime(s)
   const info = s.runtimes?.find((r) => r.id === id)
-  const legacy = id === 'grok' && (info?.capabilityVersion ?? 0) < 3
+  const legacy = id === 'grok' && (info?.capabilityVersion ?? 0) < CAPABILITY_SINCE.commands
   const status = s.guestIdentity ? 'guest'
     : !s.hostId || !s.runtimeHost ? 'pending'
     : s.runtimeHost !== s.hostId || (s.selectedHostId && s.selectedHostId !== s.hostId) ? 'stale'
@@ -19,8 +20,9 @@ export function commandAccess(s: ChatState) {
     : s.conn !== 'ready' && s.conn !== 'busy' ? 'offline'
     : 'ready'
   const ready = status === 'ready'
-  const extensions = ready && (info?.capabilities.grokExtensions ?? legacy)
-  const nativeCommands = extensions || Object.keys(info?.capabilities ?? {}).some(k => k.startsWith('grok.'))
+  const native = id === 'grok' || (info?.capabilityVersion ?? 0) < PROTOCOL_SINCE.providerPaths
+  const extensions = ready && native && (info?.capabilities.grokExtensions ?? legacy)
+  const nativeCommands = native && (extensions || Object.keys(info?.capabilities ?? {}).some(k => k.startsWith('grok.')))
   const session = ready && !!s.sessionId && !s.historyLoading && !s.newSessionPending
   const declared = info?.capabilities.commands
   const discovery = !ready || !s.sessionId ? 'none' : declared === true ? 'session'
@@ -46,7 +48,7 @@ export function branchAccess(s: ChatState) {
   const runtimeId = viewRuntime(s)
   const info = s.runtimes?.find(r => r.id === runtimeId)
   const caps = info?.capabilities
-  const standard = (info?.capabilityVersion ?? 0) >= 5
+  const standard = (info?.capabilityVersion ?? 0) >= CAPABILITY_SINCE.fork
   const legacy = !standard && runtimeId === 'grok' && access.extensions
   const status = s.sessions?.find(row => row.sessionId === s.sessionId)?.status
   const idle = access.idle && !!s.cwd && !s.historyLoadError && !s.pending?.length && !s.xaiRequests?.length &&
@@ -54,7 +56,7 @@ export function branchAccess(s: ChatState) {
     !s.openAssistantId && s.historyWriteScope !== workspaceScope(s)
   const fork = idle && (caps?.fork ?? legacy)
   const clone = idle && (caps?.clone ?? (legacy && caps?.fork !== false))
-  const files = idle && (!standard || (s.workspace?.version ?? 0) >= 1) && workspaceCan(s, 'gitWrite')
+  const files = idle && (!standard || (s.workspace?.version ?? 0) >= WORKSPACE_VERSION) && workspaceCan(s, 'gitWrite')
   const conversation = idle && (standard || legacy) && (caps?.rewindConversation ?? legacy)
   const filesOnly = files && standard && caps?.rewindFiles === true
   const all = files && (standard || legacy) && (caps?.rewindAll ?? legacy)

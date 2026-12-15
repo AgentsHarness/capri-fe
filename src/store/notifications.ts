@@ -1,4 +1,8 @@
 import { useChatStore } from './chat'
+import { canRespond } from './chat/pending'
+import { viewRuntime } from './chat/runtimes'
+import { interactionKind, sameInteraction } from '../api/interaction'
+import type { AskQuestion } from '../api/types/events'
 import { completedSessionIds } from './chat/sessionCompletion'
 import { transport } from '../api/client'
 import { pushToast } from './toast'
@@ -43,26 +47,23 @@ export function initUiNotifications(): void {
 
   // ── approval_required: a permission request just appeared ─────────
   useChatStore.subscribe((s, prev) => {
-    if (s.pending.length === 0 || prev.pending.length > 0) return
-    const req = s.pending[0]
-    if (!req || req.requestId === notifiedApprovalReq) return
-    if (!shouldNotify('approval_required')) return
-    notifiedApprovalReq = req.requestId
-    const method = req.method ?? 'permission'
-    const opts = (req.params?.options as
-      | { name?: string; label?: string }[]
-      | undefined)
-    const body =
-      opts
-        ?.slice(0, 2)
-        .map((o) => o.name || o.label || '')
-        .filter(Boolean)
-        .join(' / ') || method
+    if (s.pending === prev.pending && s.xaiRequests === prev.xaiRequests) return
+    const req = s.pending[0] ?? s.xaiRequests.find(r => interactionKind(r) === 'permission')
+    if (!req || !canRespond(s)) return
+    const identity = JSON.stringify([s.hostId, req.sessionId, req.requestId, req.receivedAt])
+    if (identity === notifiedApprovalReq || !shouldNotify('approval_required')) return
+    notifiedApprovalReq = identity
+    const runtime = s.runtimes?.find(r => r.id === viewRuntime(s))
+    const title = `${runtime?.name || 'Agent'} 需要审批`
+    const questions = req.params?.questions as AskQuestion[] | undefined
+    const opts = (req.params?.options ?? questions?.[0]?.options) as { name?: string; label?: string }[] | undefined
+    const body = opts?.slice(0, 2).map(o => o.name || o.label).filter(Boolean).join(' / ') || '请查看待审批请求'
     // Defer the set: we're inside the store's own subscribe dispatch.
     queueMicrotask(() => {
-      if (!systemNotify('Grok 需要审批', body)) {
-        pushToast(`🔔 需要审批：${method}`)
-      }
+      const live = useChatStore.getState()
+      if (live.hostId !== s.hostId || !canRespond(live) ||
+        ![...live.pending, ...live.xaiRequests].some(row => sameInteraction(row, req))) return
+      if (!systemNotify(title, body)) pushToast(`🔔 ${title}`)
     })
   })
 

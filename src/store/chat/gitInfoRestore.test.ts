@@ -23,7 +23,6 @@ vi.mock('../../api/client', () => ({
 const SID = 's-git-restore'
 const CWD = '/repo'
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const delay = <T>(ms: number, value: T) => wait(ms).then(() => value)
 
 /**
  * 状态栏 git 分支在"回放老对话"后消失的回归。
@@ -95,14 +94,19 @@ describe('会话切换后恢复状态栏 git 分支', () => {
 
   it('轮询早于历史快照落地时，回放完成后仍显示分支（真实丢分支时序）', async () => {
     vi.mocked(transport.sessionResume).mockResolvedValue({} as never)
-    // git-info 比紧随其后的 session-running-tasks 先回，loadHistory 的
-    // 复位因此发生在轮询写入之后——正是线上丢掉分支的那条时序。
-    vi.mocked(transport.gitInfo).mockImplementation(() => delay(5, { branch: 'main' }))
-    vi.mocked(transport.sessionRunningTasks).mockImplementation(() =>
-      delay(40, { events: [] }),
-    )
+    // 任务探测是可选能力，直接控制快照返回，让 git-info 确定先落地。
+    let releaseHistory!: () => void
+    vi.mocked(transport.loadSessionHistory).mockImplementationOnce(() => new Promise(resolve => {
+      releaseHistory = () => resolve({ updates: [], promptStarts: [], totalCount: 0, hasMore: false })
+    }))
+    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] })
 
-    await useChatStore.getState().continueSession(SID, CWD)
+    const loading = useChatStore.getState().continueSession(SID, CWD)
+    await vi.waitFor(() => expect(useChatStore.getState().gitInfo?.branch).toBe('main'))
+    expect(useChatStore.getState().historyLoadedAt).toBeUndefined()
+    releaseHistory()
+    await loading
+    expect(useChatStore.getState().historyLoadedAt).toBeDefined()
 
     expect(useChatStore.getState().gitInfo?.branch).toBe('main')
   })

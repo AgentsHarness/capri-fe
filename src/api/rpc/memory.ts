@@ -1,5 +1,5 @@
 import type { TransportCore } from '../transport'
-import { assertRpcOk, findField, readRpcJson, unwrapExtResult, xaiCall } from './core'
+import { assertRpcOk, findField, readRpcJson, unwrapExtResult, postResult } from './core'
 import { newIdempotencyKey } from '../idempotency'
 import type { MemoryListing } from '../../lib/memory'
 import { normalizeMemoryListing } from '../../lib/memory'
@@ -30,7 +30,7 @@ export const memoryRpc = {
   /** POST /api/memory-list → the /memory modal's listing. */
   async memoryList(this: TransportCore, sessionId?: string): Promise<MemoryListing> {
     const raw = unwrapExtResult<unknown>(
-      await xaiCall(this, '/api/memory-list', sessionId ? { sessionId } : {}),
+      await postResult(this, '/api/memory-list', sessionId ? { sessionId } : {}),
     )
     return normalizeMemoryListing(raw)
   },
@@ -47,7 +47,7 @@ export const memoryRpc = {
     idempotencyKey?: string,
   ): Promise<MemoryToggleResult> {
     const raw = unwrapExtResult<Record<string, unknown>>(
-      await xaiCall(this, '/api/memory-toggle', { sessionId, enabled }, {
+      await postResult(this, '/api/memory-toggle', { sessionId, enabled }, {
         idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
       }),
     )
@@ -68,7 +68,7 @@ export const memoryRpc = {
    */
   async memoryDream(this: TransportCore, sessionId?: string, idempotencyKey?: string) {
     return unwrapExtResult<Record<string, unknown>>(
-      await xaiCall(this, '/api/memory-dream', sessionId ? { sessionId } : {}, {
+      await postResult(this, '/api/memory-dream', sessionId ? { sessionId } : {}, {
         timeoutMs: 0,
         idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
       }),
@@ -89,7 +89,7 @@ export const memoryRpc = {
     idempotencyKey?: string,
   ): Promise<MemoryForgetResult> {
     const raw = unwrapExtResult<Record<string, unknown>>(
-      await xaiCall(this, '/api/memory-forget', { sessionId, path, expectedContentHash }, {
+      await postResult(this, '/api/memory-forget', { sessionId, path, expectedContentHash }, {
         idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
       }),
     )

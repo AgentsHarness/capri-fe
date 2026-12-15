@@ -1,5 +1,6 @@
+import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
-import { xaiCall } from './core'
+import { postResult } from './core'
 import { newIdempotencyKey } from '../idempotency'
 
 /** server-authoritative 队列管理：增删改序、插话、暂存编辑、状态查询。 */
@@ -14,7 +15,7 @@ export const queueRpc = {
       body.expectedVersion = params.expectedVersion
     }
     if (sessionId) body.sessionId = sessionId
-    await xaiCall(this, '/api/queue/remove', body, {
+    await postResult(this, SESSION_PATH.QueueRemove, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
@@ -22,7 +23,7 @@ export const queueRpc = {
   async queueClear(this: TransportCore, sessionId?: string, idempotencyKey?: string): Promise<void> {
     const body: Record<string, unknown> = {}
     if (sessionId) body.sessionId = sessionId
-    await xaiCall(this, '/api/queue/clear', body, {
+    await postResult(this, SESSION_PATH.QueueClear, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
@@ -32,7 +33,7 @@ export const queueRpc = {
     const body: Record<string, unknown> = {}
     if (params.ids.length > 0) body.ids = params.ids
     if (sessionId) body.sessionId = sessionId
-    await xaiCall(this, '/api/queue/reorder', body, {
+    await postResult(this, SESSION_PATH.QueueReorder, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
@@ -44,7 +45,7 @@ export const queueRpc = {
     const { idempotencyKey, ...params } = opts
     const body: Record<string, unknown> = { id: params.id, newText: params.newText, expectedVersion: params.expectedVersion }
     if (sessionId) body.sessionId = sessionId
-    await xaiCall(this, '/api/queue/edit', body, {
+    await postResult(this, SESSION_PATH.QueueEdit, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
@@ -65,7 +66,7 @@ export const queueRpc = {
       body.expectedVersion = params.expectedVersion
     }
     if (sessionId) body.sessionId = sessionId
-    await xaiCall(this, '/api/queue/interject', body, {
+    await postResult(this, SESSION_PATH.QueueInterject, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
@@ -74,7 +75,7 @@ export const queueRpc = {
     const { idempotencyKey, ...params } = opts
     const body: Record<string, unknown> = { id: params.id }
     if (sessionId) body.sessionId = sessionId
-    await xaiCall(this, '/api/queue/hold-edit', body, {
+    await postResult(this, SESSION_PATH.QueueHoldEdit, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
@@ -83,7 +84,7 @@ export const queueRpc = {
     const { idempotencyKey, ...params } = opts
     const body: Record<string, unknown> = { id: params.id }
     if (sessionId) body.sessionId = sessionId
-    await xaiCall(this, '/api/queue/release-edit', body, {
+    await postResult(this, SESSION_PATH.QueueReleaseEdit, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
@@ -92,7 +93,7 @@ export const queueRpc = {
     sessionId: string,
     cwd: string,
   ): Promise<{ queue?: Record<string, unknown> | null }> {
-    const res = await this.fetch(this.url('/api/queue/status'), {
+    const res = await this.fetch(this.url(SESSION_PATH.Queue), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd }),

@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { filterSlashCommands, matchSlash } from '../../commands/registry'
 import { transport } from '../../api/client'
 import { useChatStore } from './store'
+import { catalogKey } from './commandCatalog'
 import { currentExtension, extension, sessionExtension } from './extensions'
 import { canUseImages } from './modelCatalog'
 import { workspaceScope } from './workspace'
@@ -76,6 +77,61 @@ it('requires named opt-in from v9 onward and honors all explicit vetoes', () => 
   set({ runtimes: [driver('custom', { 'grok.memory': true, 'grok.memory.manage': false })] })
   expect(matchSlash('/dream')).toBeNull()
   expect(matchSlash('/memory')).toBeTruthy()
+})
+
+it('applies provider dependencies to both extension and session checks across the v9 boundary', () => {
+  for (const version of [8, 9, 10, 11]) {
+    const provider = version < 10 ? 'sample' : 'grok'
+    session(provider, { billing: true, grokExtensions: true }, version)
+    expect(sessionCapability(get(), 'billing')).toBe(version === 8)
+    expect(extension(get(), 'grok.billing')).toBe(version === 8)
+    session(provider, { 'grok.billing': true, 'grok.mode': true, 'grok.mcp.auth': true, 'host.goal.manage': true }, version)
+    expect(sessionCapability(get(), 'billing')).toBe(false)
+    expect(extension(get(), 'grok.billing')).toBe(false)
+    expect(extension(get(), 'grok.mode')).toBe(false)
+    expect(extension(get(), 'grok.mcp.auth')).toBe(false)
+    expect(extension(get(), 'host.goal', true)).toBe(false)
+    session(provider, { billing: true, 'grok.billing': true, permissions: true, 'grok.mode': true,
+      'grok.mcp': true, 'grok.mcp.auth': true, 'host.goal': true, 'host.goal.manage': true }, version)
+    expect(sessionCapability(get(), 'billing')).toBe(true)
+    expect(extension(get(), 'grok.mode')).toBe(true)
+    expect(extension(get(), 'grok.mcp.auth')).toBe(true)
+    expect(extension(get(), 'host.goal', true)).toBe(true)
+  }
+})
+
+it('v10 hides another provider’s actions even if a driver advertises all their grants', async () => {
+  const caps = { commands: true, grokExtensions: true, 'grok.memory': true, 'grok.memory.manage': true,
+    'grok.billing': true, billing: true, 'host.goal': true }
+  session('sample', caps, 9)
+  expect(matchSlash('/memory')).toBeTruthy()
+  expect(sessionCapability(get(), 'billing')).toBe(true)
+  session('sample', caps, 10)
+  expect(matchSlash('/memory')).toBeNull()
+  expect(matchSlash('/dream')).toBeNull()
+  expect(sessionCapability(get(), 'billing')).toBe(false)
+  expect(sessionExtension(get(), 'host.goal')).toBe(true)
+  set({ catalogs: { commands: { key: catalogKey(get(), 'commands')!, data: [{ name: 'workflow' }] } } })
+  expect(matchSlash('/workflow')?.cmd.source).toBe('agent')
+  await get().refreshMemory()
+  expect(transport.memoryList).not.toHaveBeenCalled()
+})
+
+it('rejects unregistered management actions even when a Host advertises them', () => {
+  session('sample', { 'grok.plugins': true, 'grok.plugins.manage': true })
+  expect(extension(get(), 'grok.plugins')).toBe(true)
+  expect(extension(get(), 'grok.plugins', true)).toBe(false)
+})
+
+it('v10 lets an independent goal engine opt in with Grok extensions disabled', () => {
+  const caps = { grokExtensions: false, 'grok.memory': true, 'host.goal': true, 'host.goal.manage': true }
+  session('example', caps, 9)
+  expect(sessionExtension(get(), 'host.goal')).toBe(false)
+  session('example', caps, 10)
+  expect(sessionExtension(get(), 'host.goal', true)).toBe(true)
+  expect(sessionExtension(get(), 'grok.memory')).toBe(false)
+  session('example', { ...caps, 'host.goal': false }, 10)
+  expect(sessionExtension(get(), 'host.goal', true)).toBe(false)
 })
 
 it('drops a late goal read after switching out and back to the same provider and session', async () => {

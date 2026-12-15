@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Circle, CircleDot, Diamond, Timer, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { questionCard, sameInteraction } from '../../api/interaction'
 import type { AskQuestion, PendingReq } from '../../api/types'
 import { Markdown } from '../ui/Markdown'
 import { hasOpenLightbox } from '../../lib/lightboxState'
@@ -14,8 +15,7 @@ import {
 } from '../../store/settings'
 
 /**
- * x.ai/ask_user_question card — web counterpart of the TUI question view
- * (question_view.rs). Renders as an inline card above the composer input
+ * Questions, choices, approvals and text input use the same card above the composer input
  * (portaled into Composer's anchor), one question per step:
  *
  *   Tab / Shift+Tab   next / previous question (clamped)
@@ -160,7 +160,7 @@ export function QuestionModal() {
   const respondXai = useChatStore((s) => s.respondXai)
   const dismissXai = useChatStore((s) => s.dismissXai)
 
-  const req = xaiRequests.find((r) => r.method === 'x.ai/ask_user_question')
+  const req = xaiRequests.find(questionCard)
   const questions = (req?.params?.questions as AskQuestion[] | undefined) ?? []
   const planMode = (req?.params?.mode as string | undefined) === 'plan'
   const interaction = req?.interactionKind ?? req?.params?.interactionKind
@@ -318,6 +318,7 @@ export function QuestionModal() {
    */
   const submit = async (key: string, result: Record<string, unknown>) => {
     if (submittingRef.current || !req || (deadlineMs ?? Infinity) <= Date.now()) return
+    if (!sameInteraction(useChatStore.getState().xaiRequests.find(questionCard), req)) return
     submittingRef.current = true
     setSubmitting(key)
     try {
@@ -334,6 +335,7 @@ export function QuestionModal() {
   /** Escape / 关闭按钮：同样是往返请求，走同一把锁。 */
   const cancel = async () => {
     if (submittingRef.current || !req || (deadlineMs ?? Infinity) <= Date.now()) return
+    if (!sameInteraction(useChatStore.getState().xaiRequests.find(questionCard), req)) return
     submittingRef.current = true
     setSubmitting('cancel')
     try {

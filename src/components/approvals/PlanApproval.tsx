@@ -1,3 +1,4 @@
+import { interactionKind } from '../../api/interaction'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -87,7 +88,7 @@ export function PlanApproval() {
   const respondXai = useChatStore((s) => s.respondXai)
   const dismissXai = useChatStore((s) => s.dismissXai)
 
-  const req = xaiRequests.find((r) => r.method === 'x.ai/exit_plan_mode')
+  const req = xaiRequests.find((r) => interactionKind(r) === 'plan')
   const [feedback, setFeedback] = useState('')
   const [feedbackFocused, setFeedbackFocused] = useState(false)
   const [showPlan, setShowPlan] = useState(true)
@@ -148,7 +149,7 @@ export function PlanApproval() {
     nextCommentIdRef.current = 1
     setSubmitting(null)
     submittingRef.current = false
-  }, [req?.requestId])
+  }, [req?.sessionId, req?.requestId, req?.receivedAt])
 
   // End line-drag selection even if the pointer is released outside the card.
   useEffect(() => {
@@ -699,4 +700,3 @@ export function PlanApproval() {
     </div>
   )
 }
-

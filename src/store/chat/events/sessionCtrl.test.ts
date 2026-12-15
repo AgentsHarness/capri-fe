@@ -33,6 +33,25 @@ const reqEvent = (params: Record<string, unknown>, topSid?: string): AcpEvent =>
   }) as unknown as AcpEvent
 
 describe('client_request 会话归属', () => {
+  it('v10 按交互语义渲染并拒绝缺少归属或时间戳的结算', () => {
+    const state = makeState({
+      hostId: 'h', runtimeHost: 'h', planMode: true,
+      runtimes: [{ id: 'grok', name: 'Runtime', available: true, capabilityVersion: 10, capabilities: { clientResponse: true } }],
+    })
+    const { set, get } = bind(state)
+    const row = { requestId: 'r', sessionId: 's1', receivedAt: 13, interactionKind: 'plan', method: 'provider/approval' }
+    handleSessionCtrlEvent(set, get, { ...row, type: 'client_request' })
+    expect(state.xaiRequests).toEqual([expect.objectContaining(row)])
+    for (const patch of [{ sessionId: undefined }, { receivedAt: undefined }, { receivedAt: 12 }]) {
+      handleSessionCtrlEvent(set, get, { ...row, ...patch, type: 'client_request_resolved', outcome: 'approved' })
+      expect(state.planMode).toBe(true)
+      expect(state.xaiRequests).toHaveLength(1)
+    }
+    handleSessionCtrlEvent(set, get, { ...row, type: 'client_request_resolved', outcome: 'approved' })
+    expect(state.planMode).toBe(false)
+    expect(state.xaiRequests).toEqual([])
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
   })

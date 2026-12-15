@@ -1,3 +1,4 @@
+import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { assertRpcOk, findArrayField, postResult, readRpcJson } from './core'
 import { newIdempotencyKey } from '../idempotency'
@@ -25,13 +26,13 @@ export type ActivitySnapshot = {
 
 export const tasksRpc = {
   async sessionActivity(this: TransportCore, sessionId: string, runtimeId: string, cwd: string) {
-    const result = await postResult(this, '/api/session/activity', { sessionId, runtimeId, cwd }, { timeoutMs: 8500 }) as ActivitySnapshot
+    const result = await postResult(this, SESSION_PATH.Activity, { sessionId, runtimeId, cwd }, { timeoutMs: 8500 }) as ActivitySnapshot
     if (result?.sessionId !== sessionId || result.runtimeId !== runtimeId) throw new Error('会话活动归属不匹配')
     return result
   },
 
   async cancelSubagent(this: TransportCore, subagentId: string, sessionId?: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/subagent-cancel'), {
+    const res = await this.fetch(this.url(SESSION_PATH.SubagentCancel), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -60,7 +61,7 @@ export const tasksRpc = {
     source?: TaskKillSource,
     idempotencyKey?: string,
   ): Promise<'killed' | 'already_exited' | 'not_found' | 'unknown'> {
-    const res = await this.fetch(this.url('/api/task-kill'), {
+    const res = await this.fetch(this.url(SESSION_PATH.TaskKill), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -99,7 +100,7 @@ export const tasksRpc = {
       exitCode?: number
     }>
   > {
-    const res = await this.fetch(this.url('/api/task-list'), {
+    const res = await this.fetch(this.url(SESSION_PATH.TaskList), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sessionId ? { sessionId } : {}),
@@ -131,7 +132,7 @@ export const tasksRpc = {
     running?: boolean
     failed?: boolean
   }> {
-    const res = await this.fetch(this.url('/api/task-output'), {
+    const res = await this.fetch(this.url(SESSION_PATH.TaskOutput), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

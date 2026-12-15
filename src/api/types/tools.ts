@@ -16,8 +16,7 @@ export type ToolCall = {
  * TUI `BashCommandSelectedTerms` (xai-grok-workspace permission/prompter.rs):
  * a literal command-prefix word list (`isGlob: false`, the ←/→ word-scope)
  * or a single free-form pattern (`isGlob: true`, the pattern editor).
- * Host contract (parallel): POST /api/permission-response `scope` field,
- * parsed verbatim — field names must match exactly.
+ * Sent as result.scope, or top-level scope on the legacy permission route.
  */
 export type BashCommandScope = {
   commandParts: string[]
@@ -30,12 +29,7 @@ export type BashCommandScope = {
  * attaches when the user picks "always allow" on an MCP prompt:
  *   {"kind": "tool",   "tool_name": "<server>__<tool>"}  → exact tool
  *   {"kind": "server", "server": "<server>"}             → whole server
- * Sent in the same `scope` field as the bash scope (different request
- * types take different encodings). The current host only relays
- * commandParts/isGlob to the agent (bridge.go RespondPermissionWithMeta);
- * an MCP-shaped scope is dropped there and the agent's no-meta fallback
- * grants exact-tool scope — this wire is forward-compatible with hosts
- * that relay McpScopeSelection.
+ * The host checks the selection against the tool and server in the card.
  */
 export type McpScopeSelection =
   | { kind: 'tool'; tool_name: string }

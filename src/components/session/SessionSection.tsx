@@ -68,7 +68,7 @@ export function SessionSection({
         const agentTotals = new Map<string, number>()
         const agentOrder: string[] = []
         for (const s of g.sessions) {
-          const id = sessionRuntimeId(s)
+          const id = sessionRuntimeId(s, runtimes)
           if (!agentTotals.has(id)) agentOrder.push(id)
           agentTotals.set(id, (agentTotals.get(id) ?? 0) + 1)
         }
@@ -76,7 +76,7 @@ export function SessionSection({
         const agentLabel = (id: string): string => {
           const name = runtimes?.find((r) => r.id === id)?.name?.trim()
           if (name) return name
-          return id ? id.charAt(0).toUpperCase() + id.slice(1) : id
+          return id ? id.charAt(0).toUpperCase() + id.slice(1) : '待确认'
         }
         const agents = agentOrder.map((id) => ({
           id,
@@ -90,7 +90,7 @@ export function SessionSection({
         const filteredSessions =
           agentFilter === 'all'
             ? g.sessions
-            : g.sessions.filter((s) => sessionRuntimeId(s) === agentFilter)
+            : g.sessions.filter((s) => sessionRuntimeId(s, runtimes) === agentFilter)
         const rows = filteredSessions.slice(0, shown)
         // 钉住形态下在跑的会话不会自己浮上来，组头带一个在跑数量：既保住
         // 「哪个目录在干活」一眼可见，也不因状态翻转挪动任何一行。

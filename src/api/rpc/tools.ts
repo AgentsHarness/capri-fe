@@ -1,5 +1,6 @@
+import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
-import { findArrayField, findField, unwrapExtResult, xaiCall } from './core'
+import { findArrayField, findField, unwrapExtResult, postResult } from './core'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type { AgentSkill, CustomModelConfig, CustomModelFilters, ExtensionHook, WorkflowInfo } from '../types'
 import type { ExtensionsPayload, McpListServer, McpToolInfo, SettingsPatch, SettingsPayload } from '../transport'
@@ -235,7 +236,7 @@ export const toolsRpc = {
     const { idempotencyKey, args, ...params } = opts
     const body: Record<string, unknown> = { ...params }
     if (args !== undefined) body.arguments = args
-    return unwrapExtResult(await xaiCall(this, '/api/mcp/call', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/mcp/call', body, { idempotencyKey }))
   },
 
   async mcpReadResource(this: TransportCore, opts: {
@@ -243,16 +244,16 @@ export const toolsRpc = {
     uri: string
     sessionId?: string
   }): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/mcp/read-resource', opts))
+    return unwrapExtResult(await postResult(this, '/api/mcp/read-resource', opts))
   },
 
   async mcpSetup(this: TransportCore, opts: { serverName: string; values: Record<string, string>; sessionId?: string; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/mcp/setup', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/mcp/setup', body, { idempotencyKey }))
   },
 
   async mcpAuthStatus(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await xaiCall(this, '/api/mcp/auth-status', opts))
+    return unwrapExtResult(await postResult(this, '/api/mcp/auth-status', opts))
   },
 
   /**
@@ -265,7 +266,7 @@ export const toolsRpc = {
    */
   async memoryFlush(this: TransportCore, sessionId: string, idempotencyKey?: string) {
     return unwrapExtResult<Record<string, unknown>>(
-      await xaiCall(this, '/api/memory-flush', { sessionId }, {
+      await postResult(this, '/api/memory-flush', { sessionId }, {
         timeoutMs: 0,
         idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
       }),
@@ -299,7 +300,7 @@ export const toolsRpc = {
   },
 
   async terminalBackground(this: TransportCore, terminalId: string, idempotencyKey?: string, sessionId?: string): Promise<void> {
-    const res = await this.fetch(this.url('/api/terminal/background'), {
+    const res = await this.fetch(this.url(SESSION_PATH.TerminalBackground), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ terminalId, sessionId }),
@@ -311,7 +312,7 @@ export const toolsRpc = {
   },
 
   async skillsList(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<AgentSkill[]> {
-    const raw = unwrapExtResult<unknown>(await xaiCall(this, '/api/skills/list', opts))
+    const raw = unwrapExtResult<unknown>(await postResult(this, '/api/skills/list', opts))
     const list = Array.isArray(raw) ? raw : findField(raw, 'skills')
     if (!Array.isArray(list)) throw new Error('技能列表格式错误')
     return (list as Record<string, unknown>[])
@@ -333,7 +334,7 @@ export const toolsRpc = {
 
   async skillsToggle(this: TransportCore, opts: { sessionId?: string; name: string; enabled: boolean; cwd?: string; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/skills/toggle', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/skills/toggle', body, { idempotencyKey }))
   },
 
   /**
@@ -349,7 +350,7 @@ export const toolsRpc = {
     loadErrors?: string[]
   }> {
     const result = (await unwrapExtResult(
-      await xaiCall(this, '/api/hooks/list', opts),
+      await postResult(this, '/api/hooks/list', opts),
     )) as Record<string, unknown>
     const list = findField(result, 'hooks')
     if (!Array.isArray(list)) throw new Error('Hooks 列表格式错误')
@@ -392,13 +393,13 @@ export const toolsRpc = {
    */
   async hooksAction(this: TransportCore, opts: { sessionId?: string; action: unknown; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await xaiCall(this, '/api/hooks/action', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, '/api/hooks/action', body, { idempotencyKey }))
   },
 
   /** x.ai/workflows/list — 已安装 workflow 目录（会话级注册表）。
    *  Resolves to `{ workflows: [...] }`（ext wrapper 的 result 已解包）。 */
   async workflowsList(this: TransportCore, opts: { sessionId?: string } = {}): Promise<{ workflows?: WorkflowInfo[] }> {
-    return unwrapExtResult(await xaiCall(this, '/api/workflows/list', opts))
+    return unwrapExtResult(await postResult(this, '/api/workflows/list', opts))
   },
 
   async listCustomModels(this: TransportCore): Promise<CustomModelConfig[]> {
@@ -489,7 +490,7 @@ export const toolsRpc = {
     contextWindow?: number,
     idempotencyKey?: string,
   ): Promise<{ warning?: string; models?: import('./runtimes').RuntimeModels }> {
-    const res = await this.fetch(this.url('/api/set-model'), {
+    const res = await this.fetch(this.url(SESSION_PATH.SetModel), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(modelPatchBody(modelId, reasoningEffort, sessionId, contextWindow)),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { queueCapabilities, chooseRuntime, newRuntime, runtimeCatalog, runtimeOf, sessionCapability, sessionCommand, viewRuntime } from './runtimes'
+import { queueCapabilities, chooseRuntime, negotiatedVersion, newRuntime, runtimeCatalog, runtimeOf, sessionCapability, sessionCommand, viewRuntime } from './runtimes'
 
 const runtimes = ['grok', 'pi', 'codex'].map((id) => ({
   id, name: id, available: id !== 'codex', capabilities: {},
@@ -44,6 +44,21 @@ describe('runtime routing', () => {
     expect(viewRuntime({ ...selection, sessionId: 'legacy' })).toBe('grok')
     expect(viewRuntime({ ...selection, sessionId: `codex_${'4'.repeat(32)}` })).toBe('codex')
     expect(runtimeOf('pi_legacy')).toBe('grok')
+  })
+
+  it('uses the confirmed owner and device for version negotiation, including opaque IDs', () => {
+    const catalog = [
+      { ...runtimes[0], capabilityVersion: 9 },
+      { ...runtimes[1], id: 'custom', capabilityVersion: 10 },
+    ]
+    const state = { ...runtimeCatalog('a', catalog, 'grok'), hostId: 'a', sessionId: 'opaque' }
+    expect(negotiatedVersion(state, 'a')).toBeUndefined()
+    const active = { ...state, sessions: [{ sessionId: 'opaque', runtimeId: 'custom' }] }
+    expect(negotiatedVersion(active, 'a')).toBe(10)
+    expect(negotiatedVersion(active, 'b')).toBeUndefined()
+    expect(negotiatedVersion({ ...active, runtimeHost: undefined }, null)).toBeUndefined()
+    expect(negotiatedVersion({ ...active, selectedHostId: 'b' }, 'a')).toBeUndefined()
+    expect(negotiatedVersion({ ...active, sessionId: undefined }, null)).toBe(9)
   })
 })
 
