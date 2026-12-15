@@ -104,11 +104,9 @@ export function extensionGranted(info: RuntimeInfo | undefined, key: ExtensionKe
   return info.capabilities[key] === true && (!base || info.capabilities[base] === true)
 }
 
-export function sessionCapability(state: RuntimeView, capability: 'sessionStats' | 'billing' | 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
+export function sessionCapability(state: RuntimeView, capability: 'sessionStats' | 'sessionInfo' | 'contextUsage' | 'sessionUsage' | 'steer' | 'followUp'
   | 'compact' | 'queueClear' | 'queueEdit' | 'shell' | 'permissions'): boolean {
-  const info = currentRuntime(state)
-  if (capability === 'billing') return extensionGranted(info, 'grok.billing')
-  return info?.capabilities[capability] === true
+  return currentRuntime(state)?.capabilities[capability] === true
 }
 
 export function sessionCommand(state: RuntimeView, text: string) {

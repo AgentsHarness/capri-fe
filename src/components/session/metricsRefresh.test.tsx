@@ -4,7 +4,7 @@ import { transport } from '../../api/client'
 import type { AcpEvent, SessionStats } from '../../api/types'
 import { useChatStore } from '../../store/chat'
 import { reportAllowed, statsScope } from '../../store/chat/metrics'
-import { sessionCapability } from '../../store/chat/runtimes'
+import { sessionExtension } from '../../store/chat/extensions'
 import { SessionStatsBar } from './SessionStatsBar'
 
 const { getState: get, setState: set } = useChatStore
@@ -127,7 +127,7 @@ it('requires the selected catalog, honors explicit vetoes, and only permits a pi
   }
   set({ runtimeHost: 'h', runtimes: [{ ...catalog, capabilities: {} }] })
   expect(statsScope(get())).toBeUndefined()
-  expect(sessionCapability(get(), 'billing')).toBe(false)
+  expect(sessionExtension(get(), 'grok.billing')).toBe(false)
   set({ runtimes: [{ ...catalog, capabilities: { sessionStats: false } }] })
   expect(statsScope(get())).toBeUndefined()
   const sessions = [{ hostId: 'h', sessionId: 'a', cwd: '/repo', title: 'a', hostName: 'H' }]

@@ -14,7 +14,8 @@ import { syncPendingForSession } from './pending'
 import { replayHistoryWindowBuffer } from './loadHistory'
 import { permissionSeedMeta, restorePlanMode } from './modePersist'
 import { sessionModesPatch } from './modeApply'
-import { applySessionModelState, parseConfigOptions } from './model'
+import { applySessionModelState, asModelState, parseConfigOptions } from './model'
+import { currentRuntime } from './runtimes'
 import { buildSessionRowIndex } from './sessionRows'
 import { hasLiveRunningWork } from './topTasks'
 export type PreparedSession = {
@@ -103,29 +104,29 @@ export async function continueSession(
       viewerTask: undefined, viewerEntryId: null, subagentViews: {}, subagentChildIndex: {},
       subagentIndex: {}, pendingSubagentFinishes: {}, bgTaskIndex: {},
     })
-    // load 响应 models 的应用 + effort 兜底（立即应用与宽限窗口重放共用）：
-    // agent 的 session/load 会把会话持久化的模型 id 映射到当前 catalog 键
-    // （如 deepseek-v4-flash → deepseek-v4-flash-go），响应 models 通常不带
-    // reasoningEffort —— applySessionModelState 会回落到新模型的默认档（如
-    // low），静默覆盖用户原选的 max。wire 缺 effort 时从单行投影恢复：
-    // live 行带 effort 就用 live，否则回退 workspace 摘要（agent summary 的
-    // reasoning_effort，持久化的是用户真实选择）。
-    const applyLoadedModels = (models: unknown) => {
-      const raw = models as Record<string, unknown> | undefined
-      const hasWireEffort =
-        (raw?.reasoningEffort != null &&
-          typeof raw.reasoningEffort === 'string' &&
-          raw.reasoningEffort.trim() !== '') ||
-        (raw?.reasoning_effort != null &&
-          typeof raw.reasoning_effort === 'string' &&
-          raw.reasoning_effort.trim() !== '')
+    const state = get()
+    const row = buildSessionRowIndex(state.sessions, state.workspaces).get(sessionId)
+    const sameHost = (!state.selectedHostId || state.selectedHostId === state.hostId) &&
+      (!state.runtimeHost || state.runtimeHost === state.hostId)
+    const saved = !state.guestIdentity && sameHost && row?.cwd === cwd ? row : undefined
+    const summary = state.workspaces.find(group => group.cwd === cwd)?.sessions.find(entry => entry.sessionId === sessionId)
+    // resume 已将会话归属写入名册。只有归属运行时明确允许时，持久化的
+    // 档位才能跨模型 ID 映射，覆盖新目录中的默认档。显式空串表示清空。
+    const applyLoadedModels = (models: unknown, runtimeId?: string) => {
       const snap = applySessionModelState(models, undefined)
-      if (!hasWireEffort) {
-        const row = buildSessionRowIndex(get().sessions, get().workspaces).get(sessionId)
-        if (row?.reasoningEffort && row.reasoningEffort.trim()) {
-          snap.reasoningEffort = row.reasoningEffort.trim()
-        }
+      const raw = models as Record<string, unknown> | undefined
+      const wireEffort = raw?.reasoningEffort ?? raw?.reasoning_effort ?? asModelState(models)?.reasoningEffort
+      if (typeof wireEffort === 'string') {
+        snap.reasoningEffort = wireEffort.trim() || undefined
+        return snap
       }
+      const owner = currentRuntime(get())
+      const ownerId = runtimeId || owner?.id
+      const sameOwner = !ownerId || !saved?.runtimeId || ownerId === saved.runtimeId
+      const sameModel = !!snap.currentModelId && snap.currentModelId === summary?.currentModelId
+      const canRemap = owner?.capabilities.restoreSavedEffort === true && owner.id === ownerId
+      const savedEffort = saved?.reasoningEffort?.trim()
+      if (sameOwner && savedEffort && (sameModel || canRemap)) snap.reasoningEffort = savedEffort
       return snap
     }
     // 并行快照的句柄提级到 try 外：失败收口（catch）要等它收尾，
@@ -169,7 +170,7 @@ export async function continueSession(
       // during the history load wins over the older resume reply.
       if (loaded.compacting) set({ compaction: { sessionId }, statusText: '正在压缩上下文…' })
       if (loaded.models != null || loaded.modes != null || loaded.configOptions != null) {
-        const modelSnap = applyLoadedModels(loaded.models)
+        const modelSnap = applyLoadedModels(loaded.models, loaded.runtimeId)
         // configOptions 是本次 load/resume 的权威选择（模型 + 档位）；models
         // 的 effort 只是各模型默认档。逐字段覆盖，避免数组没带某个 selector
         // 时把 modelSnap 已算好的值抹掉。
@@ -234,7 +235,7 @@ export async function continueSession(
         // in with process-global models while historyLoading; the HTTP
         // response is the authority for the restored session.
         if (loaded.models != null || loaded.configOptions != null) {
-          const modelSnap = applyLoadedModels(loaded.models)
+          const modelSnap = applyLoadedModels(loaded.models, loaded.runtimeId)
           const cfg = parseConfigOptions(loaded.configOptions)
           set({
             ...modelSnap,

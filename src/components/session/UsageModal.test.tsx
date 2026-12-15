@@ -55,13 +55,30 @@ describe('UsageModal', () => {
     expect(screen.getAllByText('加载中…').length).toBe(2)
   })
 
-  it('仅声明通用 billing 时展示用量报告，跳过 Grok 额度请求', async () => {
-    useChatStore.setState(connectedRuntime('grok', { billing: true }))
+  it.each([
+    ['grok', { billing: true }],
+    ['grok', { billing: false, 'grok.billing': true }],
+    ['sample', { billing: true, 'grok.billing': true }],
+  ] as const)('%s 声明 %j 时仅展示用量报告，跳过 Grok 额度请求', async (id, caps) => {
+    useChatStore.setState({ ...connectedRuntime(id, caps), sessions: [{ sessionId: 'quota', runtimeId: id }] })
     usageMock.mockResolvedValue({ sessions: 1, total })
     render(<UsageModal />)
     expect(await screen.findByText('1 会话 · 20 回合')).toBeInTheDocument()
     expect(screen.queryByText('credits')).toBeNull()
     expect(billingMock).not.toHaveBeenCalled()
+  })
+
+  it('收回计费扩展后，已打开的面板隐藏额度且刷新只请求用量报告', async () => {
+    billingMock.mockResolvedValue({ config: { creditUsagePercent: 92.5 } })
+    usageMock.mockResolvedValue({ sessions: 1, total })
+    render(<UsageModal />)
+    expect(await screen.findByText('92.5%')).toBeInTheDocument()
+    await act(async () => useChatStore.setState(connectedRuntime('grok', { billing: true, 'grok.billing': false })))
+    expect(screen.queryByText('92.5%')).toBeNull()
+    const previousReads = usageMock.mock.calls.length
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '刷新' })) })
+    expect(usageMock).toHaveBeenCalledTimes(previousReads + 1)
+    expect(billingMock).toHaveBeenCalledTimes(1)
   })
 
   it('billing 配置齐全 → 配额/余额/层级/按需/周期', async () => {

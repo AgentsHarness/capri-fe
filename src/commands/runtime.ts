@@ -1,11 +1,11 @@
-import { extension } from '../store/chat/extensions'
+import { extension, type Extension } from '../store/chat/extensions'
 import { queueAccess } from '../store/chat/queueAccess'
 import type { ContentBlock } from '../api/types'
 import { useChatStore } from '../store/chat'
 import { branchAccess, canCycleMode, commandAccess } from '../store/chat/commandAccess'
 import { catalog } from '../store/chat/commandCatalog'
 import { activeModel, modelAccess, modelBusy } from '../store/chat/modelCatalog'
-import { sessionCapability, sessionCommand } from '../store/chat/runtimes'
+import { currentRuntime, sessionCapability, sessionCommand } from '../store/chat/runtimes'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../store/chat/workspace'
 import { usePromptQueue } from '../store/promptQueue'
 import { useUiStore } from '../store/ui'
@@ -17,6 +17,13 @@ export function openBranches(tab: 'list' | 'tree' = 'list') {
   useUiStore.getState().openOverlay({ kind: 'branches', scope: workspaceScope(st), tab, sessionId: st.sessionId })
 }
 
+const promptExtensions = new Map<string, { key: Extension; manage?: boolean }>([
+  ['workflow', { key: 'grok.workflows', manage: true }],
+  ['loop', { key: 'grok.loop' }],
+  ['imagine', { key: 'grok.media' }],
+  ['imagine-video', { key: 'grok.media' }],
+])
+
 function localCommands(registered: SlashCommand[]) {
   const s = useChatStore.getState()
   const access = commandAccess(s)
@@ -24,6 +31,8 @@ function localCommands(registered: SlashCommand[]) {
   const models = modelAccess(s)
   const canSelectModel = access.ready && models.read && !modelBusy(s) && !s.modelWriting
   const visible = registered.filter(({ name }) => {
+    const prompt = promptExtensions.get(name)
+    if (prompt) return access.prompt && extension(s, prompt.key, prompt.manage)
     switch (name) {
       case 'help': case 'theme': case 'timestamps': case 'multiline': case 'settings': return true
       case 'new': case 'resume': return access.ready && !s.newSessionPending
@@ -47,9 +56,6 @@ function localCommands(registered: SlashCommand[]) {
       case 'view-plan': return access.session && extension(s, 'grok.plan')
       case 'goal': return access.session && extension(s, 'host.goal')
       case 'dream': case 'flush': case 'remember': return access.idle && extension(s, 'grok.memory', true)
-      case 'loop': return access.prompt && extension(s, 'grok.loop')
-      case 'imagine': case 'imagine-video': return access.prompt && extension(s, 'grok.media')
-      case 'workflow': return access.prompt && extension(s, 'grok.workflows', true)
       default: return false
     }
   }).map((cmd): SlashCommand => {
@@ -79,9 +85,7 @@ function tokens(command: Pick<SlashCommand, 'name' | 'aliases'>) {
   return [command.name, ...(command.aliases ?? [])].map((name) => name.toLowerCase())
 }
 
-// Registered actions and aliases remain reserved while unavailable. A driver
-// may independently implement a native prompt command such as /workflow.
-const nativePrompts = new Set(['workflow', 'loop', 'imagine', 'imagine-video'])
+// Keep all local names and aliases out of the plain prompt fallback.
 export function reservedTokens(registered: SlashCommand[]) {
   return new Set(['clone', 'tree', 'clear-queue', 'marketplace', ...registered.flatMap(tokens)])
 }
@@ -102,8 +106,14 @@ export function effectiveCommands(registered: SlashCommand[], send: (text: strin
   if (access.discovery === 'none' || !access.prompt) return out
   const scope = workspaceScope(state)
   const items = catalog(state, 'commands')?.data ?? []
-  const claimed = reservedTokens(registered)
-  if (!access.nativeCommands) for (const name of nativePrompts) claimed.delete(name)
+  const caps = currentRuntime(state)?.capabilities
+  const claimed = reservedTokens(registered.filter(({ name }) => {
+    const prompt = promptExtensions.get(name)
+    if (!prompt || caps?.reservedPromptCommands === true) return true
+    // Even a denied or read-only extension owns its name. Other drivers can
+    // independently advertise commands such as /workflow.
+    return caps?.[prompt.key] !== undefined || (prompt.manage && caps?.[`${prompt.key}.manage`] !== undefined)
+  }))
   const skills = items.filter((item) => item.source === 'skill')
   const counts = new Map<string, number>()
   const qualifiedCounts = new Map<string, number>()

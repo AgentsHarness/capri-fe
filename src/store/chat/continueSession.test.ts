@@ -1,4 +1,4 @@
-import { connectedRuntime } from '../../test/runtime'
+import { connectedRuntime, runtimeInfo } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionHistoryPage } from '../../api/types'
 import { transport } from '../../api/client'
@@ -111,6 +111,79 @@ afterEach(() => {
   clearContinueSessionTimer()
   useChatStore.getState().stopTopTaskPolling()
   useChatStore.setState({ entries: [], sessionId: undefined, cwd: undefined })
+})
+
+describe('continueSession 恢复推理档位', () => {
+  const restore = { reasoningEffort: true, restoreSavedEffort: true }
+  const saved = { sessionId: SID, cwd: CWD, currentModelId: 'saved', reasoningEffort: 'high' }
+  const mapped = {
+    currentModelId: 'mapped',
+    availableModels: [{ modelId: 'mapped', _meta: { reasoningEffort: 'low' } }],
+  }
+
+  beforeEach(() => {
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage())
+    useChatStore.setState({
+      runtimeChoice: 'preferred',
+      runtimes: [runtimeInfo('preferred'), runtimeInfo('custom', restore)],
+      workspaces: [{ label: 'w', cwd: CWD, sessions: [saved] }],
+    })
+  })
+
+  afterEach(() => { vi.useRealTimers() })
+
+  it.each(['grok', 'custom'])('由 resume 确认 %s 有能力时，模型 ID 映射和窗口重放都保留用户选择', async (runtimeId) => {
+    vi.useFakeTimers()
+    useChatStore.setState({ runtimes: [runtimeInfo('preferred'), runtimeInfo(runtimeId, restore)] })
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId, models: mapped })
+    await useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState()).toMatchObject({ currentModelId: 'mapped', reasoningEffort: 'high' })
+    useChatStore.setState({ reasoningEffort: 'stale' })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(useChatStore.getState().reasoningEffort).toBe('high')
+  })
+
+  it.each(['grok', undefined])('归属为 %s 时不能借用首选运行时的能力', async (runtimeId) => {
+    useChatStore.setState({ runtimes: [runtimeInfo('preferred', restore), runtimeInfo('grok', { reasoningEffort: true })] })
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId, models: mapped })
+    await useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState().reasoningEffort).toBe('low')
+  })
+
+  it('resume 缺少归属时使用目标会话已登记的运行时', async () => {
+    useChatStore.setState({ sessions: [{ sessionId: SID, cwd: CWD, runtimeId: 'custom' }] })
+    vi.mocked(transport.sessionResume).mockResolvedValue({ models: mapped })
+    await useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState().reasoningEffort).toBe('high')
+  })
+
+  it.each([
+    { selectedHostId: 'another' },
+    { runtimeHost: 'another' },
+    { sessions: [{ sessionId: SID, cwd: CWD, runtimeId: 'preferred' }] },
+  ])('不跨主机或运行时恢复旧档位 %o', async (state) => {
+    useChatStore.setState(state)
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'custom', models: mapped })
+    await useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState().reasoningEffort).toBe('low')
+  })
+
+  it.each([
+    { models: { ...mapped, reasoningEffort: '' }, expected: undefined },
+    { models: { ...mapped, reasoning_effort: '  ' }, expected: undefined },
+    { models: { ...mapped, reasoning_effort: 'medium' }, expected: 'medium' },
+    { models: { reasoningEffort: '' }, expected: undefined },
+  ])('显式选择或清空优先于历史档位和目录默认值 %o', async ({ expected, models }) => {
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'custom', models })
+    await useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState().reasoningEffort).toBe(expected)
+  })
+
+  it('同一模型缺省档位时，普通运行时也可恢复历史选择', async () => {
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'preferred', models: { currentModelId: 'saved' } })
+    await useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState().reasoningEffort).toBe('high')
+  })
 })
 
 // ── continueSession 并行切会话（2026-09 性能）────────────────────────

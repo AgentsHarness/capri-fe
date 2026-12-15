@@ -19,7 +19,7 @@ export function commandAccess(s: ChatState) {
   const discovery = ready && s.sessionId && info?.capabilities.commands === true ? 'session' : 'none'
   const idle = session && !turnIsLive(s) && !s.compaction && !s.modelWriting && !s.historyLoadingMore
   const prompt = session && !s.compaction && !s.modelWriting && (!turnIsLive(s) || queueAccess(s).enqueue)
-  return { status, ready, session, idle, prompt, discovery, nativeCommands: info?.id === 'grok' }
+  return { status, ready, session, idle, prompt, discovery }
 }
 
 export function canManageExtensions(s: ChatState, tab: ExtensionsTab) {

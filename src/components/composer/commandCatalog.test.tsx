@@ -24,7 +24,7 @@ vi.mock('../../api/client', () => ({ transport: {
 const { getState: get, setState: set } = useChatStore
 const remote = vi.mocked(transport.runtimeCommands)
 const native = runtimeInfo('custom', { commands: true, followUp: true, fork: true, literalSlashPadding: true })
-const extension = runtimeInfo('grok', { commands: true, followUp: true, fork: true, permissions: true,
+const extension = runtimeInfo('grok', { commands: true, reservedPromptCommands: true, followUp: true, fork: true, permissions: true,
   'grok.plugins': true, 'grok.hooks': true, 'grok.skills': true, 'grok.workflows': true, 'grok.workflows.manage': true, 'grok.mcp': true,
   'grok.loop': true, 'grok.mode': true, literalSlashBlock: true })
 const sid = 'opaque'
@@ -239,6 +239,59 @@ describe('command discovery through the composer', () => {
     input(line)
     enter()
     await waitFor(() => expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text: expected }], expect.anything()))
+  })
+
+  it.each(['custom', 'grok'])('reserves prompt names by declaration and rechecks dispatch after a grant change on %s', id => {
+    const rows = [
+      { name: 'Workflow', aliases: ['wf'] }, { name: 'repeat', invocation: '/LoOp' },
+      { name: 'imagine', enabled: false }, { name: 'render', aliases: ['imagine-VIDEO', 'draw'] },
+    ]
+    select(runtimeInfo(id, { commands: true }))
+    update(rows)
+    const held = matchSlash('/wf')!.cmd
+    expect(held.source).toBe('agent')
+    expect(matchSlash('/loop')?.cmd.name).toBe('repeat')
+    expect(matchSlash('/imagine')?.cmd.disabled).toBe(true)
+    expect(matchSlash('/imagine-video')?.cmd.name).toBe('render')
+
+    set({ runtimes: [runtimeInfo(id, { commands: true, reservedPromptCommands: true })] })
+    held.run('stale')
+    update(rows)
+    expect(matchSlash('/draw')?.cmd.aliases).toEqual(['draw'])
+    render(<Composer />)
+    for (const line of ['/workflow run', '/wf run', '/repeat now', '/loop now', '/imagine', '/imagine-video']) {
+      expect(matchSlash(line)).toBeNull()
+      input(line)
+      enter()
+      expect(screen.getByRole('textbox')).toHaveValue(line)
+    }
+    expect(transport.prompt).not.toHaveBeenCalled()
+  })
+
+  it('keeps declared extension names reserved independently of the blanket flag', () => {
+    const rows = [
+      { name: 'workflow', aliases: ['wf'] }, { name: 'loop' }, { name: 'imagine' }, { name: 'imagine-video' },
+    ]
+    select(runtimeInfo('grok', { commands: true, 'grok.workflows': true, 'grok.loop': false }))
+    update(rows)
+    expect(matchSlash('/workflows')).toBeTruthy()
+    expect(matchSlash('/workflow')).toBeNull()
+    expect(matchSlash('/wf')).toBeNull()
+    expect(matchSlash('/loop')).toBeNull()
+    expect(matchSlash('/imagine')?.cmd.source).toBe('agent')
+
+    select(runtimeInfo('grok', { commands: true, 'grok.workflows.manage': true, 'grok.media': false }))
+    update(rows)
+    expect(matchSlash('/workflow')).toBeNull()
+    expect(matchSlash('/imagine')).toBeNull()
+    expect(matchSlash('/imagine-video')).toBeNull()
+    expect(matchSlash('/loop')?.cmd.source).toBe('agent')
+
+    select(runtimeInfo('grok', { commands: true, 'grok.workflows': true, 'grok.workflows.manage': true }))
+    update(rows)
+    expect(mergedSlashCommands().filter(cmd => cmd.name === 'workflow')).toHaveLength(1)
+    expect(matchSlash('/workflow')?.cmd.suggestArgs).toBeTypeOf('function')
+    expect(matchSlash('/wf')).toBeNull()
   })
 
   it('keeps native workflow execution distinct from registered Grok actions and literal text', async () => {
