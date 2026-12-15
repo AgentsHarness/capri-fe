@@ -1,6 +1,7 @@
 import type { TransportCore } from '../transport'
 import { assertHubOk, readRpcJson, requireRpcObject, responseError } from './core'
 import type { HostInfo, HubPrefsDoc, HubStats } from '../types'
+import { SESSION_PATH } from '../types/session.generated'
 
 /**
  * 启动期注册表交接缓存。同一个 `GET {apiBase}/api/hosts` 在一次启动里要被
@@ -74,7 +75,7 @@ export type HubInfo = {
 /** host/hub 管理：host 注册表、配对码、agent 重启、置顶/待办偏好文档。 */
 export const hostsRpc = {
   async hostPerformance(this: TransportCore, hostId: string, signal?: AbortSignal): Promise<HostPerformance> {
-    const path = '/api/host/performance'
+    const path = SESSION_PATH.HostPerformance
     const res = await this.fetch(this.url(path), { cache: 'no-store' }, { signal, timeoutMs: 10_000 })
     if (res.status === 404 || res.status === 405) throw new Error('请升级这台机器的 Capri Host 以查看性能数据。')
     const raw = await readRpcJson(res)
@@ -125,7 +126,7 @@ export const hostsRpc = {
     // 无关——host 切换的 abort 风暴（setHost → abortInflight）不能打断
     // 它，否则 hosts_changed 广播触发的 refreshHosts 会静默失败、列表
     // 不更新；StrictMode 双挂载的 disconnect 同样不能 abort 它。
-    const url = `${this.apiBase()}/api/hosts`
+    const url = this.apiBase() + SESSION_PATH.Hosts
     const handed = freshHostRegistry(url)
     if (handed) return { hosts: handed.hosts, defaultHostId: handed.defaultHostId }
     const res = await this.fetch(url, {}, { hubLevel: true })

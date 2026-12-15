@@ -67,8 +67,18 @@ describe('tasksRpc.taskOutput', () => {
   })
 })
 
+it('终端转后台按目标会话提交，显式重试键不会进入请求体', async () => {
+  const t = rpcThis({ ok: true })
+  await tasksRpc.terminalBackground.call(t, 'term', 's-1', 'retry')
+  expect(t.fetch).toHaveBeenCalledWith('/api/terminal/background', expect.objectContaining({
+    body: JSON.stringify({ terminalId: 'term', sessionId: 's-1' }),
+  }), { idempotencyKey: 'retry' })
+})
+
 it('所有会话活动操作均须显式指定 sessionId', async () => {
   const t = rpcThis({ ok: true })
+  await expect(tasksRpc.terminalBackground.call(t, 'term', ' ')).rejects.toThrow('sessionId')
+  await expect(tasksRpc.terminalBackground.call(t, '', 's-1')).rejects.toThrow('terminalId')
   await expect(tasksRpc.killTask.call(t, 't-1', '')).rejects.toThrow('sessionId')
   await expect(tasksRpc.taskOutput.call(t, 't-1', { sessionId: '' })).rejects.toThrow('sessionId')
   await expect(tasksRpc.cancelSubagent.call(t, 'a-1', '')).rejects.toThrow('sessionId')

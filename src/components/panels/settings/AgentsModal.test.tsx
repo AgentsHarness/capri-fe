@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { AgentRow, PersonaRow } from '../../../api/rpc/grok/agents'
+import type { AgentRow, PersonaRow } from '../../../api/types/extensions'
 
 const transportMock = vi.hoisted(() => ({
   agentsList: vi.fn(),

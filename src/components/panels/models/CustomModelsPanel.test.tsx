@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { CustomModelsPanel } from './CustomModelsPanel'
 import { useChatStore } from '../../../store/chat'
 import { runtimeInfo } from '../../../test/runtime'
@@ -447,7 +447,10 @@ describe('CustomModelsPanel', () => {
       expect(screen.getByText('DeepSeek Chat')).toBeDefined()
     })
     const callsBefore = vi.mocked(transportMock.listCustomModels).mock.calls.length
-    useChatStore.setState({ selectedHostId: 'vps' })
+    act(() => useChatStore.setState({ selectedHostId: 'vps' }))
+    expect(screen.queryByText('DeepSeek Chat')).toBeNull()
+    expect(transportMock.listCustomModels).toHaveBeenCalledTimes(callsBefore)
+    act(() => useChatStore.setState({ hostId: 'vps', runtimeHost: 'vps' }))
     await waitFor(() => {
       expect(vi.mocked(transportMock.listCustomModels).mock.calls.length).toBeGreaterThan(
         callsBefore,

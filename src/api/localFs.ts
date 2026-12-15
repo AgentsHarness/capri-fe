@@ -1,5 +1,6 @@
 import { transport } from './client'
 import { newIdempotencyKey } from './idempotency'
+import { SESSION_PATH } from './types/session.generated'
 
 /**
  * 宿主本地目录浏览 / 新建（host 的 POST /api/local/dirs、/api/local/mkdir）。
@@ -81,9 +82,8 @@ async function postLocalFs(
  * 从不抛：失败以 `{ok:false, error}` 返回，弹窗直接展示这句话。
  */
 export async function listLocalDirs(path?: string): Promise<ListLocalDirsResult> {
-  const route = '/api/local/dirs'
   try {
-    const { res, data } = await postLocalFs(route, { path: path ?? '' })
+    const { res, data } = await postLocalFs(SESSION_PATH.LocalDirs, { path: path ?? '' })
     if (!res.ok || data.ok === false) {
       return {
         ok: false,
@@ -114,7 +114,7 @@ export async function createLocalDir(
   idempotencyKey: string = newIdempotencyKey(),
 ): Promise<CreateLocalDirResult> {
   try {
-    const { res, data } = await postLocalFs('/api/local/mkdir', { parent, name }, idempotencyKey)
+    const { res, data } = await postLocalFs(SESSION_PATH.LocalMkdir, { parent, name }, idempotencyKey)
     if (!res.ok || data.ok === false) {
       return {
         ok: false,

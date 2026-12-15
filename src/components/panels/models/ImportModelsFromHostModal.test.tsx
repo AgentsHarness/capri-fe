@@ -1,8 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { ImportModelsFromHostModal } from './ImportModelsFromHostModal'
 import type { CustomModelConfig, HostInfo } from '../../../api/types'
 import { useToastStore } from '../../../store/toast'
+import { useChatStore } from '../../../store/chat'
+import { runtimeInfo } from '../../../test/runtime'
 
 const remoteModels: CustomModelConfig[] = [
   {
@@ -30,7 +32,7 @@ const transportMock = vi.hoisted(() => ({
   upsertCustomModel: vi.fn(async (_cfg: CustomModelConfig) => ({ ok: true }) as unknown),
 }))
 
-vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
+vi.mock('../../../api/client', () => ({ transport: { onEvent: () => () => {}, providers: { grok: transportMock } } }))
 
 const hosts: HostInfo[] = [
   { hostId: 'mine', hostName: 'MacBook', online: true },
@@ -54,6 +56,10 @@ function renderModal(overrides: Partial<Parameters<typeof ImportModelsFromHostMo
 
 describe('ImportModelsFromHostModal', () => {
   beforeEach(() => {
+    useChatStore.setState({
+      hostId: 'mine', selectedHostId: 'mine', runtimeHost: 'mine', conn: 'ready',
+      runtimes: [runtimeInfo('grok', { 'grok.models': true, 'grok.models.manage': true })],
+    })
     useToastStore.setState({ toasts: [] })
     vi.clearAllMocks()
     vi.mocked(transportMock.listCustomModelsFromHost).mockResolvedValue(remoteModels)
@@ -148,6 +154,22 @@ describe('ImportModelsFromHostModal', () => {
     })
     const payloads = vi.mocked(transportMock.upsertCustomModel).mock.calls.map((c) => c[0])
     expect(payloads.find((p) => p.id === 'ds-chat')?.api_key).toBe('sk-remote-secret')
+  })
+
+  it('导入中的管理授权被撤回时，停止后续写入并丢弃完成提示', async () => {
+    let finish!: () => void
+    transportMock.upsertCustomModel.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    const onImported = vi.fn()
+    renderModal({ onImported })
+    await screen.findByText('DeepSeek Chat')
+    fireEvent.click(screen.getByRole('button', { name: /导入所选模型/ }))
+    expect(transportMock.upsertCustomModel).toHaveBeenCalledTimes(1)
+    act(() => useChatStore.setState({ runtimes: [runtimeInfo('grok', { 'grok.models': true })] }))
+    await act(async () => { finish() })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(transportMock.upsertCustomModel).toHaveBeenCalledTimes(1)
+    expect(useToastStore.getState().toasts).toEqual([])
+    expect(onImported).not.toHaveBeenCalled()
   })
 
   it('部分失败：不关窗、失败行显示原因，成功项照样落盘', async () => {

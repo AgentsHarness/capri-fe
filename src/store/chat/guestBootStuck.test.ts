@@ -153,6 +153,8 @@ describe('访客首屏', () => {
     }
     vi.mocked(transport.sessionActivity).mockResolvedValue({
       sessionId: SID, runtimeId: 'worker',
+      probe: { state: 'unsupported', at: 10, complete: false, items: [] },
+      subagents: { state: 'unsupported', at: 10, complete: false, items: [] },
       tasks: { state: 'ok', at: 10, complete: true, items: [{ taskId: 'live', sessionId: SID, running: true }] },
     })
     const get = useChatStore.getState

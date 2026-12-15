@@ -6,7 +6,7 @@ import { branchAccess, historyShortcut } from '../commandAccess'
 import { workspaceScope } from '../workspace'
 import { branchActions } from './branches'
 import { sessionOperations } from './sessionOperations'
-import { grokActions } from './grok'
+import { extensionActions } from './extensions'
 import type { ChatState, SetState } from '../types'
 
 vi.mock('../../../api/client', () => ({
@@ -89,7 +89,7 @@ function bind(state: ChatState) {
     Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
   }
   const get = () => state
-  return { ...branchActions(set, get), ...sessionOperations(set, get), ...grokActions(set, get) }
+  return { ...branchActions(set, get), ...sessionOperations(set, get), ...extensionActions(set, get) }
 }
 
 describe('branchActions.forkSession', () => {
@@ -309,7 +309,7 @@ describe('history writes on an opaque session', () => {
     vi.mocked(transport.sessionRewind).mockRejectedValueOnce(new Error('lost reply'))
     const empty = { updates: [], totalCount: 0, hasMore: false }
     vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce(empty).mockResolvedValueOnce(empty)
-    await expect(bind(s).rewindExecute({ index: 0, entryId: 'first' }, 'conversation_only')).rejects.toThrow()
+    await expect(bind(s).rewindExecute({ index: 0, entryId: 'first', hasFileChanges: false }, 'conversation_only')).rejects.toThrow()
     expect(s.entries).toEqual([])
     expect(s.loadHistory).toHaveBeenCalledWith('s1', '/w')
     expect(s.branchDraft).toBeUndefined()
@@ -353,7 +353,7 @@ describe('history writes on an opaque session', () => {
   })
 })
 
-describe('grokActions.askBtw', () => {
+describe('extensionActions.askBtw', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     ;(transport.providers.grok.btw as ReturnType<typeof vi.fn>).mockResolvedValue({ answer: '**答案**' })
@@ -429,7 +429,7 @@ describe('grokActions.askBtw', () => {
   })
 })
 
-describe('grokActions.memoryFlush', () => {
+describe('extensionActions.memoryFlush', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -518,7 +518,7 @@ describe('grokActions.memoryFlush', () => {
   })
 })
 
-describe('grokActions.rememberNote', () => {
+describe('extensionActions.rememberNote', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     ;(transport.providers.grok.memoryRewrite as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -658,7 +658,7 @@ describe('branchActions.rewindExecute', () => {
       success: true, mode: 'conversation_only',
       targetPromptIndex: 1,
     })
-    await bind(state).rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')
+    await bind(state).rewindExecute({ index: 1, entryId: 'entry-1', hasFileChanges: false }, 'conversation_only')
     // 轮 1 起的条目被本地截掉，显示立即正确。
     expect(state.entries.map((e) => e.id)).toEqual(['u0', 'a0'])
     // 对齐探针（promptStarts=[0] ≤ target 1）通过后才重载，且只重载一次。
@@ -675,7 +675,7 @@ describe('branchActions.rewindExecute', () => {
   it('缺少回退目标时拒绝不完整回执', async () => {
     vi.mocked(transport.sessionRewind).mockResolvedValueOnce({ mode: 'conversation_only' })
     const state = makeState()
-    await expect(bind(state).rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')).rejects.toThrow('回退结果与所选目标不一致')
+    await expect(bind(state).rewindExecute({ index: 1, entryId: 'entry-1', hasFileChanges: false }, 'conversation_only')).rejects.toThrow('回退结果与所选目标不一致')
   })
 
   it('首次探针未对齐（marker 未落盘）→ 退避重试，对齐后才重载', async () => {
@@ -690,7 +690,7 @@ describe('branchActions.rewindExecute', () => {
         .mockResolvedValueOnce({ promptStarts: [0, 1, 2], totalCount: 9, updates: [] })
         .mockResolvedValueOnce({ promptStarts: [0, 1], totalCount: 4, updates: [] })
       const state = makeState({ historyTurnIdx: 0, entries: twoTurns })
-      const p = bind(state).rewindExecute({ index: 2, entryId: 'entry-2' }, 'conversation_only')
+      const p = bind(state).rewindExecute({ index: 2, entryId: 'entry-2', hasFileChanges: false }, 'conversation_only')
       await vi.advanceTimersByTimeAsync(250)
       await p
       expect(transport.loadSessionHistory).toHaveBeenCalledTimes(2)
@@ -716,7 +716,7 @@ describe('branchActions.rewindExecute', () => {
         updates: [],
       })
       const state = makeState({ historyTurnIdx: 0, entries: twoTurns })
-      const p = bind(state).rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')
+      const p = bind(state).rewindExecute({ index: 1, entryId: 'entry-1', hasFileChanges: false }, 'conversation_only')
       // 0 + 250 + 500 + 750 = 4 次探针全部未对齐后收口。
       await vi.advanceTimersByTimeAsync(1500)
       await p
@@ -744,7 +744,7 @@ describe('branchActions.rewindExecute', () => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
     const api = branchActions(set, () => current)
-    const p = api.rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')
+    const p = api.rewindExecute({ index: 1, entryId: 'entry-1', hasFileChanges: false }, 'conversation_only')
     // RPC 返回前用户切走：状态对象换成新会话。
     current = {
       ...current,
@@ -767,7 +767,7 @@ describe('branchActions.rewindExecute', () => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
     const api = branchActions(set, () => current)
-    const p = api.rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')
+    const p = api.rewindExecute({ index: 1, entryId: 'entry-1', hasFileChanges: false }, 'conversation_only')
     current = { ...current, sessionId: 'other', statusText: '就绪', branchDraft: { scope: 'new', text: '新会话草稿' } }
     await p
     expect(current.statusText).toBe('就绪')
@@ -783,7 +783,7 @@ describe('branchActions.rewindExecute', () => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
     const api = branchActions(set, () => current)
-    const p = api.rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')
+    const p = api.rewindExecute({ index: 1, entryId: 'entry-1', hasFileChanges: false }, 'conversation_only')
     current = { ...current, sessionId: 'other', entries: [{ id: 'nx', kind: 'user', text: '新会话' }] }
     await expect(p).rejects.toThrow('rewind failed')
     expect(current.entries.map((e) => e.id)).toEqual(['nx'])

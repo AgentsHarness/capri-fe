@@ -1,14 +1,14 @@
-import { currentExtension, extension, extensionScope, sessionExtension } from '../extensions'
+import { currentFeature, extensionScope, feature, missingFeatureSession } from '../extensions'
 import { sendControlPrompt } from '../control'
 import { commandAccess } from '../commandAccess'
-import { transport, type McpListServer } from '../../../api/client'
+import type { McpListServer } from '../../../api/transport'
+import type { RuntimeFeatures } from '../runtimeFeatures'
 import type { ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState, McpServerInfo } from '../types'
 import { nid } from '../ids'
 import { appendEntry } from '../entries'
 import { scheduledTaskDeletedText } from '../tasks'
 import { formatTurnDuration } from '../format'
-import { memoryFlushOutcome } from '../../../lib/memory'
 import { blockGuestWrite } from '../guestMode'
 
 /** Composer status while /flush runs (TUI AgentCommand::MemoryFlush label). */
@@ -16,21 +16,26 @@ const FLUSH_STATUS = 'Flushing memory…'
 /** Composer status while a /remember note is being rewritten (no TUI label). */
 const REWRITE_STATUS = '正在改写记忆笔记…'
 
-export function grokActions(set: SetState, get: () => ChatState) {
+export function extensionActions(set: SetState, get: () => ChatState) {
   let mcpRead: { key: string; pending: Promise<McpListServer[]> } | undefined
   const mcpKey = () => JSON.stringify([extensionScope(get()), get().mcpVersion])
-  const mcpChanged = (key: string) => {
+  const manageMcp = async (write: (mcp: NonNullable<RuntimeFeatures['manageMcp']>) => Promise<unknown>) => {
+    const mcp = feature(get(), 'manageMcp')
+    if (!mcp) throw new Error('当前设备未授权 MCP 管理')
+    const key = mcpKey()
+    await write(mcp)
     if (key !== mcpKey()) return
     set({ mcpVersion: get().mcpVersion + 1 })
     void get().syncMcpServers()
   }
   const mcpList = async () => {
-    if (!extension(get(), 'grok.mcp')) throw new Error('当前设备不支持 MCP 管理')
+    const mcp = feature(get(), 'mcp')
+    if (!mcp) throw new Error('当前设备不支持 MCP 管理')
     const key = mcpKey()
     if (mcpRead?.key === key) return mcpRead.pending
-    const pending = transport.providers.grok.mcpList().then(result => {
+    const pending = mcp.list().then(servers => {
       if (mcpKey() !== key) throw new Error('会话已切换')
-      return result.servers ?? []
+      return servers
     }).finally(() => { if (mcpRead?.pending === pending) mcpRead = undefined })
     mcpRead = { key, pending }
     return pending
@@ -39,10 +44,11 @@ export function grokActions(set: SetState, get: () => ChatState) {
   return {
   requestRecap: async () => {
     const state = get()
-    if (!state.sessionId || !sessionExtension(state, 'grok.recap')) return
-    const current = currentExtension(get, 'grok.recap')
+    const current = currentFeature(get, 'recap')
+    const recap = current()
+    if (!recap || !state.sessionId) return
     try {
-      await transport.providers.grok.recap(false, state.sessionId)
+      await recap.request(state.sessionId)
       if (!current()) return
       // fire-and-forget：显示等待指示（turn status 行 spinner + 相位
       // 计时），直到 session_recap / session_recap_unavailable 返回。
@@ -68,13 +74,15 @@ export function grokActions(set: SetState, get: () => ChatState) {
    * recapPendingFor 同款防跨会话残留）。
    */
   askBtw: async (question) => {
-    if (!extension(get(), 'grok.btw')) return
-    const current = currentExtension(get, 'grok.btw')
     const sid = get().sessionId
     if (!sid) {
+      if (!missingFeatureSession(get(), 'btw')) return
       appendEntry(set, { kind: 'error', text: 'btw 失败: 无活动会话' })
       return
     }
+    const current = currentFeature(get, 'btw')
+    const btw = current()
+    if (!btw) return
     const id = nid()
     set({
       entries: [
@@ -86,12 +94,8 @@ export function grokActions(set: SetState, get: () => ChatState) {
       ],
     })
     try {
-      const raw = await transport.providers.grok.btw({ question, sessionId: sid })
+      const answer = await btw.ask(sid, question)
       if (!current()) return
-      const answer =
-        raw && typeof raw === 'object'
-          ? String((raw as Record<string, unknown>).answer ?? '')
-          : ''
       set((s) => ({ entries: patchBtw(s.entries, id, { answer, streaming: false }) }))
     } catch (e) {
       if (!current()) return
@@ -117,12 +121,14 @@ export function grokActions(set: SetState, get: () => ChatState) {
    */
   memoryFlush: async () => {
     const st = get()
-    const current = currentExtension(get, 'grok.memory', true)
-    if (!current() || (st.sessionId && !commandAccess(st).idle)) return
     if (!st.sessionId) {
+      if (!missingFeatureSession(st, 'manageMemory')) return
       appendEntry(set, { kind: 'error', text: '记忆刷新失败: 无活动会话' })
       return
     }
+    const current = currentFeature(get, 'manageMemory')
+    const memory = current()
+    if (!memory || !commandAccess(st).idle) return
     const prevStatus = st.statusText ?? ''
     const sid = st.sessionId
     appendEntry(set, { kind: 'session_event', text: '正在刷新记忆…' })
@@ -133,7 +139,7 @@ export function grokActions(set: SetState, get: () => ChatState) {
     const pending = get().memoryCommandPending
     const startedAt = Date.now()
     try {
-      const { summary, succeeded } = memoryFlushOutcome(await transport.providers.grok.memoryFlush(sid))
+      const { summary, succeeded } = await memory.flush(sid)
       // 会话在命令期间被切走：结果行属于发起它的那个视图，放弃追加。
       if (current()) {
         appendEntry(set, {
@@ -169,12 +175,14 @@ export function grokActions(set: SetState, get: () => ChatState) {
    */
   rememberNote: async (rawText: string) => {
     const st = get()
-    const current = currentExtension(get, 'grok.memory', true)
-    if (!current() || (st.sessionId && !commandAccess(st).idle)) return
     if (!st.sessionId) {
+      if (!missingFeatureSession(st, 'manageMemory')) return
       appendEntry(set, { kind: 'error', text: '记忆笔记失败: 无活动会话' })
       return
     }
+    const current = currentFeature(get, 'manageMemory')
+    const memory = current()
+    if (!memory || !commandAccess(st).idle) return
     const sid = st.sessionId
     // 改写是模型调用、传输层没有截止（TUI 侧同样无截止），所以占住状态行
     // 让等待可见。TUI 没有对应的命令 label：它的 /remember 先开审阅弹窗
@@ -185,17 +193,7 @@ export function grokActions(set: SetState, get: () => ChatState) {
     })
     const pending = get().memoryCommandPending
     try {
-      const data: unknown = await transport.providers.grok.memoryRewrite(
-        sid,
-        rawText,
-        extractRememberContext(st),
-      )
-      const rewritten =
-        data && typeof data === 'object'
-          ? (data as { result?: { rewritten?: unknown } }).result?.rewritten
-          : undefined
-      const text =
-        typeof rewritten === 'string' && rewritten.trim() ? rewritten : rawText
+      const text = await memory.rewrite(sid, rawText, extractRememberContext(st))
       if (!current()) return
       appendEntry(
         set,
@@ -222,10 +220,10 @@ export function grokActions(set: SetState, get: () => ChatState) {
 
   workflowControl: (runId, action) => {
     const st = get()
-    if (!sessionExtension(st, 'grok.workflows', true) || !commandAccess(st).prompt) return
+    const workflows = feature(st, 'manageWorkflows')
+    if (!workflows || !commandAccess(st).prompt) return
     const run = st.workflowRuns[runId]
     if (!run) return
-    const verb = action === 'pause' ? '暂停' : action === 'resume' ? '恢复' : '停止'
     const targetStatus =
       action === 'pause' ? 'paused' : action === 'resume' ? 'running' : 'cancelled'
     set({
@@ -234,12 +232,8 @@ export function grokActions(set: SetState, get: () => ChatState) {
         [runId]: { ...run, status: targetStatus, pendingControl: action },
       },
     })
-    sendControlPrompt(
-      get,
-      set,
-      `请${verb}工作流 ${run.name}（用 workflow 工具的 ${action}）`,
-      `工作流「${run.name}」${verb}指令已发送（等待 workflow_updated 校正）`,
-    )
+    const { prompt, status } = workflows.control(run.name, action)
+    sendControlPrompt(get, set, prompt, status)
   },
 
   /**
@@ -249,7 +243,8 @@ export function grokActions(set: SetState, get: () => ChatState) {
    * script payload just report it as unavailable.
    */
   saveWorkflowScript: async (runId) => {
-    if (!sessionExtension(get(), 'grok.workflows')) return
+    const current = currentFeature(get, 'workflows')
+    if (!current()) return
     const run = get().workflowRuns[runId]
     if (!run) return
     const script = run.script ?? ''
@@ -261,10 +256,12 @@ export function grokActions(set: SetState, get: () => ChatState) {
     }
     try {
       await navigator.clipboard.writeText(script)
+      if (!current()) return
       set({
         statusText: `已复制「${run.name}」脚本到剪贴板（${script.length} 字符）`,
       })
     } catch (e) {
+      if (!current()) return
       set({
         statusText: `复制失败: ${e instanceof Error ? e.message : String(e)}`,
       })
@@ -272,15 +269,12 @@ export function grokActions(set: SetState, get: () => ChatState) {
   },
 
   deleteScheduledTask: async (taskId) => {
-    if (!sessionExtension(get(), 'grok.scheduler')) return
-    const current = currentExtension(get, 'grok.scheduler')
-    const s = get()
-    if (!s.sessionId) {
-      set({ statusText: '删除调度任务失败: 无活动会话' })
-      return
-    }
+    const current = currentFeature(get, 'scheduler')
+    const scheduler = current()
+    const { sessionId } = get()
+    if (!scheduler || !sessionId) return
     try {
-      await transport.providers.grok.schedulerDelete(s.sessionId, taskId)
+      await scheduler.remove(sessionId, taskId)
       if (!current()) return
       // Optimistic local removal — the host's scheduled_task_deleted SSE
       // (either carrier) arrives later and is idempotent on a missing id.
@@ -303,8 +297,7 @@ export function grokActions(set: SetState, get: () => ChatState) {
   //    every method rethrows so the McpPanel renders the failure inline) ──
   syncMcpServers: async (prefetched?: McpListServer[]) => {
     // 访客不挂 MCP 面板，也不该为只读视图拉 host 的 MCP 配置。
-    if (blockGuestWrite(get()) || !extension(get(), 'grok.mcp')) return
-    if (!prefetched && typeof transport.providers.grok.mcpList !== 'function') return
+    if (blockGuestWrite(get()) || !feature(get(), 'mcp')) return
     try {
       const key = mcpKey()
       const servers = prefetched ?? await mcpList()
@@ -341,57 +334,18 @@ export function grokActions(set: SetState, get: () => ChatState) {
 
   mcpList,
 
-  mcpToggle: async (name, enabled) => {
-    const key = mcpKey()
-    if (!extension(get(), 'grok.mcp', true)) throw new Error('当前设备未授权 MCP 管理')
-    await transport.providers.grok.mcpToggle(name, enabled)
-    mcpChanged(key)
-  },
-
-  mcpToggleTool: async (serverName, toolName, enabled) => {
-    const key = mcpKey()
-    if (!extension(get(), 'grok.mcp', true)) throw new Error('当前设备未授权 MCP 管理')
-    await transport.providers.grok.mcpToggleTool(serverName, toolName, enabled, undefined, get().sessionId)
-    mcpChanged(key)
-  },
-
-  mcpAdd: async (server) => {
-    const key = mcpKey()
-    if (!extension(get(), 'grok.mcp', true)) throw new Error('当前设备未授权 MCP 管理')
-    await transport.providers.grok.mcpAdd(server)
-    mcpChanged(key)
-  },
-
-  mcpRemove: async (name) => {
-    const key = mcpKey()
-    if (!extension(get(), 'grok.mcp', true)) throw new Error('当前设备未授权 MCP 管理')
-    await transport.providers.grok.mcpRemove(name)
-    mcpChanged(key)
-  },
+  mcpToggle: (name, enabled) => manageMcp(mcp => mcp.toggle(name, enabled)),
+  mcpToggleTool: (server, tool, enabled) => manageMcp(mcp => mcp.toggleTool(server, tool, enabled, get().sessionId)),
+  mcpAdd: server => manageMcp(mcp => mcp.add(server)),
+  mcpRemove: name => manageMcp(mcp => mcp.remove(name)),
 
   mcpAuthTrigger: async (name) => {
-    if (!extension(get(), 'grok.mcp.auth')) throw new Error('当前设备未授权 MCP 登录')
-    const r = await transport.providers.grok.mcpAuthTrigger(name)
-    // Agent contract: { status, setup?, error? } — surface a readable
-    // message; keep url/code passthrough for hosts that offer an OAuth
-    // link directly.
-    const status = typeof r.status === 'string' ? r.status : undefined
-    const error = typeof r.error === 'string' && r.error ? r.error : undefined
-    const message =
-      status === 'failed'
-        ? `认证失败${error ? `: ${error}` : ''}`
-        : status === 'setup_required'
-          ? '该服务器需要先完成配置（setup）'
-          : status === 'authenticated'
-            ? '认证成功'
-            : error
-              ? `认证异常: ${error}`
-              : undefined
-    return {
-      ...(typeof r.url === 'string' && r.url ? { url: r.url } : {}),
-      ...(typeof r.code === 'string' && r.code ? { code: r.code } : {}),
-      ...(message ? { message } : {}),
-    }
+    const current = currentFeature(get, 'mcpAuth')
+    const auth = current()
+    if (!auth) throw new Error('当前设备未授权 MCP 登录')
+    const result = await auth.login(name)
+    if (!current()) throw new Error('会话已切换')
+    return result
   },
   } satisfies Partial<ChatState>
 }

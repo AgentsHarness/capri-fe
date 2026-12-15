@@ -7,6 +7,7 @@ import {
   saveHubToken,
 } from '../credentials'
 import { clearHostRegistryHandoff } from '../rpc/hosts'
+import { SESSION_PATH } from '../types/session.generated'
 
 /**
  * 门禁与近路钥匙：hub 槽 / 页面 host 槽 / 每台 host 的近路槽。
@@ -201,7 +202,7 @@ export const authMixin = {
     const token = key === 'hub' ? this.hubToken : this.getHostToken(hostId)
     if (!token) return 'unreachable'
     try {
-      const res = await this.fetch(`${route.base || this.base}/api/probe`, {}, {
+      const res = await this.fetch((route.base || this.base) + SESSION_PATH.Probe, {}, {
         timeoutMs: LOCAL_PROBE_TIMEOUT_MS,
         hubLevel: true,
         // 探路自带 401 语义，绝不能触发运行时的登出/退中继分流。

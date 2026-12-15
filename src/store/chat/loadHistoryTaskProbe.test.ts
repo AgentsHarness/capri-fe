@@ -151,9 +151,9 @@ describe('loadHistoryWithTaskProbe', () => {
     await loadHistoryWithTaskProbe(get, SID, CWD)
     expect(get().topTasks.map(t => t.taskId)).toEqual(['job'])
     expect(get().entries).toContainEqual(expect.objectContaining({ kind: 'subagent', childSessionId: 'child', running: true }))
-    vi.mocked(transport.sessionActivity).mockResolvedValueOnce({ sessionId: SID, runtimeId: 'example',
-      tasks: { state: 'ok', at: T, complete: true, items: [{ sessionId: SID, taskId: 'job', running: false }] },
-      subagents: { state: 'ok', at: T, complete: true, items: [] } })
+    vi.mocked(transport.sessionActivity).mockResolvedValueOnce({
+      ...activity, tasks: source([{ sessionId: SID, taskId: 'job', running: false }]),
+    })
     await get().refreshRunningTasks(SID, CWD)
     expect(get().topTasks).toHaveLength(0)
     expect(get().entries).toContainEqual(expect.objectContaining({ kind: 'subagent', running: true }))

@@ -1,3 +1,5 @@
+import type { HistoryDetail, UpdatesResponse } from './session.payloads.generated'
+
 /**
  * 历史分页（POST /api/session-updates）的投影档位与能力回显——三端
  * （agent / capri-host / 本 FE）逐字对齐的共享契约，字段名与取值不得改。
@@ -9,12 +11,12 @@
  * - `lite` → 只裁工具正文（host 侧 lite 投影）
  * - `meta` → 不回 `updates` 键，只回 totalCount / hasMore / promptStarts（+ projected）
  */
-export type SessionHistoryDetail = 'full' | 'lite' | 'meta'
+export type SessionHistoryDetail = HistoryDetail
 
 /**
  * 响应侧 `projected` 仅在投影生效时返回。原生透传的完整页可省略。
  */
-export type SessionHistoryProjected = 'lite' | 'meta'
+export type SessionHistoryProjected = Exclude<HistoryDetail, 'full'>
 
 /**
  * host lite 投影打在信封 `params.update._meta.lite` 上的标记：被裁掉的
@@ -33,28 +35,6 @@ export type LiteProjectionMark = {
  * `updates` 在 meta 档下由 host 直接省略（不是空数组——空数组会被 FE
  * 当成「无历史」）。
  */
-export type SessionHistoryPage = {
-  totalCount?: number
-  hasMore?: boolean
-  updates?: unknown[]
-  /** 所有 user 回合的起始行号索引（turnIndex 模式返回；导航/定位用）。 */
-  promptStarts?: number[]
-  /**
-   * 与 promptStarts 平行的每轮首行预览（用户消息目录用）：零信任解析，
-   * 只收纯字符串数组。仅 host 本地归一化路径提供；透传路径
-   * 缺省 → 目录回退为「已加载轮才有预览」。
-   */
-  promptPreviews?: string[]
-  /**
-   * /btw 侧问回放记录（host 本地归一化路径从 btw_history.jsonl 读出，
-   * 按页窗口切片；agent 透传路径不带）。仅本地回放路径可用。
-   */
-  btw?: import('./scroll').BtwHistoryRecord[]
-  /** Host 实际应用的投影。 */
+export type SessionHistoryPage = Partial<Omit<UpdatesResponse, 'projected'>> & {
   projected?: SessionHistoryProjected
-  /**
-   * 本会话当前的 goal 快照（host 引擎内存态；null = 没有 goal）。
-   * 仅在当前运行时授权 host.goal 时展示。
-   */
-  goal?: Record<string, unknown> | null
 }

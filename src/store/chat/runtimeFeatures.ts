@@ -1,7 +1,13 @@
-import type { AgentSkill, BillingConfigResponse, ExtensionHook, WorkflowInfo } from '../../api/types'
-import type { ExtensionsPayload, SettingsPatch, SettingsPayload } from '../../api/transport'
+import type { AgentSkill, BillingConfigResponse } from '../../api/types'
+import type {
+  AgentRow, CustomModelConfig, CustomModelFilters, ExtensionHook, MemoryForgetResult,
+  MemoryToggleResult, PersonaRow, WorkflowInfo,
+} from '../../api/types/extensions'
+import type { ExtensionsPayload, McpListServer, SettingsPatch, SettingsPayload } from '../../api/transport'
+import type { MemoryCommandOutcome, MemoryListing } from '../../lib/memory'
 import type { Extension } from './extensions'
 import { grokFeatures } from './providers/grok'
+import type { ChatState } from './types'
 
 export type SessionSearchHit = {
   sessionId: string
@@ -17,6 +23,7 @@ type Slot = {
   key: Extension
   session?: boolean
   manage?: boolean
+  requires?: Extension
 }
 
 export type SettingsSource = {
@@ -38,7 +45,16 @@ export type RuntimeFeatures = {
 } & {
   settings?: Slot & SettingsSource
   updateSettings?: Slot & { write: (patch: SettingsPatch) => Promise<SettingsPayload> }
-  models?: Slot
+  models?: Slot & {
+    list: () => Promise<CustomModelConfig[]>
+    listFromHost: (hostId: string) => Promise<CustomModelConfig[]>
+    filters: () => Promise<CustomModelFilters>
+  }
+  manageModels?: Slot & {
+    upsert: (config: CustomModelConfig) => Promise<unknown>
+    remove: (id: string) => Promise<{ defaultCleared?: boolean }>
+    setFilters: (filters: CustomModelFilters) => Promise<unknown>
+  }
   defaultModel?: Slot & { save: (id: string, effort?: string) => Promise<{ warning?: string; reloaded?: boolean }> }
   historySearch?: Slot & { search: (query: string, limit: number) => Promise<{ hits: SessionSearchHit[]; bootstrapping: boolean }> }
   billing?: Slot & { read: (sessionId: string) => Promise<BillingConfigResponse> }
@@ -49,12 +65,50 @@ export type RuntimeFeatures = {
     reset: (sessionId?: string) => Promise<void>
   }
   deviceAgent?: Slot
-  scheduler?: Slot
-  mcp?: Slot
-  agents?: Slot
-  personas?: Slot
-  memory?: Slot
-  plan?: Slot
+  scheduler?: Slot & { remove: (sessionId: string, taskId: string) => Promise<unknown> }
+  recap?: Slot & { request: (sessionId: string) => Promise<unknown> }
+  btw?: Slot & { ask: (sessionId: string, question: string) => Promise<string> }
+  mcp?: Slot & { list: () => Promise<McpListServer[]> }
+  manageMcp?: Slot & {
+    toggle: (name: string, enabled: boolean) => Promise<unknown>
+    toggleTool: (server: string, tool: string, enabled: boolean, sessionId?: string) => Promise<unknown>
+    add: (server: Parameters<ChatState['mcpAdd']>[0]) => Promise<unknown>
+    remove: (name: string) => Promise<unknown>
+  }
+  mcpAuth?: Slot & { login: ChatState['mcpAuthTrigger'] }
+  mcpCall?: Slot & {
+    call: (params: { sessionId: string; server: string; serverUrl?: string; tool: string; args?: unknown }) => Promise<unknown>
+  }
+  mcpResource?: Slot & { read: (params: { sessionId: string; server: string; uri: string }) => Promise<unknown> }
+  agents?: Slot & { list: (cwd?: string, sessionId?: string) => Promise<AgentRow[]> }
+  manageAgents?: Slot & {
+    setDefault: (name: string) => Promise<void>
+    toggle: (name: string, enabled: boolean) => Promise<void>
+  }
+  personas?: Slot & { list: (cwd?: string, sessionId?: string) => Promise<PersonaRow[]> }
+  managePersonas?: Slot & {
+    create: (params: {
+      name: string; description: string; instructions: string; scope: 'user' | 'project'; cwd?: string; sessionId?: string
+    }) => Promise<void>
+    remove: (path: string, cwd?: string, sessionId?: string) => Promise<void>
+  }
+  memory?: Slot & { list: (sessionId: string) => Promise<MemoryListing> }
+  memoryPreview?: Slot & { read: (path: string) => Promise<{ content: string }> }
+  manageMemory?: Slot & {
+    toggle: (sessionId: string, enabled: boolean) => Promise<MemoryToggleResult>
+    forget: (sessionId: string, path: string, contentHash: string) => Promise<MemoryForgetResult>
+    dream: (sessionId: string) => Promise<MemoryCommandOutcome>
+    flush: (sessionId: string) => Promise<MemoryCommandOutcome>
+    rewrite: (sessionId: string, note: string, context: string) => Promise<string>
+  }
+  plan?: Slot & { read: (sessionId: string, cwd: string) => Promise<string> }
+  manageHooks?: Slot & { change: (sessionId: string, hook?: ExtensionHook) => Promise<unknown> }
+  manageSkills?: Slot & {
+    toggle: (params: { sessionId: string; name: string; enabled: boolean; cwd?: string }) => Promise<unknown>
+  }
+  manageWorkflows?: Slot & {
+    control: (name: string, action: 'pause' | 'resume' | 'stop') => { prompt: string; status: string }
+  }
 }
 
 const providers = new Map<string, RuntimeFeatures>([

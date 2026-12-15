@@ -36,6 +36,27 @@ it('保留工作区摘要和恢复响应中的运行时标识', async () => {
 
 describe('history contract', () => {
   const target = { runtimeId: 'other', cwd: '/ws' }
+  it('distinguishes empty history from metadata and rejects unowned or malformed pages', async () => {
+    const read = (page: object) => sessionsRpc.loadSessionHistory.call(rpcThis({ ok: true, ...page }), 's', '/ws')
+    const empty = { sessionId: 's', updates: [] }
+    const meta = { sessionId: 's', projected: 'meta', omittedBytes: 0 }
+    await expect(read(empty)).resolves.toMatchObject(empty)
+    await expect(read(meta)).resolves.toMatchObject(meta)
+    for (const page of [{ updates: [] }, { ...empty, sessionId: 'other' }, { sessionId: 's' },
+      { ...empty, updates: null }, { ...meta, updates: [] }, { ...empty, ok: undefined }]) {
+      await expect(read(page)).rejects.toThrow()
+    }
+  })
+
+  it('requires an explicit file-change flag on every rewind point', async () => {
+    const req = { ...target, sessionId: 'opaque', action: 'list' as const }
+    const read = (point: object) => runtimesRpc.sessionRewind.call(rpcThis({ ok: true, result: { points: [point] } }), req)
+    const point = { index: 0, entryId: 'p' }
+    await expect(read({ ...point, hasFileChanges: false })).resolves.toHaveProperty('points.0.hasFileChanges', false)
+    await expect(read(point)).rejects.toThrow()
+    await expect(read({ ...point, hasFileChanges: 'false' })).rejects.toThrow()
+  })
+
   it('binds writes to the source and preserves the exact key and locator', async () => {
     const t = rpcThis({ ok: true, result: { ...target, sessionId: 'child', includesTurn: true } })
     await runtimesRpc.sessionBranch.call(t, 'opaque', 'fork', 'user-2', target, 'retry')
@@ -51,7 +72,7 @@ describe('history contract', () => {
     const tree = rpcThis({ ok: true, result: { tree: [{ entryId: 'leaf', text: 'not a selectable prompt' }] } })
     await expect(runtimesRpc.sessionBranch.call(tree, 'opaque', 'tree', undefined, target)).rejects.toThrow()
     const req = { ...target, sessionId: 'opaque', action: 'preview' as const, mode: 'files_only' as const, entryId: 'p' }
-    const point = { index: 0, entryId: 'p' }
+    const point = { index: 0, entryId: 'p', hasFileChanges: false }
     const duplicate = rpcThis({ ok: true, result: { points: [point, { ...point, index: 1 }] } })
     await expect(runtimesRpc.sessionRewind.call(duplicate, { ...req, action: 'list' })).rejects.toThrow()
     for (const result of [

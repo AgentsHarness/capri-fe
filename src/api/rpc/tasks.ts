@@ -1,52 +1,13 @@
 import { SESSION_PATH } from '../types/session.generated'
+import {
+  TaskKillOutcomeValues,
+  type Activity, type ActivityRequest, type Target, type TaskKillResult, type TaskKillSource, type TaskLog,
+} from '../types/session.payloads.generated'
 import type { TransportCore } from '../transport'
 import { assertRpcOk, postResult, readRpcJson, requireRpcObject } from './core'
 import { newIdempotencyKey } from '../idempotency'
 
-/** clientUi 通知模型用户终止了任务，teardown 用于静默清理。 */
-export type TaskKillSource = 'clientUi' | 'teardown'
-
-type TaskKillResult = {
-  taskId: string
-  outcome: 'killed' | 'already_exited' | 'not_found'
-}
-
-export type ActivityTask = {
-  taskId: string
-  sessionId: string
-  command?: string
-  description?: string
-  running: boolean
-  failed?: boolean
-}
-
-type TaskLog = {
-  taskId: string
-  command?: string
-  description?: string
-  output?: string
-  outputFile?: string
-  completed?: boolean
-  running?: boolean
-  pid?: number
-  failed?: boolean
-  truncated?: boolean
-}
-
-type ActivitySource<T = Record<string, unknown>> = {
-  state: 'ok' | 'failed' | 'unsupported'
-  complete: boolean
-  at: number
-  items: T[]
-}
-export type ActivitySnapshot = {
-  sessionId: string
-  runtimeId: string
-  tasks?: ActivitySource<ActivityTask>
-  subagents?: ActivitySource
-  probe?: ActivitySource
-  detached?: Record<string, unknown>[]
-}
+export type { Activity as ActivitySnapshot, ActivityTask, TaskKillSource } from '../types/session.payloads.generated'
 
 function requireSession(sessionId: string) {
   if (!sessionId?.trim()) throw new Error('需要 sessionId')
@@ -55,14 +16,29 @@ function requireSession(sessionId: string) {
 export const tasksRpc = {
   async sessionActivity(this: TransportCore, sessionId: string, runtimeId: string, cwd: string) {
     requireSession(sessionId)
-    const result = await postResult(this, SESSION_PATH.Activity, { sessionId, runtimeId, cwd }, { timeoutMs: 8500 }) as ActivitySnapshot
+    const body: ActivityRequest = { sessionId, runtimeId, cwd }
+    const result = await postResult(this, SESSION_PATH.Activity, body, { timeoutMs: 8500 }) as Activity
     if (result?.sessionId !== sessionId || result.runtimeId !== runtimeId) throw new Error('会话活动归属不匹配')
     return result
   },
 
+  async terminalBackground(this: TransportCore, terminalId: string, sessionId: string, idempotencyKey?: string): Promise<void> {
+    requireSession(sessionId)
+    if (!terminalId?.trim()) throw new Error('需要 terminalId')
+    const res = await this.fetch(this.url(SESSION_PATH.TerminalBackground), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ terminalId, sessionId } satisfies ActivityRequest),
+    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
+    const data = await res.json()
+    if (!res.ok || data?.ok !== true) {
+      throw new Error(data?.error || `terminal background failed (${res.status})`)
+    }
+  },
+
   async cancelSubagent(this: TransportCore, subagentId: string, sessionId: string, idempotencyKey?: string) {
     requireSession(sessionId)
-    return postResult(this, SESSION_PATH.SubagentCancel, { subagentId, sessionId }, {
+    return postResult(this, SESSION_PATH.SubagentCancel, { subagentId, sessionId } satisfies ActivityRequest, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
@@ -76,23 +52,23 @@ export const tasksRpc = {
   ): Promise<TaskKillResult['outcome']> {
     requireSession(sessionId)
     if (!taskId) throw new Error('需要 taskId')
-    const result = await postResult(this, SESSION_PATH.TaskKill, { taskId, sessionId, source }, {
+    const result = await postResult(this, SESSION_PATH.TaskKill, { taskId, sessionId, source } satisfies ActivityRequest, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     }) as TaskKillResult
     if (result?.taskId !== taskId) throw new Error('任务归属不匹配')
     const { outcome } = result
-    if (outcome !== 'killed' && outcome !== 'already_exited' && outcome !== 'not_found') throw new Error('无效的任务终止结果')
+    if (!TaskKillOutcomeValues.includes(outcome)) throw new Error('无效的任务终止结果')
     return outcome
   },
 
-  async taskOutput(this: TransportCore, taskId: string, session: { sessionId: string; cwd?: string }): Promise<TaskLog> {
+  async taskOutput(this: TransportCore, taskId: string, session: Target): Promise<TaskLog> {
     requireSession(session.sessionId)
     if (!taskId) throw new Error('需要 taskId')
     const path = SESSION_PATH.TaskOutput
     const res = await this.fetch(this.url(path), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ taskId, sessionId: session.sessionId, cwd: session.cwd }),
+      body: JSON.stringify({ taskId, sessionId: session.sessionId, cwd: session.cwd } satisfies ActivityRequest),
     })
     const raw = await readRpcJson(res)
     assertRpcOk(res, raw, 'task output failed')

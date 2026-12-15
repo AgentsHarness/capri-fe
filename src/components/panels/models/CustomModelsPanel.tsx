@@ -1,8 +1,8 @@
-import { extension, extensionScope } from '../../../store/chat/extensions'
+import { useModelAccess } from './useModelAccess'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Filter, Plus, Search, X, Zap } from 'lucide-react'
 import { transport } from '../../../api/client'
-import type { CustomModelConfig, CustomModelFilters } from '../../../api/types'
+import type { CustomModelConfig, CustomModelFilters } from '../../../api/types/extensions'
 import { compareCustomModels } from '../../../lib/quickAddModels'
 import { pushToast } from '../../../store/toast'
 import { Spinner } from '../../ui/Spinner'
@@ -11,7 +11,6 @@ import { Glyphs } from '../../../theme/glyphs'
 import { IconGlyph } from '../../ui/IconGlyph'
 import { QuickAddModelsModal } from './QuickAddModelsModal'
 import { ImportModelsFromHostModal } from './ImportModelsFromHostModal'
-
 
 const EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 const API_BACKENDS = ['chat_completions', 'responses', 'messages'] as const
@@ -40,11 +39,10 @@ const isSet = (v: unknown): boolean => {
 }
 
 export function CustomModelsPanel() {
-  const scope = useChatStore(extensionScope)
-  const writable = useChatStore(s => extension(s, 'grok.models', true))
-  const current = () => scope === extensionScope(useChatStore.getState()) && extension(useChatStore.getState(), 'grok.models')
+  const { read, write, defaults } = useModelAccess()
+  const writable = !!write()
   const invalidate = () => {
-    if (current()) useChatStore.setState((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
+    if (write()) useChatStore.setState((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
   }
 
   const [models, setModels] = useState<CustomModelConfig[]>([])
@@ -63,10 +61,7 @@ export function CustomModelsPanel() {
   const [importOpen, setImportOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [savedFilters, setSavedFilters] = useState<CustomModelFilters>({
-    hidden: [],
-    disabled: [],
-  })
+  const [savedFilters, setSavedFilters] = useState<CustomModelFilters>({ hidden: [], disabled: [] })
   const [filters, setFilters] = useState<CustomModelFilters>({ hidden: [], disabled: [] })
   const [filtersDirty, setFiltersDirty] = useState(false)
   const [filtersSaving, setFiltersSaving] = useState(false)
@@ -93,15 +88,15 @@ export function CustomModelsPanel() {
   }, [models, searchQuery])
 
   const refresh = useCallback(async () => {
+    const source = read()
+    if (!source) return
     try {
-      // 过滤名单与 [model.*] 同属一个 host 的配置：一次刷新同时读，
-      // 读不到（键写坏）只降级那一块，不影响模型列表。
+      // A broken filter config must not hide the model list.
       const [list, hostFilters] = await Promise.all([
-        transport.providers.grok.listCustomModels(),
-        Promise.resolve()
-          .then(() => transport.providers.grok.listModelFilters())
-          .catch((e: unknown) => (e instanceof Error ? e.message : String(e))),
+        source.list(),
+        source.filters().catch((e: unknown) => (e instanceof Error ? e.message : String(e))),
       ])
+      if (!read()) return
       setModels([...list].sort(compareCustomModels))
       if (typeof hostFilters === 'string') {
         setFiltersIssue(hostFilters || '读取失败')
@@ -113,15 +108,15 @@ export function CustomModelsPanel() {
       }
       setError(undefined)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (read()) setError(e instanceof Error ? e.message : String(e))
     } finally {
-      setLoading(false)
+      if (read()) setLoading(false)
     }
-  }, [])
+  }, [read])
 
   useEffect(() => {
     void refresh()
-  }, [refresh, selectedHostId])
+  }, [refresh])
 
   /** 复制为新条目：沿用全部配置字段，id 追加 -copy 后缀（被占用则 -copy2、-copy3…）。 */
   const copyOf = (m: CustomModelConfig): CustomModelConfig => {
@@ -135,20 +130,23 @@ export function CustomModelsPanel() {
     setSaving(true)
     try {
       const isRename = Boolean(oldId && oldId !== cfg.id)
-      if (!current() || !extension(useChatStore.getState(), 'grok.models', true)) return
-      await transport.providers.grok.upsertCustomModel(cfg)
-      if (!current()) return
+      const writer = write()
+      if (!writer) return
+      await writer.upsert(cfg)
+      if (!write()) return
       invalidate()
-      const defaultCleared = isRename && oldId && (await transport.providers.grok.deleteCustomModel(oldId))?.defaultCleared
-      if (!current()) return
+      const defaultCleared = isRename && oldId && (await writer.remove(oldId))?.defaultCleared
+      if (!write()) return
       if (defaultCleared) {
         try {
-          await transport.providers.grok.setDefaultModel(cfg.id, cfg.reasoning_effort)
+          const target = defaults()
+          if (!target) throw new Error('当前设备未授权设置默认模型')
+          await target.save(cfg.id, cfg.reasoning_effort)
         } catch {
-          if (current()) pushToast('模型已保存，请重新设置原生默认模型')
+          if (write()) pushToast('模型已保存，请重新设置原生默认模型')
         }
       }
-      if (!current()) return
+      if (!write()) return
       pushToast(
         isRename
           ? `已更新模型 id 并保存「${cfg.name || cfg.id}」`
@@ -159,7 +157,7 @@ export function CustomModelsPanel() {
       setEditing(null)
       void refresh()
     } catch (e) {
-      if (current()) {
+      if (write()) {
         pushToast(e instanceof Error ? e.message : String(e))
         void refresh()
       }
@@ -182,17 +180,19 @@ export function CustomModelsPanel() {
   }
 
   const saveFilters = async () => {
+    const writer = write()
+    if (!writer) return
     setFiltersSaving(true)
     try {
-      await transport.providers.grok.setModelFilters(filters)
-      if (!current()) return
+      await writer.setFilters(filters)
+      if (!write()) return
       invalidate()
       setSavedFilters(filters)
       setFiltersDirty(false)
       setFiltersOpen(false)
       pushToast('已保存目录过滤（hidden / disabled）')
     } catch (e) {
-      if (current()) pushToast(e instanceof Error ? e.message : String(e))
+      if (write()) pushToast(e instanceof Error ? e.message : String(e))
     } finally {
       setFiltersSaving(false)
     }
@@ -201,12 +201,13 @@ export function CustomModelsPanel() {
   const savedFiltersCount = savedFilters.hidden.length + savedFilters.disabled.length
 
   const del = async (id: string) => {
-    if (deletingRef.current !== null) return
+    const writer = write()
+    if (!writer || deletingRef.current !== null) return
     deletingRef.current = id
     setDeleting(id)
     try {
-      const r = await transport.providers.grok.deleteCustomModel(id)
-      if (!current()) return
+      const r = await writer.remove(id)
+      if (!write()) return
       invalidate()
       pushToast(
         r.defaultCleared
@@ -214,15 +215,20 @@ export function CustomModelsPanel() {
           : `已删除自定义模型「${id}」`,
       )
     } catch (e) {
-      if (current()) pushToast(e instanceof Error ? e.message : String(e))
+      if (write()) pushToast(e instanceof Error ? e.message : String(e))
     }
-    if (!current()) return
+    if (!write()) return
     deletingRef.current = null
     setDeleting(null)
     setConfirmDelete(null)
     void refresh()
   }
 
+  const added = () => {
+    invalidate()
+    void refresh()
+  }
+  if (!read()) return null
   return (
     <section className="py-1">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pt-2 pb-1.5 sm:flex-nowrap sm:justify-between sm:px-4 sm:pb-1">
@@ -283,7 +289,7 @@ export function CustomModelsPanel() {
         </div>}
       </div>
 
-      {editing ? (
+      {writable && editing ? (
         <ModelForm
           initial={editing.cfg}
           asNew={editing.asNew}
@@ -292,7 +298,7 @@ export function CustomModelsPanel() {
           onCancel={() => setEditing(null)}
           onSave={save}
         />
-      ) : filtersOpen ? (
+      ) : writable && filtersOpen ? (
         <CatalogFilters
           filters={filters}
           issue={filtersIssue}
@@ -478,19 +484,16 @@ export function CustomModelsPanel() {
         </div>
       )}
 
-      {quickAddOpen && (
+      {writable && quickAddOpen && (
         <QuickAddModelsModal
           isOpen={quickAddOpen}
           onClose={() => setQuickAddOpen(false)}
           existingModels={models}
-          onAdded={() => {
-            invalidate()
-            void refresh()
-          }}
+          onAdded={added}
         />
       )}
 
-      {importOpen && selectedHostId && (
+      {writable && importOpen && selectedHostId && (
         // key：换 host 即重建——源候选与「导入到」目标都会变，旧选择必须失效。
         <ImportModelsFromHostModal
           key={selectedHostId}
@@ -499,10 +502,7 @@ export function CustomModelsPanel() {
           targetHostId={selectedHostId}
           targetHostName={targetHostName}
           hosts={hosts}
-          onImported={() => {
-            invalidate()
-            void refresh()
-          }}
+          onImported={added}
         />
       )}
     </section>

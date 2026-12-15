@@ -20,6 +20,7 @@ const extMock = vi.mocked(transport.sessionInfoExt)
 const statusMock = vi.mocked(transport.status)
 
 const HOST = {
+  busy: false,
   sessionId: 'sess-42',
   title: 'My session',
   cwd: '/tmp/proj',

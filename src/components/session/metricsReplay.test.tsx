@@ -40,7 +40,7 @@ it('replays the same 100 ms reads, live calls, terminal, compact, switch, reconn
   vi.spyOn(transport, 'usageReport').mockImplementation(() => read('usage-report', { sessions: 1, total: { ...snapshot(), totalTokens: 180, inputTokens: 150, outputTokens: 30, modelCalls: 15 } }))
   vi.spyOn(transport.providers.grok, 'billing').mockImplementation(() => read('billing', {}))
   vi.spyOn(transport, 'sessionUsage').mockImplementation(() => read('session/usage', snapshot()))
-  vi.spyOn(transport, 'sessionInfo').mockImplementation(() => read('session-info', { ...rows[1], hostId: 'h', hostName: 'test' }))
+  vi.spyOn(transport, 'sessionInfo').mockImplementation(() => read('session-info', { ...rows[1], busy: false, hostId: 'h', hostName: 'test' }))
   vi.spyOn(transport, 'sessionInfoExt').mockImplementation(() => read('session/info', { turns: 1 }))
   vi.spyOn(transport, 'status').mockImplementation(() => read('status', { ready: true, hostId: 'h' }))
   const view = render(<><SessionStatsBar /><SessionUsageModal /><UsageModal /><SessionInfoModal /></>)

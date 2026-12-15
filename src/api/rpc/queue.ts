@@ -1,3 +1,4 @@
+import type { QueueRequest } from '../types/session.payloads.generated'
 import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { postResult } from './core'
@@ -10,21 +11,21 @@ export const queueRpc = {
     sessionId: string,
   ): Promise<void> {
     const { idempotencyKey, ...params } = opts
-    const body = { id: params.id, expectedVersion: params.expectedVersion, sessionId }
+    const body: QueueRequest = { id: params.id, expectedVersion: params.expectedVersion, sessionId }
     await postResult(this, SESSION_PATH.QueueRemove, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
 
   async queueClear(this: TransportCore, sessionId: string, idempotencyKey?: string): Promise<void> {
-    await postResult(this, SESSION_PATH.QueueClear, { sessionId }, {
+    await postResult(this, SESSION_PATH.QueueClear, { sessionId } satisfies QueueRequest, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
   },
 
   async queueReorder(this: TransportCore, opts: { ids: string[]; idempotencyKey?: string }, sessionId: string): Promise<void> {
     const { idempotencyKey, ...params } = opts
-    const body = { ids: params.ids, sessionId }
+    const body: QueueRequest = { ids: params.ids, sessionId }
     await postResult(this, SESSION_PATH.QueueReorder, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
@@ -35,7 +36,7 @@ export const queueRpc = {
     sessionId: string,
   ): Promise<void> {
     const { idempotencyKey, ...params } = opts
-    const body = { id: params.id, newText: params.newText, expectedVersion: params.expectedVersion, sessionId }
+    const body: QueueRequest = { id: params.id, newText: params.newText, expectedVersion: params.expectedVersion, sessionId }
     await postResult(this, SESSION_PATH.QueueEdit, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
@@ -51,7 +52,7 @@ export const queueRpc = {
     sessionId: string,
   ): Promise<void> {
     const { idempotencyKey, ...params } = opts
-    const body = { id: params.id, newText: params.newText, expectedVersion: params.expectedVersion, sessionId }
+    const body: QueueRequest = { id: params.id, newText: params.newText, expectedVersion: params.expectedVersion, sessionId }
     await postResult(this, SESSION_PATH.QueueInterject, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
@@ -59,7 +60,7 @@ export const queueRpc = {
 
   async queueHoldEdit(this: TransportCore, opts: { id: string; idempotencyKey?: string }, sessionId: string): Promise<void> {
     const { idempotencyKey, ...params } = opts
-    const body = { id: params.id, sessionId }
+    const body: QueueRequest = { id: params.id, sessionId }
     await postResult(this, SESSION_PATH.QueueHoldEdit, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
@@ -67,7 +68,7 @@ export const queueRpc = {
 
   async queueReleaseEdit(this: TransportCore, opts: { id: string; idempotencyKey?: string }, sessionId: string): Promise<void> {
     const { idempotencyKey, ...params } = opts
-    const body = { id: params.id, sessionId }
+    const body: QueueRequest = { id: params.id, sessionId }
     await postResult(this, SESSION_PATH.QueueReleaseEdit, body, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
@@ -80,7 +81,7 @@ export const queueRpc = {
     const res = await this.fetch(this.url(SESSION_PATH.Queue), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd }),
+      body: JSON.stringify({ sessionId, cwd } satisfies QueueRequest),
     })
     const data = await res.json()
     if (!res.ok || data.ok === false) {

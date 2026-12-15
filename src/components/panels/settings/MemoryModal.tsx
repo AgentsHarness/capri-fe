@@ -1,8 +1,8 @@
-import { extension } from '../../../store/chat/extensions'
+import { extensionScope, feature } from '../../../store/chat/extensions'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, Copy, Diamond, FileText, RefreshCw, Search, Trash2, X } from 'lucide-react'
-import { transport } from '../../../api/client'
+import type { RuntimeFeatures } from '../../../store/chat/runtimeFeatures'
 import { Markdown } from '../../ui/Markdown'
 import { hasOpenLightbox } from '../../../lib/lightboxState'
 import { Spinner } from '../../ui/Spinner'
@@ -46,8 +46,8 @@ type Preview = {
 const NO_FILES: MemoryFileInfo[] = []
 
 export function MemoryModal() {
-  const writable = useChatStore(s => extension(s, 'grok.memory', true))
-  const previewAllowed = useChatStore(s => extension(s, 'grok.fs'))
+  const writable = useChatStore(s => !!feature(s, 'manageMemory'))
+  const source = useChatStore(s => feature(s, 'memoryPreview'))
   const idle = useChatStore(s => commandAccess(s).idle)
   const open = useUiStore((s) => s.overlay?.kind === 'memory')
   const listing = useChatStore((s) => s.memoryListing)
@@ -71,7 +71,7 @@ export function MemoryModal() {
   const listRef = useRef<HTMLDivElement>(null)
 
   const files = listing?.files ?? NO_FILES
-  const contents = useSearchContents(files, query, open && previewAllowed)
+  const contents = useSearchContents(files, query, open ? source : undefined)
   const shown = useMemo(
     () => filterMemoryFiles(files, query, contents),
     [files, query, contents],
@@ -114,7 +114,7 @@ export function MemoryModal() {
 
   // Preview of the selected note.
   useEffect(() => {
-    if (!open || !previewAllowed || !activePath || stateNotice) {
+    if (!open || !source || !activePath || stateNotice) {
       setPreview(undefined)
       return
     }
@@ -122,7 +122,7 @@ export function MemoryModal() {
     setPreview({ path: activePath, loading: true })
     void (async () => {
       try {
-        const { content } = await transport.providers.grok.fsReadFile(activePath)
+        const { content } = await source.read(activePath)
         if (cancelled) return
         if (new TextEncoder().encode(content).length > MEMORY_PREVIEW_MAX_BYTES) {
           // Never saw the whole note, so no digest may be offered: deletion
@@ -143,7 +143,7 @@ export function MemoryModal() {
     return () => {
       cancelled = true
     }
-  }, [open, activePath, stateNotice, previewAllowed])
+  }, [open, activePath, stateNotice, source])
 
   useEffect(() => {
     if (open) return
@@ -157,7 +157,7 @@ export function MemoryModal() {
 
   const selectedFile = files.find((f) => f.path === activePath)
   const deletable = writable && Boolean(
-    selectedFile && isMemoryFileDeletable(selectedFile) && preview?.hash && !preview.loading,
+    source && selectedFile && preview?.path === selectedFile.path && isMemoryFileDeletable(selectedFile) && preview?.hash && !preview.loading,
   )
   const canToggle = writable && Boolean(
     listing && (listing.enabled || canEnableMemory(listing.disabledReason)),
@@ -185,7 +185,7 @@ export function MemoryModal() {
   )
 
   const requestDelete = useCallback(async () => {
-    if (!selectedFile || !preview?.hash || deletingRef.current) return
+    if (!deletable || !selectedFile || !preview?.hash || deletingRef.current) return
     setConfirming(undefined)
     deletingRef.current = true
     setDeleting(true)
@@ -201,7 +201,7 @@ export function MemoryModal() {
       deletingRef.current = false
       setDeleting(false)
     }
-  }, [selectedFile, preview?.hash, forgetMemoryNote])
+  }, [deletable, selectedFile, preview?.hash, forgetMemoryNote])
 
   // Keyboard parity with the TUI (y / t / x / arrows / Esc); the search field
   // keeps the keys it needs while focused.
@@ -739,64 +739,43 @@ function MemoryPreview({
   )
 }
 
-/** Notes already read for the filter, keyed by path (survives modal closes). */
-const searchCache = new Map<string, string>()
-
-/**
- * Bodies the filter matches against. Only runs once a query exists, and is
- * bounded the way the TUI bounds its own content cache (per note 256 KiB, 8 MiB
- * in total) so a large store cannot turn every keystroke into unbounded reads.
- * Unreadable notes cache as an empty body — never re-read on the next key.
- */
+/** Cache note bodies across modal closes, scoped to the current grants and workspace. */
 function useSearchContents(
   files: MemoryFileInfo[],
   query: string,
-  open: boolean,
-): Record<string, string> {
-  const [contents, setContents] = useState<Record<string, string>>({})
+  source: RuntimeFeatures['memoryPreview'],
+) {
+  const scope = useChatStore(extensionScope)
+  const [cache, setCache] = useState<{ scope: string; bodies: Record<string, string> }>()
+  const bodies = cache?.scope === scope ? cache.bodies : undefined
   useEffect(() => {
-    if (!open || !query.trim()) return
+    if (!source || !query.trim()) return
     const missing: MemoryFileInfo[] = []
     let budget = SEARCH_BYTES_TOTAL
-    for (const f of files) {
-      if (searchCache.has(f.path)) {
-        budget -= Math.min(searchCache.get(f.path)?.length ?? 0, SEARCH_BYTES_PER_NOTE)
+    for (const file of files) {
+      const cached = bodies?.[file.path]
+      if (cached !== undefined) {
+        budget -= cached.length
         continue
       }
       if (budget <= 0) break
-      missing.push(f)
+      missing.push(file)
+      budget -= Math.min(file.sizeBytes, SEARCH_BYTES_PER_NOTE)
     }
-    if (!missing.length) {
-      // Everything is cached already; sync the state once.
-      setContents((prev) => (Object.keys(prev).length ? prev : snapshotSearchCache(files)))
-      return
-    }
+    if (!missing.length) return
     let cancelled = false
-    void Promise.all(
-      missing.map(async (f) => {
-        try {
-          const { content } = await transport.providers.grok.fsReadFile(f.path)
-          searchCache.set(f.path, content.slice(0, SEARCH_BYTES_PER_NOTE))
-        } catch {
-          searchCache.set(f.path, '')
-        }
-      }),
-    ).then(() => {
+    void Promise.all(missing.map(async ({ path }) => {
+      try {
+        const { content } = await source.read(path)
+        return [path, content.slice(0, SEARCH_BYTES_PER_NOTE)]
+      } catch {
+        return [path, '']
+      }
+    })).then(entries => {
       if (cancelled) return
-      setContents(snapshotSearchCache(files))
+      setCache({ scope, bodies: { ...bodies, ...Object.fromEntries(entries) } })
     })
-    return () => {
-      cancelled = true
-    }
-  }, [open, query, files])
-  return contents
-}
-
-function snapshotSearchCache(files: MemoryFileInfo[]): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const f of files) {
-    const hit = searchCache.get(f.path)
-    if (hit !== undefined) out[f.path] = hit
-  }
-  return out
+    return () => { cancelled = true }
+  }, [source, scope, query, files, bodies])
+  return source ? bodies : undefined
 }

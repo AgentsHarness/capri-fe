@@ -1,10 +1,9 @@
-import { extension, currentExtension } from '../../../store/chat/extensions'
+import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
 import { workspaceCwd } from '../../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { transport } from '../../../api/client'
 import { useChatStore } from '../../../store/chat'
-import type { AgentRow, PersonaRow } from '../../../api/rpc/grok/agents'
+import type { AgentRow, PersonaRow } from '../../../api/types/extensions'
 import { pushToast } from '../../../store/toast'
 import { Spinner } from '../../ui/Spinner'
 import { usePendingAction } from '../../../hooks/usePendingAction'
@@ -43,8 +42,8 @@ export function AgentsModal() {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<AgentsTab>('agents')
   const cwd = useChatStore(workspaceCwd)
-  const agents = useChatStore(s => extension(s, 'grok.agents'))
-  const personas = useChatStore(s => extension(s, 'grok.personas'))
+  const agents = useChatStore(s => !!feature(s, 'agents'))
+  const personas = useChatStore(s => !!feature(s, 'personas'))
   // A detail dialog owns Esc while it is up, so the tab panes report whether
   // one is open. A ref: this only gates the handler below, no repaint.
   const detailOpen = useRef(false)
@@ -249,7 +248,8 @@ function AgentsPane({
   cwd?: string
   onDetailOpenChange: (open: boolean) => void
 }) {
-  const writable = useChatStore(s => extension(s, 'grok.agents', true))
+  const accessScope = useChatStore(extensionScope)
+  const writable = useChatStore(s => !!feature(s, 'manageAgents'))
   const sessionId = useChatStore(s => s.sessionId)
   const [rows, setRows] = useState<AgentRow[]>([])
   const [query, setQuery] = useState('')
@@ -258,14 +258,18 @@ function AgentsPane({
   /** 写入 config.toml 的动作（设默认 / 启停）各自的等待态。 */
   const { isPending, busy, run } = usePendingAction()
   const load = useCallback(async () => {
+    const current = currentFeature(useChatStore.getState, 'agents', accessScope)
+    const source = current()
+    if (!source) return
     try {
-      const res = await transport.providers.grok.agentsList(cwd, sessionId)
-      setRows(res.agents)
+      const rows = await source.list(cwd, sessionId)
+      if (!current()) return
+      setRows(rows)
       setError(undefined)
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (current()) setError(e instanceof Error ? e.message : String(e))
     }
-  }, [cwd, sessionId])
+  }, [accessScope, cwd, sessionId])
   useEffect(() => {
     void load()
   }, [load])
@@ -287,14 +291,15 @@ function AgentsPane({
 
   const setDefault = (row: AgentRow) =>
     run('default', async () => {
-      const current = currentExtension(useChatStore.getState, 'grok.agents', true)
-      if (!current()) return
+      const current = currentFeature(useChatStore.getState, 'manageAgents', accessScope)
+      const writer = current()
+      if (!writer) return
       try {
-        await transport.providers.grok.agentsSetDefault(row.isDefault ? '' : row.name)
+        await writer.setDefault(row.isDefault ? '' : row.name)
         if (!current()) return
         pushToast(row.isDefault ? '已取消默认，新会话回到 grok-build' : `新会话将使用 ${row.name}`)
         await load()
-        closeDetail()
+        if (current()) closeDetail()
       } catch (e) {
         if (!current()) return
         void load()
@@ -303,14 +308,15 @@ function AgentsPane({
     })
   const toggle = (row: AgentRow) =>
     run('toggle', async () => {
-      const current = currentExtension(useChatStore.getState, 'grok.agents', true)
-      if (!current()) return
+      const current = currentFeature(useChatStore.getState, 'manageAgents', accessScope)
+      const writer = current()
+      if (!writer) return
       try {
-        await transport.providers.grok.agentsToggle(row.name, !row.enabled)
+        await writer.toggle(row.name, !row.enabled)
         if (!current()) return
         pushToast(`${row.enabled ? '已停用' : '已启用'} ${row.name}，对新会话生效`)
         await load()
-        closeDetail()
+        if (current()) closeDetail()
       } catch (e) {
         if (!current()) return
         void load()
@@ -427,7 +433,8 @@ function PersonasPane({
   cwd?: string
   onDetailOpenChange: (open: boolean) => void
 }) {
-  const writable = useChatStore(s => extension(s, 'grok.personas', true))
+  const accessScope = useChatStore(extensionScope)
+  const writable = useChatStore(s => !!feature(s, 'managePersonas'))
   const sessionId = useChatStore(s => s.sessionId)
   const [rows, setRows] = useState<PersonaRow[]>([])
   const [selected, setSelected] = useState<PersonaRow | null>(null)
@@ -440,12 +447,17 @@ function PersonasPane({
   /** 创建 / 删除人格的等待态（同一时刻只跑一个写请求）。 */
   const { isPending, busy, run } = usePendingAction()
   const load = useCallback(async () => {
+    const current = currentFeature(useChatStore.getState, 'personas', accessScope)
+    const source = current()
+    if (!source) return
     try {
-      setRows(await transport.providers.grok.personasList(cwd, sessionId))
+      const rows = await source.list(cwd, sessionId)
+      if (!current()) return
+      setRows(rows)
     } catch (e) {
-      pushToast(e instanceof Error ? e.message : String(e))
+      if (current()) pushToast(e instanceof Error ? e.message : String(e))
     }
-  }, [cwd, sessionId])
+  }, [accessScope, cwd, sessionId])
   useEffect(() => {
     void load()
   }, [load])
@@ -464,10 +476,11 @@ function PersonasPane({
 
   const create = () =>
     run('create', async () => {
-      const current = currentExtension(useChatStore.getState, 'grok.personas', true)
-      if (!current()) return
+      const current = currentFeature(useChatStore.getState, 'managePersonas', accessScope)
+      const writer = current()
+      if (!writer) return
       try {
-        await transport.providers.grok.personasCreate({ name, description, instructions, scope, cwd, sessionId })
+        await writer.create({ name, description, instructions, scope, cwd, sessionId })
         if (!current()) return
         setCreating(false)
         setName('')
@@ -485,14 +498,15 @@ function PersonasPane({
     const path = row.path
     if (!path) return
     return run('delete', async () => {
-      const current = currentExtension(useChatStore.getState, 'grok.personas', true)
-      if (!current()) return
+      const current = currentFeature(useChatStore.getState, 'managePersonas', accessScope)
+      const writer = current()
+      if (!writer) return
       try {
-        await transport.providers.grok.personasDelete(path, undefined, cwd, sessionId)
+        await writer.remove(path, cwd, sessionId)
         if (!current()) return
         pushToast(`已删除 ${row.name}`)
         await load()
-        closeDetail()
+        if (current()) closeDetail()
       } catch (e) {
         if (!current()) return
         void load()
@@ -501,7 +515,7 @@ function PersonasPane({
     })
   }
 
-  if (creating) {
+  if (creating && writable) {
     return (
       <form
         className="flex flex-col gap-2"

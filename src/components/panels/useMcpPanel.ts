@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { registerMcpPanelOpener } from '../../commands/grok/commands'
+import { registerMcpPanelOpener } from '../../commands/registry'
 import { useChatStore } from '../../store/chat'
 import { extensionScope, feature } from '../../store/chat/extensions'
 

@@ -26,7 +26,7 @@ export function SessionInfoModal() {
   const close = useUiStore((s) => s.closeOverlay)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
-  const [data, setData] = useState<SessionInfoDetail>()
+  const [data, setData] = useState<Omit<SessionInfoDetail, 'busy'>>()
   // ── agent 全量快照（弱依赖：失败只降级少行，不整弹窗报错）───────
   const [ext, setExt] = useState<AgentExt>()
   const [extError, setExtError] = useState<string>()

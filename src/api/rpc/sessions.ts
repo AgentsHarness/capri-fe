@@ -1,7 +1,8 @@
+import type { LoadRequest, RenameRequest, SessionConfig, Target, UpdatesRequest } from '../types/session.payloads.generated'
 import { SESSION_PATH } from '../types/session.generated'
 import { parseSessionStats } from './sessionStats'
 import type { TransportCore } from '../transport'
-import type { SessionHistoryDetail, SessionHistoryPage, SessionHistoryProjected } from '../types'
+import type { SessionHistoryPage, SessionHistoryProjected } from '../types'
 import { assertRpcOk, findObjectField, pickSummaryActivityAt, readRpcJson, requireRpcObject, unwrapExtResult, postResult } from './core'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type {
@@ -132,16 +133,7 @@ export function parseSessionUsage(raw: unknown): SessionUsageData {
 }
 
 export const sessionsRpc = {
-  async newSession(this: TransportCore, config: {
-    runtimeId?: string
-    runtimeModel?: string
-    runtimeEffort?: string
-    runtimeContextWindow?: number
-    cwd?: string
-    additionalDirectories?: string[]
-    mcpServers?: unknown[]
-    /** Permission-mode seeds (wire yoloMode/autoMode) → session/new `_meta`. */
-    meta?: Record<string, unknown>
+  async newSession(this: TransportCore, config: Partial<SessionConfig> & {
     /**
      * 幂等键。空状态发送时用 `promptId + ":session"`：同一次用户发送的
      * 「建会话 + 发 prompt」共享一个操作身份，重试不会多建一个会话。
@@ -262,7 +254,7 @@ export const sessionsRpc = {
     const res = await this.fetch(this.url(SESSION_PATH.Load), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd, ...(meta ? { meta } : {}) }),
+      body: JSON.stringify({ sessionId, cwd, ...(meta ? { meta } : {}) } satisfies LoadRequest),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
     if (!res.ok || data.ok === false) {
@@ -280,30 +272,27 @@ export const sessionsRpc = {
 
   /**
    * POST /api/session-updates — 一页历史信封。`detail` 见
-   * {@link SessionHistoryDetail}：缺省 = full = 信封逐字节原样（今天的
+   * {@link UpdatesRequest.detail}：缺省 = full = 信封逐字节原样（今天的
    * 行为），lite 只裁工具正文，meta 不回 updates 键。
    */
   async loadSessionHistory(this: TransportCore,
     sessionId: string,
     cwd: string,
-    opts: {
-      offset?: number
-      limit?: number
-      turnIndex?: number
-      parentSessionId?: string
-      detail?: SessionHistoryDetail
-    } = {},
+    opts: Pick<UpdatesRequest, 'offset' | 'limit' | 'turnIndex' | 'parentSessionId' | 'detail'> = {},
   ): Promise<SessionHistoryPage> {
     const res = await this.fetch(this.url(SESSION_PATH.Updates), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd, ...opts }),
+      body: JSON.stringify({ sessionId, cwd, ...opts } satisfies UpdatesRequest),
     })
     const data = await res.json()
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `history failed (${res.status})`)
+    if (!res.ok || data?.ok !== true) {
+      throw new Error(data?.error || `history failed (${res.status})`)
     }
-    if (data.sessionId && data.sessionId !== sessionId) throw new Error('会话历史归属不匹配')
+    if (data.sessionId !== sessionId) throw new Error('会话历史归属不匹配')
+    if (data.projected === 'meta' ? 'updates' in data : !Array.isArray(data.updates)) {
+      throw new Error('会话历史分页格式错误')
+    }
     // 透传历史可以返回完整页，仅保留 Host 确认生效的投影。
     const { projected: rawProjected, promptPreviews: rawPreviews, ...rest } = data
     const projected =
@@ -333,7 +322,7 @@ export const sessionsRpc = {
     const res = await this.fetch(this.url(SESSION_PATH.Info), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId }),
+      body: JSON.stringify({ sessionId } satisfies Target),
     })
     const data = await res.json()
     if (!res.ok || data.ok === false) {
@@ -350,10 +339,7 @@ export const sessionsRpc = {
     const res = await this.fetch(this.url(SESSION_PATH.Rename), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title,
-        sessionId,
-      }),
+      body: JSON.stringify({ title, sessionId } satisfies RenameRequest),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
     if (!res.ok || data.ok === false) throw new Error(data.error || 'rename failed')
@@ -364,7 +350,7 @@ export const sessionsRpc = {
     const res = await this.fetch(this.url(SESSION_PATH.Delete), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd }),
+      body: JSON.stringify({ sessionId, cwd } satisfies Target),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
     if (!res.ok || data.ok === false) {
@@ -377,7 +363,7 @@ export const sessionsRpc = {
     const res = await this.fetch(this.url(SESSION_PATH.State), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId }),
+      body: JSON.stringify({ sessionId } satisfies Target),
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {
@@ -409,10 +395,8 @@ export const sessionsRpc = {
     }
   },
 
-  async sessionResume(this: TransportCore, opts: {
-    sessionId: string
+  async sessionResume(this: TransportCore, opts: LoadRequest & {
     cwd: string
-    meta?: Record<string, unknown>
     /** 幂等键：同一次「恢复会话」重试复用。 */
     idempotencyKey?: string
   }): Promise<{
@@ -437,16 +421,16 @@ export const sessionsRpc = {
     }
   },
 
-  async sessionClose(this: TransportCore, opts: { sessionId: string; idempotencyKey?: string }): Promise<unknown> {
+  async sessionClose(this: TransportCore, opts: Pick<Target, 'sessionId'> & { idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return unwrapExtResult(await postResult(this, SESSION_PATH.Close, body, { idempotencyKey }))
   },
 
-  async sessionInfoExt(this: TransportCore, opts: { sessionId: string }): Promise<unknown> {
+  async sessionInfoExt(this: TransportCore, opts: Pick<Target, 'sessionId'>): Promise<unknown> {
     return unwrapExtResult(await postResult(this, SESSION_PATH.Details, opts))
   },
 
-  async sessionUsage(this: TransportCore, opts: { sessionId: string }): Promise<SessionUsageData> {
+  async sessionUsage(this: TransportCore, opts: Pick<Target, 'sessionId'>): Promise<SessionUsageData> {
     const raw = unwrapExtResult<unknown>(await postResult(this, SESSION_PATH.Usage, opts))
     return parseSessionUsage(raw)
   },
@@ -456,7 +440,7 @@ export const sessionsRpc = {
       signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd }),
+      body: JSON.stringify({ sessionId, cwd } satisfies Target),
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {

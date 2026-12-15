@@ -453,7 +453,7 @@ export const toolsRpc = {
     const res = await this.fetch(this.url(SESSION_PATH.GrokModelsSetDefault), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(modelPatchBody(modelId, reasoningEffort, sessionId, contextWindow)),
+      body: JSON.stringify({ ...modelPatchBody(modelId, reasoningEffort, contextWindow), ...(sessionId ? { sessionId } : {}) }),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
     if (!res.ok || data.ok === false) throw new Error(data.error || 'set default model failed')

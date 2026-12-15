@@ -1,3 +1,4 @@
+import type { SetModelRequest } from '../types/session.payloads.generated'
 import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { newIdempotencyKey } from '../idempotency'
@@ -9,30 +10,16 @@ import { newIdempotencyKey } from '../idempotency'
 export function modelPatchBody(
   modelId: string,
   reasoningEffort?: string,
-  sessionId?: string,
   contextWindow?: number,
-): Record<string, unknown> {
+): Omit<SetModelRequest, 'sessionId'> {
   return {
     modelId,
     ...(reasoningEffort ? { reasoningEffort } : {}),
-    ...(sessionId ? { sessionId } : {}),
     ...(contextWindow && contextWindow > 0 ? { contextWindow } : {}),
   }
 }
 
 export const toolsRpc = {
-  async terminalBackground(this: TransportCore, terminalId: string, idempotencyKey?: string, sessionId?: string): Promise<void> {
-    const res = await this.fetch(this.url(SESSION_PATH.TerminalBackground), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ terminalId, sessionId }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json()
-    if (!res.ok || data?.ok !== true) {
-      throw new Error(data?.error || `terminal background failed (${res.status})`)
-    }
-  },
-
   /**
    * POST /api/set-model. Resolves with a `warning` when the switch only
    * half-applied — the model changed but the reasoning effort was refused by
@@ -50,7 +37,7 @@ export const toolsRpc = {
     const res = await this.fetch(this.url(SESSION_PATH.SetModel), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(modelPatchBody(modelId, reasoningEffort, sessionId, contextWindow)),
+      body: JSON.stringify({ ...modelPatchBody(modelId, reasoningEffort, contextWindow), sessionId } satisfies SetModelRequest),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
     if (!res.ok || data.ok === false) throw new Error(data.error || 'set model failed')

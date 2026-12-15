@@ -1,3 +1,66 @@
+import type { MemoryListing } from '../../lib/memory'
+
+export type AgentRow = {
+  name: string
+  description: string
+  scope: string
+  path?: string
+  enabled: boolean
+  builtin: boolean
+  isDefault: boolean
+  /** "inherit" or a model id. */
+  model: string
+  /** "extend" or "full". */
+  promptMode: string
+  /** Authored allowlist. Empty with toolsDeclared false means the default toolset. */
+  tools: string[]
+  toolsDeclared: boolean
+  disallowedTools: string[]
+  skills: string[]
+  effort?: string
+  isolation?: string
+  /** First 120 characters of the prompt body. */
+  promptPreview?: string
+  promptBody?: string
+  promptTruncated?: boolean
+}
+
+export type PersonaIO = {
+  name: string
+  type: string
+  required: boolean
+  description?: string
+}
+
+export type PersonaRow = {
+  name: string
+  description?: string
+  instructions?: string
+  instructionsFile?: string
+  scope: string
+  path?: string
+  deletable: boolean
+  model?: string
+  reasoningEffort?: string
+  defaultIsolation?: string
+  inputs: PersonaIO[]
+  outputs: PersonaIO[]
+  hasInputs: boolean
+  hasOutputs: boolean
+  instructionsTruncated?: boolean
+}
+
+export type MemoryToggleResult = {
+  message: string
+  enabled: boolean
+  disabledReason?: string
+  listing?: MemoryListing
+}
+
+/** The agent's answer to x.ai/memory/forget (`outcome` tagged enum). */
+export type MemoryForgetResult =
+  | { outcome: 'forgotten'; wasAlreadyForgotten: boolean }
+  | { outcome: 'rejected'; reason: string; message: string }
 
 /** Grok hook registry entry. */
 export type ExtensionHook = {

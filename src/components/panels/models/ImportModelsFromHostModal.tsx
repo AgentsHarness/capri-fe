@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, KeyRound, LoaderCircle, RefreshCw, X } from 'lucide-react'
-import { transport } from '../../../api/client'
+import { useModelAccess } from './useModelAccess'
 import type { CustomModelConfig, HostInfo } from '../../../api/types'
 import {
   buildImportValues,
@@ -19,8 +19,7 @@ import { pushToast } from '../../../store/toast'
  * 当前 Host（导入目标恒为面板所属的这台）。
  *
  * 安全口径：
- * - 读取源 Host 走 hub 中继（`listCustomModelsFromHost`），写入仍只打当前
- *   Host 的 `/api/extensions/grok/models/upsert`——不扩大写入面；
+ * - 读取源 Host 走 hub 中继，仅在当前 Host 上执行写入；
  * - 目标上已存在的条目默认**跳过**，必须逐条勾选才覆盖；同 slug 属于别的 id
  *   （host 必拒）与缺必填字段的条目直接禁用；
  * - 密钥字段默认复制，可用开关关掉；关掉且该条为覆盖时保留目标原值，
@@ -43,6 +42,7 @@ export function ImportModelsFromHostModal({
   hosts: HostInfo[]
   onImported: () => void
 }) {
+  const { read, write } = useModelAccess()
   const generation = useRef(0)
   useEffect(() => () => { generation.current++ }, [isOpen])
 
@@ -81,16 +81,17 @@ export function ImportModelsFromHostModal({
   // 用户会看到全不勾的列表。rowErrors 不在这里清：部分失败后要靠它把
   // 失败原因留在行上（清理由打开 / 换源负责）。
   const load = useCallback(async () => {
-    if (!sourceHostId) return
+    const source = read()
+    if (!sourceHostId || !source || !write()) return
     const request = ++generation.current
     setLoading(true)
     setLoadError(null)
     try {
       const [src, tgt] = await Promise.all([
-        transport.providers.grok.listCustomModelsFromHost(sourceHostId),
-        transport.providers.grok.listCustomModels(),
+        source.listFromHost(sourceHostId),
+        source.list(),
       ])
-      if (generation.current !== request) return
+      if (!write() || generation.current !== request) return
       const sortedSrc = [...src].sort(compareCustomModels)
       const sortedTgt = [...tgt].sort(compareCustomModels)
       setSourceRows(sortedSrc)
@@ -104,7 +105,7 @@ export function ImportModelsFromHostModal({
         ),
       )
     } catch (e) {
-      if (generation.current !== request) return
+      if (!write() || generation.current !== request) return
       setLoadError(e instanceof Error ? e.message : String(e))
       setSourceRows([])
       setTargetRows([])
@@ -112,7 +113,7 @@ export function ImportModelsFromHostModal({
     } finally {
       if (generation.current === request) setLoading(false)
     }
-  }, [sourceHostId])
+  }, [read, write, sourceHostId])
 
   useEffect(() => {
     if (!isOpen || !sourceHostId) return
@@ -158,17 +159,18 @@ export function ImportModelsFromHostModal({
     let ok = 0
     // 顺序写：host 侧是「读 config.toml → 改一节 → 原子写回」，并发会互相覆盖。
     for (const row of picked) {
-      if (generation.current !== request) return
+      const writer = write()
+      if (!writer || generation.current !== request) return
       const targetRow = targetRows.find((t) => t.id === row.id)
       try {
         const values = buildImportValues(row, targetRow, includeSecrets)
-        await transport.providers.grok.upsertCustomModel({ id: row.id, ...values } as CustomModelConfig)
+        await writer.upsert({ id: row.id, ...values } as CustomModelConfig)
         ok++
       } catch (e) {
         failures[row.id] = e instanceof Error ? e.message : String(e)
       }
     }
-    if (generation.current !== request) return
+    if (!write() || generation.current !== request) return
     setSaving(false)
     setRowErrors(failures)
     const failedCount = Object.keys(failures).length
@@ -183,7 +185,7 @@ export function ImportModelsFromHostModal({
     }
   }
 
-  if (!isOpen) return null
+  if (!isOpen || !read() || !write()) return null
 
   const sourceName =
     hosts.find((h) => h.hostId === sourceHostId)?.hostName ?? (sourceHostId || '源 Host')

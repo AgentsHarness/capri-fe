@@ -19,15 +19,28 @@ export function extension(s: ChatState, key: Extension, manage = false): boolean
   return knownAction(action) && extensionGranted(runtime, action)
 }
 
+function sessionReady(s: ChatState) {
+  return !!s.sessionId && !s.historyLoading && !s.newSessionPending
+}
+
 export function sessionExtension(s: ChatState, key: Extension, manage = false) {
-  return !!s.sessionId && !s.historyLoading && !s.newSessionPending && extension(s, key, manage)
+  return sessionReady(s) && extension(s, key, manage)
+}
+
+function grantedFeature<K extends keyof RuntimeFeatures>(s: ChatState, name: K): RuntimeFeatures[K] | undefined {
+  const slot = runtimeFeatures(currentRuntime(s)?.id)?.[name]
+  if (!slot || !extension(s, slot.key, slot.manage)) return
+  if (!slot.requires || extension(s, slot.requires)) return slot
+}
+
+// Missing-session feedback is only for commands the device actually granted.
+export function missingFeatureSession(s: ChatState, name: keyof RuntimeFeatures) {
+  return !s.sessionId && !!grantedFeature(s, name)?.session
 }
 
 export function feature<K extends keyof RuntimeFeatures>(s: ChatState, name: K): RuntimeFeatures[K] | undefined {
-  const slot = runtimeFeatures(currentRuntime(s)?.id)?.[name]
-  if (!slot) return
-  const allowed = slot.session ? sessionExtension : extension
-  if (allowed(s, slot.key, slot.manage)) return slot
+  const slot = grantedFeature(s, name)
+  if (!slot?.session || sessionReady(s)) return slot
 }
 
 export function extensionScope(s: ChatState) {
@@ -39,6 +52,14 @@ export function extensionScope(s: ChatState) {
 export function currentExtension(get: () => ChatState, key: Extension, manage = false) {
   const scope = extensionScope(get())
   return () => scope === extensionScope(get()) && extension(get(), key, manage)
+}
+
+/** Resolve again before each request and after awaits, including session readiness. */
+export function currentFeature<K extends keyof RuntimeFeatures>(get: () => ChatState, name: K, scope = extensionScope(get())) {
+  return () => {
+    const state = get()
+    if (scope === extensionScope(state)) return feature(state, name)
+  }
 }
 
 export function literalSlashPadding(s: ChatState) {

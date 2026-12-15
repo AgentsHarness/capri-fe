@@ -84,7 +84,7 @@ const HUB_ONLY = new Set([
 ])
 
 /** GET / 非 POST 端点（出现在这里只是为了归类完整）。 */
-const NON_POST = new Set(['/api/extensions/grok/agents', '/api/extensions/grok/plugins', '/api/host/performance', '/api/status'])
+const NON_POST = new Set(['/api/extensions/grok/agents', '/api/extensions/grok/plugins', '/api/host/performance', '/api/hosts', '/api/status'])
 
 /** 写操作：POST 调用点必须带 idempotencyKey。 */
 const MUTATIONS = new Set([
@@ -225,10 +225,9 @@ type Occurrence = { file: string; path: string; at: number; window: string; post
 
 const occurrences: Occurrence[] = []
 for (const [file, source] of SOURCES) {
-  // Resolve generated constants before measuring call windows, including
-  // workspace operations that append a literal to the shared Git prefix.
-  const src = source.replace(/\bSESSION_PATH\.(\w+)(?:\s*\+\s*'([^']+)')?/g,
-    (_, key: keyof typeof SESSION_PATH, suffix = '') => JSON.stringify(SESSION_PATH[key] + suffix))
+  // Resolve generated constants before measuring call windows.
+  const src = source.replace(/\bSESSION_PATH\.(\w+)/g,
+    (_, key: keyof typeof SESSION_PATH) => JSON.stringify(SESSION_PATH[key]))
   for (const m of src.matchAll(/['"](\/api\/[^'"]+)['"]/g)) {
     const path = m[1].split('?')[0] ?? ''
     const at = m.index ?? 0
@@ -241,7 +240,6 @@ describe('RPC mutation 幂等键静态覆盖', () => {
     const standard = new Set<string>(Object.values(SESSION_PATH))
     const duplicates: string[] = []
     for (const [file, source] of SOURCES) {
-      if (!file.startsWith('./')) continue
       for (const [, path] of source.matchAll(/['"](\/api\/[^'"]+)['"]/g)) {
         if (standard.has(path) || path.startsWith(SESSION_PATH.WorkspaceGit)) duplicates.push(`${file}: ${path}`)
       }

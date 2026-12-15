@@ -1,3 +1,4 @@
+import type { PendingReq } from './session.payloads.generated'
 import type { WorkspaceCapabilities } from './session.generated'
 export type { WorkspaceCapabilities } from './session.generated'
 
@@ -612,25 +613,7 @@ export type HostStatus = {
   permissionMode?: string
 }
 
-/** The live event and the status snapshot carry the same card identity. */
-export type PendingReq = {
-  sessionId: string
-  requestId: string
-  receivedAt: number
-  interactionKind: string
-  permissionMeta?: boolean
-  deadlineAt?: number
-  method?: string
-  params?: Record<string, unknown>
-}
-
-/**
- * One git file change — x.ai/git/* wire shape (xai-grok-workspace-types
- * rpc/git.rs GitFileChange, camelCase). `type` is the lowercase ChangeType
- * serialization: create | edit | delete | rename | copy | typechange |
- * untracked.
- */
-
+export type { PendingReq } from './session.payloads.generated'
 
 /** One question in an x.ai/ask_user_question request (camelCase wire). */
 export type AskQuestion = {

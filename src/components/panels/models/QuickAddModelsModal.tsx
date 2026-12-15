@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Boxes, Eye, EyeOff, Info, LoaderCircle, RefreshCw, Search, X, Zap } from 'lucide-react'
-import { transport } from '../../../api/client'
+import { useModelAccess } from './useModelAccess'
 import type { CustomModelConfig } from '../../../api/types'
 import { pushToast } from '../../../store/toast'
 import {
@@ -32,6 +32,7 @@ export function QuickAddModelsModal({
   existingModels: CustomModelConfig[]
   onAdded: () => void
 }) {
+  const { write } = useModelAccess()
   const generation = useRef(0)
   useEffect(() => () => { generation.current++ }, [isOpen])
 
@@ -312,22 +313,24 @@ export function QuickAddModelsModal({
               }
             : {}),
         }
-        await transport.providers.grok.upsertCustomModel(cfg)
-        if (generation.current !== request) return
+        const writer = write()
+        if (!writer || generation.current !== request) return
+        await writer.upsert(cfg)
+        if (!write() || generation.current !== request) return
         count++
       }
       pushToast(`已成功添加 ${count} 个自定义模型并热加载`)
       onAdded()
       onClose()
     } catch (e) {
-      if (generation.current !== request) return
+      if (!write() || generation.current !== request) return
       pushToast(`添加失败: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setSaving(false)
     }
   }
 
-  if (!isOpen) return null
+  if (!isOpen || !write()) return null
 
   return createPortal(
     <div

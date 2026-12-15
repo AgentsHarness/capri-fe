@@ -1,10 +1,9 @@
-import { extension, sessionExtension } from '../../../store/chat/extensions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Plus, RefreshCw, Search, Sliders, Terminal, Wrench, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
-import { extensionScope } from '../../../store/chat/extensions'
+import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
 import { mcpTone } from '../../../store/chat/mcpStatus'
-import { transport, type McpListServer } from '../../../api/client'
+import type { McpListServer } from '../../../api/transport'
 import {
   actionLabel,
   formatResult,
@@ -20,11 +19,10 @@ import { McpServerCard } from './mcp/McpServerCard'
 import { AddServerPanel, CallToolPanel, ReadResourcePanel } from './mcp/McpServerDialogs'
 
 /**
- * MCP server panel (x.ai/mcp/server_status + host /api/extensions/grok/mcp/*) — web
- * counterpart of the TUI /mcps modal.
+ * MCP server panel — web counterpart of the TUI /mcps modal.
  *
  * Renders `rows` — the merged view of the event stream (mcp_server_status)
- * and GET /api/extensions/grok/mcp/list. Single unified card list with real-time status,
+ * and the runtime’s configured servers. Single unified card list with real-time status,
  * server actions, configuration details, tool management, and debug console.
  */
 export function McpPanel({
@@ -34,9 +32,9 @@ export function McpPanel({
   open: boolean
   onClose: () => void
 }) {
-  const manage = useChatStore(s => extension(s, 'grok.mcp', true))
-  const call = useChatStore(s => sessionExtension(s, 'grok.mcp.call'))
-  const read = useChatStore(s => sessionExtension(s, 'grok.mcp'))
+  const manage = useChatStore(s => !!feature(s, 'manageMcp'))
+  const call = useChatStore(s => !!feature(s, 'mcpCall'))
+  const read = useChatStore(s => !!feature(s, 'mcpResource'))
   const mcpServers = useChatStore((s) => s.mcpServers)
   const mcpInit = useChatStore((s) => s.mcpInit)
   /** Bumped by mcp_tools_changed / mcp_servers_updated (no payload data). */
@@ -49,7 +47,6 @@ export function McpPanel({
   const mcpAdd = useChatStore((s) => s.mcpAdd)
   const mcpRemove = useChatStore((s) => s.mcpRemove)
   const mcpAuthTrigger = useChatStore((s) => s.mcpAuthTrigger)
-  const sessionId = useChatStore((s) => s.sessionId)
   const panelRef = useRef<HTMLDivElement>(null)
 
   // ── 管理 section state ──────────────────────────────────────────────
@@ -90,7 +87,7 @@ export function McpPanel({
   const [reading, setReading] = useState(false)
   const reqSeq = useRef(0)
 
-  /** GET /api/extensions/grok/mcp/list — keep the previous list on failure, show error line. */
+  /** Keep the previous list on failure and show the error inline. */
   const refreshList = useCallback(async () => {
     if (extensionScope(useChatStore.getState()) !== scope) return
     const seq = ++reqSeq.current
@@ -367,24 +364,27 @@ export function McpPanel({
         return
       }
     }
+    const current = currentFeature(useChatStore.getState, 'mcpCall', scope)
+    const mcp = current()
+    const { sessionId } = useChatStore.getState()
+    if (!mcp || !sessionId) return
     setCallError(undefined)
     setCallResult(undefined)
     setCalling(true)
     try {
       const url = rows.find((r) => r.name === server)?.url
-      if (!sessionExtension(useChatStore.getState(), 'grok.mcp.call')) return
-      const result = await transport.providers.grok.mcpCall({
+      const result = await mcp.call({
         server,
         tool,
-        ...(sessionId ? { sessionId } : {}),
+        sessionId,
         ...(url ? { serverUrl: url } : {}),
         ...(args !== undefined ? { args } : {}),
       })
+      if (!current()) return
       setCallResult(formatResult(result))
-      if (extensionScope(useChatStore.getState()) !== scope) return
       useChatStore.setState({ statusText: `已调用 MCP 工具 ${server}__${tool}` })
     } catch (e) {
-      setCallError(`调用失败: ${e instanceof Error ? e.message : String(e)}`)
+      if (current()) setCallError(`调用失败: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setCalling(false)
     }
@@ -397,21 +397,20 @@ export function McpPanel({
       setReadError('server 和 uri 为必填项')
       return
     }
+    const current = currentFeature(useChatStore.getState, 'mcpResource', scope)
+    const mcp = current()
+    const { sessionId } = useChatStore.getState()
+    if (!mcp || !sessionId) return
     setReadError(undefined)
     setReadResult(undefined)
     setReading(true)
     try {
-      if (!sessionExtension(useChatStore.getState(), 'grok.mcp')) return
-      const result = await transport.providers.grok.mcpReadResource({
-        server,
-        uri,
-        ...(sessionId ? { sessionId } : {}),
-      })
+      const result = await mcp.read({ server, uri, sessionId })
+      if (!current()) return
       setReadResult(formatResult(result))
-      if (extensionScope(useChatStore.getState()) !== scope) return
       useChatStore.setState({ statusText: `已读取 MCP 资源 ${uri}` })
     } catch (e) {
-      setReadError(`读取失败: ${e instanceof Error ? e.message : String(e)}`)
+      if (current()) setReadError(`读取失败: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setReading(false)
     }
@@ -706,7 +705,7 @@ export function McpPanel({
             </div>
           </div>
 
-          {addOpen && (
+          {manage && addOpen && (
             <AddServerPanel
               form={form}
               setForm={setForm}
@@ -719,7 +718,7 @@ export function McpPanel({
             />
           )}
 
-          {callOpen && (
+          {call && callOpen && (
             <CallToolPanel
               rows={rows}
               list={list}
@@ -735,7 +734,7 @@ export function McpPanel({
             />
           )}
 
-          {readOpen && (
+          {read && readOpen && (
             <ReadResourcePanel
               rows={rows}
               readForm={readForm}

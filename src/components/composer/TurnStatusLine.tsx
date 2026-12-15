@@ -505,7 +505,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
                       const scope = activityScope(state)
                       setBgSending(true)
                       void transport
-                        .terminalBackground(toolCallId, undefined, state.sessionId)
+                        .terminalBackground(toolCallId, state.sessionId)
                         .then(() => {
                           if (scope === activityScope(useChatStore.getState())) useChatStore.setState({ statusText: '已转入后台…' })
                         })

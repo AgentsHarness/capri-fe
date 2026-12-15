@@ -5,6 +5,7 @@ import { freshHostRegistry, rememberHostRegistry } from '../rpc/hosts'
 import { KEY } from '../../lib/keys'
 import { removeKey, saveStr } from '../../lib/storage'
 import type { HostInfo } from '../types'
+import { SESSION_PATH } from '../types/session.generated'
 
 /**
  * 连接模式：判定打到的是 capri-host 还是 hub，以及 hub 地址、门禁探测。
@@ -33,7 +34,7 @@ export const modeMixin = {
     let res: Response
     try {
       res = await this.fetch(
-        `${this.base}/api/hosts`,
+        this.base + SESSION_PATH.Hosts,
         {},
         // hubLevel：模式探测是 hub 级请求（不带 ?host=），绝不能被
         // host 切换 / setConnectionMode 的 abortInflight 风暴打断——
@@ -70,7 +71,7 @@ export const modeMixin = {
     // 这份注册表应答可能就是 hub 的那份（部署版前端与 hub 同源时 URL 完全
     // 相同）：交给 listHosts 用，别在启动链里问第二遍。URL 不同（本机 host
     // 的注册表 ≠ hub 的注册表）时自然不会命中。
-    rememberHostRegistry(`${this.base}/api/hosts`, {
+    rememberHostRegistry(this.base + SESSION_PATH.Hosts, {
       hosts: data.hosts ?? [],
       defaultHostId: data.defaultHostId,
       authRequired: data.authRequired,
@@ -115,7 +116,7 @@ export const modeMixin = {
       // 于是本该弹出的密钥门禁被跳过。authProbe 让它落在 probeInflight，
       // 连重挂载带来的 disconnect() 也打不断。
       // authProbe：这里的 401 是「该弹门禁」，不是「手里的密钥失效」。
-      const url = `${this.apiBase()}/api/hosts`
+      const url = this.apiBase() + SESSION_PATH.Hosts
       const opts = { hubLevel: true, authProbe: true }
       // 「能不能访问」这个问题，detectMode 刚问过的那个 URL 的应答已经回答了
       // （200 本身即访问通过，authRequired 与本地密钥是否齐备决定要不要进门禁）

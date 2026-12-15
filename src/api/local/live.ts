@@ -6,6 +6,7 @@ import type { SequencedEvent } from '../liveSequencing'
 import { warnNoDecompressionOnce } from './decompress'
 import { KEY } from '../../lib/keys'
 import { loadStr } from '../../lib/storage'
+import { SESSION_PATH } from '../types/session.generated'
 
 /**
  * live 通道：hub WebSocket（主）/ 本机 SSE（近路）、事件扇出、序号对齐。
@@ -188,7 +189,7 @@ export const liveMixin = defineMixin({
    * hub secret never leaks into URLs / proxy access logs.
    */
   liveSseURL(this: TransportCtx): string {
-    const path = `${this.directBase()}/events`
+    const path = this.directBase() + SESSION_PATH.Events
     const key = this.tokenFor(path)
     if (key) return `${path}?token=${encodeURIComponent(key)}`
     return path

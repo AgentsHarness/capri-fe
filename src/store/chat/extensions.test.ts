@@ -4,7 +4,7 @@ import { filterSlashCommands, matchSlash } from '../../commands/registry'
 import { transport } from '../../api/client'
 import { useChatStore } from './store'
 import { catalogKey } from './commandCatalog'
-import { currentExtension, extension, sessionExtension } from './extensions'
+import { currentExtension, currentFeature, extension, feature, sessionExtension } from './extensions'
 import { canUseImages } from './modelCatalog'
 import { workspaceScope } from './workspace'
 import { chooseRuntime, sessionCapability } from './runtimes'
@@ -22,6 +22,46 @@ function session(id: string, caps: Record<string, boolean>) {
 }
 
 beforeEach(() => { vi.clearAllMocks() })
+
+it('separates MCP configuration, authentication, tool calls and session resource reads', () => {
+  session('grok', { 'grok.mcp': true, 'grok.mcp.auth': true })
+  expect(feature(get(), 'mcp')).toBeDefined()
+  expect(feature(get(), 'mcpAuth')).toBeDefined()
+  expect(feature(get(), 'mcpResource')).toBeDefined()
+  expect(feature(get(), 'manageMcp')).toBeUndefined()
+  expect(feature(get(), 'mcpCall')).toBeUndefined()
+
+  session('grok', { 'grok.mcp': true, 'grok.mcp.manage': true, 'grok.mcp.call': true })
+  const call = currentFeature(get, 'mcpCall')
+  expect(call()).toBeDefined()
+  expect(feature(get(), 'mcpAuth')).toBeUndefined()
+  set({ historyLoading: true })
+  expect(call()).toBeUndefined()
+  set({ historyLoading: false, newSessionPending: true })
+  expect(call()).toBeUndefined()
+  set({ newSessionPending: false, sessionId: undefined })
+  expect(feature(get(), 'mcpResource')).toBeUndefined()
+  expect(feature(get(), 'mcpCall')).toBeUndefined()
+  expect(feature(get(), 'manageMcp')).toBeDefined()
+})
+
+it('only allows note previews with both file access and an active memory grant', () => {
+  session('grok', { 'grok.fs': true })
+  expect(feature(get(), 'memoryPreview')).toBeUndefined()
+  session('grok', { 'grok.memory': true, 'grok.memory.manage': true })
+  expect(feature(get(), 'manageMemory')).toBeDefined()
+  expect(feature(get(), 'memoryPreview')).toBeUndefined()
+  const caps = { 'grok.memory': true, 'grok.fs': true }
+  session('grok', caps)
+  const preview = currentFeature(get, 'memoryPreview')
+  expect(preview()).toBeDefined()
+  expect(feature(get(), 'manageMemory')).toBeUndefined()
+  session('other', caps)
+  expect(feature(get(), 'memoryPreview')).toBeUndefined()
+  session('grok', caps)
+  expect(preview()).toBeUndefined()
+  expect(feature(get(), 'memoryPreview')).toBeDefined()
+})
 
 it('gates every private read, management path and fallback on a matching handshake', async () => {
   const caps = { 'grok.memory': true, 'host.goal': true, 'grok.mcp': true, 'grok.mcp.auth': true }
@@ -44,6 +84,15 @@ it('gates every private read, management path and fallback on a matching handsha
   expect(transport.providers.grok.settings).not.toHaveBeenCalled()
   expect(transport.providers.grok.memoryList).not.toHaveBeenCalled()
   expect(transport.goalStatus).not.toHaveBeenCalled()
+})
+
+it('keeps private command diagnostics out of a sessionless runtime without those grants', async () => {
+  session('other', { 'grok.btw': true, 'grok.memory': true, 'grok.memory.manage': true })
+  set({ sessionId: undefined, entries: [] })
+  await get().askBtw('question')
+  await get().memoryFlush()
+  await get().rememberNote('private')
+  expect(get().entries).toEqual([])
 })
 
 it('standard commands and exact matches are independent of the driver name', () => {

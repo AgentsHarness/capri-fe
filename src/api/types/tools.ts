@@ -1,3 +1,4 @@
+import type { GitLogEntry as WireGitLogEntry } from './session.payloads.generated'
 
 export type ToolCall = {
   toolCallId?: string
@@ -122,20 +123,7 @@ export type GitBranchesData = {
 }
 
 /** Git commit log entry (/api/git/log). */
-export type GitLogEntry = {
-  hash: string
-  shortHash: string
-  author: string
-  email: string
-  timestamp: number
-  date: string
-  message: string
-  /** 多行提交说明 body（%b），空则缺省。 */
-  body?: string
-  /** Direct parent commit hashes, in git's parent order. */
-  parents?: string[]
-  refs?: string
-}
+export type GitLogEntry = Omit<WireGitLogEntry, 'parents'> & Partial<Pick<WireGitLogEntry, 'parents'>>
 
 /**
  * 仓库进行中状态（/api/git/state，host 直连 git，只读）。
@@ -159,16 +147,4 @@ export type GitStashItem = {
 }
 
 /** Public metadata shared by direct reads and live advertisements. */
-export type AgentCommand = {
-  name: string
-  description?: string
-  /** Argument placeholder (wire `input.hint`). */
-  argHint?: string
-  id?: string
-  aliases?: string[]
-  source?: string
-  invocation?: string
-  qualifiedName?: string
-  scope?: string
-  enabled?: boolean
-}
+export type { Command as AgentCommand } from './session.payloads.generated'

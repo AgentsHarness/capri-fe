@@ -1,4 +1,5 @@
 import { SESSION_PATH } from '../../types/session.generated'
+import type { MemoryForgetResult, MemoryToggleResult } from '../../types/extensions'
 import type { TransportCore } from '../../transport'
 import { assertRpcOk, findField, readRpcJson, unwrapExtResult, postResult } from '../core'
 import { newIdempotencyKey } from '../../idempotency'
@@ -11,18 +12,6 @@ import { normalizeMemoryListing } from '../../../lib/memory'
  * forget — and every one of them wraps the agent's reply in the JSON-RPC
  * `{result: …}` envelope, hence `unwrapExtResult`.
  */
-export type MemoryToggleResult = {
-  message: string
-  enabled: boolean
-  disabledReason?: string
-  listing?: MemoryListing
-}
-
-/** The agent's answer to x.ai/memory/forget (`outcome` tagged enum). */
-export type MemoryForgetResult =
-  | { outcome: 'forgotten'; wasAlreadyForgotten: boolean }
-  | { outcome: 'rejected'; reason: string; message: string }
-
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v ? v : undefined
 }

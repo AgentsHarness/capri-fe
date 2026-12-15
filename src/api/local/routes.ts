@@ -9,6 +9,7 @@ import { PAGE_SLOT, dropHost, saveHubToken, saveRouteChoice } from '../credentia
 import type { RouteChoice } from '../credentials'
 import { freshHostRegistry, rememberHostRegistry } from '../rpc/hosts'
 import type { HostInfo } from '../types'
+import { SESSION_PATH } from '../types/session.generated'
 
 /**
  * 本机近路：发现、验证、钥匙与通路选择。
@@ -240,7 +241,7 @@ export const routesMixin = {
     const ac = new AbortController()
     const timer = setTimeout(() => ac.abort(), LOCAL_PROBE_TIMEOUT_MS)
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/api/hosts`, { signal: ac.signal })
+      const res = await fetch(`http://127.0.0.1:${port}${SESSION_PATH.Hosts}`, { signal: ac.signal })
       if (!res.ok) return null
       const data = (await res.json().catch(() => ({}))) as {
         hosts?: Array<{ hostId?: string; local?: boolean }>
@@ -411,7 +412,7 @@ export const routesMixin = {
 
     let list = hosts
     if (!list) {
-      const url = `${this.apiBase()}/api/hosts`
+      const url = this.apiBase() + SESSION_PATH.Hosts
       // 先吃注册表交接快照：detectMode / probeAccess / listHosts 问的就是这个
       // URL 的同一份数据，这里再发一次纯属白跑一趟 hub 往返。
       const handed = freshHostRegistry(url)

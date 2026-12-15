@@ -1,7 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { McpListServer, McpToolInfo } from '../../../api/transport'
-import { SESSION_PATH } from '../../../api/types/session.generated'
 import { connectedRuntime } from '../../../test/runtime'
 
 // ── store / api client mock ──
@@ -381,7 +380,7 @@ describe('McpPanel — 管理操作', () => {
     // 工具区默认收起，先展开
     fireEvent.click(await screen.findByRole('button', { name: /展开/ }))
     // 按 title 定位（「禁用」这个文案在服务器级按钮上同名）
-    const disableRead = await screen.findByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`)
+    const disableRead = await screen.findByTitle('禁用工具 read')
     // 已启用的 read：按钮文案「禁用」→ 必须传 false（曾经的 bug 是传当前
     // 状态 true，点一下等于没点，还回显「已启用」）。
     fireEvent.click(disableRead)
@@ -392,7 +391,7 @@ describe('McpPanel — 管理操作', () => {
       ),
     )
     // 已禁用的 write：按钮文案「启用」→ 传 true。
-    fireEvent.click(await screen.findByTitle(`启用工具 write（${SESSION_PATH.GrokMCPToggleTool}）`))
+    fireEvent.click(await screen.findByTitle('启用工具 write'))
     await waitFor(() => expect(mcpToggleTool).toHaveBeenCalledWith('fs', 'write', true))
     await waitFor(() =>
       expect(h.setStateSpy).toHaveBeenCalledWith(
@@ -408,19 +407,19 @@ describe('McpPanel — 管理操作', () => {
     await screen.findAllByText('工具 (2)')
     // 收起：不渲染工具行，只有展开入口
     expect(
-      screen.queryByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`),
+      screen.queryByTitle('禁用工具 read'),
     ).toBeNull()
     expect(screen.getByRole('button', { name: /展开 \(2\)/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /展开 \(2\)/ }))
     expect(
-      await screen.findByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`),
+      await screen.findByTitle('禁用工具 read'),
     ).toBeInTheDocument()
     expect(container.textContent).toContain('读文件')
 
     fireEvent.click(screen.getByRole('button', { name: '收起' }))
     expect(
-      screen.queryByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`),
+      screen.queryByTitle('禁用工具 read'),
     ).toBeNull()
   })
 
@@ -442,7 +441,7 @@ describe('McpPanel — 管理操作', () => {
     fireEvent.change(input, { target: { value: 'read' } })
     // 未点过展开：工具名命中即展开，能直接看到命中的工具行
     expect(
-      await screen.findByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`),
+      await screen.findByTitle('禁用工具 read'),
     ).toBeInTheDocument()
   })
 
@@ -657,6 +656,21 @@ describe('McpPanel — 调用工具 / 读取资源', () => {
       }),
     )
     expect(await screen.findByText(/\{\s*"ok": true\s*\}/)).not.toBeNull()
+  })
+
+  it('会话重载期间到达的工具响应不进入结果预览或状态行', async () => {
+    let finish!: (result: string) => void
+    h.transport.mcpCall.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
+    mcpList.mockResolvedValue([{ name: 'fs', enabled: true, tools }])
+    await openCallForm()
+    fireEvent.click(screen.getByRole('button', { name: /^调用$/ }))
+    expect(h.transport.mcpCall).toHaveBeenCalledOnce()
+    setStore({ historyLoading: true })
+    expect(screen.queryByRole('button', { name: /^调用$/ })).toBeNull()
+    await act(async () => { finish('先前会话的内容') })
+    setStore({ historyLoading: false })
+    expect(screen.queryByText('先前会话的内容')).toBeNull()
+    expect(h.setStateSpy).not.toHaveBeenCalled()
   })
 
   it('调用工具：非法 JSON / 缺字段校验', async () => {

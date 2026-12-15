@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { transport } from '../../api/client'
+import { feature } from '../../store/chat/extensions'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
 import { planDocFromEntries, planDocFromRequests } from '../../scrollback/planDoc'
@@ -14,7 +14,7 @@ import { CheckMarkIcon, TodoMark } from '../scrollback/todoMark'
  * which shows the **plan.md document**, not the todo list.
  *
  * Body sources, in TUI precedence order:
- *   1. the on-disk plan.md via host `/api/extensions/grok/plan` (authoritative,
+ *   1. the on-disk plan.md from the active runtime (authoritative,
  *      readable while still in plan mode — the case the /plan re-entry
  *      hint points at);
  *   2. a pending `x.ai/exit_plan_mode` approval request's planContent;
@@ -27,6 +27,7 @@ import { CheckMarkIcon, TodoMark } from '../scrollback/todoMark'
 export function PlanViewerModal() {
   const open = useUiStore((s) => s.overlay?.kind === 'plan-viewer')
   const close = useUiStore((s) => s.closeOverlay)
+  const source = useChatStore(s => feature(s, 'plan'))
   const sessionId = useChatStore((s) => s.sessionId)
   const cwd = useChatStore((s) => s.cwd)
   const todos = useChatStore((s) => s.todos)
@@ -57,11 +58,13 @@ export function PlanViewerModal() {
   useEffect(() => {
     if (!open) return
     setFilePlan(null)
-    if (!sessionId || !cwd) return
+    if (!sessionId || !cwd || !source) {
+      setLoading(false)
+      return
+    }
     let dead = false
     setLoading(true)
-    transport.providers.grok
-      .sessionPlan(sessionId, cwd)
+    source.read(sessionId, cwd)
       .then((content) => {
         if (!dead) setFilePlan(content)
       })
@@ -75,7 +78,7 @@ export function PlanViewerModal() {
     return () => {
       dead = true
     }
-  }, [open, sessionId, cwd])
+  }, [open, sessionId, cwd, source])
 
   if (!open) return null
 

@@ -1,3 +1,4 @@
+import type { ActivitySubagent } from '../../api/types/session.payloads.generated'
 import { connectedRuntime, runtimeInfo } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionHistoryPage } from '../../api/types'
@@ -33,7 +34,7 @@ vi.mock('../../api/client', () => ({
 const SID = 's-para'
 const CWD = '/w'
 const source = <Item>(items: Item[]) => ({ state: 'ok' as const, at: 123, complete: true, items })
-const activity = (agents: Record<string, unknown>[] = []) => ({
+const activity = (agents: ActivitySubagent[] = []) => ({
   sessionId: SID, runtimeId: 'grok', tasks: source([]), subagents: source(agents), probe: source([]), detached: [],
 })
 const T0 = 1_700_000_000_000

@@ -10,13 +10,15 @@ import {
 } from '../../../lib/quickAddModels'
 import type { CustomModelConfig } from '../../../api/types'
 import { useToastStore } from '../../../store/toast'
+import { useChatStore } from '../../../store/chat'
+import { runtimeInfo } from '../../../test/runtime'
 
 const transportMock = vi.hoisted(() => ({
   upsertCustomModel: vi.fn(async () => ({ ok: true })),
   listCustomModels: vi.fn(async () => []),
 }))
 
-vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
+vi.mock('../../../api/client', () => ({ transport: { onEvent: () => () => {}, providers: { grok: transportMock } } }))
 
 import { transport } from '../../../api/client'
 
@@ -138,6 +140,10 @@ describe('QuickAddModelsModal component', () => {
   ]
 
   beforeEach(() => {
+    useChatStore.setState({
+      hostId: 'mine', selectedHostId: 'mine', runtimeHost: 'mine', conn: 'ready',
+      runtimes: [runtimeInfo('grok', { 'grok.models': true, 'grok.models.manage': true })],
+    })
     useToastStore.setState({ toasts: [] })
     vi.mocked(transport.providers.grok.upsertCustomModel).mockReset()
     resetModelsDevCacheForTest()

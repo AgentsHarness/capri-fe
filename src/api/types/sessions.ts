@@ -1,3 +1,4 @@
+import type { ActivityProcess, Info, Usage } from './session.payloads.generated'
 
 export type HostInfo = {
   upgradeRequired?: boolean
@@ -128,15 +129,7 @@ export type TopTask = {
  * A process in /api/session/activity's detached list belongs to a previous
  * runtime process or another client. The UI can only show its status.
  */
-export type DetachedTask = {
-  taskId: string
-  command?: string
-  description?: string
-  monitorDescription?: string
-  outputFile?: string
-  /** Process the kernel says is holding the output log (0 = unknown). */
-  pid?: number
-}
+export type DetachedTask = ActivityProcess & { outputFile?: string }
 
 /**
  * One scheduled task (/loop) — TUI tasks pane "调度任务" section. Fed by
@@ -152,130 +145,11 @@ export type ScheduledTask = {
   nextFireAt?: string
 }
 
-/** An opaque entry ID identifies the selected prompt. */
-export type RewindPoint = {
-  entryId: string
-  index: number
-  timestamp?: number | string
-  summary?: string
-  /** False when this checkpoint has no file snapshots (conversation-only rewind). */
-  hasFileChanges?: boolean
-}
+export type {
+  RewindPoint, RewindConflict, RewindResult as RewindExecuteResult, RewindMode, Stats as SessionStats,
+} from './session.payloads.generated'
 
-/**
- * One conflicted file reported by x.ai/rewind/execute (agent
- * RewindConflictInfo — snake_case `conflict_type` on the wire):
- *   modified_externally — 磁盘内容 ≠ agent 最后写入的样子（外部改动，回退已覆盖）
- *   deleted_externally  — 磁盘上文件缺失但 agent 留下过内容（外部删除，已从快照恢复）
- *   created_externally  — 磁盘存在文件但 agent 最后状态没有（外部新建，已按快照处理）
- */
-export type RewindConflict = {
-  path: string
-  conflictType: string
-}
-
-/**
- * Successful rewind outcome details (agent RewindResponse — snake_case
- * wire: reverted_files / clean_files / conflicts / prompt_text).
- */
-export type RewindExecuteResult = {
-  previewId?: string
-  mode?: RewindMode
-  warning?: string
-  /**
-   * 回退目标轮次（agent RewindResponse.target_prompt_index：保留
-   * 0..=target-1 轮）。前端用它做本地即时截断（TUI dispatch_rewind_success
-   * 同款），不依赖 updates.jsonl 的 rewind_marker 异步落盘。
-   */
-  targetPromptIndex?: number
-  /** 回退点原文（Composer 恢复用，见 store.rewindExecute）。 */
-  promptText?: string
-  /** 实际还原（写回或删除）的文件。 */
-  revertedFiles?: string[]
-  /** 预演中可按快照恢复、未检测到外部冲突的路径。 */
-  cleanFiles?: string[]
-  /** 预演时需用户单独确认覆盖的外部变更。 */
-  conflicts?: RewindConflict[]
-}
-
-/** File changes require a preview before execution. */
-export type RewindMode = 'conversation_only' | 'files_only' | 'all'
-
-/**
- * POST /api/session-info response — authoritative live details of the
- * active session, served by the host on demand (TUI /session-info analog).
- */
-export type SessionInfoDetail = {
-  runtimeId?: string
-  sessionId: string
-  title?: string
-  cwd?: string
-  updatedAt?: string
-  /** Dashboard classification: active / awaiting / idle. */
-  state?: 'active' | 'awaiting' | 'idle'
-  busy?: boolean
-  model?: {
-    modelId: string
-    name?: string
-    reasoningEffort?: string
-    /** Model meta.totalContextTokens — context-bar total fallback. */
-    contextWindow?: number
-  }
-  contextUsed?: number
-  contextSize?: number
-  gitBranch?: string
-  gitIsWorktree?: boolean
-  gitMainRepo?: string
-  hostId: string
-  hostName: string
-  homeDir?: string
-}
-
-/** One itemized context-usage row (skills listing, MCP server listing). */
-
-
-/**
- * POST /api/session-stats response `stats` — 单会话聚合统计（composer
- * 状态条数据源；host 侧扫描 updates.jsonl，见 capri-host
- * bridge_ext_stats.go）。耗时类字段（toolDurationMs / firstTokenAvgMs /
- * tokensPerSec）在老数据（无 _meta 毫秒时间戳）时省略，UI 显示 '—'；
- * 会话无历史时为全零。
- */
-export type SessionStats = {
-  usageSeq?: number
-  reasoningTokens?: number
-  usageIsIncomplete?: boolean
-  context?: { used: number | null; size: number }
-  costUsd?: number
-  costEstimated?: boolean
-  cacheCreationTokens?: number
-  /** 回合数（user_message_chunk 去重计数）。 */
-  turns: number
-  /** 步数（tool_call 事件数）。 */
-  steps: number
-  /** LLM API 总耗时（ms，Σ usage.apiDurationMs，agent 权威值）。 */
-  llmDurationMs: number
-  /** 工具调用总耗时（ms，completed result − call 的 agentTimestampMs）。 */
-  toolDurationMs?: number
-  /**
-   * 首 token 平均延迟（ms，本回合第一条流的 streamStartMs − 用户发出）。
-   * 首条流的起点可由空串 chunk 或 tool_call 提供，不要求可见文本。
-   */
-  firstTokenAvgMs?: number
-  /**
-   * 吞吐（tok/s = outputTokens / Σ(末个生成侧事件 − streamStart) × 1000）。
-   * 生成侧事件含空串 chunk 与 tool_call；只有 tool_call_update（工具执行）
-   * 不进分母。无生成窗口时回退 llmDurationMs。
-   */
-  tokensPerSec?: number
-  /** 缓存命中率 0–1（cachedReadTokens / inputTokens）。 */
-  cacheHitRate: number
-  inputTokens: number
-  outputTokens: number
-  totalTokens: number
-  cachedReadTokens: number
-  modelCalls: number
-}
+export type SessionInfoDetail = Omit<Info, 'state'> & { state?: SessionState['state'] }
 
 /** One itemized context-usage row (skills listing, MCP server listing). */
 export type ContextUsageCategory = {
@@ -394,38 +268,12 @@ export type GuestSessionState = {
 /** One branch row of x.ai/git/branches (rpc/git.rs GitBranch, camelCase). */
 
 
-/**
- * One model row of `x.ai/session/usage` (`PromptUsageModel`, camelCase;
- * snake_case accepted). Cost ticks are 1e10 per USD; absent means
- * unknown — never treat as free.
- */
-export type SessionUsageModel = {
-  inputTokens?: number
-  outputTokens?: number
-  totalTokens?: number
-  cachedReadTokens?: number
-  cacheCreationTokens?: number
-  reasoningTokens?: number
-  modelCalls?: number
-  apiDurationMs?: number
-  /** Server cost in USD ticks (`1e10` ticks = $1). */
-  costUsdTicks?: number
-  /** Some folded calls lacked cost, so any shown cost is untrustworthy. */
-  costIsPartial?: boolean
-  costEstimated?: boolean
-}
-
-/**
- * `x.ai/session/usage` result — the agent's session token/cost ledger
- * (`SessionUsageResponse.usage` / flattened `PromptUsage`). Totals live
- * at the top level; `modelUsage` is the per-model breakdown. All fields
- * optional — the UI degrades when absent.
- */
-export type SessionUsageData = SessionUsageModel & {
+// Per-model native rows may omit counters. The UI normalizes the aggregate
+// turn count separately from model totals.
+export type SessionUsageModel = Partial<Omit<Usage, 'modelUsage' | 'turns' | 'cacheHitRate' | 'usageIsIncomplete'>>
+export type SessionUsageData = SessionUsageModel & Pick<Usage, 'usageIsIncomplete'> & {
   modelUsage?: Record<string, SessionUsageModel>
   numTurns?: number
-  /** Ledger may under-count (open subagents, drain timeout, …). */
-  usageIsIncomplete?: boolean
 }
 
 /**

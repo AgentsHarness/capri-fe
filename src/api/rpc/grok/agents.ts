@@ -1,57 +1,8 @@
 import { SESSION_PATH } from '../../types/session.generated'
+import type { AgentRow, PersonaRow } from '../../types/extensions'
 import type { TransportCore } from '../../transport'
 import { assertRpcOk, readRpcJson } from '../core'
 import { newIdempotencyKey } from '../../idempotency'
-
-export type AgentRow = {
-  name: string
-  description: string
-  scope: string
-  path?: string
-  enabled: boolean
-  builtin: boolean
-  isDefault: boolean
-  /** "inherit" or a model id. */
-  model: string
-  /** "extend" or "full". */
-  promptMode: string
-  /** Authored allowlist. Empty with toolsDeclared false means the default toolset. */
-  tools: string[]
-  toolsDeclared: boolean
-  disallowedTools: string[]
-  skills: string[]
-  effort?: string
-  isolation?: string
-  /** First 120 characters of the prompt body. */
-  promptPreview?: string
-  promptBody?: string
-  promptTruncated?: boolean
-}
-
-export type PersonaIO = {
-  name: string
-  type: string
-  required: boolean
-  description?: string
-}
-
-export type PersonaRow = {
-  name: string
-  description?: string
-  instructions?: string
-  instructionsFile?: string
-  scope: string
-  path?: string
-  deletable: boolean
-  model?: string
-  reasoningEffort?: string
-  defaultIsolation?: string
-  inputs: PersonaIO[]
-  outputs: PersonaIO[]
-  hasInputs: boolean
-  hasOutputs: boolean
-  instructionsTruncated?: boolean
-}
 
 async function getJson(core: TransportCore, path: string): Promise<Record<string, unknown>> {
   const res = await core.fetch(core.url(path))

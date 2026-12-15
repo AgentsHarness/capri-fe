@@ -1,19 +1,13 @@
-import { extension } from '../../../store/chat/extensions'
+import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
-import {
-  transport,
-  type ExtensionsPayload,
-  type ExtensionHook,
-  type ExtensionPlugin,
-  type ExtensionSkill,
-} from '../../../api/client'
+import type { ExtensionsPayload } from '../../../api/transport'
+import type { ExtensionHook, ExtensionPlugin, ExtensionSkill } from '../../../api/types/extensions'
 import type { AgentSkill, WorkflowInfo } from '../../../api/types'
 import { canManageExtensions } from '../../../store/chat/commandAccess'
 import { catalog, invalidateCatalogs, readCatalog } from '../../../store/chat/commandCatalog'
-import { workspaceScope } from '../../../store/chat/workspace'
 import type { ExtensionsTab } from '../../../store/chat/typesPublic'
 import { Glyphs } from '../../../theme/glyphs'
 import { IconGlyph } from '../../ui/IconGlyph'
@@ -218,12 +212,12 @@ function GroupHeader({
 export function ExtensionsModal() {
   const tab = useUiStore((s) => s.overlay?.kind === 'extensions' ? s.overlay.tab : undefined)
   const available = useChatStore((s) => tab && canManageExtensions(s, tab))
-  const workspace = useChatStore(workspaceScope)
+  const scope = useChatStore(extensionScope)
   if (!available || !tab) return null
-  return <ExtensionPanel key={workspace} tab={tab} workspace={workspace} />
+  return <ExtensionPanel key={scope} tab={tab} scope={scope} />
 }
 
-function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: string }) {
+function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
   const close = useUiStore((s) => s.closeOverlay)
   const panelRef = useRef<HTMLDivElement>(null)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -234,7 +228,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
   const [agentSkillError, setAgentSkillError] = useState<string>()
   const entry = useChatStore((s) => catalog(s, tab))
   const tabs = useChatStore(s => TABS.filter(t => canManageExtensions(s, t.id)).map(t => t.id).join(','))
-  const writable = useChatStore(s => extension(s, `grok.${tab}`, true))
+  const writable = useChatStore(s => !!feature(s, 'manageHooks'))
   const hooksMeta = useChatStore((s) => catalog(s, 'hooks')?.data)
   const skills = useChatStore((s) => catalog(s, 'skills')?.data)
   const workflows = useChatStore((s) => catalog(s, 'workflows')?.data)
@@ -246,7 +240,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
   const missing = !entry
   const previousTab = useRef<ExtensionsTab | undefined>(undefined)
   const { getState: get, setState: set } = useChatStore
-  const current = () => workspaceScope(get()) === workspace && canManageExtensions(get(), tab)
+  const current = currentFeature(get, tab, scope)
   const refresh = () => {
     if (!current()) return
     if (tab === 'plugins') invalidateCatalogs(set, 'commands', 'skills', 'workflows')
@@ -264,7 +258,9 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
   }, [get, set, tab, missing])
 
   const toggleAgentSkill = async (skill: AgentSkill) => {
-    if (!extension(get(), 'grok.skills', true)) return
+    const authorized = currentFeature(get, 'manageSkills', scope)
+    const skills = authorized()
+    if (!skills) return
     const { sessionId, cwd } = get()
     if (!current() || !sessionId || skillBusyName) return
     setSkillBusyName(skill.name)
@@ -272,16 +268,15 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
     const enabled = skill.enabled === false
     let failure: string | undefined
     try {
-      await transport.providers.grok.skillsToggle({ name: skill.name, enabled, sessionId, cwd })
+      await skills.toggle({ name: skill.name, enabled, sessionId, cwd })
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e)
     }
-    if (!current()) return
-    // Grok stores the disabled bare name for every scope. Reconcile all
-    // matching entries before allowing a second write after a lost response.
+    if (!authorized()) return
+    // Reconcile every matching name before retrying a write with a lost response.
     invalidateCatalogs(set, 'commands', 'skills')
     await readCatalog(get, set, 'skills')
-    if (!current()) return
+    if (!authorized()) return
     const rows = catalog(get(), 'skills')?.data?.filter((row) => row.name === skill.name)
     if (failure && !(rows?.length && rows.every((row) => row.enabled === enabled))) {
       setAgentSkillError(`${skill.name}: ${failure}`)
@@ -291,24 +286,25 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
 
   const reloadBusy = hookBusyName === 'reload'
   const changeHook = async (hook?: ExtensionHook) => {
-    if (!extension(get(), 'grok.hooks', true)) return
+    const authorized = currentFeature(get, 'manageHooks', scope)
+    const hooks = authorized()
+    if (!hooks) return
     const { sessionId, hooksVersion } = get()
     if (!current() || !sessionId || hookBusyName || hook?.pinned || !catalog(get(), 'hooks')?.loaded) return
     const off = hook?.disabled === true
-    const action = hook ? { type: off ? 'enable' : 'disable', hook_name: hook.name } : { type: 'reload' }
     setHookBusyName(hook?.name ?? 'reload')
     setHookToggleError(undefined)
     setReloadError(undefined)
     let failure: string | undefined
     try {
-      await transport.providers.grok.hooksAction({ sessionId, action })
+      await hooks.change(sessionId, hook)
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e)
     }
-    if (!current()) return
+    if (!authorized()) return
     if (get().hooksVersion === hooksVersion) invalidateCatalogs(set, 'hooks')
     await readCatalog(get, set, 'hooks')
-    if (!current()) return
+    if (!authorized()) return
     const row = catalog(get(), 'hooks')?.data?.hooks.find((item) => item.name === hook?.name)
     const confirmed = hook ? row?.disabled === !off : get().hooksVersion !== hooksVersion
     if (failure && !confirmed) {
@@ -476,7 +472,7 @@ function HookItem({
   busy?: boolean
   onToggle: (h: ExtensionHook) => void
 }) {
-  const manageHooks = useChatStore(s => extension(s, 'grok.hooks', true))
+  const manageHooks = useChatStore(s => !!feature(s, 'manageHooks'))
   const badge =
     h.pinned === true ? '[policy]' : h.disabled === true ? '[disabled]' : null
   const isOff = h.disabled === true
@@ -671,7 +667,7 @@ function SkillItem({
   busy?: string
   onToggle?: (s: AgentSkill) => void
 }) {
-  const manageSkills = useChatStore(state => extension(state, 'grok.skills', true))
+  const manageSkills = useChatStore(state => !!feature(state, 'manageSkills'))
   return (
     <div
       className="flex items-start gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2"

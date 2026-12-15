@@ -165,9 +165,9 @@ export function HostSettingsPage() {
     try {
       const [cfgRes, hubRes, probeRes] = await Promise.all([
         transport.apiFetch(SESSION_PATH.HostConfig).then((r) => r.json()),
-        transport.apiFetch('/api/hub/state').then((r) => r.json()),
+        transport.apiFetch(SESSION_PATH.HubState).then((r) => r.json()),
         // 版本是附加信息，读不到不影响设置页主流程。
-        transport.apiFetch('/api/probe').then((r) => r.json()).catch(() => null),
+        transport.apiFetch(SESSION_PATH.Probe).then((r) => r.json()).catch(() => null),
       ])
 
       if (cfgRes.ok && !supportsHost(cfgRes)) return setUpgrade(true)
@@ -200,7 +200,7 @@ export function HostSettingsPage() {
     void fetchData()
     const timer = setInterval(async () => {
       try {
-        const res = await transport.apiFetch('/api/hub/state').then((r) => r.json())
+        const res = await transport.apiFetch(SESSION_PATH.HubState).then((r) => r.json())
         if (res.ok && res.hub) {
           setHubState(res.hub)
         }
@@ -272,7 +272,7 @@ export function HostSettingsPage() {
     setActionBusy(true)
     try {
       const res = await transport
-        .apiFetch('/api/hub/pair', {
+        .apiFetch(SESSION_PATH.HubPair, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -301,7 +301,7 @@ export function HostSettingsPage() {
     setActionBusy(true)
     try {
       const res = await transport
-        .apiFetch('/api/hub/reuse', {
+        .apiFetch(SESSION_PATH.HubReuse, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ hubUrl: config.hub_url }),
@@ -325,7 +325,7 @@ export function HostSettingsPage() {
     setActionBusy(true)
     try {
       const res = await transport
-        .apiFetch('/api/hub/disconnect', {
+        .apiFetch(SESSION_PATH.HubDisconnect, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: '{}',

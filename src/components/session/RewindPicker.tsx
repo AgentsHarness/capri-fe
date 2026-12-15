@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { History, X } from 'lucide-react'
+import { RewindModeValues as modes } from '../../api/types/session.payloads.generated'
 import type { RewindExecuteResult, RewindMode, RewindPoint } from '../../api/types/sessions'
 import { useChatStore } from '../../store/chat'
 import { branchAccess } from '../../store/chat/commandAccess'
@@ -13,7 +14,6 @@ const conflicts: Record<string, string> = {
   modified_externally: '外部修改', deleted_externally: '外部删除', created_externally: '外部新建',
   unverified: '当前内容与原生快照无法核对',
 }
-const modes = Object.keys(labels) as RewindMode[]
 const button = 'min-h-8 rounded px-3 text-xs text-gn-fg2 hover:bg-gn-bg-highlight disabled:opacity-40'
 const close = () => useUiStore.getState().closeOverlay('rewind')
 

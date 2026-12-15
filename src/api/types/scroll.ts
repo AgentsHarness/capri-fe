@@ -382,14 +382,4 @@ export type SubagentStatus = 'started' | 'completed' | 'failed' | 'cancelled'
  * session-updates 响应附带；见 acp-host SessionBtw）。不占 msgSeq 空间，
  * afterMsgSeq 是插入锚点：askedAt 之前最近一条信封的 msgSeq（-1 = 置顶）。
  */
-export type BtwHistoryRecord = {
-  btwSessionId: string
-  /** epoch ms。 */
-  askedAt: number
-  question: string
-  answer?: string
-  error?: string
-  success: boolean
-  model?: string
-  afterMsgSeq: number
-}
+export type { SessionBtw as BtwHistoryRecord } from './session.payloads.generated'

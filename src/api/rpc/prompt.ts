@@ -1,3 +1,4 @@
+import type { CancelRequest, ClientResponse, PromptRequest } from '../types/session.payloads.generated'
 import type { TransportCore } from '../transport'
 import { AgentTurnError } from '../transport'
 import { assertRpcOk, readRpcJson } from './core'
@@ -65,7 +66,7 @@ export const promptRpc = {
     blocks: ContentBlock[],
     opts: { sessionId: string; timeoutMs?: number; promptId?: string; steer?: boolean },
   ): Promise<void | 'replayed'> {
-    const body: Record<string, unknown> = { blocks, sessionId: opts.sessionId }
+    const body: PromptRequest = { blocks, sessionId: opts.sessionId }
     // Host JSON 键是 `meta`（http.go promptBody），再转发为 agent `_meta`。
     if (opts.promptId) body.meta = { promptId: opts.promptId, ...(opts.steer ? { streamingBehavior: 'steer' } : {}) }
     const res = await this.fetch(
@@ -114,7 +115,7 @@ export const promptRpc = {
       body: JSON.stringify({
         cancelSubagents: opts.cancelSubagents ?? false,
         sessionId,
-      }),
+      } satisfies CancelRequest),
     }, { idempotencyKey: opts.idempotencyKey ?? newIdempotencyKey() })
     const data = await readRpcJson(res)
     // Empty/invalid success bodies remain valid for this command-style RPC;
@@ -123,7 +124,7 @@ export const promptRpc = {
   },
 
   async respondClientRequest(this: TransportCore, target: ResponseTarget, answer: ClientAnswer, idempotencyKey?: string) {
-    const body = JSON.stringify({ ...target, ...answer })
+    const body = JSON.stringify({ ...target, ...answer } satisfies ClientResponse)
     const url = this.url(SESSION_PATH.Respond)
     const identity = JSON.stringify([url, target])
     const res = await this.fetch(url, {

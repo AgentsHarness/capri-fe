@@ -1,10 +1,11 @@
+import type { ReportRequest } from '../types/session.payloads.generated'
 import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 
 /** 设备用量报表。 */
 export const usageRpc = {
   async usageReport(this: TransportCore,
-    opts: { cwd?: string; sessionId?: string; from?: number; to?: number } = {},
+    opts: ReportRequest = {},
   ): Promise<import('../types').UsageReportData> {
     const res = await this.fetch(this.url(SESSION_PATH.Report), {
       method: 'POST',

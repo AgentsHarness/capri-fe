@@ -1,4 +1,4 @@
-import { sessionExtension } from '../../../store/chat/extensions'
+import { feature } from '../../../store/chat/extensions'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Circle, Play, X } from 'lucide-react'
@@ -318,7 +318,7 @@ function RunRow({
 }) {
   const workflowControl = useChatStore((s) => s.workflowControl)
   const saveWorkflowScript = useChatStore((s) => s.saveWorkflowScript)
-  const manage = useChatStore(s => sessionExtension(s, 'grok.workflows', true) && commandAccess(s).prompt)
+  const manage = useChatStore(s => !!feature(s, 'manageWorkflows') && commandAccess(s).prompt)
   const inFlight = !!run.pendingControl
   return (
     <div
@@ -443,7 +443,7 @@ function RunRow({
 function RunDetail({ run }: { run: WorkflowRun }) {
   const workflowControl = useChatStore((s) => s.workflowControl)
   const saveWorkflowScript = useChatStore((s) => s.saveWorkflowScript)
-  const manage = useChatStore(s => sessionExtension(s, 'grok.workflows', true) && commandAccess(s).prompt)
+  const manage = useChatStore(s => !!feature(s, 'manageWorkflows') && commandAccess(s).prompt)
   const inFlight = !!run.pendingControl
   const elapsed = runElapsedMs(run)
 

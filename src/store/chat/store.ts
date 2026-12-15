@@ -39,7 +39,7 @@ import { modeActions } from './actions/modes'
 import { replyActions } from './actions/replies'
 import { branchActions } from './actions/branches'
 import { sessionOperations } from './actions/sessionOperations'
-import { grokActions } from './actions/grok'
+import { extensionActions } from './actions/extensions'
 import { liveTaskActions } from './actions/liveTasks'
 import { sessionActions } from './actions/session'
 import { viewerActions } from './actions/viewer'
@@ -277,7 +277,7 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
 
   ...branchActions(set, get),
   ...sessionOperations(set, get),
-  ...grokActions(set, get),
+  ...extensionActions(set, get),
 
   ...liveTaskActions(set, get),
 
