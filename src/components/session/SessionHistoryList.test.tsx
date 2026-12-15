@@ -718,7 +718,6 @@ describe('文件夹组内的 agent 分类', () => {
   it('多运行时设备上归属待确认的旧摘要可单独筛选，恢复后归入所属 Agent', () => {
     seedMixed([{ id: 'custom', name: 'Custom' }, { id: 'pi', name: 'Pi' }])
     useChatStore.setState(state => ({
-      runtimes: state.runtimes?.map(item => ({ ...item, capabilityVersion: 10 })),
       sessions: state.sessions.filter(item => item.runtimeId === 'pi'),
     }))
     render(<SessionHistoryList />)

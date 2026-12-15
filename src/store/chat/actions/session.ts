@@ -1,7 +1,7 @@
 import { extension } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, modelAccess, readModels, validChoice } from '../modelCatalog'
-import { confirmSelection, selectRuntimeModel } from '../runtimeModel'
+import { confirmSelection } from '../runtimeModel'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
 import { workspaceCan, workspaceScope } from '../workspace'
 import { transport } from '../../../api/client'
@@ -27,7 +27,7 @@ import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
 import { createRefreshGate } from '../refreshGate'
 import { pushToast } from '../../toast'
-import { legacyCompact, newRuntime, runtimeDefault, sessionCapability } from '../runtimes'
+import { newRuntime, runtimeDefault, sessionCapability } from '../runtimes'
 
 /** workspace-list-recent 每页条数（初始 limit，「加载更多」每次 +50）。 */
 const WORKSPACE_RECENT_PAGE = 50
@@ -140,7 +140,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
   /** 拉取本体；闸门只包住它，失败后的补试由 retryLater 在闸门外重排。 */
   const pullSessions = async (retry: number): Promise<void> => {
     // 访客：会话列表由白名单决定（guestSessions），不拉 host 的整份 roster。
-    if (isGuestState(get())) return
+    if (get().hostUpgradeRequired || isGuestState(get())) return
     const scope = captureAsyncScope(get)
     const epoch = get().workspaceEpoch
     // hub 模式未选中 host：host 级请求没有 ?host= 会打到 hub 根路径
@@ -172,7 +172,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
 
   const pullWorkspaces = async (retry: number): Promise<void> => {
     // 访客：侧栏不挂载，工作区分组没有消费者。
-    if (isGuestState(get())) return
+    if (get().hostUpgradeRequired || isGuestState(get())) return
     const scope = captureAsyncScope(get)
     const epoch = get().workspaceEpoch
     const isCurrent = () => {
@@ -361,18 +361,12 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     }
     const scope = captureAsyncScope(get, s.sessionId)
     const compaction = { sessionId: s.sessionId }
-    const legacy = legacyCompact(s)
     const current = () => isAsyncScopeCurrent(get, scope) && get().compaction === compaction
     set({ compaction, statusText: '正在压缩上下文…', phaseText: 'Compacting…' })
     try {
-      await transport.compactSession(s.sessionId, customInstructions, legacy)
+      await transport.compactSession(s.sessionId, customInstructions)
       if (!current()) return
       set({ compaction: undefined, statusText: '上下文已压缩', phaseText: '就绪' })
-      // New hosts always publish a manual terminal. Legacy hosts can reply silently.
-      if (legacy) {
-        set({ usage: { size: get().usage?.size }, sessionStatus: undefined, runtimeModelRevision: (get().runtimeModelRevision ?? 0) + 1 })
-        void get().refreshSessionStats('correct')
-      }
     } catch (error) {
       if (!current()) return
       set({ compaction: undefined, statusText: '', phaseText: '就绪' })
@@ -386,7 +380,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     const s = get()
     if (!s.sessionId || !s.cwd) return
     const scope = captureAsyncScope(get, s.sessionId, s.cwd)
-    if (!s.guestIdentity && s.workspace && !workspaceCan(s, 'gitRead')) return
+    if (!s.guestIdentity && !workspaceCan(s, 'gitRead')) return
     const workspace = workspaceScope(s)
     const epoch = ++runtime.gitInfoEpoch
     try {
@@ -397,8 +391,8 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       if (runtime.gitInfoEpoch !== epoch || workspaceScope(get()) !== workspace) return
       // 降级保护：git_head_changed 事件携带 agent 的三路 worktree 检测
       // 结果（linked / standalone grok clone / worktree DB），host 轮询
-      // 探测（rev-parse + marker 兜底）仍可能漏判（如纯 DB label 记录、
-      // 新旧 host 混排期）。事件已给出 isWorktree:true 而轮询说 false
+      // 探测（rev-parse + marker 兜底）仍可能漏判纯 DB label 记录。
+      // 事件已给出 isWorktree:true 而轮询说 false
       // 时保留事件值——轮询只是兜底，不能把已对齐的显示降级回去；分支
       // 缺失时 worktree 字段也不再被清零。
       const prev = get().gitInfo
@@ -418,7 +412,9 @@ export function sessionActions(set: SetState, get: () => ChatState) {
   },
 
   newSession: async (cwd?: string, opts: { idempotencyKey?: string } = {}) => {
-    if (blockGuestWrite(get())) return undefined
+    if (get().hostUpgradeRequired || blockGuestWrite(get())) return undefined
+    const runtimeId = newRuntime(get())
+    if (!runtimeId) { pushToast('当前设备没有可用的运行时'); return }
     // Any in-flight session switch (grace-window callback / async loads)
     // must not re-anchor after a fresh session starts.
     clearContinueSessionTimer()
@@ -436,16 +432,15 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     })
     // 权限模式是进程级全局状态：复位不清（删除场景同样保留），store
     // 现值即继承值，无需经 flags 回灌。
-    const runtimeId = newRuntime(cur)
     const target = { ...cur, sessionId: undefined }
     const access = modelAccess(target)
     const pending = !cur.sessionId && access.write ? cur.pendingModel : undefined
-    const choice = pending ?? (access.preference && runtimeId ? runtimeDefault(cur.hostId, runtimeId) : undefined)
+    const choice = pending ?? (access.preference ? runtimeDefault(cur.hostId, runtimeId) : undefined)
     if (cur.pendingModel && !pending && !cur.sessionId) {
       pushToast('当前设备或运行时尚未确认所选模型')
       return
     }
-    const runtimeModel = access.snapshot ? undefined : choice
+    const runtimeModel = choice
     resetSessionState(set, { pendingModel: choice, emptyCwd: cwd ?? cur.emptyCwd })
     const newSessionGen = runtime.sessionSwitchGen
     const hostScope = captureAsyncScope(get)
@@ -469,7 +464,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         if (!validChoice(get().models, runtimeModel) || !get().pendingModel) return
       }
       const res = await transport.newSession({
-        ...(runtimeId ? { runtimeId } : {}),
+        runtimeId,
         ...(runtimeModel ? {
           runtimeModel: runtimeModel.modelId,
           runtimeEffort: runtimeModel.reasoningEffort,
@@ -490,19 +485,16 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         // turnIsLive() 对新会话误判成忙（否则第一条消息会走 enqueue
         // 排队而不是直发，且可能被双 Enter 再次发送）。
         const created = res as { cwd?: string; runtimeId?: string; models?: RuntimeModels; warning?: string }
-        if (runtimeId && created.runtimeId && created.runtimeId !== runtimeId) throw new Error('会话运行时归属不匹配')
-        const owner = created.runtimeId || runtimeId
+        if (created.runtimeId && created.runtimeId !== runtimeId) throw new Error('会话运行时归属不匹配')
         const directory = created.cwd || startCwd
         const sessions = get().sessions
         set({
           sessionId: sid,
           cwd: directory,
           currentModelId: undefined, modelName: undefined, reasoningEffort: undefined, models: [],
-          ...(owner ? {
-            sessions: sessions.some((item) => item.sessionId === sid)
-              ? sessions.map((item) => item.sessionId === sid ? { ...item, runtimeId: owner, cwd: directory } : item)
-              : [...sessions, { sessionId: sid, runtimeId: owner, cwd: directory }],
-          } : {}),
+          sessions: sessions.some((item) => item.sessionId === sid)
+            ? sessions.map((item) => item.sessionId === sid ? { ...item, runtimeId, cwd: directory } : item)
+            : [...sessions, { sessionId: sid, runtimeId, cwd: directory }],
           conn: 'ready',
           phaseText: '就绪',
           awaitingNext: false,
@@ -526,13 +518,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         const anchored = workspaceScope(get())
         if (choice) {
           try {
-            if (access.snapshot) {
-              // Legacy ACP can only apply a selection to an anchored session.
-              set({ models: cur.models })
-              const success = await selectRuntimeModel(get, set, choice.modelId, choice.reasoningEffort,
-                { contextWindow: choice.contextWindow }, true)
-              if (!success) return
-            } else if (!await confirmSelection(get, set, choice, created)) return
+            if (!await confirmSelection(get, set, choice, created)) return
           } catch (error) {
             if (workspaceScope(get()) === anchored) pushToast(error instanceof Error ? error.message : '未确认模型，首条消息未发送')
             return
@@ -573,12 +559,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     get().stopTopTaskPolling()
     clearSuppressedTools()
     clearStreamBuf()
-    const state = get()
-    const access = modelAccess(state)
-    // Legacy ACP has no preview endpoint. Keep the same device's directory
-    // for the picker, dropping the former session's selection.
-    const reuse = access.snapshot && access.read && modelAccess({ ...state, sessionId: undefined }).snapshot
-    resetSessionState(set, reuse ? { models: state.models.map((m) => ({ ...m, contextWindowSelection: undefined })) } : undefined)
+    resetSessionState(set)
   },
 
   setEmptyCwd: (cwd) => {

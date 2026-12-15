@@ -1,7 +1,20 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { QueueStrip } from './QueueStrip'
-import type { QueuedPrompt } from '../../store/promptQueue'
+import { usePromptQueue, type QueuedPrompt } from '../../store/promptQueue'
+import { queueAccess } from '../../store/chat/queueAccess'
+import { useChatStore } from '../../store/chat'
+import { connectedRuntime } from '../../test/runtime'
+
+const access = queueAccess({
+  ...useChatStore.getState(),
+  ...connectedRuntime('grok', {
+    followUp: true, steer: true, queueInterject: true, queueReorder: true, queueEdit: true, queueRemove: true,
+  }),
+  sessionId: 'sess-1', conn: 'busy',
+})
+
+beforeEach(() => { usePromptQueue.setState({ snapshotReady: true }) })
 
 function makePrompt(id: string, text: string, overrides: Partial<QueuedPrompt> = {}): QueuedPrompt {
   return {
@@ -37,6 +50,7 @@ describe('QueueStrip', () => {
   it('队列空或面板关闭时渲染为 null', () => {
     const { container: c1 } = render(
       <QueueStrip
+        access={access}
         nav={makeNav([])}
         sendQueuedItem={vi.fn()}
         headSteer={false}
@@ -46,6 +60,7 @@ describe('QueueStrip', () => {
 
     const { container: c2 } = render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'first')], { queuePanelOpen: false })}
         sendQueuedItem={vi.fn()}
         headSteer={false}
@@ -58,6 +73,7 @@ describe('QueueStrip', () => {
     const onToggle = vi.fn()
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'hello world')])}
         sendQueuedItem={vi.fn()}
         headSteer={false}
@@ -78,6 +94,7 @@ describe('QueueStrip', () => {
     const onToggle = vi.fn()
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'hello world')])}
         sendQueuedItem={vi.fn()}
         headSteer={true}
@@ -98,6 +115,7 @@ describe('QueueStrip', () => {
     const onToggle = vi.fn()
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'hello world')])}
         sendQueuedItem={vi.fn()}
         headSteer={false}
@@ -114,6 +132,7 @@ describe('QueueStrip', () => {
     const setQueueSel = vi.fn()
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'hello world')], { setQueueSel })}
         sendQueuedItem={vi.fn()}
         headSteer={true}
@@ -129,6 +148,7 @@ describe('QueueStrip', () => {
   it('多行队列仅在队首显示模式按钮，后续行不显示', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([
           makePrompt('q1', 'first'),
           makePrompt('q2', 'second'),
@@ -145,6 +165,7 @@ describe('QueueStrip', () => {
   it('失败（degraded）队首行不显示模式按钮', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'failed', { degraded: true })])}
         sendQueuedItem={vi.fn()}
         headSteer={true}
@@ -160,6 +181,7 @@ describe('QueueStrip', () => {
     ]
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([
           makePrompt('q1', '', { blocks: [{ type: 'text', text: '' }, ...imgs] }),
         ])}
@@ -180,6 +202,7 @@ describe('QueueStrip', () => {
   it('正文 + 单张附图：正文照旧展示，标记不带序号且进 tooltip', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([
           makePrompt('q1', '看下这张', {
             blocks: [
@@ -201,6 +224,7 @@ describe('QueueStrip', () => {
   it('列表行距固定 gap-1 且行 shrink-0：条目变多时滚动，不压缩行间距', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([
           makePrompt('q1', 'first'),
           makePrompt('q2', 'second'),
@@ -221,6 +245,7 @@ describe('QueueStrip', () => {
   it('抓手只是视觉提示（非按钮），按钮之外整行可拖拽', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'hello')])}
         sendQueuedItem={vi.fn()}
         headSteer={false}
@@ -236,6 +261,7 @@ describe('QueueStrip', () => {
     const onUp = vi.fn()
     render(
       <QueueStrip
+        access={access}
         nav={makeNav(
           [makePrompt('q1', 'first'), makePrompt('q2', 'second'), makePrompt('q3', 'third')],
           {
@@ -262,6 +288,7 @@ describe('QueueStrip', () => {
   it('拖动至队首（slot 0）时在首行上方渲染插入线', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav(
           [makePrompt('q1', 'first'), makePrompt('q2', 'second')],
           {
@@ -282,6 +309,7 @@ describe('QueueStrip', () => {
   it('拖动至队尾（slot = queue.length）时在最后一行下方渲染插入线', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav(
           [makePrompt('q1', 'first'), makePrompt('q2', 'second')],
           {
@@ -302,6 +330,7 @@ describe('QueueStrip', () => {
   it('拖动至原地（no-op）时不显示插入指示线', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav(
           [makePrompt('q1', 'first'), makePrompt('q2', 'second')],
           {
@@ -318,6 +347,7 @@ describe('QueueStrip', () => {
   it('发送按钮适配移动端短文本且抓手具备 touch-none', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'hello'), makePrompt('q2', 'world')])}
         sendQueuedItem={vi.fn()}
         headSteer={false}
@@ -339,6 +369,7 @@ describe('QueueStrip', () => {
   it('一行在发送：只锁该行的操作，另一行的删除/编辑仍可用', () => {
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'first'), makePrompt('q2', 'second')])}
         sendQueuedItem={vi.fn()}
         headSteer={false}
@@ -361,6 +392,7 @@ describe('QueueStrip', () => {
     const sendQueuedItem = vi.fn()
     render(
       <QueueStrip
+        access={access}
         nav={makeNav([makePrompt('q1', 'hello world')])}
         sendQueuedItem={sendQueuedItem}
         headSteer={false}

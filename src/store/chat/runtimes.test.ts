@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { queueCapabilities, chooseRuntime, negotiatedVersion, newRuntime, runtimeCatalog, runtimeOf, sessionCapability, sessionCommand, viewRuntime } from './runtimes'
+import { queueCapabilities, chooseRuntime, currentRuntime, newRuntime, runtimeCatalog, runtimeOf, sessionCapability, sessionCommand, viewRuntime } from './runtimes'
 
 const runtimes = ['grok', 'pi', 'codex'].map((id) => ({
   id, name: id, available: id !== 'codex', capabilities: {},
 }))
 
 describe('runtime routing', () => {
-  it('uses the workspace declaration before falling back to legacy ID prefixes', () => {
+  it('uses an explicit workspace declaration', () => {
     const state = {
       hostId: 'h', runtimeHost: 'h', sessionId: 'opaque',
       workspaces: [{ cwd: '/repo', label: 'repo', sessions: [{ cwd: '/repo', sessionId: 'opaque', runtimeId: 'example' }] }],
@@ -38,45 +38,34 @@ describe('runtime routing', () => {
     expect(chooseRuntime(home, 'codex')).toEqual({})
   })
 
-  it('an existing conversation keeps its original runtime', () => {
-    const selection = { hostId: 'pc', runtimeHost: 'pc', runtimeChoice: 'pi' }
-    expect(viewRuntime(selection)).toBe('pi')
-    expect(viewRuntime({ ...selection, sessionId: 'legacy' })).toBe('grok')
-    expect(viewRuntime({ ...selection, sessionId: `codex_${'4'.repeat(32)}` })).toBe('codex')
-    expect(runtimeOf('pi_legacy')).toBe('grok')
-  })
-
-  it('uses the confirmed owner and device for version negotiation, including opaque IDs', () => {
-    const catalog = [
-      { ...runtimes[0], capabilityVersion: 9 },
-      { ...runtimes[1], id: 'custom', capabilityVersion: 10 },
-    ]
-    const state = { ...runtimeCatalog('a', catalog, 'grok'), hostId: 'a', sessionId: 'opaque' }
-    expect(negotiatedVersion(state, 'a')).toBeUndefined()
-    const active = { ...state, sessions: [{ sessionId: 'opaque', runtimeId: 'custom' }] }
-    expect(negotiatedVersion(active, 'a')).toBe(10)
-    expect(negotiatedVersion(active, 'b')).toBeUndefined()
-    expect(negotiatedVersion({ ...active, runtimeHost: undefined }, null)).toBeUndefined()
-    expect(negotiatedVersion({ ...active, selectedHostId: 'b' }, 'a')).toBeUndefined()
-    expect(negotiatedVersion({ ...active, sessionId: undefined }, null)).toBe(9)
+  it('keeps opaque IDs pending until an owner can be identified', () => {
+    const state = { ...runtimeCatalog('a', runtimes), hostId: 'a', sessionId: 'opaque' }
+    for (const id of ['opaque', 'pi_legacy', `codex_${'4'.repeat(32)}`]) {
+      expect(runtimeOf(id, state)).toBe('')
+      expect(currentRuntime({ ...state, sessionId: id })).toBeUndefined()
+    }
+    expect(runtimeOf('opaque', { runtimes: [runtimes[1]] })).toBe('pi')
+    const active = { ...state, sessions: [{ sessionId: 'opaque', runtimeId: 'pi' }] }
+    expect(currentRuntime(active)?.id).toBe('pi')
+    expect(currentRuntime({ ...active, runtimeHost: undefined })).toBeUndefined()
+    expect(currentRuntime({ ...active, selectedHostId: 'b' })).toBeUndefined()
+    expect(currentRuntime({ ...active, runtimes: [{ ...runtimes[1], available: false }] })).toBeUndefined()
+    expect(currentRuntime({ ...active, sessionId: undefined })?.id).toBe(state.runtimeChoice)
   })
 })
 
-describe('queue capability version', () => {
+describe('queue capabilities', () => {
   const state = { sessionId: 'opaque', hostId: 'h', runtimeHost: 'h' }
-  it('distinguishes unnegotiated, stale, legacy and explicit false', () => {
+  it('requires explicit grants from the selected device', () => {
     expect(queueCapabilities({}).status).toBe('pending')
     expect(queueCapabilities({ ...state, selectedHostId: 'other' }).status).toBe('stale')
-    expect(queueCapabilities(state)).toMatchObject({ followUp: true, interject: true, lock: true })
-    const catalog = (capabilityVersion: number) => ({ ...state, runtimes: [{
-      id: 'grok', name: 'Native', available: true, capabilityVersion, capabilities: { queueEdit: false, followUp: false },
-    }] })
-    expect(queueCapabilities(catalog(1))).toMatchObject({ edit: false, lock: false, followUp: false, clear: true })
-    expect(queueCapabilities(catalog(6))).toMatchObject({ edit: false, lock: false, followUp: false, clear: false, interject: false })
+    expect(queueCapabilities(state)).toMatchObject({ followUp: false, interject: false, lock: false })
+    const view = { ...state, runtimes: [{ ...runtimes[0], capabilities: { queueEdit: false, queueEditLock: true } }] }
+    expect(queueCapabilities(view)).toMatchObject({ edit: false, lock: false, followUp: false, clear: false })
   })
   it.each([[true, false], [false, true], [true, true], [false, false]])('custom driver followUp=%s steer=%s', (followUp, steer) => {
     const view = { ...state, sessions: [{ sessionId: state.sessionId, runtimeId: 'custom' }], runtimes: [{
-      id: 'custom', name: 'custom', available: true, capabilityVersion: 6,
+      id: 'custom', name: 'custom', available: true,
       capabilities: { hostQueue: true, followUp, steer, queueEdit: true, queueRemove: false },
     }] }
     expect(queueCapabilities(view)).toMatchObject({ followUp, steer, hosted: true, toggle: followUp && steer, edit: true, remove: false, lock: false })

@@ -266,6 +266,8 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
   },
   removeAt: (id) => {
     const s = get()
+    const { sessionId } = s
+    if (!sessionId) return
     const row = s.queue.find(q => q.id === id)
     if (!row || !rowActions(row, accessFor(s), s.snapshotReady).remove) return
     if (s.editIndex != null && s.queue[s.editIndex] === row) s.cancelEdit()
@@ -274,10 +276,12 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
       return
     }
     set({ deletedRows: rememberDeleted(s.deletedRows, [row]) })
-    void mutateQueue('删除队列消息', [row], () => transport.queueRemove({ id, expectedVersion: row.version }, s.sessionId))
+    void mutateQueue('删除队列消息', [row], () => transport.queueRemove({ id, expectedVersion: row.version }, sessionId))
   },
   clear: () => {
     const s = get()
+    const { sessionId } = s
+    if (!sessionId) return
     const access = accessFor(s)
     if (!access.writable || !access.clear) return
     if (!s.snapshotReady || s.queue.some(row => row.optimistic || row.uncertain || row.pending)) {
@@ -288,7 +292,7 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     s.cancelEdit()
     const queued = s.queue.filter(row => !row.degraded)
     set({ queue: queued, deletedRows: rememberDeleted(s.deletedRows, queued) })
-    if (queued.length) void mutateQueue('清空队列', queued, () => transport.queueClear(s.sessionId))
+    if (queued.length) void mutateQueue('清空队列', queued, () => transport.queueClear(sessionId))
   },
   switchSession: (next, reset = false) => {
     const s = get()
@@ -329,6 +333,8 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
   setEditImages: blocks => set({ editImages: imageBlocksOf(blocks) }),
   saveEdit: () => {
     const s = get()
+    const { sessionId } = s
+    if (!sessionId) return
     const row = s.queue[s.editIndex ?? -1]
     if (!row || !rowActions(row, accessFor(s), s.snapshotReady).edit) return s.cancelEdit()
     const text = s.editDraft.trim() || row.text
@@ -349,7 +355,7 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
         return
       }
       if (!current() || !get().queue.some(r => r.id === row.id && r.version === row.version)) return
-      await transport.queueEdit({ id: row.id, newText: text, expectedVersion: row.version }, s.sessionId)
+      await transport.queueEdit({ id: row.id, newText: text, expectedVersion: row.version }, sessionId)
     }
     void mutateQueue('修改队列消息', [row], edit).finally(() => releaseLock(s.editLock))
   },
@@ -362,13 +368,15 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
   moveDown: index => get().moveTo(index, index + 1),
   moveTo: (from, to) => {
     const s = get()
+    const { sessionId } = s
+    if (!sessionId) return
     if (from === to || !s.queue[from] || !s.queue[to] || s.queue.some(q => q.optimistic || q.degraded || q.uncertain || q.pending)) return
     const access = accessFor(s)
     if (![from, to].every(i => rowActions(s.queue[i], access, s.snapshotReady).reorder)) return
     const next = [...s.queue]
     const [item] = next.splice(from, 1)
     next.splice(to, 0, item)
-    void mutateQueue('队列排序', s.queue, () => transport.queueReorder({ ids: next.map(q => q.id) }, s.sessionId))
+    void mutateQueue('队列排序', s.queue, () => transport.queueReorder({ ids: next.map(q => q.id) }, sessionId))
   },
 }))
 

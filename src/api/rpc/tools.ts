@@ -25,7 +25,7 @@ function modelPatchBody(
 
 export const toolsRpc = {
   async mcpList(this: TransportCore): Promise<{ servers: McpListServer[] }> {
-    const res = await this.fetch(this.url('/api/mcp/list'))
+    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPList))
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `mcp list failed (${res.status})`)
@@ -128,7 +128,7 @@ export const toolsRpc = {
     idempotencyKey?: string,
     sessionId?: string,
   ): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url('/api/mcp/toggle-tool'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPToggleTool), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ serverName, toolName, enabled, sessionId }),
@@ -145,7 +145,7 @@ export const toolsRpc = {
     enabled: boolean,
     idempotencyKey?: string,
   ): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url('/api/mcp-toggle'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPToggle), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, enabled }),
@@ -167,7 +167,7 @@ export const toolsRpc = {
     type?: string
     headers?: Record<string, string>
   }, idempotencyKey?: string): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url('/api/mcp-add'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPAdd), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ server }),
@@ -180,7 +180,7 @@ export const toolsRpc = {
   },
 
   async mcpRemove(this: TransportCore, name: string, idempotencyKey?: string): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url('/api/mcp-remove'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPRemove), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name }),
@@ -193,7 +193,7 @@ export const toolsRpc = {
   },
 
   async mcpAuthTrigger(this: TransportCore, name: string, idempotencyKey?: string): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url('/api/mcp-auth-trigger'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPAuthTrigger), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name }),
@@ -236,7 +236,7 @@ export const toolsRpc = {
     const { idempotencyKey, args, ...params } = opts
     const body: Record<string, unknown> = { ...params }
     if (args !== undefined) body.arguments = args
-    return unwrapExtResult(await postResult(this, '/api/mcp/call', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPCall, body, { idempotencyKey }))
   },
 
   async mcpReadResource(this: TransportCore, opts: {
@@ -244,20 +244,20 @@ export const toolsRpc = {
     uri: string
     sessionId?: string
   }): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, '/api/mcp/read-resource', opts))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPReadResource, opts))
   },
 
   async mcpSetup(this: TransportCore, opts: { serverName: string; values: Record<string, string>; sessionId?: string; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, '/api/mcp/setup', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPSetup, body, { idempotencyKey }))
   },
 
   async mcpAuthStatus(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, '/api/mcp/auth-status', opts))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPAuthStatus, opts))
   },
 
   /**
-   * POST /api/memory-flush → _x.ai/memory/flush. The agent answers with its
+   * POST /api/extensions/grok/memory/flush → _x.ai/memory/flush. The agent answers with its
    * `MemoryFlushResponse` (disposition / through_turn), which is what the
    * /flush outcome line renders (TUI handle_memory_command_complete).
    * No transport deadline: the run is an LLM summary and the pager's /flush
@@ -266,7 +266,7 @@ export const toolsRpc = {
    */
   async memoryFlush(this: TransportCore, sessionId: string, idempotencyKey?: string) {
     return unwrapExtResult<Record<string, unknown>>(
-      await postResult(this, '/api/memory-flush', { sessionId }, {
+      await postResult(this, SESSION_PATH.GrokMemoryFlush, { sessionId }, {
         timeoutMs: 0,
         idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
       }),
@@ -274,13 +274,13 @@ export const toolsRpc = {
   },
 
   /**
-   * POST /api/memory-rewrite → _x.ai/memory/rewrite (the /remember note
+   * POST /api/extensions/grok/memory/rewrite → _x.ai/memory/rewrite (the /remember note
    * rewriter). No transport deadline, like flush/dream: the rewrite is an LLM
    * call and the pager runs it through its no-deadline memory command helper.
    */
   async memoryRewrite(this: TransportCore, sessionId: string, rawText: string, contextSummary?: string, idempotencyKey?: string) {
     const res = await this.fetch(
-      this.url('/api/memory-rewrite'),
+      this.url(SESSION_PATH.GrokMemoryRewrite),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -312,7 +312,7 @@ export const toolsRpc = {
   },
 
   async skillsList(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<AgentSkill[]> {
-    const raw = unwrapExtResult<unknown>(await postResult(this, '/api/skills/list', opts))
+    const raw = unwrapExtResult<unknown>(await postResult(this, SESSION_PATH.GrokSkillsList, opts))
     const list = Array.isArray(raw) ? raw : findField(raw, 'skills')
     if (!Array.isArray(list)) throw new Error('技能列表格式错误')
     return (list as Record<string, unknown>[])
@@ -334,15 +334,13 @@ export const toolsRpc = {
 
   async skillsToggle(this: TransportCore, opts: { sessionId?: string; name: string; enabled: boolean; cwd?: string; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, '/api/skills/toggle', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSkillsToggle, body, { idempotencyKey }))
   },
 
   /**
-   * POST /api/hooks/list — the agent's LIVE hook registry
+   * POST /api/extensions/grok/hooks/list — the agent's LIVE hook registry
    * (x.ai/hooks/list, the same source as the TUI /hooks modal): hooks
    * mirroring the TUI HookInfo shape plus projectTrusted / loadErrors.
-   * The host fills the active session; on agent failure it falls back to
-   * the local disk scan (legacy fields only) without an error.
    */
   async hooksList(this: TransportCore, opts: { sessionId?: string } = {}): Promise<{
     hooks: ExtensionHook[]
@@ -350,7 +348,7 @@ export const toolsRpc = {
     loadErrors?: string[]
   }> {
     const result = (await unwrapExtResult(
-      await postResult(this, '/api/hooks/list', opts),
+      await postResult(this, SESSION_PATH.GrokHooksList, opts),
     )) as Record<string, unknown>
     const list = findField(result, 'hooks')
     if (!Array.isArray(list)) throw new Error('Hooks 列表格式错误')
@@ -367,9 +365,6 @@ export const toolsRpc = {
         ...(typeof h.sourceDir === 'string' && h.sourceDir ? { sourceDir: h.sourceDir } : {}),
         ...(typeof h.disabled === 'boolean' ? { disabled: h.disabled } : {}),
         ...(typeof h.pinned === 'boolean' ? { pinned: h.pinned } : {}),
-        // Legacy local-scan fields ride the fallback payload.
-        ...(typeof h.enabled === 'boolean' ? { enabled: h.enabled } : {}),
-        ...(typeof h.source === 'string' && h.source ? { source: h.source } : {}),
       }))
       .filter((h) => h.name)
     return {
@@ -384,7 +379,7 @@ export const toolsRpc = {
   },
 
   /**
-   * POST /api/hooks/action — forward a hooks management action to the
+   * POST /api/extensions/grok/hooks/action — forward a hooks management action to the
    * agent (x.ai/hooks/action, {action:{type:"reload"}}). A reload makes
    * the agent re-discover ~/.grok/hooks mid-session without a restart;
    * the agent broadcasts hooks_changed afterwards, which auto-refreshes
@@ -393,17 +388,17 @@ export const toolsRpc = {
    */
   async hooksAction(this: TransportCore, opts: { sessionId?: string; action: unknown; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, '/api/hooks/action', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokHooksAction, body, { idempotencyKey }))
   },
 
   /** x.ai/workflows/list — 已安装 workflow 目录（会话级注册表）。
    *  Resolves to `{ workflows: [...] }`（ext wrapper 的 result 已解包）。 */
   async workflowsList(this: TransportCore, opts: { sessionId?: string } = {}): Promise<{ workflows?: WorkflowInfo[] }> {
-    return unwrapExtResult(await postResult(this, '/api/workflows/list', opts))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokWorkflowsList, opts))
   },
 
   async listCustomModels(this: TransportCore): Promise<CustomModelConfig[]> {
-    const res = await postJsonRpc(this, this.url('/api/custom-models'), {})
+    const res = await postJsonRpc(this, this.url(SESSION_PATH.GrokModelsList), {})
     return parseCustomModels(res)
   },
 
@@ -414,7 +409,7 @@ export const toolsRpc = {
    * 调用方据此禁用入口。
    */
   async listCustomModelsFromHost(this: TransportCore, hostId: string): Promise<CustomModelConfig[]> {
-    const url = this.urlForHost(hostId, '/api/custom-models')
+    const url = this.urlForHost(hostId, SESSION_PATH.GrokModelsList)
     if (!url) throw new Error('仅 Hub 模式支持读取其他 Host 的模型配置')
     const res = await this.fetch(
       url,
@@ -430,7 +425,7 @@ export const toolsRpc = {
 
   async upsertCustomModel(this: TransportCore, cfg: CustomModelConfig, idempotencyKey?: string) {
     const { id, ...values } = cfg
-    const res = await this.fetch(this.url('/api/custom-model'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokModelsUpsert), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, values }),
@@ -441,7 +436,7 @@ export const toolsRpc = {
   },
 
   async deleteCustomModel(this: TransportCore, id: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/custom-model-delete'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokModelsDelete), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id }),
@@ -452,21 +447,21 @@ export const toolsRpc = {
   },
 
   /**
-   * POST /api/model-filters — 读 config.toml `[models]` 的目录过滤名单
+   * POST /api/extensions/grok/models/filters — 读 config.toml `[models]` 的目录过滤名单
    * （hidden_models / disabled_models）。
    */
   async listModelFilters(this: TransportCore): Promise<CustomModelFilters> {
-    const res = await postJsonRpc(this, this.url('/api/model-filters'), {})
+    const res = await postJsonRpc(this, this.url(SESSION_PATH.GrokModelsFilters), {})
     return parseModelFilters(res)
   },
 
   /**
-   * POST /api/set-model-filters — 写目录过滤名单。省略的键保持原样（部分更
+   * POST /api/extensions/grok/models/set-filters — 写目录过滤名单。省略的键保持原样（部分更
    * 新），空数组表示清空该名单（host 侧会删掉对应的键）。host 写完会重载
    * 模型目录，改动随即反映到模型列表。
    */
   async setModelFilters(this: TransportCore, filters: Partial<CustomModelFilters>, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/set-model-filters'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokModelsSetFilters), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(filters),
@@ -485,8 +480,8 @@ export const toolsRpc = {
   async setModel(
     this: TransportCore,
     modelId: string,
-    reasoningEffort?: string,
-    sessionId?: string,
+    reasoningEffort: string | undefined,
+    sessionId: string,
     contextWindow?: number,
     idempotencyKey?: string,
   ): Promise<{ warning?: string; models?: import('./runtimes').RuntimeModels }> {
@@ -509,7 +504,7 @@ export const toolsRpc = {
     contextWindow?: number,
     idempotencyKey?: string,
   ) {
-    const res = await this.fetch(this.url('/api/set-default-model'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokModelsSetDefault), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(modelPatchBody(modelId, reasoningEffort, sessionId, contextWindow)),
@@ -520,7 +515,7 @@ export const toolsRpc = {
   },
 
   async extensions(this: TransportCore): Promise<ExtensionsPayload> {
-    const res = await this.fetch(this.url('/api/extensions'))
+    const res = await this.fetch(this.url(SESSION_PATH.GrokPlugins))
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `extensions failed (${res.status})`)
@@ -558,7 +553,7 @@ export const toolsRpc = {
   },
 
   async settings(this: TransportCore): Promise<SettingsPayload> {
-    const res = await this.fetch(this.url('/api/settings'))
+    const res = await this.fetch(this.url(SESSION_PATH.GrokSettings))
     const data = await res.json().catch(() => ({}))
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `settings failed (${res.status})`)
@@ -571,7 +566,7 @@ export const toolsRpc = {
     patch: SettingsPatch,
     idempotencyKey?: string,
   ): Promise<SettingsPayload> {
-    const res = await this.fetch(this.url('/api/settings'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokSettings), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
@@ -584,7 +579,7 @@ export const toolsRpc = {
   },
 }
 
-/** /api/settings 的应答：每张 config.toml 表按自己的 TOML 路径返回。
+/** /api/extensions/grok/settings 的应答：每张 config.toml 表按自己的 TOML 路径返回。
  *  只丢弃非对象值（`ok` 之类）；具体展示哪些表由设置面板决定。 */
 function readSettingsPayload(data: unknown): SettingsPayload {
   const out: Record<string, unknown> = {}

@@ -5,6 +5,7 @@ import { resetSessionState } from '../reset'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
 import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
 import { runtimeCatalog } from '../runtimes'
+import { acceptHost, requireHostUpgrade } from '../hostProtocol'
 
 /**
  * 访客模式（只读）的 store 切片。
@@ -67,10 +68,10 @@ export function guestActions(set: SetState, get: () => ChatState) {
       const matched = status?.sessionId === sid && (!status.hostId || status.hostId === s.hostId)
       const cwd = s.cwd || (matched && status.cwd) || ''
       if (matched) {
+        if (!acceptHost(set, s, status)) return
         const runtimeId = status.runtimeId
-        const catalog = status.guestActivity && !runtimeId ? [] : status.runtimes
         set({
-          ...runtimeCatalog(s.hostId, catalog), guestActivity: status.guestActivity === true, cwd,
+          ...runtimeCatalog(s.hostId, status.runtimes), cwd,
           sessions: runtimeId ? [{ sessionId: sid, runtimeId, cwd }] : [], workspaces: [],
           guestSessionState: readGuestStatus(status, sid),
         })
@@ -78,7 +79,7 @@ export function guestActions(set: SetState, get: () => ChatState) {
         set({ guestSessionState: undefined })
       }
       // 断线使旧连接上的加载失效。即便旧请求尚未归还 loading，也要重建。
-      if (!initial && !(reconnect && matched)) return
+      if (get().hostUpgradeRequired || !initial && !(reconnect && matched)) return
       await loadHistoryWithTaskProbe(get, sid, cwd)
       if (!current() || latestRefresh !== refresh) return
       if (matched) {
@@ -164,12 +165,14 @@ export function guestActions(set: SetState, get: () => ChatState) {
         hostId: item.hostId,
         hostName: item.hostName,
         sessionId: sid, runtimeHost: undefined, runtimes: undefined,
+        hostUpgradeRequired: false,
         cwd,
         conn: 'ready',
         phaseText: '只读 · 历史',
         historyLoading: true,
       })
       transport.sendGuestSubscribe(item.hostId, sid)
+      if (get().hosts?.find(h => h.hostId === item.hostId)?.upgradeRequired) return requireHostUpgrade(set, get())
       await refreshGuestStatus(sid)
     },
 
@@ -183,6 +186,7 @@ export function guestActions(set: SetState, get: () => ChatState) {
       transport.exitGuestMode()
       setGuestActive(false)
       resetSessionState(set, {
+        hostUpgradeRequired: false,
         guestIdentity: undefined,
         guestSessions: [],
         guestSessionState: undefined,

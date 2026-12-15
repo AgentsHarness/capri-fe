@@ -319,7 +319,7 @@ async function chooseModel(args: string, effortOnly = false) {
   if (!query) return err('用法: /effort <level>')
   if (!access.write || effortOnly && !access.effort) return err('当前运行时不支持此操作')
   const scope = workspaceScope(get())
-  if (!access.snapshot && get().modelCatalogScope !== scope) {
+  if (get().modelCatalogScope !== scope) {
     await readModels(get, useChatStore.setState)
     if (workspaceScope(get()) !== scope) return
   }
@@ -333,10 +333,6 @@ async function chooseModel(args: string, effortOnly = false) {
       token = parts[2]
     }
   }
-  if (!model && !effortOnly && !token && access.snapshot) {
-    const matches = rows.filter((m) => [m.modelId, m.name].some((name) => name?.toLowerCase().includes(query.toLowerCase())))
-    if (matches.length === 1) model = matches[0]
-  }
   if (!model) {
     if (effortOnly) return err('无效强度，无法确定当前模型，先用 /model 选择模型')
     return err(`请指定完整模型 ID。${rows.length ? `可用: ${rows.map((m) => m.modelId).join(', ')}` : '暂无可用模型'}`)
@@ -344,7 +340,7 @@ async function chooseModel(args: string, effortOnly = false) {
   const offered = model.reasoningEfforts ?? []
   const active = model.modelId === currentModel()?.modelId && offered.find((o) => o.value === get().reasoningEffort)
   const effort = token ? offered.find((o) => o.value === token || o.id === token)
-    : active || offered.find((o) => o.default) || (access.snapshot ? offered[0] : undefined)
+    : active || offered.find((o) => o.default)
   if (token && !effort) return err(`当前模型不支持强度「${token}」。可选: ${offered.map((o) => o.value).join(' / ') || '无'}`)
   return get().setModel(model.modelId, effort?.value)
 }

@@ -1,3 +1,5 @@
+import { workspaceScope } from '../store/chat/workspace'
+import { connectedRuntime } from '../test/runtime'
 import { describe, expect, it, vi } from 'vitest'
 import { afterEach, beforeEach } from 'vitest'
 
@@ -43,6 +45,7 @@ import {
 } from './registry'
 
 interface FakeChat {
+  modelCatalogScope?: string
   models: Array<Record<string, unknown>>
   modelName: string
   reasoningEffort?: string
@@ -103,7 +106,17 @@ beforeEach(() => {
     models: [],
     modelName: '',
     conn: 'ready',
-    hostId: 'legacy', runtimeHost: 'legacy',
+    ...connectedRuntime('grok', {
+      commands: true, modelCatalog: true, modelPreview: true, modelSwitch: true, reasoningEffort: true,
+      compact: true, followUp: true, queueClear: true, fork: true, clone: true, forkCommandClones: true,
+      rewindConversation: true, permissions: true, contextUsage: true, sessionInfo: true, sessionUsage: true,
+      'grok.agents': true, 'grok.personas': true, worktreeResume: true,
+      'grok.mode': true, 'grok.plan': true, 'grok.plugins': true, 'grok.skills': true, 'grok.hooks': true,
+      'grok.mcp': true, 'grok.workflows': true, 'grok.workflows.manage': true, 'grok.loop': true, 'grok.media': true,
+      'grok.memory': true, 'grok.memory.manage': true, 'grok.recap': true, 'grok.btw': true,
+      'host.goal': true, 'host.goal.manage': true,
+    }),
+    workspace: { version: 1, worktree: true, gitWrite: true, contentSearch: true },
     sessionId: 's1',
     cwd: '/tmp',
     sessionTitle: 'My Session',
@@ -143,6 +156,7 @@ beforeEach(() => {
     workflowControl: vi.fn(),
     saveWorkflowScript: vi.fn(() => Promise.resolve()),
   } as FakeChat
+  fake.modelCatalogScope = workspaceScope(fake as never)
   vi.mocked(useChatStore.getState).mockReturnValue(fake as never)
   // registry 的 status() 走 setState；让 setState 真实写入 fake
   vi.mocked(useChatStore.setState).mockImplementation((partial) => {
@@ -522,7 +536,7 @@ describe('slash command runs — /model', () => {
     expect(opener).toHaveBeenCalled()
   })
 
-  it('精确/包含匹配 → setModel（默认 effort）', () => {
+  it('按完整名称或 ID 选择模型，拒绝部分匹配', () => {
     fake.models = [
       { modelId: 'grok-3', name: 'Grok 3', reasoningEfforts: [{ value: 'high', default: true }, { value: 'low' }] },
       { modelId: 'grok-4', name: 'Grok 4' },
@@ -535,8 +549,8 @@ describe('slash command runs — /model', () => {
     expect(fake.setModel).toHaveBeenCalledWith('grok-4', undefined)
 
     fake.setModel.mockClear()
-    run('model', '4') // 包含匹配
-    expect(fake.setModel).toHaveBeenCalledWith('grok-4', undefined)
+    run('model', '4')
+    expect(fake.setModel).not.toHaveBeenCalled()
   })
 
   it('链式两 token（`<名字> <强度>`）→ 用该档位切换', () => {
@@ -561,7 +575,7 @@ describe('slash command runs — /model', () => {
     ]
     fake.setModel.mockClear()
     run('model', 'M1 high')
-    expect(fake.setModel).toHaveBeenCalledWith('m1p', 'low')
+    expect(fake.setModel).toHaveBeenCalledWith('m1p', undefined)
   })
 
   it('未找到 → error 行（有/无可用模型）', () => {

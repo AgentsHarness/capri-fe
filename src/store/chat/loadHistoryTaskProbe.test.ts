@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
@@ -10,9 +11,6 @@ vi.mock('../../api/client', () => ({
     loadSessionHistory: vi.fn(),
     sessionActivity: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
-    sessionRunningTasks: vi.fn().mockResolvedValue({ events: [] }),
-    // 顶栏的唯一来源：agent 的活动注册表（syncLiveTasks）
-    listTasks: vi.fn().mockResolvedValue([]),
     queueStatus: vi.fn().mockResolvedValue({ queue: [] }),
     onEvent: vi.fn(() => () => {}),
     getConnectionMode: vi.fn(() => 'local'),
@@ -24,6 +22,9 @@ vi.mock('../../api/client', () => ({
 const SID = 's1'
 const CWD = '/w'
 const T = 1_700_000_001_500
+
+const source = <Item>(items: Item[]) => ({ state: 'ok' as const, at: T, complete: true, items })
+const activity = { sessionId: SID, runtimeId: 'example', tasks: source([]), probe: source([]), subagents: source([]), detached: [] }
 
 const envelope = (sessionUpdate: string, content: unknown) => ({
   timestamp: Math.floor(T / 1000),
@@ -50,8 +51,8 @@ const get = () => useChatStore.getState()
 beforeEach(() => {
   get().stopTopTaskPolling()
   useChatStore.setState({
-    sessions: [], runtimes: undefined, historySessionId: undefined, historyCwd: undefined, activityFinished: undefined,
-    sessionId: SID, hostId: 'h', runtimeHost: 'h',
+    sessions: [], historySessionId: undefined, historyCwd: undefined, activityFinished: undefined,
+    sessionId: SID, ...connectedRuntime('example', { taskList: true, subagentList: true, taskProbe: true }),
     cwd: CWD,
     entries: [],
     pending: [],
@@ -62,8 +63,7 @@ beforeEach(() => {
     historyLoadError: undefined,
   })
   vi.mocked(transport.loadSessionHistory).mockResolvedValue(snapshot() as never)
-  vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
-  vi.mocked(transport.listTasks).mockResolvedValue([] as never)
+  vi.mocked(transport.sessionActivity).mockResolvedValue(activity)
 })
 
 afterEach(() => {
@@ -75,7 +75,7 @@ describe('loadHistoryWithTaskProbe', () => {
   it('探活与快照同时发出，回放严格等探活落地', async () => {
     let settleProbe!: () => void
     const probeP = new Promise<void>((r) => (settleProbe = r))
-    vi.mocked(transport.sessionRunningTasks).mockReturnValue(probeP as never)
+    vi.mocked(transport.sessionActivity).mockReturnValue(probeP as never)
 
     const p = loadHistoryWithTaskProbe(get, SID, CWD)
     // 宏任务边界：快照 fetch 的 mock 早已 resolve，回放链若无门控必然已跑完
@@ -90,7 +90,7 @@ describe('loadHistoryWithTaskProbe', () => {
 
   it('探活卡住不拖死首帧：到 800ms 上限照常回放', async () => {
     vi.useFakeTimers()
-    vi.mocked(transport.sessionRunningTasks).mockReturnValue(
+    vi.mocked(transport.sessionActivity).mockReturnValue(
       new Promise<void>(() => {
         /* 永不 resolve */
       }) as never,
@@ -107,9 +107,9 @@ describe('loadHistoryWithTaskProbe', () => {
   })
 
   it('注册表里有在跑任务 → 填顶部任务条并开轮询', async () => {
-    vi.mocked(transport.listTasks).mockResolvedValue([
-      { taskId: 't9', command: 'npm t', description: '跑集成测试' },
-    ] as never)
+    vi.mocked(transport.sessionActivity).mockResolvedValue({ ...activity,
+      tasks: source([{ sessionId: SID, running: true, taskId: 't9', command: 'npm t', description: '跑集成测试' }]),
+    })
     const startTopTaskPolling = vi.fn()
     useChatStore.setState({ startTopTaskPolling } as never)
 
@@ -121,8 +121,8 @@ describe('loadHistoryWithTaskProbe', () => {
   it('宿主探活发现的游离进程只进提示，不进任务条', async () => {
     // 顶栏必须只装 agent 自己认得的任务：游离进程杀不掉，画成任务行就是
     // 给了一个假的可控 affordance。
-    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({
-      events: [{ kind: 'task_backgrounded', taskId: 'd1', command: 'npm run dev' }],
+    vi.mocked(transport.sessionActivity).mockResolvedValue({
+      ...activity, probe: source([{ taskId: 'd1', command: 'npm run dev' }]),
       detached: [{ taskId: 'd1', command: 'npm run dev', pid: 4242 }],
     } as never)
     const startTopTaskPolling = vi.fn()
@@ -141,7 +141,7 @@ describe('loadHistoryWithTaskProbe', () => {
     useChatStore.setState({
       historySessionId: SID, historyCwd: CWD,
       sessions: [{ sessionId: SID, runtimeId: 'example', cwd: CWD }],
-      runtimes: [{ id: 'example', name: 'Example', available: true, capabilityVersion: 8, capabilities: { taskList: true, subagentList: true } }],
+      runtimes: [{ id: 'example', name: 'Example', available: true, capabilities: { taskList: true, subagentList: true } }],
       entries: [
         { id: 'job', kind: 'bg_task', title: 'test', taskId: 'job', status: 'started', running: true },
         { id: 'sa', kind: 'subagent', title: 'review', subagentId: 'job', childSessionId: 'child', status: 'started', running: true },
@@ -168,7 +168,7 @@ describe('loadHistoryWithTaskProbe', () => {
 
   it('探活落地前会话已被切走 → 不给旧会话开轮询', async () => {
     let settleProbe!: () => void
-    vi.mocked(transport.sessionRunningTasks).mockReturnValue(
+    vi.mocked(transport.sessionActivity).mockReturnValue(
       new Promise<void>((r) => (settleProbe = r)) as never,
     )
     const startTopTaskPolling = vi.fn()

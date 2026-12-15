@@ -1,4 +1,4 @@
-import { workspaceCan, workspaceCwd, workspaceMode, workspaceScope } from '../../store/chat/workspace'
+import { workspaceCan, workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -136,9 +136,7 @@ function WorkspaceSearch() {
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setSearching(true)
-      const request = workspaceMode(st) === 'host'
-        ? transport.workspaceContent({ cwd, sessionId: st.sessionId, query: q, limit: MAX_MATCHES }, controller.signal)
-        : transport.searchContent({ cwd, sessionId: st.sessionId, pattern: q, caseInsensitive: true, maxMatches: MAX_MATCHES })
+      const request = transport.workspaceContent({ cwd, sessionId: st.sessionId, query: q, limit: MAX_MATCHES }, controller.signal)
       void request.then((raw) => {
         if (controller.signal.aborted) return
         setResult(parseResult(raw))

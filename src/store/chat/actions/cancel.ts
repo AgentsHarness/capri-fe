@@ -9,8 +9,9 @@ import { blockGuestWrite } from '../guestMode'
 export function cancelActions(set: SetState, get: () => ChatState) {
   return {
   cancel: async () => {
-    if (blockGuestWrite(get())) return
-    await transport.cancel({ cancelSubagents: false }, get().sessionId)
+    const { sessionId } = get()
+    if (blockGuestWrite(get()) || !sessionId) return
+    await transport.cancel({ cancelSubagents: false }, sessionId)
   },
 
   /**
@@ -21,7 +22,8 @@ export function cancelActions(set: SetState, get: () => ChatState) {
    * empties the composer's send queue. The panel closes either way.
    */
   cancelTurn: async (opts) => {
-    if (blockGuestWrite(get())) return
+    const { sessionId } = get()
+    if (blockGuestWrite(get()) || !sessionId) return
     const scope = workspaceScope(get())
     useUiStore.getState().setCancelPanelOpen(false)
     // TUI turn_status.rs: (TurnCancelling | CommandCancelling, _) →
@@ -33,7 +35,7 @@ export function cancelActions(set: SetState, get: () => ChatState) {
       // (stops every running subagent), which would contradict the
       // "subagents keep running" semantics of the plain cancel path
       // (Ctrl+C / "Always continue" preference / send-now).
-      await transport.cancel({ cancelSubagents: opts?.cancelSubagents === true }, get().sessionId)
+      await transport.cancel({ cancelSubagents: opts?.cancelSubagents === true }, sessionId)
     } catch (e) {
       if (workspaceScope(get()) !== scope) return
       appendEntry(set, {

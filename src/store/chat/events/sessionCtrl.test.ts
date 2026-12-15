@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleSessionCtrlEvent } from './sessionCtrl'
 import type { AcpEvent } from '../../../api/types'
@@ -28,21 +29,21 @@ const reqEvent = (params: Record<string, unknown>, topSid?: string): AcpEvent =>
     type: 'client_request',
     requestId: 'r1',
     method: 'session/request_permission',
-    params,
+    permissionMeta: true, receivedAt: 1, interactionKind: 'permission',
+    params: { options: [{ optionId: 'yes' }], ...params },
     ...(topSid ? { sessionId: topSid } : {}),
   }) as unknown as AcpEvent
 
 describe('client_request 会话归属', () => {
-  it('v10 按交互语义渲染并拒绝缺少归属或时间戳的结算', () => {
+  it('按交互语义渲染并拒绝缺少归属或时间戳的结算', () => {
     const state = makeState({
-      hostId: 'h', runtimeHost: 'h', planMode: true,
-      runtimes: [{ id: 'grok', name: 'Runtime', available: true, capabilityVersion: 10, capabilities: { clientResponse: true } }],
+      ...connectedRuntime('worker', { clientResponse: true }), planMode: true,
     })
     const { set, get } = bind(state)
     const row = { requestId: 'r', sessionId: 's1', receivedAt: 13, interactionKind: 'plan', method: 'provider/approval' }
     handleSessionCtrlEvent(set, get, { ...row, type: 'client_request' })
     expect(state.xaiRequests).toEqual([expect.objectContaining(row)])
-    for (const patch of [{ sessionId: undefined }, { receivedAt: undefined }, { receivedAt: 12 }]) {
+    for (const patch of [{ sessionId: undefined }, { receivedAt: undefined }, { receivedAt: 12 }, { interactionKind: 'question' }]) {
       handleSessionCtrlEvent(set, get, { ...row, ...patch, type: 'client_request_resolved', outcome: 'approved' })
       expect(state.planMode).toBe(true)
       expect(state.xaiRequests).toHaveLength(1)
@@ -79,19 +80,12 @@ describe('client_request 会话归属', () => {
     expect(state.pending[0]).toMatchObject({ sessionId: 's1' })
   })
 
-  it('只有 params 带 sid 的行按无归属的 legacy 行放行', () => {
+  it('拒绝缺少顶层 sessionId 的请求，即使 params 带有同名字段', () => {
     const state = makeState()
     const { set, get } = bind(state)
-    handleSessionCtrlEvent(set, get, reqEvent({ sessionId: 's2' }))
-    expect(state.pending.map((p) => p.requestId)).toEqual(['r1'])
-    expect(state.pending[0]?.sessionId).toBe('s1')
-  })
-
-  it('无顶层 sid 的 legacy 请求照旧放行', () => {
-    const state = makeState()
-    const { set, get } = bind(state)
-    handleSessionCtrlEvent(set, get, reqEvent({ options: [] }))
-    expect(state.pending.map((p) => p.requestId)).toEqual(['r1'])
+    handleSessionCtrlEvent(set, get, reqEvent({ sessionId: 's1' }))
+    handleSessionCtrlEvent(set, get, reqEvent({}))
+    expect(state.pending).toEqual([])
   })
 
   it('空状态没有可应答的会话，带或不带 sid 的请求均丢弃', () => {
@@ -115,15 +109,16 @@ describe('client_request 会话归属', () => {
     expect(state.xaiRequests).toEqual([])
   })
 
-  it('本会话的 unsupported x.ai 方法仍立即拒绝', () => {
+  it('未知交互不自动应答', () => {
     const state = makeState()
     const { set, get } = bind(state)
     handleSessionCtrlEvent(
       set,
       get,
-      { type: 'client_request', requestId: 'r9', method: 'x.ai/nope', params: {} } as unknown as AcpEvent,
+      { type: 'client_request', requestId: 'r9', sessionId: 's1', method: 'x.ai/nope', receivedAt: 1, interactionKind: 'unknown', params: {} } as unknown as AcpEvent,
     )
-    expect(state.respondXai).toHaveBeenCalledWith('r9', undefined, expect.stringContaining('前端不支持方法'))
+    expect(state.respondXai).not.toHaveBeenCalled()
+    expect(state.xaiRequests).toEqual([])
   })
 
   it('透传 host 下发的 receivedAt 时间戳', () => {
@@ -132,8 +127,8 @@ describe('client_request 会话归属', () => {
     handleSessionCtrlEvent(set, get, {
       type: 'client_request',
       requestId: 'r-recv',
-      method: 'x.ai/ask_user_question',
-      params: {},
+      method: 'x.ai/ask_user_question', interactionKind: 'question',
+      params: { questions: [{ question: 'Q', options: [] }] },
       sessionId: 's1',
       receivedAt: 1_700_000_000_123,
     } as unknown as AcpEvent)
@@ -193,18 +188,19 @@ describe('访客：卡片不挂载，只重拉只读状态', () => {
   })
 })
 
-describe('client_request_resolved 退出 plan', () => {  it('另一端批准 exit_plan_mode → 清掉本页 plan 标记', () => {
+describe('client_request_resolved 退出 plan', () => {
+  it('另一端批准 exit_plan_mode → 清掉本页 plan 标记', () => {
     const state = makeState({
       planMode: true,
       permissionMode: 'plan',
       xaiRequests: [
-        { requestId: 'r2', method: 'x.ai/exit_plan_mode', params: {} },
+        { requestId: 'r2', sessionId: 's1', receivedAt: 1, interactionKind: 'plan', method: 'x.ai/exit_plan_mode', params: {} },
       ],
     })
     const { set, get } = bind(state)
     handleSessionCtrlEvent(set, get, {
       type: 'client_request_resolved',
-      requestId: 'r2',
+      requestId: 'r2', sessionId: 's1', receivedAt: 1, interactionKind: 'plan',
       method: 'x.ai/exit_plan_mode',
       outcome: 'approved',
     } as AcpEvent)
@@ -217,13 +213,13 @@ describe('client_request_resolved 退出 plan', () => {  it('另一端批准 exi
     const state = makeState({
       planMode: true,
       xaiRequests: [
-        { requestId: 'r2', method: 'x.ai/exit_plan_mode', params: {} },
+        { requestId: 'r2', sessionId: 's1', receivedAt: 1, interactionKind: 'plan', method: 'x.ai/exit_plan_mode', params: {} },
       ],
     })
     const { set, get } = bind(state)
     handleSessionCtrlEvent(set, get, {
       type: 'client_request_resolved',
-      requestId: 'r2',
+      requestId: 'r2', sessionId: 's1', receivedAt: 1, interactionKind: 'plan',
       method: 'x.ai/exit_plan_mode',
       cancelled: true,
     } as AcpEvent)

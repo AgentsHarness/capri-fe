@@ -1,35 +1,26 @@
 import { transport } from '../../api/client'
-import { CAPABILITY_SINCE } from '../../api/types/session.generated'
 import type { RuntimeModels } from '../../api/rpc/runtimes'
 import type { ModelOption } from '../../api/types'
 import { pushToast } from '../toast'
 import { activeContextWindow, contextWindowOptions, modelTitle, normalizeEffortOption } from './model'
-import { runtimeDefault, setRuntimeDefault, viewRuntime } from './runtimes'
+import { currentRuntime, runtimeDefault, setRuntimeDefault, viewRuntime } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import type { ChatState, SetState } from './types'
 import { extension } from './extensions'
 import { workspaceScope } from './workspace'
 
-// v1 made only Compact authoritative. Older Grok clients read the ACP
-// snapshot and apply a pending selection after creation.
 export function modelAccess(s: ChatState) {
-  const id = viewRuntime(s)
-  const info = s.runtimes?.find((r) => r.id === id)
-  const caps = info?.capabilities
-  const ready = !!s.hostId && s.runtimeHost === s.hostId && (!s.selectedHostId || s.selectedHostId === s.hostId)
-  const modern = (info?.capabilityVersion ?? 0) >= CAPABILITY_SINCE.modelCatalog
-  const snapshot = !modern && id === 'grok' && caps?.modelPreview !== true
-  const allowed = ready && !s.guestIdentity && (info?.available ?? (snapshot && !s.runtimes))
-  const change = allowed && (caps?.modelSwitch ?? snapshot)
-  const preview = allowed && (caps?.modelPreview ?? snapshot)
-  const read = s.sessionId ? allowed && (caps?.modelCatalog ?? (!modern && change)) : preview
+  const caps = s.guestIdentity ? undefined : currentRuntime(s)?.capabilities
+  const change = caps?.modelSwitch === true
+  const preview = caps?.modelPreview === true
+  const read = s.sessionId ? caps?.modelCatalog === true : preview
   const write = read && change
   return {
-    read, write, snapshot, preview,
-    effort: write && (caps?.reasoningEffort ?? snapshot),
+    read, write, preview,
+    effort: write && caps?.reasoningEffort === true,
     preference: change && caps?.modelPreference === true,
-    config: allowed && extension(s, 'grok.models'),
-    manage: allowed && extension(s, 'grok.models', true),
+    config: extension(s, 'grok.models'),
+    manage: extension(s, 'grok.models', true),
   }
 }
 
@@ -41,7 +32,7 @@ export function modelBusy(s: ChatState) {
 
 export function modelRows(s: ChatState): ModelOption[] {
   const access = modelAccess(s)
-  if (!access.read || (!access.snapshot && s.modelCatalogScope !== workspaceScope(s))) return []
+  if (!access.read || s.modelCatalogScope !== workspaceScope(s)) return []
   return s.models.filter((row) => row.available !== false).map((row) => {
     if (access.effort && row.supportsReasoningEffort !== false) return row
     return { ...row, reasoningEfforts: undefined }
@@ -64,15 +55,12 @@ export function activeModel(s: ChatState) {
 }
 
 export function canUseImages(s: ChatState) {
-  if (s.guestIdentity || !s.hostId || s.runtimeHost !== s.hostId || (s.selectedHostId && s.selectedHostId !== s.hostId) ||
-      (s.conn !== 'ready' && s.conn !== 'busy')) return false
-  const info = s.runtimes?.find((r) => r.id === viewRuntime(s))
+  if (s.guestIdentity || (s.conn !== 'ready' && s.conn !== 'busy')) return false
+  const caps = currentRuntime(s)?.capabilities
+  if (caps?.images !== true) return false
   const negotiated = s.modelCatalogScope === workspaceScope(s) ? s.modelImages : undefined
-  if (!info) return !s.runtimes && viewRuntime(s) === 'grok' && negotiated !== false
-  if (!info.available || info.capabilities.images === false || negotiated === false) return false
-  if (info.capabilities.imageHandshake && (!s.sessionId || negotiated !== true)) return false
-  const allowed = info.capabilities.images ?? ((info.capabilityVersion ?? 0) < CAPABILITY_SINCE.images && info.id === 'grok')
-  return allowed && activeModel(s)?.supportsImages !== false
+  if (caps.imageHandshake && (!s.sessionId || negotiated !== true)) return false
+  return negotiated !== false && activeModel(s)?.supportsImages !== false
 }
 
 function options(data: RuntimeModels): ModelOption[] {
@@ -123,7 +111,7 @@ const reads = new Map<string, Promise<RuntimeModels | undefined>>()
 export function readModels(get: () => ChatState, set: SetState) {
   const state = get()
   const access = modelAccess(state)
-  if (!access.read || access.snapshot) return Promise.resolve(undefined)
+  if (!access.read) return Promise.resolve(undefined)
   const key = workspaceScope(state)
   const revision = state.runtimeModelRevision
   const request = JSON.stringify([key, revision])

@@ -1,6 +1,8 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
+import { readModels } from './modelCatalog'
 import { useChatStore } from '../chat'
 
 vi.mock('../../api/client', () => ({
@@ -12,7 +14,6 @@ vi.mock('../../api/client', () => ({
     gitInfo: vi.fn(),
     sessionResume: vi.fn(),
     sessionStats: vi.fn(),
-    sessionRunningTasks: vi.fn(),
     loadSessionHistory: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
     queueStatus: vi.fn(),
@@ -29,37 +30,26 @@ vi.mock('../../api/client', () => ({
 }))
 
 const NEW_SID = 's-new'
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const catalog = { currentModelId: 'grok-4', reasoningEffort: 'high', availableModels: [
+  { modelId: 'grok-4', name: 'Grok 4', defaultEffort: 'high', reasoningEfforts: ['high', 'low'] },
+] }
 
-/**
- * 空状态（无会话）选的模型在新会话里落地。
- *
- * host 的 /api/set-model 必须带 sessionId（无 sid 直接 400），所以空状态下
- * setModel 只能把选择记进 pendingModel；newSession 锚定 sid 后补发切换，
- * 用户直接发第一条消息就等于带着新模型开跑。
- */
 describe('空状态选的模型随新会话下发', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks()
     useChatStore.setState({
-      runtimeChoice: undefined,
-      runtimeHost: 'legacy', hostId: 'legacy', runtimes: undefined, conn: 'ready',
+      ...connectedRuntime('grok', { modelPreview: true, modelSwitch: true, modelCatalog: true, reasoningEffort: true }), conn: 'ready',
       sessionId: undefined,
       currentModelId: undefined, modelName: undefined, reasoningEffort: undefined,
       cwd: undefined,
       entries: [],
       pending: [],
       historyLoading: false,
-      models: [
-        {
-          modelId: 'grok-4',
-          name: 'Grok 4',
-          reasoningEfforts: [{ id: 'high', label: 'high', value: 'high', default: true }, { id: 'low', label: 'low', value: 'low' }],
-        },
-      ],
-      pendingModel: undefined,
+      pendingModel: undefined, models: [],
     })
-    vi.mocked(transport.newSession).mockResolvedValue({ sessionId: NEW_SID } as never)
+    vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
+    await readModels(useChatStore.getState, useChatStore.setState)
+    vi.mocked(transport.newSession).mockResolvedValue({ sessionId: NEW_SID, runtimeId: 'grok', models: catalog })
     vi.mocked(transport.setModel).mockResolvedValue({ ok: true } as never)
     vi.mocked(transport.setDefaultModel).mockResolvedValue({ ok: true } as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({ branch: 'b' } as never)
@@ -88,17 +78,18 @@ describe('空状态选的模型随新会话下发', () => {
     expect(transport.setModel).not.toHaveBeenCalled()
   })
 
-  it('旧版 ACP 回到空态可以继续选模型，清除原会话的选择和窗口', async () => {
+  it('回到空态清掉原会话的选择和窗口，读取新目录后可继续选模型', async () => {
     useChatStore.setState({ sessionId: 'old', currentModelId: 'grok-4', reasoningEffort: 'high',
       models: useChatStore.getState().models.map((row) => ({ ...row, contextWindowSelection: 100 })) })
     useChatStore.getState().resetToEmpty()
     expect(useChatStore.getState().currentModelId).toBeUndefined()
-    expect(useChatStore.getState().models[0].contextWindowSelection).toBeUndefined()
+    expect(useChatStore.getState().models).toEqual([])
+    await readModels(useChatStore.getState, useChatStore.setState)
     await useChatStore.getState().setModel('grok-4', 'low')
     expect(useChatStore.getState().pendingModel).toMatchObject({ modelId: 'grok-4', reasoningEffort: 'low' })
   })
 
-  it('先选模型再建会话 → 锚定后补发，pendingModel 清空', async () => {
+  it('创建时带上待选模型，锚定后清空 pendingModel', async () => {
     await useChatStore.getState().setModel('grok-4', undefined)
     expect(transport.setModel).not.toHaveBeenCalled()
     expect(useChatStore.getState().pendingModel).toEqual({
@@ -108,18 +99,19 @@ describe('空状态选的模型随新会话下发', () => {
 
     await useChatStore.getState().newSession()
 
-    expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'high', NEW_SID)
+    expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({ runtimeModel: 'grok-4', runtimeEffort: 'high' }))
+    expect(transport.setModel).not.toHaveBeenCalled()
     expect(useChatStore.getState().sessionId).toBe(NEW_SID)
     expect(useChatStore.getState().pendingModel).toBeUndefined()
     expect(useChatStore.getState().modelName).toBe('Grok 4')
   })
 
-  it('旧版未声明浏览器偏好，补发切换仅作用于当前会话', async () => {
+  it('未声明浏览器偏好，切换仅作用于当前会话', async () => {
     await useChatStore.getState().setModel('grok-4', 'low', { asDefault: true })
 
     await useChatStore.getState().newSession()
 
-    expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'low', NEW_SID)
+    expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({ runtimeModel: 'grok-4', runtimeEffort: 'low' }))
     expect(transport.setDefaultModel).not.toHaveBeenCalled()
   })
 
@@ -129,17 +121,11 @@ describe('空状态选的模型随新会话下发', () => {
     expect(transport.setDefaultModel).not.toHaveBeenCalled()
   })
 
-  it('补发失败不阻塞建会话：会话照常锚定并滚一行错误', async () => {
-    vi.mocked(transport.setModel).mockRejectedValueOnce(new Error('boom'))
-    await useChatStore.getState().setModel('grok-4', undefined)
-
-    await useChatStore.getState().newSession()
-    await wait(0)
-
-    expect(useChatStore.getState().sessionId).toBe(NEW_SID)
-    expect(useChatStore.getState().pendingModel).toBeUndefined()
-    const texts = useChatStore.getState().entries.map((e) => ('text' in e ? e.text : ''))
-    expect(texts.some((t) => t.includes('切换模型失败: boom'))).toBe(true)
+  it('运行时归属未确认时拒绝创建会话', async () => {
+    useChatStore.setState({ runtimeHost: 'different' })
+    await useChatStore.getState().send('hello')
+    expect(transport.newSession).not.toHaveBeenCalled()
+    expect(transport.prompt).not.toHaveBeenCalled()
   })
 
   it('空状态选模型后直接发第一条消息 → 先切模型再发 prompt', async () => {
@@ -148,11 +134,12 @@ describe('空状态选的模型随新会话下发', () => {
 
     await useChatStore.getState().send('hello world')
 
-    expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'high', NEW_SID)
+    expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({ runtimeModel: 'grok-4', runtimeEffort: 'high' }))
+    expect(transport.setModel).not.toHaveBeenCalled()
     expect(transport.prompt).toHaveBeenCalledTimes(1)
     // 顺序才是关键：模型必须在回合开跑之前落到会话上。
-    const setModelOrder = vi.mocked(transport.setModel).mock.invocationCallOrder[0]
+    const creationOrder = vi.mocked(transport.newSession).mock.invocationCallOrder[0]
     const promptOrder = vi.mocked(transport.prompt).mock.invocationCallOrder[0]
-    expect(setModelOrder).toBeLessThan(promptOrder)
+    expect(creationOrder).toBeLessThan(promptOrder)
   })
 })

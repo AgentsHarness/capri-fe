@@ -11,7 +11,6 @@ import {
   extractToolBodies,
   fillAllLiteTurns,
   liteFillSummary,
-  resetLiteCapability,
   resetToolFillCache,
   thoughtEntryNeedsFill,
   toolEntryLiteOmitted,
@@ -38,7 +37,6 @@ vi.mock('../../api/client', () => ({
     sessionResume: vi.fn(),
     loadSession: vi.fn(),
     sessionStats: vi.fn(),
-    sessionRunningTasks: vi.fn(),
     gitInfo: vi.fn(),
     status: vi.fn(),
     rewindExecute: vi.fn(),
@@ -187,7 +185,6 @@ beforeEach(() => {
   resetToolFillCache()
   // host 能力档案是模块级的：不清掉的话，降级用例会把这个 host 的 lite
   // 一直停用，后面的用例就再也看不到 detail=lite 请求。
-  resetLiteCapability()
   useChatStore.setState({
     sessionId: SID,
     cwd: CWD,
@@ -242,9 +239,8 @@ describe('detail 请求档位与 host 能力回显', () => {
     expect(toolEntryLitePending(e!)).toBe(true)
   })
 
-  it('旧 host 不回 projected：本次按 full 渲染、零占位残留，并停用该 host 的 lite', async () => {
+  it('全量透传页按 full 渲染，不影响后续请求的 lite 偏好', async () => {
     usePins.getState().setFePrefs({ liteReplay: true })
-    // 旧 host 不认识 detail → 原样回全量页、不带 projected。
     const load = vi.mocked(transport.loadSessionHistory).mockResolvedValue(fullPage())
 
     await useChatStore.getState().loadHistory(SID, CWD)
@@ -257,7 +253,7 @@ describe('detail 请求档位与 host 能力回显', () => {
     expect((e?.raw?.rawOutput as { Bash: { output: string } }).Bash.output).toContain('total 8')
 
     await useChatStore.getState().loadHistory(SID, CWD)
-    expect(load).toHaveBeenLastCalledWith(SID, CWD, { turnIndex: 1 })
+    expect(load).toHaveBeenLastCalledWith(SID, CWD, { turnIndex: 1, detail: 'lite' })
   })
 
   it('开关关：首页与翻页请求逐字节同今天（连 detail 键都不带）', async () => {
@@ -1461,8 +1457,8 @@ describe('lite 裁正文后的渲染判定', () => {
   })
 })
 
-describe('契约 [F]：session/load 回退分支不再要整段重放', () => {
-  it('resume 失败 → loadSession 带 meta {noReplay: true}；resume 成功则不发', async () => {
+describe('恢复会话统一走 resume', () => {
+  it('resume 失败与成功都不追加 loadSession', async () => {
     vi.useFakeTimers()
     try {
       vi.mocked(transport.loadSessionHistory).mockResolvedValue({
@@ -1471,7 +1467,6 @@ describe('契约 [F]：session/load 回退分支不再要整段重放', () => {
         totalCount: 0,
         hasMore: false,
       } as never)
-      vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
       vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
       vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
       vi.mocked(transport.status).mockResolvedValue({} as never)
@@ -1479,13 +1474,12 @@ describe('契约 [F]：session/load 回退分支不再要整段重放', () => {
       const load = vi.mocked(transport.loadSession).mockResolvedValue({} as never)
 
       await useChatStore.getState().continueSession(SID, CWD)
-      expect(load).toHaveBeenCalledWith(SID, CWD, { noReplay: true })
+      expect(load).not.toHaveBeenCalled()
 
-      // resume 可用（首选路径）：压根不该发 session/load。
       useChatStore.setState({ historyLoading: false, historyLoadingMore: false })
       resume.mockResolvedValue({} as never)
       await useChatStore.getState().continueSession(SID, CWD)
-      expect(load).toHaveBeenCalledTimes(1)
+      expect(load).not.toHaveBeenCalled()
     } finally {
       clearContinueSessionTimer()
       vi.useRealTimers()

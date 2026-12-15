@@ -12,9 +12,7 @@
 export type SessionHistoryDetail = 'full' | 'lite' | 'meta'
 
 /**
- * 响应侧 `projected`：host 的投影能力回显，仅投影真正生效时带。请求了
- * lite/meta 却没拿到该键 = 旧 host 不认识 detail → FE 按 full 渲染并
- * 停用该 host 的 lite。
+ * 响应侧 `projected` 仅在投影生效时返回。原生透传的完整页可省略。
  */
 export type SessionHistoryProjected = 'lite' | 'meta'
 
@@ -43,7 +41,7 @@ export type SessionHistoryPage = {
   promptStarts?: number[]
   /**
    * 与 promptStarts 平行的每轮首行预览（用户消息目录用）：零信任解析，
-   * 只收纯字符串数组。仅 host 本地归一化路径提供；透传路径 / 旧 host
+   * 只收纯字符串数组。仅 host 本地归一化路径提供；透传路径
    * 缺省 → 目录回退为「已加载轮才有预览」。
    */
   promptPreviews?: string[]
@@ -52,12 +50,11 @@ export type SessionHistoryPage = {
    * 按页窗口切片；agent 透传路径不带）。仅本地回放路径可用。
    */
   btw?: import('./scroll').BtwHistoryRecord[]
-  /** host 的投影能力回显；缺省 = 旧 host 不认识 detail。 */
+  /** Host 实际应用的投影。 */
   projected?: SessionHistoryProjected
   /**
    * 本会话当前的 goal 快照（host 引擎内存态；null = 没有 goal）。
-   * 键恒存在（新 host 总是带该键），缺键 = 旧 host：调用方回退到
-   * 一次 /api/goal/status，避免旧 host 上 GoalChip 缺席。
+   * 仅在当前运行时授权 host.goal 时展示。
    */
   goal?: Record<string, unknown> | null
 }

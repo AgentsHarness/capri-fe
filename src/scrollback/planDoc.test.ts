@@ -49,10 +49,10 @@ describe('planDocFromEntries', () => {
 })
 
 describe('planDocFromRequests', () => {
-  it('只认 exit_plan_mode 请求的 planContent', () => {
+  it('只认计划交互的 planContent', () => {
     const reqs = [
-      { requestId: '1', method: 'x.ai/ask_user_question', params: { planContent: '不算' } },
-      { requestId: '2', method: 'x.ai/exit_plan_mode', params: { planContent: '# 计划' } },
+      { requestId: '1', sessionId: 's1', receivedAt: 1, interactionKind: 'question', method: 'x.ai/ask_user_question', params: { planContent: '不算' } },
+      { requestId: '2', sessionId: 's1', receivedAt: 1, interactionKind: 'plan', method: 'x.ai/exit_plan_mode', params: { planContent: '# 计划' } },
     ] as unknown as PendingReq[]
     expect(planDocFromRequests(reqs)).toBe('# 计划')
   })
@@ -61,7 +61,7 @@ describe('planDocFromRequests', () => {
     expect(planDocFromRequests([])).toBeUndefined()
     expect(
       planDocFromRequests([
-        { requestId: '1', method: 'x.ai/exit_plan_mode', params: {} },
+        { requestId: '1', sessionId: 's1', receivedAt: 1, interactionKind: 'plan', method: 'x.ai/exit_plan_mode', params: {} },
       ] as unknown as PendingReq[]),
     ).toBeUndefined()
   })

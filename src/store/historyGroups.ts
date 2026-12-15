@@ -1,6 +1,6 @@
 import type { SessionInfo, WorkspaceGroup } from '../api/types'
 import type { RuntimeInfo } from '../api/rpc/runtimes'
-import { inferredRuntime } from './chat/runtimes'
+import { soleRuntime } from './chat/runtimes'
 
 /**
  * History sidebar buckets:
@@ -160,9 +160,9 @@ export function sanitizeTitle(title: string, max = 100): string {
   return out
 }
 
-/** 旧目录允许用历史 ID 前缀展示未安装的运行时。 */
+/** 多运行时目录中的未归属会话显示为待确认。 */
 export function sessionRuntimeId(s: SessionInfo, runtimes?: RuntimeInfo[]): string {
-  return s.runtimeId?.trim() || inferredRuntime(s.sessionId, runtimes)
+  return s.runtimeId?.trim() || soleRuntime(runtimes)
 }
 
 /**

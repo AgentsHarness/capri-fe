@@ -1,3 +1,4 @@
+import { connectedRuntime, runtimeInfo } from '../../test/runtime'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { Composer } from './Composer'
@@ -13,10 +14,10 @@ vi.mock('../../api/client', () => ({
   transport: {
     prompt: vi.fn(async () => {}),
     newSession: vi.fn(),
+    runtimeModels: vi.fn(async () => ({ availableModels: [] })),
     gitInfo: vi.fn(),
     sessionResume: vi.fn(),
     sessionStats: vi.fn(),
-    sessionRunningTasks: vi.fn(),
     loadSessionHistory: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
     queueStatus: vi.fn(),
@@ -51,7 +52,7 @@ describe('Composer 插话会话隔离', () => {
     vi.clearAllMocks()
     useChatStore.setState({
       sessionId: 'session-A', cwd: '/test/cwd', conn: 'busy',
-      hostId: 'h', runtimeHost: 'h', runtimes: undefined,
+      ...connectedRuntime('grok', { interject: true, followUp: true }),
       historyLoading: false, newSessionPending: false, entries: [], pending: [],
     })
     usePromptQueue.setState({ queue: [], sending: false })
@@ -71,7 +72,7 @@ describe('Composer 插话会话隔离', () => {
 
   it('Pi 的 Ctrl+L 只引导本条，下一次 Enter 仍按队列设置发送', () => {
     const sessionId = `pi_${'a'.repeat(32)}`
-    useChatStore.setState({ sessionId, currentPromptId: 'running' })
+    useChatStore.setState({ ...connectedRuntime('pi', { steer: true, followUp: true, hostQueue: true }), sessionId, currentPromptId: 'running' })
     applyUiSettings({ follow_up_behavior: 'queue' })
     render(<Composer />)
     const input = screen.getByRole('textbox')
@@ -118,7 +119,7 @@ describe('Composer 插话会话隔离', () => {
   it('仅支持引导时 Enter 使用实际能力，未握手时保留草稿', () => {
     const sessionId = 'opaque'
     useChatStore.setState({ sessionId, sessions: [{ sessionId, runtimeId: 'custom' }], runtimeHost: undefined,
-      runtimes: [{ id: 'custom', name: 'custom', available: true, capabilityVersion: 6,
+      runtimes: [{ id: 'custom', name: 'custom', available: true,
         capabilities: { hostQueue: true, steer: true, followUp: false } }] })
     render(<Composer />)
     const input = screen.getByRole('textbox')
@@ -168,6 +169,8 @@ describe('Composer 切换会话中发送不吞内容', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      ...connectedRuntime('grok', { shell: true, images: true }),
+      turnStartedAt: undefined, currentPromptId: undefined,
       sessionId: 'test-sess-1',
       cwd: '/test/cwd',
       conn: 'ready',
@@ -393,6 +396,7 @@ describe('Composer shell 模式（`!`）走 host 直连 bash 回合', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      ...connectedRuntime('grok', { shell: true, images: true }),
       sessionId: 'test-sess-1',
       cwd: '/test/cwd',
       conn: 'ready',
@@ -435,7 +439,9 @@ describe('Composer 立即发送拦截确认', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      sessionId: 'test-sess-1', hostId: 'host', runtimeHost: 'host', runtimes: undefined,
+      sessionId: 'test-sess-1',
+      ...connectedRuntime('grok', { followUp: true, interject: true, queueInterject: true, nativeFollowUpPreference: true,
+        'grok.settings': true, 'grok.settings.manage': true }),
       cwd: '/test/cwd',
       conn: 'ready',
       historyLoading: false,
@@ -454,7 +460,7 @@ describe('Composer 立即发送拦截确认', () => {
     useChatStore.setState({
       xaiRequests: [
         {
-          requestId: 'r-ask',
+          requestId: 'r-ask', sessionId: 'test-sess-1', receivedAt: 100, interactionKind: 'question',
           method: 'x.ai/ask_user_question',
           params: {},
         },
@@ -539,7 +545,9 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      sessionId: 'test-sess-1', hostId: 'host', runtimeHost: 'host', runtimes: undefined,
+      sessionId: 'test-sess-1',
+      ...connectedRuntime('grok', { followUp: true, interject: true, queueInterject: true, nativeFollowUpPreference: true,
+        'grok.settings': true, 'grok.settings.manage': true }),
       cwd: '/test/cwd',
       conn: 'busy',
       historyLoading: false,
@@ -995,7 +1003,7 @@ describe('Composer 访客只读态', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: undefined,
+      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: [runtimeInfo('grok', { modelCatalog: true, modelSwitch: true, permissions: true, 'grok.mode': true })],
       sessionId: 'test-sess-1',
       cwd: '/test/cwd',
       conn: 'ready',
@@ -1117,7 +1125,7 @@ describe('Composer 底栏窄屏布局', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: undefined,
+      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: [runtimeInfo('grok', { modelCatalog: true, modelSwitch: true, permissions: true, 'grok.mode': true })],
       sessionId: 'session-A',
       cwd: '/test/cwd',
       conn: 'busy',

@@ -17,7 +17,6 @@ import { resetSessionState } from '../reset'
 import { selectRuntimeModel } from '../runtimeModel'
 import { pushToast } from '../../toast'
 import { useUiStore } from '../../ui'
-import { refreshDefaultModeFlags } from '../modePersist'
 import { KEY } from '../../../lib/keys'
 import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
@@ -25,6 +24,7 @@ import { markPromptDelivery } from '../send'
 import { sealThought } from '../stream'
 import { nid } from '../ids'
 import { runtimeCatalog } from '../runtimes'
+import { acceptHost, requireHostUpgrade } from '../hostProtocol'
 import { beginPendingRead } from '../pending'
 
 /**
@@ -185,7 +185,9 @@ export function hostActions(set: SetState, get: () => ChatState) {
       if (hostId) {
         const sel = hosts.find((h) => h.hostId === hostId)
         const err = get().layerErrors.hub
-        if (sel && !sel.online && err?.id !== 'host-offline') {
+        if (sel?.upgradeRequired) {
+          requireHostUpgrade(set, get())
+        } else if (sel && !sel.online && err?.id !== 'host-offline') {
           get().stopTopTaskPolling?.()
           set({ runtimeHost: undefined, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
           get().setLayerError('hub', {
@@ -194,7 +196,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
             message: `Host「${sel.hostName}」连接中断，正在重连…`,
             at: Date.now(),
           })
-        } else if (sel && sel.online && err?.id === 'host-offline') {
+        } else if (sel && sel.online && (err?.id === 'host-offline' || get().hostUpgradeRequired)) {
           void get().refreshGuestStatus?.()
           get().setLayerError('hub', undefined)
         }
@@ -220,6 +222,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     // hub-ws 等其他 hub 层错误）。
     if (s.selectedHostId) {
       const sel = hosts.find((h) => h.hostId === s.selectedHostId)
+      if (sel?.upgradeRequired) return requireHostUpgrade(set, s)
       const cur = s.layerErrors.hub
       if (sel && !sel.online && cur?.id !== 'host-offline') {
         get().stopTopTaskPolling?.()
@@ -245,6 +248,12 @@ export function hostActions(set: SetState, get: () => ChatState) {
         const status = await transport.status()
         if (get().selectedHostId !== sel.hostId || get().workspaceEpoch !== s.workspaceEpoch ||
             status.hostId !== sel.hostId || !get().hosts.find((h) => h.hostId === sel.hostId)?.online) return
+        const upgrading = get().hostUpgradeRequired
+        if (!acceptHost(set, get(), status)) return
+        if (upgrading) {
+          transport.emitLocal({ type: 'hello', ...status, error: status.bootError })
+          return
+        }
         const catalog = runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId)
         set({ ...catalog,
           ...(generation === runtime.sessionSwitchGen ? merge(status.pendingRequests) : {}),
@@ -342,6 +351,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     ui.setQueuePanelOpen(false)
     resetSessionState(set, {
       selectedHostId: hostId,
+      hostUpgradeRequired: false,
       hostId,
       runtimeHost: undefined, deviceAgent: undefined,
       workspace: undefined,
@@ -375,19 +385,12 @@ export function hostActions(set: SetState, get: () => ChatState) {
     // 快照 RPC 才能直接走本机近路而不是先绕一趟 hub。
     await transport.verifyLocalRoute(hostId)
     if (myGen !== runtime.sessionSwitchGen || get().selectedHostId !== hostId) return
-    // 只依赖 hostId 的数据不等 status 往返：会话列表 / 工作区分组 / `[ui]`
-    // 设置都是 host 级的（实测远程 host 的 status 要 1~2s，整条侧栏因此
-    // 白等一趟）。需要 sessionId/cwd 的（历史快照、git-info、队列、统计条）
-    // 由下面的 hello 驱动——统计条不在这里预拉：hello 锚定会话的瞬间
-    // SessionStatsBar 的 keyed effect 就会拉，一次切换问两遍没有意义。
+    if (get().hosts.find(h => h.hostId === hostId)?.upgradeRequired) return requireHostUpgrade(set, get())
+    // 会话列表与目录分组可并行预取。运行时私有设置由 store 在握手授权后读取。
     // 先清掉两台列表的节流窗口：新 host 的数据是另一份，不能因为上一台
     // 刚刷过就把这一台的首轮推迟到 400ms 后。
     get().resetListRefreshGates()
     void get().refreshSessionLists()
-    // `[ui]` 设置同样是 host 级的：init 那次预取跑在 host 选定之前，hub
-    // 模式下必然被 setHost 的 abort 风暴取消，而且旧 host 的缓存不能跟着
-    // 切过来——这里以新 host 为准重读一次。
-    void refreshDefaultModeFlags()
     // Apply the host's status snapshot through the normal hello path so
     // model state, pending requests and busy flags hydrate consistently.
     try {

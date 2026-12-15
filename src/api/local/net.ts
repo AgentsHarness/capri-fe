@@ -1,13 +1,10 @@
 import type { TransportCtx } from './ctx'
-import type { FetchOpts, RuntimeVersionSource } from './types'
+import type { FetchOpts } from './types'
 import { DEFAULT_FETCH_TIMEOUT_MS } from './types'
-import { EXTENSION_PATH, PROTOCOL_SINCE } from '../types/session.generated'
 
 function withQuery(path: string, query: string): string {
   return query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path
 }
-
-const providerPaths: Readonly<Record<string, string>> = EXTENSION_PATH
 
 /**
  * HTTP：URL 拼装、鉴权头、超时、在途请求分桶与 401 归因。
@@ -19,12 +16,6 @@ const providerPaths: Readonly<Record<string, string>> = EXTENSION_PATH
  */
 
 export const netMixin = {
-  // Read the accepted handshake at dispatch time. A late status response
-  // from a previous connection must never update transport routing.
-  setRuntimeVersionSource(this: TransportCtx, source?: RuntimeVersionSource) {
-    this.runtimeVersion = source
-  },
-
   url(this: TransportCtx, path: string): string {
     // 访客：恒走 hub 中继 + 选中 host。本机直连没有 hub 承担白名单，
     // 也拿不到这台 host 的近路钥匙。
@@ -47,12 +38,6 @@ export const netMixin = {
     // 提供时（内嵌前端 / tray 打开的 /settings），请求必须钉死在这台，
     // 否则同一个设置页每次轮询都可能读到另一台机器的状态。
     const hostId = this.mode === 'hub' ? this.selectedHostId ?? this.pageHostId() : null
-    const [pathname] = path.split('?', 1)
-    const providerPath = providerPaths[pathname]
-    if (providerPath && (this.mode === 'local' || hostId) &&
-        (this.runtimeVersion?.(hostId) ?? 0) >= PROTOCOL_SINCE.providerPaths) {
-      path = providerPath + path.slice(pathname.length)
-    }
     const qs =
       !local && this.mode === 'hub' && hostId
         ? `host=${encodeURIComponent(hostId)}`

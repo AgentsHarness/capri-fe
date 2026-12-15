@@ -1,6 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { McpListServer, McpToolInfo } from '../../../api/transport'
+import { SESSION_PATH } from '../../../api/types/session.generated'
+import { connectedRuntime } from '../../../test/runtime'
 
 // ── store / api client mock ──
 const h = vi.hoisted(() => {
@@ -67,11 +69,15 @@ const tools: McpToolInfo[] = [
 beforeEach(() => {
   for (const k of Object.keys(h.chatState)) delete h.chatState[k]
   setStore({
-    sessionId: 'target', hostId: 'mine', runtimeHost: 'mine', conn: 'ready',
+    ...connectedRuntime('grok', {
+      'grok.mcp': true, 'grok.mcp.manage': true, 'grok.mcp.auth': true, 'grok.mcp.call': true,
+    }),
+    sessionId: 'target', conn: 'ready',
     mcpServers: [],
     mcpInit: undefined,
     mcpVersion: 0,
     mcpList,
+    syncMcpServers: vi.fn(),
     mcpToggle,
     mcpToggleTool,
     mcpAdd,
@@ -376,7 +382,7 @@ describe('McpPanel — 管理操作', () => {
     // 工具区默认收起，先展开
     fireEvent.click(await screen.findByRole('button', { name: /展开/ }))
     // 按 title 定位（「禁用」这个文案在服务器级按钮上同名）
-    const disableRead = await screen.findByTitle('禁用工具 read（/api/mcp/toggle-tool）')
+    const disableRead = await screen.findByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`)
     // 已启用的 read：按钮文案「禁用」→ 必须传 false（曾经的 bug 是传当前
     // 状态 true，点一下等于没点，还回显「已启用」）。
     fireEvent.click(disableRead)
@@ -387,7 +393,7 @@ describe('McpPanel — 管理操作', () => {
       ),
     )
     // 已禁用的 write：按钮文案「启用」→ 传 true。
-    fireEvent.click(await screen.findByTitle('启用工具 write（/api/mcp/toggle-tool）'))
+    fireEvent.click(await screen.findByTitle(`启用工具 write（${SESSION_PATH.GrokMCPToggleTool}）`))
     await waitFor(() => expect(mcpToggleTool).toHaveBeenCalledWith('fs', 'write', true))
     await waitFor(() =>
       expect(h.setStateSpy).toHaveBeenCalledWith(
@@ -403,19 +409,19 @@ describe('McpPanel — 管理操作', () => {
     await screen.findAllByText('工具 (2)')
     // 收起：不渲染工具行，只有展开入口
     expect(
-      screen.queryByTitle('禁用工具 read（/api/mcp/toggle-tool）'),
+      screen.queryByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`),
     ).toBeNull()
     expect(screen.getByRole('button', { name: /展开 \(2\)/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /展开 \(2\)/ }))
     expect(
-      await screen.findByTitle('禁用工具 read（/api/mcp/toggle-tool）'),
+      await screen.findByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`),
     ).toBeInTheDocument()
     expect(container.textContent).toContain('读文件')
 
     fireEvent.click(screen.getByRole('button', { name: '收起' }))
     expect(
-      screen.queryByTitle('禁用工具 read（/api/mcp/toggle-tool）'),
+      screen.queryByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`),
     ).toBeNull()
   })
 
@@ -437,7 +443,7 @@ describe('McpPanel — 管理操作', () => {
     fireEvent.change(input, { target: { value: 'read' } })
     // 未点过展开：工具名命中即展开，能直接看到命中的工具行
     expect(
-      await screen.findByTitle('禁用工具 read（/api/mcp/toggle-tool）'),
+      await screen.findByTitle(`禁用工具 read（${SESSION_PATH.GrokMCPToggleTool}）`),
     ).toBeInTheDocument()
   })
 

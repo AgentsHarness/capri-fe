@@ -7,7 +7,7 @@ import type {
   GitStashItem,
 } from '../../../api/types'
 import type { WorkspaceGitStatus } from '../../../api/rpc/git'
-import { workspaceCan, workspaceCwd, workspaceMode, workspaceScope } from '../../../store/chat/workspace'
+import { workspaceCan, workspaceCwd, workspaceScope } from '../../../store/chat/workspace'
 import { useGitPreview } from './useGitPreview'
 import { Spinner } from '../../ui/Spinner'
 import { useChatStore } from '../../../store/chat'
@@ -52,14 +52,11 @@ export function GitPanel(props: PanelProps) {
 }
 
 function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: string }) {
-  const mode = useChatStore(workspaceMode)
   const readOnly = !useChatStore((s) => workspaceCan(s, 'gitWrite'))
   const syncAllowed = useChatStore((s) => workspaceCan(s, 'gitSync'))
-  const local = mode !== 'legacy-native'
-  const history = mode !== 'legacy-local'
   const cwd = useChatStore(workspaceCwd)
   const sessionId = useChatStore((s) => s.sessionId)
-  const target = useMemo(() => mode === 'host' ? { workspace: true, sessionId, cwd } : { cwd }, [mode, sessionId, cwd])
+  const target = useMemo(() => ({ sessionId, cwd }), [sessionId, cwd])
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -133,8 +130,8 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
   const rangeSeq = useRef(0)
   const writing = useRef(false)
   const canManage = !readOnly && !!status && !status.unavailable && !status.subdirectory && !status.truncated
-  const hasHead = !local || !!status?.commit
-  const canBrowseRefs = history && !!status && !status.unavailable
+  const hasHead = !!status?.commit
+  const canBrowseRefs = !!status && !status.unavailable
   const canSync = syncAllowed && canManage && hasHead && status.hasOrigin !== false
   const rows = useMemo(() => (status ? toRows(status) : []), [status])
   const stagedRows = useMemo(() => rows.filter((r) => r.status === 'staged'), [rows])
@@ -149,7 +146,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
 
   const selectedRow = rows.find((r) => r.path === selection?.path && r.status === selection.status)
   const selectedPath = selectedRow?.path
-  const diff = useGitPreview(open, selectedRow, cwd, sessionId, local, statusSeq)
+  const diff = useGitPreview(open, selectedRow, cwd, sessionId, statusSeq)
 
   useEffect(() => {
     if (!selection) return
@@ -171,9 +168,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
           setStatus({ staged: [], unstaged: [], unavailable: '请先选择工作目录' })
           return
         }
-        const data = local
-          ? await transport.workspaceGitStatus({ cwd, sessionId })
-          : await transport.gitStatus({ cwd, includeUntracked: true })
+        const data = await transport.workspaceGitStatus({ cwd, sessionId })
         if (seq !== reqSeq.current) return
         setStatus(data)
         setStatusSeq((n) => n + 1)
@@ -185,7 +180,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
         if (seq === reqSeq.current) setLoading(false)
       }
     },
-    [cwd, local, sessionId, current],
+    [cwd, sessionId, current],
   )
 
   const refreshBranches = useCallback(async () => {
@@ -256,23 +251,22 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     if (!current()) return
     useChatStore.setState((s) => ({ workspaceGitRevision: (s.workspaceGitRevision ?? 0) + 1 }))
     const pending = [refresh()]
-    if (history && cwd) {
+    if (cwd) {
       pending.push(refreshBranches(), refreshRepoState(), refreshHead())
       if (tab === 'log') pending.push(refreshLog())
       if (tab === 'sync') pending.push(refreshStashes())
     }
     await Promise.all(pending)
-  }, [current, cwd, history, refresh, refreshBranches, refreshRepoState, refreshHead, refreshLog, refreshStashes])
+  }, [current, cwd, refresh, refreshBranches, refreshRepoState, refreshHead, refreshLog, refreshStashes])
 
   useEffect(() => {
     void refreshAll()
   }, [refreshAll])
 
   useEffect(() => {
-    if (!history) return
     if (activeTab === 'log') void refreshLog()
     if (activeTab === 'sync') void refreshStashes()
-  }, [history, activeTab, refreshLog, refreshStashes])
+  }, [activeTab, refreshLog, refreshStashes])
 
   const refreshPanel = useCallback(() => refreshAll(activeTab), [refreshAll, activeTab])
   useEffect(() => {
@@ -315,16 +309,13 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     setCommitDiff({ loading: true })
     const { hash, parents } = selectedCommit
     const from = parents ? parents[0] ?? 'empty' : `${hash}^`
-    void transport.gitDiffs({ ...target, from, to: hash }).catch((error) => {
-      if (!active || !current() || mode !== 'legacy-native' || parents) throw error
-      return transport.gitDiffs({ ...target, from: '4b825dc642cb6eb9a060e54bf8d69288fbee4904', to: hash })
-    }).then((res) => {
+    void transport.gitDiffs({ ...target, from, to: hash }).then((res) => {
       if (active) setCommitDiff({ loading: false, files: res.files })
     }).catch((e) => {
       if (active) setCommitDiff({ loading: false, error: e instanceof Error ? e.message : String(e) })
     })
     return () => { active = false }
-  }, [activeTab, current, mode, selectedCommit, target])
+  }, [activeTab, current, selectedCommit, target])
 
   const filteredBranches = useMemo(() => {
     const q = branchFilter.trim().toLowerCase()
@@ -486,7 +477,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
   // ── Hunk Staging ───────────────────────────────────────────────────
   const onStageHunk = (block: DiffHunkBlock) => {
     const patch = diff?.file?.patch
-    if (!cwd || !selectedPath || !patch || diff?.note || mode !== 'host') return
+    if (!cwd || !selectedPath || !patch || diff?.note) return
     void runOp(`stage hunk in ${selectedPath}`, () =>
       transport.gitStageHunk({ cwd, sessionId, path: selectedPath, patch, hunk: block.header }),
     )
@@ -498,13 +489,12 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
   const notRepo = status?.unavailable ||
     /not a git repository/i.test(statusError ?? '') ||
     /could not find repository/i.test(statusError ?? '') ||
-    /notgitrepo/i.test(statusError ?? '') ||
-    (!local && statusError?.includes('Internal error') && !branch)
+    /notgitrepo/i.test(statusError ?? '')
   const busy = busyOp != null
   /** 操作按钮自己的转圈：busyOp 是当前在飞操作名（含动态后缀时按前缀匹配）。 */
   const spin = (op: string, size = 11) =>
     busyOp === op || (busyOp ?? '').startsWith(`${op} `) ? <Spinner size={size} /> : null
-  const canCommit = Boolean(commitMsg.trim()) && !busy && (!amend || !local || !!status?.commit) && (amend || stagedRows.length > 0)
+  const canCommit = Boolean(commitMsg.trim()) && !busy && (!amend || !!status?.commit) && (amend || stagedRows.length > 0)
 
   return (
     <div
@@ -524,7 +514,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
         {/* Top bar: identity + branch + actions. Tabs live on their own strip. */}
         <GitPanelHeader
           canBrowseRefs={canBrowseRefs}
-          canQueryRange={mode === 'host'}
+          canQueryRange
           readOnly={readOnly}
           onClose={onClose}
           notRepo={Boolean(notRepo)}
@@ -547,7 +537,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
           unpushed={unpushed}
         />
 
-        {history && !notRepo && (
+        {!notRepo && (
           <GitPanelTabs canManage={canBrowseRefs} activeTab={activeTab} setActiveTab={setActiveTab} rowCount={rows.length} />
         )}
 
@@ -564,7 +554,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
         {/* Content area */}
         {notRepo ? (
           <GitNotRepoState
-            readOnly={readOnly || !cwd || (local && !status?.canInit)}
+            readOnly={readOnly || !cwd || !status?.canInit}
             unavailable={status?.unavailable}
             target={target}
             statusError={statusError}
@@ -607,7 +597,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
               />
             )}
 
-            {history && activeTab === 'log' && (
+            {activeTab === 'log' && (
               <GitLogTab
                 commits={commits}
                 filteredCommits={filteredCommits}

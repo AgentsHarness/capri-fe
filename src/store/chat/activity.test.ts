@@ -10,9 +10,7 @@ import { handleSubagentEvent } from './subagentEvent'
 
 vi.mock('../../api/client', () => ({
   transport: {
-    sessionActivity: vi.fn(), listTasks: vi.fn(async () => []),
-    subagentListRunning: vi.fn(async () => ({ subagents: [] })),
-    sessionRunningTasks: vi.fn(async () => ({ events: [] })),
+    sessionActivity: vi.fn(),
     onEvent: vi.fn(() => () => {}), getConnectionMode: vi.fn(() => 'local'),
     connect: vi.fn(), disconnect: vi.fn(),
   },
@@ -22,13 +20,13 @@ const get = useChatStore.getState
 const set = useChatStore.setState
 const refresh = () => get().refreshRunningTasks('opaque', '/w')
 const request = vi.mocked(transport.sessionActivity)
-const source = (items: Record<string, unknown>[] = []) => ({ state: 'ok' as const, at: 100, complete: true, items })
+const source = <T = never>(items: T[] = []) => ({ state: 'ok' as const, at: 100, complete: true, items })
 const snapshot = (patch: Partial<ActivitySnapshot> = {}): ActivitySnapshot => ({
   sessionId: 'opaque', runtimeId: 'worker', tasks: source(), subagents: source(), probe: source(), detached: [], ...patch,
 })
 const running = { taskId: 'same', sessionId: 'opaque', running: true }
 const agent = { subagentId: 'same', parentSessionId: 'opaque', childSessionId: 'child', startedAtEpochMs: 50, turnCount: 3, toolCallCount: 9 }
-const catalog = { id: 'worker', name: 'Worker', available: true, capabilityVersion: 8,
+const catalog = { id: 'worker', name: 'Worker', available: true,
   capabilities: { taskList: true, subagentList: true, taskProbe: true, taskKill: true } }
 
 beforeEach(() => {
@@ -37,7 +35,7 @@ beforeEach(() => {
   request.mockResolvedValue(snapshot())
   set({ sessionId: 'opaque', cwd: '/w', hostId: 'h', runtimeHost: 'h', selectedHostId: 'h',
     sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId: 'worker' }], runtimes: [catalog],
-    guestIdentity: undefined, guestActivity: undefined, historyLoading: false, workspaceEpoch: 1,
+    guestIdentity: undefined, historyLoading: false, workspaceEpoch: 1,
     topTasks: [], runningProbeTaskIds: [], detachedTasks: [], detachedHintKey: null,
     entries: [], subagentIndex: {}, subagentChildIndex: {}, subagentViews: {},
     pendingSubagentFinishes: {}, bgTaskIndex: {}, activityFinished: undefined })
@@ -104,17 +102,16 @@ describe('session activity', () => {
   })
 
   it('chooses one chain and never downgrades a denied request', async () => {
-    set({ guestIdentity: { guest: { id: 'guest' } } as never, guestActivity: true })
+    set({ guestIdentity: { guest: { id: 'guest' } } as never })
     request.mockRejectedValueOnce({ httpStatus: 403 })
     await refresh()
     await refresh()
     expect(request).toHaveBeenCalledTimes(1)
-    expect(transport.listTasks).not.toHaveBeenCalled()
     expect(activityAccess(get()).kill).toBe(false)
-    set({ guestActivity: undefined, workspaceEpoch: 2 })
+    set({ workspaceEpoch: 2 })
     await refresh()
-    expect(request).toHaveBeenCalledTimes(1)
-    for (const rpc of [transport.listTasks, transport.sessionRunningTasks, transport.subagentListRunning]) expect(rpc).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request).toHaveBeenLastCalledWith('opaque', 'worker', '/w')
   })
 
   it('requires a matching handshake and independently negotiated capabilities', async () => {
@@ -125,7 +122,6 @@ describe('session activity', () => {
     set({ runtimeHost: 'h', runtimes: [{ ...catalog, capabilities: { taskList: false } }] })
     await refresh()
     expect(request).not.toHaveBeenCalled()
-    expect(transport.listTasks).not.toHaveBeenCalled()
     set({ runtimes: [{ ...catalog, capabilities: { taskList: true } }] })
     request.mockResolvedValueOnce(snapshot({ tasks: source([running]), subagents: source([agent]) }))
     await refresh()

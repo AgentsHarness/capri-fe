@@ -1,3 +1,4 @@
+import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { ScrollEntry, ToolCall } from '../../api/types'
@@ -47,6 +48,7 @@ beforeEach(() => {
   useChatStore.setState({
     entries: [],
     liteFillBusy: undefined,
+    ...connectedRuntime('grok', { contextUsage: true, 'grok.scheduler': true }), conn: 'ready',
     sessionId: 's1',
     cwd: '/w',
   })

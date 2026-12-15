@@ -10,7 +10,7 @@ import { SessionBranches } from './SessionBranches'
 
 const target = { runtimeId: 'other', cwd: '/repo' }
 const forkSession = vi.fn(async () => {})
-const runtime = { name: 'Other', id: 'other', available: true, capabilityVersion: 5 }
+const runtime = { name: 'Other', id: 'other', available: true }
 
 beforeEach(() => {
   forkSession.mockClear()

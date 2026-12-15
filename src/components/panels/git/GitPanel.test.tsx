@@ -11,7 +11,6 @@ const h = vi.hoisted(() => {
     transport: {
       workspaceGitStatus: vi.fn(),
       workspaceGitDiff: vi.fn(),
-      gitStatus: vi.fn(),
       gitBranches: vi.fn(),
       gitDiffs: vi.fn(),
       gitFiles: vi.fn(),
@@ -58,7 +57,7 @@ function setStore(patch: Record<string, unknown>) {
 }
 
 const statusData: GitStatusData = {
-  branch: 'main',
+  branch: 'main', commit: 'head', upstream: 'origin/main',
   ahead: 2,
   behind: 1,
   staged: [{ path: 'a.ts', type: 'edit', additions: 1, deletions: 2 }],
@@ -70,10 +69,9 @@ const statusData: GitStatusData = {
 
 beforeEach(() => {
   for (const k of Object.keys(h.chatState)) delete h.chatState[k]
-  setStore({ hostId: 'device', runtimeHost: 'device', cwd: '/work', emptyCwd: '/work', gitInfo: undefined })
+  setStore({ hostId: 'device', runtimeHost: 'device', workspace: { version: 1, gitRead: true, gitWrite: true, gitSync: true }, cwd: '/work', emptyCwd: '/work', gitInfo: undefined })
   transport.workspaceGitStatus.mockReset().mockResolvedValue(statusData)
   transport.workspaceGitDiff.mockReset().mockResolvedValue({ files: [] })
-  transport.gitStatus.mockReset().mockResolvedValue(statusData)
   transport.gitBranches.mockReset().mockResolvedValue({
     branches: [
       { name: 'main', current: true },
@@ -155,7 +153,7 @@ describe('GitPanel — 打开/关闭与状态', () => {
     expect(screen.getByText('已暂存')).not.toBeNull()
     expect(screen.getByText('已修改')).not.toBeNull()
     expect(screen.getByText('未跟踪')).not.toBeNull()
-    expect(transport.gitStatus).toHaveBeenCalledWith({ cwd: '/work', includeUntracked: true })
+    expect(transport.workspaceGitStatus).toHaveBeenCalledWith({ cwd: '/work' })
     expect(transport.gitBranches).toHaveBeenCalledWith({ cwd: '/work' })
     expect(transport.gitFetch).not.toHaveBeenCalled()
     // HEAD 锚点 chip（含提交主题 + 复制提示）
@@ -168,23 +166,24 @@ describe('GitPanel — 打开/关闭与状态', () => {
 
   it('status 失败 → 错误视图 + 重试；非 git 仓库提示', async () => {
     // 保证错误视图稳定。
-    transport.gitStatus.mockRejectedValue(new Error('git err'))
+    transport.workspaceGitStatus.mockRejectedValue(new Error('git err'))
     const { container } = render(<GitPanel open onClose={() => {}} />)
     expect((await screen.findAllByText('git err')).length).toBeGreaterThanOrEqual(1)
     expect(container.textContent).toContain('host 调用失败')
-    transport.gitStatus.mockResolvedValue(statusData)
+    transport.workspaceGitStatus.mockResolvedValue(statusData)
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByText('a.ts')).not.toBeNull()
 
-    transport.gitStatus.mockRejectedValue(new Error('fatal: not a git repository (or any parent up to /)'))
+    transport.workspaceGitStatus.mockRejectedValue(new Error('fatal: not a git repository (or any parent up to /)'))
     const { container: c2 } = render(<GitPanel open onClose={() => {}} />)
-    expect((await screen.findAllByText(/not a git repository/)).length).toBeGreaterThanOrEqual(2)
+    await screen.findByText('当前目录不是 git 仓库')
+    expect(screen.queryByRole('button', { name: /初始化 Git 仓库/ })).toBeNull()
     expect(c2.textContent).toContain('当前目录不是 git 仓库')
   })
 
   it('gitInfo 兜底分支名（status 无 branch 时）', async () => {
     setStore({ gitInfo: { branch: 'fallback-branch' } })
-    transport.gitStatus.mockResolvedValue({
+    transport.workspaceGitStatus.mockResolvedValue({
       staged: [],
       unstaged: [],
     } as GitStatusData)
@@ -194,7 +193,7 @@ describe('GitPanel — 打开/关闭与状态', () => {
   })
 
   it('工作区无改动 → 空态', async () => {
-    transport.gitStatus.mockResolvedValue({ branch: 'main', staged: [], unstaged: [] })
+    transport.workspaceGitStatus.mockResolvedValue({ branch: 'main', staged: [], unstaged: [] })
     render(<GitPanel open onClose={() => {}} />)
     expect(await screen.findByText('工作区没有改动')).not.toBeNull()
   })
@@ -221,13 +220,13 @@ describe('GitPanel — 打开/关闭与状态', () => {
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
     act(() => evHandler?.({ type: 'sessions_changed' }))
-    await waitFor(() => expect(transport.gitStatus).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(transport.workspaceGitStatus).toHaveBeenCalledTimes(2))
   })
 })
 
 describe('GitPanel — diff 预览', () => {
-  it('选择文件 → gitDiffs；patch 渲染为 diff 行', async () => {
-    transport.gitDiffs.mockResolvedValue({
+  it('选择文件 → workspaceGitDiff；patch 渲染为 diff 行', async () => {
+    transport.workspaceGitDiff.mockResolvedValue({
       files: [
         {
           path: 'a.ts',
@@ -245,43 +244,26 @@ describe('GitPanel — diff 预览', () => {
     expect(screen.getByText('new line')).not.toBeNull()
     // 验证 @@ 块信息不重复出现（之前曾出现 hunk header 与 diff row 双重渲染）
     expect(screen.getAllByText(/@@ -1 \+1 @@/)).toHaveLength(1)
-    expect(transport.gitDiffs).toHaveBeenCalledWith({
+    expect(transport.workspaceGitDiff).toHaveBeenCalledWith({
       cwd: '/work',
-      from: 'HEAD',
-      to: 'working',
-      paths: ['a.ts'],
+      path: 'a.ts', staged: true,
     })
   })
 
-  it('untracked 文件 → gitFiles 工作区内容预览', async () => {
-    transport.gitDiffs.mockResolvedValue({ files: [] })
-    transport.gitFiles.mockResolvedValue({
-      files: [{ path: 'b.ts', version: 'working', content: 'alpha\nbeta\n' }],
+  it('未跟踪文件直接渲染工作区补丁', async () => {
+    transport.workspaceGitDiff.mockResolvedValue({
+      files: [{ ...statusData.unstaged[0], patch: '@@ -0,0 +1,2 @@\n+alpha\n+beta' }],
     })
     render(<GitPanel open onClose={() => {}} />)
     fireEvent.click(await screen.findByText('b.ts'))
     expect(await screen.findByText('alpha')).not.toBeNull()
-    expect(screen.getByText(/untracked 文件/)).not.toBeNull()
-    expect(transport.gitFiles).toHaveBeenCalledWith({
-      cwd: '/work',
-      paths: ['b.ts'],
-      version: 'working',
-    })
-  })
-
-  it('untracked 二进制 → 无内容预览提示', async () => {
-    transport.gitDiffs.mockResolvedValue({ files: [] })
-    transport.gitFiles.mockResolvedValue({
-      files: [{ path: 'b.ts', version: 'working', content: '', isBinary: true }],
-    })
-    render(<GitPanel open onClose={() => {}} />)
-    fireEvent.click(await screen.findByText('b.ts'))
-    expect(await screen.findByText('二进制文件，无内容预览')).not.toBeNull()
+    expect(transport.workspaceGitDiff).toHaveBeenCalledWith({ cwd: '/work', path: 'b.ts', staged: false })
+    expect(transport.gitFiles).not.toHaveBeenCalled()
   })
 
   it('无 patch → 仅统计提示', async () => {
-    transport.gitDiffs.mockResolvedValue({
-      files: [{ path: 'a.ts', type: 'edit', additions: 1, deletions: 2 }],
+    transport.workspaceGitDiff.mockResolvedValue({
+      note: 'host 未返回 patch 内容', files: [{ path: 'a.ts', type: 'edit', additions: 1, deletions: 2 }],
     })
     render(<GitPanel open onClose={() => {}} />)
     fireEvent.click(await screen.findByText('a.ts'))
@@ -289,15 +271,15 @@ describe('GitPanel — diff 预览', () => {
     expect(screen.getByText('（无 diff 内容）')).not.toBeNull()
   })
 
-  it('gitDiffs 失败 → diff error 行', async () => {
-    transport.gitDiffs.mockRejectedValue(new Error('diff boom'))
+  it('workspaceGitDiff 失败 → diff error 行', async () => {
+    transport.workspaceGitDiff.mockRejectedValue(new Error('diff boom'))
     render(<GitPanel open onClose={() => {}} />)
     fireEvent.click(await screen.findByText('a.ts'))
     expect(await screen.findByText('diff boom')).not.toBeNull()
   })
 
   it('再次点击取消选中 → 回到占位', async () => {
-    transport.gitDiffs.mockResolvedValue({
+    transport.workspaceGitDiff.mockResolvedValue({
       files: [
         {
           path: 'a.ts',
@@ -575,8 +557,7 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
   })
 
   it('非 git 仓库提示与一键初始化，且隐藏其他功能', async () => {
-    // 持续 rejection：打开后会补刷一次 status，Once 会让非仓库视图闪没。
-    transport.gitStatus.mockRejectedValue(new Error('fatal: not a git repository (or any parent up to /)'))
+    transport.workspaceGitStatus.mockResolvedValue({ staged: [], unstaged: [], unavailable: '当前目录不是 git 仓库', canInit: true })
     render(<GitPanel open onClose={() => {}} />)
     expect(await screen.findByText('当前目录不是 git 仓库')).not.toBeNull()
     // Tab 导航按钮不应显示
@@ -727,7 +708,7 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
     expect(screen.getByTitle('未跟踪 (untracked)')).not.toBeNull()
 
     // 删除文件 → D 徽章（而非 M）
-    transport.gitStatus.mockResolvedValue({
+    transport.workspaceGitStatus.mockResolvedValue({
       branch: 'main',
       staged: [{ path: 'gone.ts', type: 'delete', additions: 0, deletions: 9 }],
       unstaged: [],
@@ -747,7 +728,6 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
     await waitFor(() =>
       expect(transport.gitLog).toHaveBeenCalledWith({
         cwd: '/work',
-        workspace: true,
         range: '@{upstream}..HEAD',
         maxCount: 50,
       }),
@@ -827,13 +807,12 @@ describe('GitPanel — Host 工作区', () => {
     fireEvent.click(screen.getByRole('tab', { name: '历史' }))
     fireEvent.click(await screen.findByRole('button', { name: '加载更多' }))
     expect(await screen.findByText('older commit')).toBeInTheDocument()
-    expect(transport.gitLog).toHaveBeenCalledWith({ workspace: true, sessionId: 'opaque', cwd: '/work', maxCount: 30, skip: 1 })
+    expect(transport.gitLog).toHaveBeenCalledWith({ sessionId: 'opaque', cwd: '/work', maxCount: 30, skip: 1 })
     fireEvent.click(screen.getByRole('tab', { name: '分支与同步' }))
     expect(await screen.findByText('WIP on main')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /dev/ })).toBeDisabled()
     expect(screen.queryAllByRole('button', { name: /Fetch|Pull|Push|Pop|Drop/ })).toHaveLength(0)
     expect(transport.gitFetch).not.toHaveBeenCalled()
-    expect(transport.gitStatus).not.toHaveBeenCalled()
   })
 
   it('重连到同一个目录和会话时丢弃旧状态', async () => {
@@ -863,7 +842,7 @@ describe('GitPanel — Host 工作区', () => {
 
   it('初始提交前禁用 amend 和 stash，提交后无上游时仍可显式推送', async () => {
     setStore({ workspace: { version: 1, gitRead: true, gitWrite: true, gitSync: true } })
-    const repo = { ...statusData, root: '/work', ahead: 0, behind: 0, hasOrigin: true }
+    const repo = { ...statusData, commit: undefined, upstream: undefined, root: '/work', ahead: 0, behind: 0, hasOrigin: true }
     transport.workspaceGitStatus.mockResolvedValueOnce(repo).mockResolvedValue({ ...repo, commit: 'first' })
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
@@ -881,10 +860,10 @@ describe('GitPanel — Host 工作区', () => {
 describe('GitPanel — Pi 只读变更', () => {
   const sessionId = 'pi_' + 'a'.repeat(32)
   beforeEach(() => {
-    setStore({ sessionId, runtimes: [{ id: 'pi', capabilities: { gitDiff: true } }] })
+    setStore({ sessionId, workspace: { version: 1, gitRead: true } })
   })
 
-  it('同一路径的两组变更分别预览，刷新不触发 Grok、fetch 或分支管理', async () => {
+  it('同一路径的两组变更分别预览，刷新不访问远端', async () => {
     const file = statusData.staged[0]
     transport.workspaceGitStatus.mockResolvedValue({ ...statusData, unstaged: [file] })
     transport.workspaceGitDiff.mockImplementation(async ({ staged }) => ({
@@ -899,12 +878,11 @@ describe('GitPanel — Pi 只读变更', () => {
     expect(await screen.findByText('working')).toBeInTheDocument()
     expect(screen.queryByText('index')).toBeNull()
     expect(transport.workspaceGitDiff).toHaveBeenLastCalledWith({ cwd: '/work', sessionId, path: 'a.ts', staged: false })
-    expect(screen.queryByRole('tab')).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.queryAllByRole('button', { name: /^(stage|unstage|discard|暂存此块|全部暂存|全部取消|查看分支与同步)$/ })).toHaveLength(0)
+    expect(screen.queryAllByRole('button', { name: /^(stage|unstage|discard|暂存此块|全部暂存|全部取消)$/ })).toHaveLength(0)
     fireEvent.click(screen.getByTitle('重新拉取 git 状态'))
     await waitFor(() => expect(transport.workspaceGitStatus).toHaveBeenCalledTimes(2))
-    for (const fn of [transport.gitFetch, transport.gitLog, transport.gitStatus, transport.gitDiffs, transport.gitBranches, transport.gitRepoState]) {
+    for (const fn of [transport.gitFetch, transport.gitDiffs]) {
       expect(fn).not.toHaveBeenCalled()
     }
   })
@@ -927,7 +905,6 @@ describe('GitPanel — Pi 只读变更', () => {
     setStore({ sessionId: undefined, emptyCwd: undefined, runtimeChoice: 'pi' })
     const panel = render(<GitPanel open onClose={() => {}} />)
     expect(transport.workspaceGitStatus).not.toHaveBeenCalled()
-    expect(transport.gitStatus).not.toHaveBeenCalled()
     setStore({ emptyCwd: '/selected' })
     transport.workspaceGitStatus.mockResolvedValueOnce({ staged: [], unstaged: [], unavailable: 'no git' })
     panel.rerender(<GitPanel open onClose={() => {}} />)
@@ -939,8 +916,8 @@ describe('GitPanel — Pi 只读变更', () => {
     expect(transport.gitInit).not.toHaveBeenCalled()
   })
 
-  it('没有 gitDiff 能力不打开面板，也不回退到 Grok', () => {
-    setStore({ runtimes: [{ id: 'pi', capabilities: { gitDiff: false } }] })
+  it('没有 gitRead 能力时不打开面板', () => {
+    setStore({ workspace: { version: 1, gitRead: false } })
     render(<GitPanel open onClose={() => {}} />)
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(transport.workspaceGitStatus).not.toHaveBeenCalled()

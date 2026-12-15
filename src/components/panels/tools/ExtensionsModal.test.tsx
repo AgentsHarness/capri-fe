@@ -1,3 +1,4 @@
+import { connectedRuntime } from '../../../test/runtime'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { useChatStore } from '../../../store/chat'
@@ -52,7 +53,7 @@ const liveHooks = {
   loadErrors: [],
 }
 
-/** GET /api/extensions 本地扫描（legacy 形，hooks 无 agent 时回退用）。 */
+/** 插件目录与实时注册表独立读取。 */
 const payload = {
   hooks: [
     { name: 'b-hook', command: 'cmd b', enabled: true },
@@ -67,7 +68,9 @@ const payload = {
 
 function setup(overrides: Record<string, unknown> = {}) {
   useChatStore.setState({
-    hooksVersion: 0, catalogs: undefined, conn: 'ready', hostId: 'h', runtimeHost: 'h', sessionId: 'sess-1',
+    hooksVersion: 0, catalogs: undefined, conn: 'ready', sessionId: 'sess-1',
+    ...connectedRuntime('grok', { 'grok.hooks': true, 'grok.hooks.manage': true, 'grok.plugins': true,
+      'grok.workflows': true, 'grok.workflows.manage': true, 'grok.skills': true, 'grok.skills.manage': true }),
     cwd: '/repo',
     statusText: '',
     ...overrides,
@@ -187,22 +190,13 @@ describe('ExtensionsModal', () => {
     expect(screen.getByText('on:pre_tool_use /spawn_subagent|send_subagent_message')).not.toBeNull()
   })
 
-  it('agent hooks 不可达 → 回退本地磁盘扫描（legacy 行仍显示）', async () => {
-    transportMock.hooksList.mockRejectedValue(new Error('agent 挂了'))
-    render(<ExtensionsModal />)
-    expect(await screen.findByText('a-hook')).not.toBeNull()
-    expect(screen.getByText('b-hook')).not.toBeNull()
-    // 无错误横幅（fallback 不算失败）；legacy 行仍是 → command 描述
-    expect(screen.getByText('→ cmd b')).not.toBeNull()
-  })
-
-  it('拉取失败（hooks + 本地都挂）→ 错误 + 重试', async () => {
-    transportMock.extensions.mockRejectedValueOnce(new Error('net down'))
+  it('hooks 查询失败可重试，插件清单保持独立', async () => {
     transportMock.hooksList.mockRejectedValueOnce(new Error('net down'))
     render(<ExtensionsModal />)
     expect((await screen.findByRole('dialog', { name: 'extensions' })).textContent).toContain(
       'net down',
     )
+    expect(transportMock.extensions).not.toHaveBeenCalled()
     clickText('重试')
     expect(await screen.findByText('on:pre_tool_use /spawn_subagent|send_subagent_message')).not.toBeNull()
   })
@@ -294,12 +288,13 @@ describe('ExtensionsModal', () => {
     expect(transportMock.skillsList).toHaveBeenCalledTimes(2)
   })
 
-  it('agent skills 加载失败 → 提示横幅（本地结果仍显示）', async () => {
+  it('技能列表查询失败展示错误，保留独立插件清单', async () => {
     transportMock.skillsList.mockRejectedValue(new Error('agent 挂了'))
     render(<ExtensionsModal />)
     clickText('skills')
-    expect(await screen.findByText(/agent skills 加载失败: agent 挂了/)).not.toBeNull()
-    expect(screen.getByText('local-s')).not.toBeNull()
+    expect(await screen.findByText(/agent 挂了/)).toBeInTheDocument()
+    expect(transportMock.extensions).not.toHaveBeenCalled()
+    expect(screen.queryByText('local-s')).toBeNull()
   })
 
   it('skills 分组可折叠（Project / User 顺序）', async () => {

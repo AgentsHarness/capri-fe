@@ -1,3 +1,5 @@
+import { supportsHost, upgradeMessage } from '../../../api/hostProtocol'
+import { SESSION_PATH } from '../../../api/types/session.generated'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Check,
@@ -129,6 +131,7 @@ function formatDuration(sec?: number): string {
 }
 
 export function HostSettingsPage() {
+  const [upgrade, setUpgrade] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
@@ -146,11 +149,7 @@ export function HostSettingsPage() {
   const [showToken, setShowToken] = useState(false)
   const [detectBusy, setDetectBusy] = useState(false)
 
-  // `/settings` 是托盘打开的「这台 Host 自己的设置页」：页面由哪台 host
-  // 提供，所有请求就必须固定发给这台。该页不初始化会话列表，没有
-  // selectedHostId；不钉的话 hub 模式会把请求交给它自己的默认 host
-  // （最近心跳的那台），状态轮询和保存配置都可能落到别的机器上。
-  // 这个 effect 必须排在下面的取数 effect 之前，保证首个请求前已经钉好。
+  // 首次取数前固定设置页的目标设备，防止轮询和保存落到 Hub 的默认设备。
   const pinnedHostId = settingsHostTarget(window.location.search, transport.pageHostId())
   useEffect(() => {
     if (pinnedHostId && transport.getHost() !== pinnedHostId) {
@@ -162,12 +161,13 @@ export function HostSettingsPage() {
   const fetchData = useCallback(async () => {
     try {
       const [cfgRes, hubRes, probeRes] = await Promise.all([
-        transport.apiFetch('/api/host/config').then((r) => r.json()),
+        transport.apiFetch(SESSION_PATH.HostConfig).then((r) => r.json()),
         transport.apiFetch('/api/hub/state').then((r) => r.json()),
-        // 版本是附加信息，读不到不影响设置页主流程（老 host / hub 代理）。
+        // 版本是附加信息，读不到不影响设置页主流程。
         transport.apiFetch('/api/probe').then((r) => r.json()).catch(() => null),
       ])
 
+      if (cfgRes.ok && !supportsHost(cfgRes)) return setUpgrade(true)
       if (cfgRes.ok && cfgRes.config) {
         // 配置文件没写 host_name/host_id/port/bind 时，显示进程实际使用的值，
         // 避免新装机器看到一片空白。
@@ -237,7 +237,7 @@ export function HostSettingsPage() {
     setSaveStatus('')
     try {
       const res = await transport
-        .apiFetch('/api/host/config', {
+        .apiFetch(SESSION_PATH.HostConfig, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(config),
@@ -340,21 +340,15 @@ export function HostSettingsPage() {
     }
   }
 
-  // 探测本机 grok 可执行文件
   const handleDetectGrok = async () => {
     setDetectBusy(true)
     try {
-      const res = await transport
-        .apiFetch('/api/host/detect-grok', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: '{}',
-        })
-        .then((r) => r.json())
-
-      if (!res.ok) {
-        throw new Error(res.error || '没有找到 grok')
-      }
+      const response = await transport.apiFetch(SESSION_PATH.DetectRuntime, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: 'grok' }),
+      })
+      const res = await response.json()
+      if (!response.ok || !res.ok || !res.path) throw new Error(res.error || '没有找到 grok')
       setConfig((prev) => ({ ...prev, grok_bin: res.path }))
       pushToast(`找到 grok：${res.path}`)
     } catch (e) {
@@ -364,6 +358,7 @@ export function HostSettingsPage() {
     }
   }
 
+  if (upgrade) return <p role="alert">{upgradeMessage}</p>
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center bg-gn-bg-base text-gn-muted font-ui">

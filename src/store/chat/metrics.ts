@@ -10,15 +10,13 @@ export function reportAllowed(s: ChatState) {
 }
 
 export function statsScope(s: ChatState) {
-  if (!s.sessionId || !s.cwd) return
-  // Guest status deliberately omits the runtime catalog. The Hub pins this
-  // read to the selected grant, including its working directory.
+  if (!s.sessionId || !s.cwd || !sessionCapability(s, 'sessionStats')) return
   if (s.guestIdentity) {
     if (s.conn !== 'ready' && s.conn !== 'busy') return
     const allowed = s.guestSessions.some(item => item.hostId === s.hostId && item.sessionId === s.sessionId && item.cwd === s.cwd)
     return allowed ? JSON.stringify([s.guestIdentity.guest.id, workspaceScope(s)]) : undefined
   }
-  if (reportAllowed(s) && sessionCapability(s, 'sessionStats')) return workspaceScope(s)
+  if (reportAllowed(s)) return workspaceScope(s)
 }
 
 export type MetricsState = {

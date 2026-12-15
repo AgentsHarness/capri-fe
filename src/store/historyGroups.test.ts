@@ -161,12 +161,12 @@ describe('sessionContextPct', () => {
 })
 
 describe('sessionRuntimeId', () => {
-  it('live 行的 runtimeId 优先，其次 sessionId 前缀，认不出按 grok', () => {
+  it('仅采信显式运行时归属，不从会话 ID 推断', () => {
     expect(sessionRuntimeId(session({ sessionId: 'x', runtimeId: 'pi' }))).toBe('pi')
     expect(
       sessionRuntimeId(session({ sessionId: 'dsh_0123456789abcdef0123456789abcdef' })),
-    ).toBe('dsh')
-    expect(sessionRuntimeId(session({ sessionId: 'plain-id' }))).toBe('grok')
+    ).toBe('')
+    expect(sessionRuntimeId(session({ sessionId: 'plain-id' }))).toBe('')
   })
 })
 

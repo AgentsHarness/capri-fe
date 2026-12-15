@@ -29,7 +29,6 @@ import type { RunningSubagentRow } from './subagentRegistry'
 import type {
   ConnState,
   ExtensionsTab,
-  FileSearchState,
   FocusMode,
   McpInitProgress,
   McpServerInfo,
@@ -131,6 +130,7 @@ export interface ChatConnState {
    * 只在访客壳里挂载消费者（GuestStatusLine）；切会话/重连时重拉。
    */
   guestSessionState?: GuestSessionState
+  hostUpgradeRequired?: boolean
   hostId?: string
   hostName?: string
   hosts: HostInfo[]
@@ -829,14 +829,6 @@ export interface ChatUiState {
   openExtensions: (tab: ExtensionsTab) => void
   /** Business entry: opens content search with an optional query prefill. */
   openContentSearch: (query?: string) => void
-  // ── @ file picker engine state (TUI fuzzy file search) ───────────────
-  /**
-   * Live fuzzy file-search session feeding the Composer's @ popover.
-   * Null = closed. Matches arrive via the `search_fuzzy_status` SSE event
-   * (each generation carries the full snapshot); the searchId guards
-   * stale sessions. The Composer owns open/change/close lifecycle.
-   */
-  fileSearch: FileSearchState | null
   /**
    * 按需补全一条 lite 工具行的正文（契约 [E]）：按该条目的
    * [msgSeq, msgSeqEnd] 区间拉 detail=full，只把 raw.rawOutput / raw.content
@@ -924,10 +916,9 @@ export interface ChatActions {
   forkSession: (opts?: ForkSessionOpts) => Promise<void>
   /** x.ai/session/rename. */
   renameSession: (title: string) => Promise<void>
-  /** x.ai/subagent/cancel. */
   cancelSubagent: (subagentId: string) => Promise<void>
   /**
-   * x.ai/task/kill — kill a background task. `notifyAgent: false` asks the
+   * Kill a background task. `notifyAgent: false` asks the
    * agent to do it silently (kill source `teardown`): it will not be woken
    * with a "killed by the user" note for this task. Default keeps the agent
    * informed (`clientUi`).
@@ -942,15 +933,9 @@ export interface ChatActions {
   rewindExecute: (point: RewindPoint, mode: RewindMode, previewId?: string, confirmConflicts?: boolean) => Promise<RewindExecuteResult>
   /** x.ai/scheduler/delete — remove a scheduled task (TUI /loop delete). */
   deleteScheduledTask: (taskId: string) => Promise<void>
-  /**
-   * Pull stdout for a bg_task (x.ai/task/list, or the host's session-
-   * scoped TaskLog reconstruction when sessionId/cwd are given). No-op
-   * target resolution: updates the scrollback row when indexed, the
-   * open task viewer otherwise. Used by the block viewer + openViewer.
-   */
+  /** Refresh the current session’s task log in the scrollback and open viewer. */
   refreshTaskOutput: (taskId: string, sessionId?: string, cwd?: string) => Promise<void>
-  syncLiveTasks: (sessionId?: string, rows?: Awaited<ReturnType<import('../../api/client').Transport['listTasks']>>) => Promise<void>
-  syncLiveSubagents: (sessionId?: string, mode?: 'apply' | 'defer') => Promise<RunningSubagentRow[]>
+  syncLiveTasks: (sessionId: string, rows: import('../../api/rpc/tasks').ActivityTask[]) => void
   /** Fold an already-fetched registry result into the view (defer path). */
   applyRunningSubagents: (rows: RunningSubagentRow[]) => void
   /**

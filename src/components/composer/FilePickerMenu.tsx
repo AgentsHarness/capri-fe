@@ -3,14 +3,7 @@ import { FileSearch } from 'lucide-react'
 import type { FileSearchMatch } from '../../store/chat'
 import { menuRowClass } from '../ui/menuRow'
 
-/**
- * TUI @ file picker popover — floats above the composer while an `@`
- * token is being typed (fuzzy file search, agent `x.ai/search/fuzzy/*`).
- * Matches stream in via the store's `fileSearch` state (fed by the
- * `search_fuzzy_status` SSE event); ↑/↓ (or hover) pick, Enter/Tab insert
- * the path after the `@`. Empty query shows the type-to-filter hint (the
- * wire's change call requires a non-empty query).
- */
+/** Workspace path matches for the current @ query. */
 export function FilePickerMenu({
   query,
   matches,

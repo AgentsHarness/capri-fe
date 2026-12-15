@@ -7,7 +7,7 @@ function device(patch: Partial<ChatState> = {}) {
 }
 
 describe('workspace negotiation', () => {
-  it('distinguishes pending, stale, guest and pre-workspace handshakes', () => {
+  it('distinguishes pending, stale, guest and missing workspace handshakes', () => {
     for (const [mode, state] of [
       ['pending', device({ runtimeHost: undefined })],
       ['stale', device({ selectedHostId: 'B' })],
@@ -19,11 +19,9 @@ describe('workspace negotiation', () => {
       expect(workspaceCan(state, 'gitRead')).toBe(false)
       expect(workspaceCan(state, 'dirs')).toBe(false)
     }
-    const legacy = device({ runtimes: [{ id: 'grok', name: 'Grok', available: true,
-      capabilityVersion: 1, capabilities: { gitDiff: false } }] })
-    expect(workspaceMode(legacy)).toBe('legacy-native')
-    expect(workspaceCan(legacy, 'gitWrite')).toBe(false)
-    expect(workspaceCan(legacy, 'pathSearch')).toBe(true)
+    const absent = device()
+    expect(workspaceMode(absent)).toBe('unsupported')
+    expect(workspaceCan(absent, 'pathSearch')).toBe(false)
   })
 
   it.each(['grok', 'pi', 'codex', 'dsh', 'example'])('%s uses Host flags and a separate composer policy', (id) => {

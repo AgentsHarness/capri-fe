@@ -14,9 +14,17 @@ const transportMock = vi.hoisted(() => ({
 
 vi.mock('../../../api/client', () => ({ transport: transportMock }))
 
-vi.mock('../../../store/chat', () => ({
-  useChatStore: Object.assign((sel: (s: unknown) => unknown) => sel({ cwd: '/ws', emptyCwd: '/ws', hostId: 'h', runtimeHost: 'h', conn: 'ready' }), { getState: () => ({ cwd: '/ws', emptyCwd: '/ws', hostId: 'h', runtimeHost: 'h', conn: 'ready' }) }),
-}))
+vi.mock('../../../store/chat', async () => {
+  const { connectedRuntime } = await import('../../../test/runtime')
+  const state = {
+    ...connectedRuntime('grok', {
+      'grok.agents': true, 'grok.agents.manage': true,
+      'grok.personas': true, 'grok.personas.manage': true,
+    }),
+    cwd: '/ws', emptyCwd: '/ws', conn: 'ready',
+  }
+  return { useChatStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) }
+})
 
 import { AgentsModal, openAgentsModal } from './AgentsModal'
 import { pushToast } from '../../../store/toast'

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../api/client'
 import { AgentTurnError } from '../api/transport'
@@ -11,7 +12,7 @@ vi.mock('../api/client', () => ({ transport: {
   queueEdit: vi.fn(), queueReleaseEdit: vi.fn(),
 } }))
 
-const view = { hostId: 'host', runtimeHost: 'host', sessionId: 's', cwd: '/tmp', conn: 'busy' } as ChatState
+const view = { ...connectedRuntime('grok', { followUp: true, queueEdit: true, queueEditLock: true, images: true }), sessionId: 's', cwd: '/tmp', conn: 'busy' } as ChatState
 const row = { id: 'a', text: 'alpha', version: 0 }
 const item = { text: row.text, blocks: [{ type: 'text', text: row.text }, { type: 'image', data: 'AA', mimeType: 'image/png' }] }
 const queue = usePromptQueue.getState

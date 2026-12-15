@@ -4,7 +4,7 @@ import type { TransportCore } from '../transport'
 /** 用量与计费：billing credits 配置、usage report 聚合。 */
 export const usageRpc = {
   async billing(this: TransportCore, sessionId?: string): Promise<import('../types').BillingConfigResponse> {
-    const res = await this.fetch(this.url('/api/billing'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokBilling), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sessionId ? { sessionId } : {}),

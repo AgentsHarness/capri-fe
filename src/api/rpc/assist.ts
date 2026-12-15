@@ -10,7 +10,7 @@ export const assistRpc = {
     // 浏览器已切到别的会话）；缺省省略该键 → host 沿用活动会话。
     const body: Record<string, unknown> = { question: opts.question }
     if (opts.sessionId) body.sessionId = opts.sessionId
-    return unwrapExtResult(await postResult(this, '/api/btw', body))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokBtw, body))
   },
 
   async interject(this: TransportCore, opts: { text: string; sessionId: string; idempotencyKey?: string }): Promise<unknown> {

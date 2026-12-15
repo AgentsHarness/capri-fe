@@ -187,13 +187,7 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   clearModeBanner: () => set({ modeBanner: null }),
   planMode: false,
 
-  // ── goal mode — HOST-ENGINE control (TUI /goal parity) ─────────────
-  // The host owns the goal tracker (capri-host goal.go): these actions call
-  // /api/goal/* directly instead of the old prompt path (the wire has no
-  // goal control methods, and the prompt path only worked when the agent
-  // happened to have an update_goal tool). Responses carry the current
-  // goal state, applied to goalState immediately; the host also
-  // broadcasts goal_updated events on every state change.
+  // Host 回执和 goal_updated 事件共同更新目标状态。
   ...goalActions(set, get),
   ...memoryActions(set, get),
   openExtensions: (tab) => {
@@ -207,7 +201,6 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
   // @ file picker engine state (TUI fuzzy file search) — the Composer
   // owns the open/change/close lifecycle; only the status event and the
   // lifecycle write it.
-  fileSearch: null,
 
   init: () => initChat(set, get, api),
   ...hostActions(set, get),

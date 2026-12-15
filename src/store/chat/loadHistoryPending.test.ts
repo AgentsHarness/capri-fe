@@ -14,7 +14,10 @@ vi.mock('../../api/client', () => ({ transport: {
 } }))
 
 const request = (requestId: string, sessionId: string, method = 'session/request_permission'): PendingReq => ({
-  requestId, sessionId, method, params: { sessionId },
+  requestId, sessionId, method, receivedAt: 1,
+  ...(method === 'session/request_permission'
+    ? { interactionKind: 'permission', permissionMeta: true, params: { options: [{ optionId: 'yes' }] } }
+    : { interactionKind: 'question', params: { questions: [{ question: 'Q', options: [] }] } }),
 })
 
 describe('历史加载期间的审批快照', () => {
@@ -41,8 +44,8 @@ describe('历史加载期间的审批快照', () => {
     let finish!: (value: never) => void
     vi.mocked(transport.loadSessionHistory).mockReturnValue(new Promise(resolve => { finish = resolve }) as never)
     const loading = useChatStore.getState().loadHistory('A', '/tmp')
-    useChatStore.getState().handleEvent({ type: 'client_request_resolved', requestId: 'permission-A', sessionId: 'A' })
-    useChatStore.getState().handleEvent({ type: 'client_request_resolved', requestId: 'question-A', sessionId: 'A' })
+    useChatStore.getState().handleEvent({ type: 'client_request_resolved', requestId: 'permission-A', sessionId: 'A', receivedAt: 1, interactionKind: 'permission' })
+    useChatStore.getState().handleEvent({ type: 'client_request_resolved', requestId: 'question-A', sessionId: 'A', receivedAt: 1, interactionKind: 'question' })
     finish({ updates: [], totalCount: 0, hasMore: false } as never)
     await loading
     expect(useChatStore.getState().pending).toEqual([])

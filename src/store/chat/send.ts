@@ -1,5 +1,5 @@
 import { canUseImages, modelAccess, readModels } from './modelCatalog'
-import { workspaceCan, workspaceMode, workspaceScope } from './workspace'
+import { workspaceCan, workspaceScope } from './workspace'
 import type { ContentBlock } from '../../api/types'
 import { transport, AgentTurnError } from '../../api/client'
 import { qid, isBashBlocks, userRowText, usePromptQueue, reconcileQueue } from '../promptQueue'
@@ -17,9 +17,11 @@ import { turnIsLive } from './turnStatus'
 import { pushToast } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
+import { newRuntime } from './runtimes'
 import { queueAccess } from './queueAccess'
 
 export function blockSessionSend(state: ChatState): boolean {
+  if (state.hostUpgradeRequired) return true
   if (state.modelWriting) { pushToast('正在确认模型，请稍候'); return true }
   if (!state.compaction && !(state.sessionId && state.historyLoading)) return false
   pushToast(state.compaction ? '正在压缩上下文，请稍候再发送' : '正在切换会话，请稍候再发送')
@@ -45,7 +47,7 @@ export async function sendPrompt(
   blocks?: ContentBlock[],
   opts?: Parameters<ChatState['send']>[2]
 ): Promise<void> {
-    if (blockGuestWrite(get())) return
+    if (get().hostUpgradeRequired || blockGuestWrite(get())) return
     if (get().newSessionPending) {
       pushToast('正在创建会话，请稍候再发送')
       return
@@ -72,6 +74,7 @@ export async function sendPrompt(
     if (hasImages && !canUseImages(initial)) { pushToast('当前模型不支持图片输入'); return }
     let sendScope = captureAsyncScope(get, initial.sessionId, initial.cwd)
     if (!initial.sessionId) {
+      if (!newRuntime(initial)) return
       const emptyCwd = initial.emptyCwd?.trim()
       const hostAtStart = initial.hostId
       // 建 worktree 在飞时再次回车：不重复建（第二个 worktree 会白占一个
@@ -95,7 +98,6 @@ export async function sendPrompt(
         try {
           startCwd = await createEmptyStateWorktree({
             sourcePath: emptyCwd,
-            local: workspaceMode(initial) === 'host',
             idempotencyKey: `${promptId}:worktree`,
             ...(initial.emptyWorktreeLabel?.trim()
               ? { label: initial.emptyWorktreeLabel.trim() }
@@ -169,7 +171,7 @@ export async function sendPrompt(
     let live = get()
     sendScope = captureAsyncScope(get, live.sessionId, live.cwd)
     if (blockSessionSend(live)) return
-    if (hasImages && modelAccess(live).read && !modelAccess(live).snapshot && live.modelCatalogScope !== workspaceScope(live)) {
+    if (hasImages && modelAccess(live).read && live.modelCatalogScope !== workspaceScope(live)) {
       const scope = workspaceScope(live)
       const catalog = await readModels(get, set).catch(() => undefined)
       if (scope !== workspaceScope(get())) return
@@ -179,7 +181,8 @@ export async function sendPrompt(
     }
     if (hasImages && !canUseImages(get())) { pushToast('当前模型不支持图片输入'); return }
     if (opts?.steer && !turnIsLive(live)) { pushToast('原回合已结束，请重新确认发送方式'); return }
-    if (live.sessionId && turnIsLive(live)) {
+    if (!live.sessionId) return
+    if (turnIsLive(live)) {
       // 忙时发送（TUI queue 语义）：只入 agent 权威队列——transcript 不
       // 插乐观行，排队消息由 composer 上方的内联队列区展示（可收起为
       // "N queued"）。回合收口后 agent pop 队首，queue_changed 带

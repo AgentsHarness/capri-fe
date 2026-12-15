@@ -240,7 +240,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
   const workflows = useChatStore((s) => catalog(s, 'workflows')?.data)
   const plugins = useChatStore((s) => catalog(s, 'plugins')?.data)
   const data = tab === 'hooks' ? { hooks: hooksMeta?.hooks ?? [], skills: [], plugins: [] }
-    : tab === 'plugins' ? plugins : skills?.local
+    : plugins
   const loading = !entry || !!entry.pending
   const error = entry?.error
   const missing = !entry
@@ -282,7 +282,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
     invalidateCatalogs(set, 'commands', 'skills')
     await readCatalog(get, set, 'skills')
     if (!current()) return
-    const rows = catalog(get(), 'skills')?.data?.items.filter((row) => row.name === skill.name)
+    const rows = catalog(get(), 'skills')?.data?.filter((row) => row.name === skill.name)
     if (failure && !(rows?.length && rows.every((row) => row.enabled === enabled))) {
       setAgentSkillError(`${skill.name}: ${failure}`)
     } else set({ statusText: `已${enabled ? '启用' : '禁用'} skill ${skill.name}` })
@@ -290,11 +290,11 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
   }
 
   const reloadBusy = hookBusyName === 'reload'
-  const changeHook = async (hook?: HookRow) => {
+  const changeHook = async (hook?: ExtensionHook) => {
     if (!extension(get(), 'grok.hooks', true)) return
     const { sessionId, hooksVersion } = get()
     if (!current() || !sessionId || hookBusyName || hook?.pinned || !catalog(get(), 'hooks')?.loaded) return
-    const off = hook?.disabled === true || hook?.enabled === false
+    const off = hook?.disabled === true
     const action = hook ? { type: off ? 'enable' : 'disable', hook_name: hook.name } : { type: 'reload' }
     setHookBusyName(hook?.name ?? 'reload')
     setHookToggleError(undefined)
@@ -310,7 +310,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
     await readCatalog(get, set, 'hooks')
     if (!current()) return
     const row = catalog(get(), 'hooks')?.data?.hooks.find((item) => item.name === hook?.name)
-    const confirmed = hook ? row?.disabled === !off || row?.enabled === off : get().hooksVersion !== hooksVersion
+    const confirmed = hook ? row?.disabled === !off : get().hooksVersion !== hooksVersion
     if (failure && !confirmed) {
       if (hook) setHookToggleError(`${off ? '启用' : '停用'}失败（${hook.name}）: ${failure}`)
       else setReloadError(failure)
@@ -450,10 +450,8 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
             <PluginsTab data={data} filter={statusFilter} />
           ) : (
             <SkillsTab
-              data={data}
               filter={statusFilter}
-              agentSkills={skills?.items ?? []}
-              agentSkillsError={skills?.warning}
+              agentSkills={skills ?? []}
               agentSkillError={agentSkillError}
               skillBusyName={skillBusyName}
               onToggleSkill={(s) => void toggleAgentSkill(s)}
@@ -468,21 +466,20 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
 // ── tabs ───────────────────────────────────────────────────────────────
 
 /** A hook row, possibly with a source / source_dir (web payload lacks it today). */
-type HookRow = ExtensionHook & { source?: string; source_dir?: string }
 
 function HookItem({
   h,
   busy,
   onToggle,
 }: {
-  h: HookRow
+  h: ExtensionHook
   busy?: boolean
-  onToggle: (h: HookRow) => void
+  onToggle: (h: ExtensionHook) => void
 }) {
   const manageHooks = useChatStore(s => extension(s, 'grok.hooks', true))
   const badge =
-    h.pinned === true ? '[policy]' : h.disabled === true || h.enabled === false ? '[disabled]' : null
-  const isOff = h.disabled === true || h.enabled === false
+    h.pinned === true ? '[policy]' : h.disabled === true ? '[disabled]' : null
+  const isOff = h.disabled === true
   return (
     <div
       className={`flex items-start gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2 ${
@@ -534,14 +531,14 @@ function HooksTab({
   filter: StatusFilter
   hint?: string
   busyName?: string
-  onToggle: (h: HookRow) => void
+  onToggle: (h: ExtensionHook) => void
 }) {
-  const all = (data?.hooks ?? []) as HookRow[]
+  const all = (data?.hooks ?? [])
   // StatusFilter 按 enabled 语义过滤（TUI：enabled = !disabled）；状态
   // 未知的条目在任何过滤下都可见。
   const known = all.map((h) => ({
     ...h,
-    enabled: h.enabled ?? (h.disabled === undefined ? undefined : !h.disabled),
+    enabled: h.disabled === undefined ? undefined : !h.disabled,
   }))
   const filtered = filterByStatus(known, filter)
   // TUI：按来源分组（Project/Global/Claude/Plugin/Custom），组内按行
@@ -665,28 +662,19 @@ function PluginsTab({ data, filter }: { data?: ExtensionsPayload; filter: Status
   )
 }
 
-/** 合并后的 skill 行：本地扫描（GET /api/extensions）+ agent 注册表
- *  （x.ai/skills/list）。同名条目 agent 侧覆盖（带实时 enabled 状态）。 */
-type SkillRow = ExtensionSkill & {
-  qualifiedName?: string
-  /** True when this row's enabled state comes from the agent registry. */
-  fromAgent: boolean
-}
-
 function SkillItem({
   s,
   busy,
   onToggle,
 }: {
-  s: SkillRow
+  s: AgentSkill
   busy?: string
-  onToggle?: (s: SkillRow) => void
+  onToggle?: (s: AgentSkill) => void
 }) {
   const manageSkills = useChatStore(state => extension(state, 'grok.skills', true))
   return (
     <div
       className="flex items-start gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2"
-      title={s.path ? `SKILL.md: ${s.path}` : undefined}
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -702,14 +690,6 @@ function SkillItem({
           >
             {s.scope ?? 'unknown'}
           </span>
-          {s.fromAgent && (
-            <span
-              className="shrink-0 rounded border border-gn-cyan/60 px-1 text-[9px] leading-[14px] text-gn-cyan"
-              title="来自 agent 注册表（x.ai/skills/list）— 可实时启停"
-            >
-              agent
-            </span>
-          )}
           {s.enabled !== undefined && (
             <span
               className={`shrink-0 rounded border px-1 text-[9px] leading-[14px] ${
@@ -722,13 +702,8 @@ function SkillItem({
             </span>
           )}
         </div>
-        {s.path ? (
-          <div className="mt-0.5 truncate font-mono text-[11px] text-gn-gutter" title={`SKILL.md: ${s.path}`}>
-            {s.path}
-          </div>
-        ) : null}
       </div>
-      {s.fromAgent && onToggle && (
+      {onToggle && (
         <button
           type="button"
           disabled={!manageSkills || busy != null}
@@ -749,29 +724,21 @@ function SkillItem({
 }
 
 function SkillsTab({
-  data,
   filter,
   agentSkills,
-  agentSkillsError,
   agentSkillError,
   skillBusyName,
   onToggleSkill,
 }: {
-  data?: ExtensionsPayload
   filter: StatusFilter
   agentSkills: AgentSkill[]
-  agentSkillsError?: string
   agentSkillError?: string
   skillBusyName?: string
-  onToggleSkill: (s: SkillRow) => void
+  onToggleSkill: (s: AgentSkill) => void
 }) {
-  const merged: SkillRow[] = [
-    ...(data?.skills ?? []).map((s) => ({ ...s, fromAgent: false })),
-    ...agentSkills.map((s) => ({ ...s, fromAgent: true })),
-  ]
   // Scope order Project → User → Plugin → Bundled → Server → Config
   // (TUI skill_group); missing levels are skipped.
-  const filtered = filterByStatus(merged, filter)
+  const filtered = filterByStatus(agentSkills, filter)
   const groups = groupSkills(filtered)
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const toggle = (key: string) =>
@@ -783,11 +750,6 @@ function SkillsTab({
     })
   return (
     <>
-      {agentSkillsError && (
-        <div className="mx-4 mt-2 rounded border border-gn-diff-del-bg px-2 py-1.5 text-[11px] text-gn-red">
-          agent skills 加载失败: {agentSkillsError}（仍显示本地扫描结果）
-        </div>
-      )}
       {agentSkillError && (
         <div className="mx-4 mt-2 rounded border border-gn-diff-del-bg px-2 py-1.5 text-[11px] text-gn-red">
           {agentSkillError}
@@ -795,7 +757,7 @@ function SkillsTab({
       )}
       {filtered.length === 0 ? (
         <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
-          {merged.length === 0 ? '未安装 skills' : '没有匹配当前过滤的 skills'}
+          {agentSkills.length === 0 ? '未安装 skills' : '没有匹配当前过滤的 skills'}
         </div>
       ) : (
         groups.map((g) => (
@@ -812,7 +774,7 @@ function SkillsTab({
                   key={s.qualifiedName ?? `${s.scope}:${s.name}`}
                   s={s}
                   busy={skillBusyName}
-                  onToggle={s.fromAgent ? onToggleSkill : undefined}
+                  onToggle={onToggleSkill}
                 />
               ))}
           </div>

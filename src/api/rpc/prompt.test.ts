@@ -25,7 +25,7 @@ function fetchMock(): ReturnType<typeof vi.fn> {
 describe('promptRpc.prompt 的幂等键', () => {
   it('识别经中继返回的旧回执', async () => {
     const core = coreWith(vi.fn(async () => response({ ok: true, replayed: true })))
-    await expect(promptRpc.prompt.call(core, BLOCKS)).resolves.toBe('replayed')
+    await expect(promptRpc.prompt.call(core, BLOCKS, { sessionId: 's' })).resolves.toBe('replayed')
   })
 
   it.each([
@@ -35,7 +35,7 @@ describe('promptRpc.prompt 的幂等键', () => {
     [200, {}, 'unknown'],
   ] as const)('回执 %s %o → %s', async (status, body, delivery) => {
     const core = coreWith(vi.fn(async () => response(body, status)))
-    await expect(promptRpc.prompt.call(core, BLOCKS)).rejects.toMatchObject({ status, delivery })
+    await expect(promptRpc.prompt.call(core, BLOCKS, { sessionId: 's' })).rejects.toMatchObject({ status, delivery })
   })
 
   it('promptId 同时进 body.meta 与 idempotencyKey', async () => {
@@ -64,8 +64,8 @@ describe('promptRpc.prompt 的幂等键', () => {
     const fetch = fetchMock()
     const core = coreWith(fetch)
 
-    await promptRpc.prompt.call(core, BLOCKS)
-    await promptRpc.prompt.call(core, BLOCKS)
+    await promptRpc.prompt.call(core, BLOCKS, { sessionId: 's' })
+    await promptRpc.prompt.call(core, BLOCKS, { sessionId: 's' })
 
     const first = fetch.mock.calls[0][2]?.idempotencyKey
     const second = fetch.mock.calls[1][2]?.idempotencyKey
@@ -79,8 +79,8 @@ describe('promptRpc.prompt 的幂等键', () => {
     vi.stubGlobal('fetch', fetchMock)
     try {
       const t = new LocalTransport()
-      await t.prompt(BLOCKS, { promptId: 'pid-resend' })
-      await t.prompt(BLOCKS, { promptId: 'pid-resend' })
+      await t.prompt(BLOCKS, { sessionId: 's', promptId: 'pid-resend' })
+      await t.prompt(BLOCKS, { sessionId: 's', promptId: 'pid-resend' })
 
       const keys = fetchMock.mock.calls.map((call) =>
         new Headers(call[1]?.headers).get('Idempotency-Key'),
@@ -93,17 +93,22 @@ describe('promptRpc.prompt 的幂等键', () => {
 })
 
 describe('promptRpc 应答的幂等键', () => {
+  function permission(core: TransportCore, requestId: string, optionId: string) {
+    return promptRpc.respondClientRequest.call(core, { requestId, sessionId: 's', receivedAt: 2, interactionKind: 'permission' },
+      { result: { outcome: 'accepted', optionId } })
+  }
+
   it('没有有效回执时复用原始 URI、载荷和键，同名请求按会话和收到时间隔离', async () => {
     const fetch = fetchMock().mockImplementation(async () => response({}))
     const core = coreWith(fetch)
     for (const target of [{ sessionId: 's', receivedAt: 2 }, { sessionId: 's', receivedAt: 2 },
       { sessionId: 's', receivedAt: 3 }, { sessionId: 'other', receivedAt: 2 }]) {
-      await expect(promptRpc.respondClientRequest.call(core, 'scoped', { outcome: 'cancelled' }, undefined, undefined, target))
+      await expect(promptRpc.respondClientRequest.call(core, { requestId: 'scoped', ...target, interactionKind: 'plan' }, { result: { outcome: 'cancelled' } }))
         .rejects.toMatchObject({ delivery: 'unknown' })
     }
     const [first, second, newer, other] = fetch.mock.calls
     expect(first).toEqual(second)
-    expect(JSON.parse(first[1].body)).toEqual({ requestId: 'scoped', sessionId: 's', receivedAt: 2, result: { outcome: 'cancelled' } })
+    expect(JSON.parse(first[1].body)).toEqual({ requestId: 'scoped', interactionKind: 'plan', sessionId: 's', receivedAt: 2, result: { outcome: 'cancelled' } })
     expect(new Set([first, newer, other].map(call => call[2].idempotencyKey)).size).toBe(3)
   })
 
@@ -115,9 +120,9 @@ describe('promptRpc 应答的幂等键', () => {
     const core = coreWith(fetch)
 
     await expect(
-      promptRpc.respondPermission.call(core, 'req-retry-1', 'allow'),
+      permission(core, 'req-retry-1', 'allow'),
     ).rejects.toThrow('offline')
-    await promptRpc.respondPermission.call(core, 'req-retry-1', 'allow')
+    await permission(core, 'req-retry-1', 'allow')
 
     const first = fetch.mock.calls[0][2]?.idempotencyKey
     const second = fetch.mock.calls[1][2]?.idempotencyKey
@@ -133,9 +138,9 @@ describe('promptRpc 应答的幂等键', () => {
     const core = coreWith(fetch)
 
     await expect(
-      promptRpc.respondClientRequest.call(core, 'req-retry-2', { outcome: 'approved' }),
+      promptRpc.respondClientRequest.call(core, { requestId: 'req-retry-2', sessionId: 's', receivedAt: 2, interactionKind: 'plan' }, { result: { outcome: 'approved' } }),
     ).rejects.toThrow('offline')
-    await promptRpc.respondClientRequest.call(core, 'req-retry-2', { outcome: 'approved' })
+    await promptRpc.respondClientRequest.call(core, { requestId: 'req-retry-2', sessionId: 's', receivedAt: 2, interactionKind: 'plan' }, { result: { outcome: 'approved' } })
 
     expect(fetch.mock.calls[1][2]?.idempotencyKey).toBe(
       fetch.mock.calls[0][2]?.idempotencyKey,
@@ -146,8 +151,8 @@ describe('promptRpc 应答的幂等键', () => {
     const fetch = fetchMock()
     const core = coreWith(fetch)
 
-    await promptRpc.respondPermission.call(core, 'req-a', 'allow')
-    await promptRpc.respondPermission.call(core, 'req-b', 'allow')
+    await permission(core, 'req-a', 'allow')
+    await permission(core, 'req-b', 'allow')
 
     const a = fetch.mock.calls[0][2]?.idempotencyKey
     const b = fetch.mock.calls[1][2]?.idempotencyKey
@@ -164,9 +169,9 @@ describe('promptRpc 应答的幂等键', () => {
     const core = coreWith(fetch)
 
     await expect(
-      promptRpc.respondPermission.call(core, 'req-switch', 'allow'),
+      permission(core, 'req-switch', 'allow'),
     ).rejects.toThrow('offline')
-    await promptRpc.respondPermission.call(core, 'req-switch', 'deny')
+    await permission(core, 'req-switch', 'deny')
 
     const first = fetch.mock.calls[0][2]?.idempotencyKey
     const second = fetch.mock.calls[1][2]?.idempotencyKey

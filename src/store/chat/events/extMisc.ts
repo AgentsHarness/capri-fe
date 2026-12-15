@@ -2,7 +2,6 @@ import { viewRuntime } from '../runtimes'
 import { modelAccess } from '../modelCatalog'
 import { applyCommandUpdate } from '../commandCatalog'
 import type { AcpEvent } from '../../../api/types'
-import type { FileSearchMatch } from '../typesPublic'
 import { applyQueueChanged, usePromptQueue } from '../../promptQueue'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
@@ -17,7 +16,7 @@ import {
   cancelTriggerOf,
   tailHasCancellationDetail,
 } from '../turnStatus'
-import { applySessionModelState, parseConfigOptions } from '../model'
+import { parseConfigOptions } from '../model'
 import { appendEntry } from '../entries'
 import { flushLiveStream, sealThought } from '../stream'
 import { nid } from '../ids'
@@ -27,20 +26,6 @@ import { applyConversationRewind } from '../rewind'
 import { applyModelIdentity } from '../sessionIdentity'
 import { applySessionInfoTitle } from './notifSessionMeta'
 import { workspaceScope } from '../workspace'
-
-/**
- * Cut the fuzzy-search root off an absolute match path. The engine returns
- * `path` absolute but `indices` count into the workspace-relative form, so
- * the @ popover can only show/highlight/insert the relative one. Paths the
- * root doesn't prefix (already relative, or a stale cwd) are left alone.
- */
-function searchRelativePath(path: string, root: string | undefined): string {
-  if (!root) return path
-  const base = root.endsWith('/') ? root.slice(0, -1) : root
-  if (path === base) return '.'
-  const prefix = `${base}/`
-  return path.startsWith(prefix) ? path.slice(prefix.length) : path
-}
 
 export function handleExtMiscEvent(
   set: SetState,
@@ -60,48 +45,9 @@ export function handleExtMiscEvent(
         if (ev.sessionId && typeof p.currentModelId === 'string' && p.currentModelId !== get().currentModelId && !get().modelWriting) {
           void get().refreshSessionStats?.('correct')
         }
-        if (ev.sessionId || access.snapshot || (!get().sessionId && access.read)) {
+        if (ev.sessionId || (!get().sessionId && access.read)) {
           set((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
         }
-        if (!access.snapshot) break
-        // Host/agent may push a full SessionModelState ({currentModelId,
-        // availableModels}) — apply it as the authoritative session model
-        // (catalog + current + effort). A pure catalog refresh keeps the
-        // current effort when the model did not change (TUI
-        // update_catalog semantics); a model switch applies the new
-        // model's effort.
-        if (
-          p.currentModelId != null ||
-          Array.isArray(p.availableModels) ||
-          Array.isArray(p.available_models)
-        ) {
-          const snap = applySessionModelState(p, undefined)
-          if (snap.models || snap.modelName) {
-            const hasExplicitEffort =
-              (typeof p.reasoningEffort === 'string' && !!p.reasoningEffort.trim()) ||
-              (typeof p.reasoning_effort === 'string' && !!p.reasoning_effort.trim())
-            const modelChanged =
-              snap.currentModelId && get().currentModelId
-                ? snap.currentModelId !== get().currentModelId
-                : snap.modelName != null && snap.modelName !== get().modelName
-            const row = snap.models?.find((m) => m.modelId === snap.currentModelId)
-            const offered = row?.reasoningEfforts
-            const keep = !hasExplicitEffort && !modelChanged && get().reasoningEffort &&
-              (!offered || offered.some((opt) => opt.value === get().reasoningEffort))
-            set({
-              ...snap,
-              ...(keep ? { reasoningEffort: get().reasoningEffort } : {}),
-              ...(row?.supportsReasoningEffort === false ? { reasoningEffort: undefined } : {}),
-            })
-          }
-          break
-        }
-        // Best-effort: payload may carry {modelId, modelName} or {models:[…]}.
-        const name =
-          (typeof p.modelName === 'string' && p.modelName) ||
-          (typeof p.modelId === 'string' && p.modelId) ||
-          (typeof p.model === 'string' && p.model)
-        if (name) set({ modelName: name })
         break
       }
       // scheduled_task_created / _deleted / _fired 与 follow_ups 已由归一入口
@@ -223,54 +169,7 @@ export function handleExtMiscEvent(
         })
         break
       }
-      case 'search_fuzzy_status': {
-        // @ file-picker engine stream (workspace run_fuzzy_notifications,
-        // forwarded by the host as this typed event): {sessionId, searchId,
-        // matches: [{path, name, score, type, indices}], total, done,
-        // generation}. Each generation carries the FULL match snapshot —
-        // replace wholesale. Feeds only the Composer popover; no
-        // scrollback row (the TUI shows this inside its /search panel).
-        // A searchId that isn't the picker's current session is stale and
-        // dropped; when the picker is closed (fileSearch null) the event
-        // is dropped too.
-        const cur = get().fileSearch
-        if (!cur) break
-        const p = (ev.params ?? {}) as Record<string, unknown>
-        const searchId = typeof p.searchId === 'string' ? p.searchId : ''
-        if (!searchId || searchId !== cur.searchId) break
-        const matches: FileSearchMatch[] = []
-        if (Array.isArray(p.matches)) {
-          for (const m of p.matches) {
-            if (m == null || typeof m !== 'object') continue
-            const o = m as Record<string, unknown>
-            if (typeof o.path !== 'string' || !o.path) continue
-            // The wire's `path` is absolute while `indices` count into the
-            // workspace-relative form (`/…/acp-fe/src/store` + [4..8] = the
-            // chars "store"), so the open-time root is cut before storing —
-            // that's the form the popover shows, highlights, and inserts.
-            const relPath = searchRelativePath(o.path, cur.root)
-            // Older hosts spelled the same offsets `matchedIndices`.
-            const raw = Array.isArray(o.indices) ? o.indices : o.matchedIndices
-            const matched = Array.isArray(raw)
-              ? raw.filter((x): x is number => typeof x === 'number')
-              : []
-            matches.push({
-              path: relPath,
-              ...(typeof o.score === 'number' ? { score: o.score } : {}),
-              ...(matched.length > 0 ? { matchedIndices: matched } : {}),
-            })
-          }
-        }
-        set({
-          fileSearch: {
-            ...cur,
-            matches,
-            done: p.done === true,
-            ...(typeof p.total === 'number' ? { total: p.total } : {}),
-          },
-        })
-        break
-      }
+      case 'search_fuzzy_status': break
       case 'modes_update': {
         const sid = ev.sessionId
         // 多会话广播守卫（同 ready/model）：非当前会话的 modes 快照

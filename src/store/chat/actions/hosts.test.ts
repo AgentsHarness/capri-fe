@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
+import { connectedRuntime } from '../../../test/runtime'
+import { workspaceScope } from '../workspace'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostActions, probeHostHeartbeat, resendUndeliveredPrompt, HOST_HEARTBEAT_STALE_MS } from './hosts'
 import { handleConnEvent } from '../events/conn'
@@ -18,7 +21,8 @@ vi.mock('../../../api/client', () => ({
     onEvent: vi.fn(() => vi.fn()),
     connect: vi.fn(),
     disconnect: vi.fn(),
-    setModel: vi.fn().mockResolvedValue({ ok: true }),
+    setModel: vi.fn(),
+    runtimeModels: vi.fn(),
     setDefaultModel: vi.fn().mockResolvedValue({ ok: true }),
     // switchHost 路径
     setHost: vi.fn(),
@@ -31,13 +35,11 @@ vi.mock('../../../api/client', () => ({
 
 vi.mock('../../toast', () => ({ pushToast: vi.fn() }))
 vi.mock('../modePersist', () => ({
-  refreshDefaultModeFlags: vi.fn().mockResolvedValue(undefined),
   restorePlanMode: vi.fn(() => ({})),
 }))
 
 import { transport } from '../../../api/client'
 import { pushToast } from '../../toast'
-import { refreshDefaultModeFlags } from '../modePersist'
 import { loadStr, saveStr } from '../../../lib/storage'
 
 const HOST_KEY = 'capri-fe.host'
@@ -81,6 +83,19 @@ describe('refreshHosts 选中 host 失效', () => {
     saveStr(HOST_KEY, 'a')
   })
 
+  it('注册表标记旧 Host 时撤销会话，升级上线后重新读取握手', async () => {
+    const state = makeState({ hostId: 'a', selectedHostId: 'a', runtimeHost: 'a', sessionId: 's1', conn: 'ready' })
+    const { refreshHosts } = bind(state)
+    await refreshHosts({ hosts: [host('a', { online: false, upgradeRequired: true })] })
+    expect(state.hostUpgradeRequired).toBe(true)
+    expect(state.sessionId).toBeUndefined()
+    expect(transport.status).not.toHaveBeenCalled()
+    vi.mocked(transport.status).mockResolvedValueOnce({ hostId: 'a', ready: true, capabilityVersion: CAPABILITY_VERSION })
+    await refreshHosts({ hosts: [host('a')] })
+    expect(state.hostUpgradeRequired).toBe(false)
+    expect(transport.emitLocal).toHaveBeenCalledWith(expect.objectContaining({ type: 'hello', hostId: 'a' }))
+  })
+
   it('离线即撤销工作区能力，重新上线后只接受本次握手', async () => {
     const state = makeState({ selectedHostId: 'a', hostId: 'a', runtimeHost: 'a', conn: 'ready',
       workspace: { version: 1, gitWrite: true }, refreshGitInfo: vi.fn() })
@@ -88,7 +103,7 @@ describe('refreshHosts 选中 host 失效', () => {
     await refreshHosts({ hosts: [host('a', { online: false })] })
     expect(state.workspace).toBeUndefined()
     expect(state.runtimeHost).toBeUndefined()
-    const reply = { hostId: 'a', ready: true, workspace: { version: 1, gitWrite: false } }
+    const reply = { capabilityVersion: CAPABILITY_VERSION, hostId: 'a', ready: true, workspace: { version: 1, gitWrite: false } }
     vi.mocked(transport.status).mockResolvedValueOnce(reply)
     await refreshHosts({ hosts: [host('a')] })
     expect(state.workspace).toEqual(reply.workspace)
@@ -230,10 +245,21 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetModelSwitchEcho()
+    vi.mocked(transport.setModel).mockImplementation(async (id, effort, _sid, window) => ({ models: selection(id, effort, window) }))
+    vi.mocked(transport.runtimeModels).mockResolvedValue(selection('grok-4', 'high'))
   })
 
+  function selection(currentModelId: string, reasoningEffort?: string, contextWindowSelection = 500000) {
+    return { currentModelId, reasoningEffort, availableModels: [{ ...CATALOG[0], contextWindowSelection, reasoningEfforts: ['high', 'low'] }] }
+  }
+
+  function connect(state: ChatState) {
+    Object.assign(state, connectedRuntime('grok', { modelSwitch: true, modelCatalog: true, modelPreview: true, reasoningEffort: true }))
+    state.modelCatalogScope = workspaceScope(state)
+  }
+
   function bindWith(state: ChatState) {
-    state.hostId = state.runtimeHost = 'legacy'
+    connect(state)
     const set: SetState = (partial) => {
       Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
     }
@@ -290,7 +316,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     expect(state.pendingModel).toBeUndefined()
   })
 
-  // 复刻真实时序：host 的 typed model_changed 广播先于 /api/set-model 的
+  // 复刻真实时序：host 的 typed model_changed 广播先于模型切换的
   // HTTP 响应到达。此时 store 里 modelName 还是旧值，广播侧「名称没变」的
   // 守卫不成立；必须靠 in-flight 登记把这一行留给 setModel 的乐观行。
   it('host 广播先于 HTTP 响应到达 → 只留一行（乐观行），不重复', async () => {
@@ -304,7 +330,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     const set: SetState = (partial) => {
       Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
     }
-    state.hostId = state.runtimeHost = 'legacy'
+    connect(state)
     const get = () => state
     ;(transport.setModel as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
       handleSessionNotification(set, get, {
@@ -360,7 +386,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     expect(state.models.find((m) => m.modelId === 'grok-4')?.contextWindowSelection).toBe(500000)
   })
 
-  it('旧设备只写会话窗口，不能把浏览器偏好写入原生配置', async () => {
+  it('仅授权会话模型时只写会话窗口，不能把浏览器偏好写入原生配置', async () => {
     const state = makeState({ sessionId: 'sess-1', entries: [], models: CATALOG })
     await bindWith(state).setModel('grok-4', 'low', { asDefault: true, contextWindow: 256000 })
     expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'low', 'sess-1', 256000)
@@ -440,7 +466,7 @@ describe('switchHost 请求发起时机', () => {
     return hostActions(set, () => state)
   }
 
-  it('status 还没回，host 级数据（会话列表 / 工作区 / [ui]）已经发出', async () => {
+  it('status 还没回，host 级数据（会话列表 / 工作区）已经发出', async () => {
     let resolveStatus!: (v: unknown) => void
     ;(transport.status as ReturnType<typeof vi.fn>).mockImplementation(
       () => new Promise((r) => (resolveStatus = r)),
@@ -456,7 +482,6 @@ describe('switchHost 请求发起时机', () => {
 
     expect(transport.status).toHaveBeenCalledTimes(1)
     expect(state.refreshSessionLists).toHaveBeenCalledTimes(1)
-    expect(refreshDefaultModeFlags).toHaveBeenCalledTimes(1)
 
     resolveStatus({ ready: true })
     await p

@@ -8,6 +8,7 @@ import type { ToolCall } from './tools'
 export type AcpEvent =
   | {
       type: 'hello'
+      capabilityVersion?: number
       authMeta?: unknown
       workspace?: WorkspaceCapabilities
       runtimes?: import('../rpc/runtimes').RuntimeInfo[]
@@ -301,7 +302,6 @@ export type AcpEvent =
       receivedAt?: number
       requestId: string
       sessionId?: string
-      /** 被结算的请求方法（x.ai/exit_plan_mode 等），旧 host 可能缺。 */
       method?: string
       cancelled?: boolean
       error?: string
@@ -569,7 +569,7 @@ export type AcpEvent =
  * 版本演进，前端按需收紧）。
  */
 export type HostStatus = {
-  guestActivity?: boolean
+  capabilityVersion?: number
   runtimeId?: string
   workspace?: WorkspaceCapabilities
   runtimes?: import('../rpc/runtimes').RuntimeInfo[]
@@ -611,26 +611,16 @@ export type HostStatus = {
   permissionMode?: string
 }
 
-/** Live interaction. The original method is retained for older clients. */
+/** The live event and the status snapshot carry the same card identity. */
 export type PendingReq = {
-  interactionKind?: string
+  sessionId: string
+  requestId: string
+  receivedAt: number
+  interactionKind: string
   permissionMeta?: boolean
   deadlineAt?: number
-  requestId: string
-  method: string
+  method?: string
   params?: Record<string, unknown>
-  /**
-   * Owning session (host Snapshot / client_request broadcast). Clients
-   * filter pending on session switch so another conversation's permission
-   * / ask_user_question never lands in the active UI. Only legacy live
-   * requests can inherit the current session when this field is absent.
-   */
-  sessionId?: string
-  /**
-   * 统一计时起点（host 收到 agent 请求的 unix ms）。所有标签页和设备
-   * 共享同一个倒计时基准；缺省时回退为前端自身探测的 arrivalOf。
-   */
-  receivedAt?: number
 }
 
 /**

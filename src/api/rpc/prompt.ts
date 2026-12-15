@@ -1,7 +1,7 @@
 import type { TransportCore } from '../transport'
 import { AgentTurnError } from '../transport'
 import { assertRpcOk, readRpcJson } from './core'
-import type { ContentBlock, PermissionScope } from '../types'
+import type { ContentBlock, PendingReq } from '../types'
 import { SESSION_PATH } from '../types/session.generated'
 
 import { DEFAULT_FETCH_TIMEOUT_MS } from '../local/types'
@@ -31,23 +31,8 @@ function respondKey(requestId: string, fingerprint: string, explicit?: string): 
   return key
 }
 
-type ResponseTarget = { sessionId?: string; receivedAt?: number; interactionKind?: string }
-
-async function sendAnswer(core: TransportCore, requestId: string, target: ResponseTarget | undefined,
-  payload: Record<string, unknown>, idempotencyKey?: string, legacyPermission = false) {
-  const body = JSON.stringify({ requestId, ...target, ...payload })
-  const url = core.url(legacyPermission ? '/api/permission-response' : SESSION_PATH.Respond)
-  const identity = JSON.stringify([url, requestId, target])
-  const res = await core.fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
-  }, { idempotencyKey: respondKey(identity, body, idempotencyKey) })
-  const data = await readRpcJson(res) as Record<string, unknown> | undefined
-  if (!res.ok || data?.ok !== true) {
-    throw new AgentTurnError('rejected', typeof data?.error === 'string' ? data.error : `应答未确认 (${res.status})`,
-      res.status, res.ok && data?.ok !== false ? 'unknown' : typeof data?.code === 'string' ? data.code : undefined)
-  }
-  if (responseKeys.get(identity)?.fingerprint === body) responseKeys.delete(identity)
-}
+type ResponseTarget = Pick<PendingReq, 'requestId' | 'sessionId' | 'receivedAt' | 'interactionKind'>
+type ClientAnswer = { result: Record<string, unknown> } | { error: string }
 
 /** 回合控制：发送 prompt、取消回合、权限/转发请求应答。 */
 export const promptRpc = {
@@ -57,7 +42,7 @@ export const promptRpc = {
    * 全部经 live 通道（SSE/WS）的 done / error / cancelled 事件送达；本响应
    * 只表示受理。
    *
-   * `sessionId`（可选，缺省 = host 的 active 会话）：按会话发 prompt。
+   * `sessionId`（必填）：按会话发 prompt。
    * host bridge 是多会话的——带着目标 sessionId 的 prompt 会在那个会话
    * 里跑（可与当前 active 会话的回合并行），用于后台队列投递。
    *
@@ -78,10 +63,9 @@ export const promptRpc = {
    */
   async prompt(this: TransportCore,
     blocks: ContentBlock[],
-    opts: { sessionId?: string; timeoutMs?: number; promptId?: string; steer?: boolean } = {},
+    opts: { sessionId: string; timeoutMs?: number; promptId?: string; steer?: boolean },
   ): Promise<void | 'replayed'> {
-    const body: Record<string, unknown> = { blocks }
-    if (opts.sessionId) body.sessionId = opts.sessionId
+    const body: Record<string, unknown> = { blocks, sessionId: opts.sessionId }
     // Host JSON 键是 `meta`（http.go promptBody），再转发为 agent `_meta`。
     if (opts.promptId) body.meta = { promptId: opts.promptId, ...(opts.steer ? { streamingBehavior: 'steer' } : {}) }
     const res = await this.fetch(
@@ -123,14 +107,13 @@ export const promptRpc = {
    * "Stop running" / rewind), `false` keeps them running (send-now,
    * Ctrl+C, "Always continue" preference).
    */
-  async cancel(this: TransportCore, opts: { cancelSubagents?: boolean; idempotencyKey?: string } = {}, sessionId?: string): Promise<void> {
+  async cancel(this: TransportCore, opts: { cancelSubagents?: boolean; idempotencyKey?: string }, sessionId: string): Promise<void> {
     const res = await this.fetch(this.url(SESSION_PATH.Cancel), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         cancelSubagents: opts.cancelSubagents ?? false,
-        // 可选：指定目标会话（缺省 = host active 会话）。
-        ...(sessionId ? { sessionId } : {}),
+        sessionId,
       }),
     }, { idempotencyKey: opts.idempotencyKey ?? newIdempotencyKey() })
     const data = await readRpcJson(res)
@@ -139,23 +122,18 @@ export const promptRpc = {
     assertRpcOk(res, data, 'cancel failed')
   },
 
-  /** Compatibility for rich permission cards from pre-v10 hosts only. */
-  async respondPermission(this: TransportCore,
-    requestId: string,
-    optionId?: string,
-    cancelled?: boolean,
-    scope?: PermissionScope,
-    /** Optional followup message on a reject (TUI RejectOnce followup). */
-    followupMessage?: string,
-    /** 显式幂等键（缺省 = 按 requestId 记住首次键，重试复用）。 */
-    idempotencyKey?: string,
-    target?: ResponseTarget,
-  ) {
-    return sendAnswer(this, requestId, target, { optionId, cancelled, scope, followupMessage }, idempotencyKey, true)
-  },
-
-  async respondClientRequest(this: TransportCore, requestId: string, result?: Record<string, unknown>, error?: string,
-    idempotencyKey?: string, target?: ResponseTarget) {
-    return sendAnswer(this, requestId, target, { result, error }, idempotencyKey)
+  async respondClientRequest(this: TransportCore, target: ResponseTarget, answer: ClientAnswer, idempotencyKey?: string) {
+    const body = JSON.stringify({ ...target, ...answer })
+    const url = this.url(SESSION_PATH.Respond)
+    const identity = JSON.stringify([url, target])
+    const res = await this.fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    }, { idempotencyKey: respondKey(identity, body, idempotencyKey) })
+    const data = await readRpcJson(res) as Record<string, unknown> | undefined
+    if (!res.ok || data?.ok !== true) {
+      throw new AgentTurnError('rejected', typeof data?.error === 'string' ? data.error : `应答未确认 (${res.status})`,
+        res.status, res.ok && data?.ok !== false ? 'unknown' : typeof data?.code === 'string' ? data.code : undefined)
+    }
+    if (responseKeys.get(identity)?.fingerprint === body) responseKeys.delete(identity)
   },
 }

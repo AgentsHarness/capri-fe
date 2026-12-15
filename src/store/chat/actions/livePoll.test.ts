@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ChatState, SetState } from '../types'
 import { livePollActions } from './livePoll'
 
-vi.mock('../../../api/client', () => ({ transport: { sessionRunningTasks: vi.fn().mockRejectedValue(new Error('offline')) } }))
+import { connectedRuntime } from '../../../test/runtime'
+
+const request = vi.hoisted(() => vi.fn())
+vi.mock('../../../api/client', () => ({ transport: { sessionActivity: request } }))
 
 /**
  * 轮询收口：刷新一轮后如果没有可盯的活，定时器必须停下。
@@ -16,9 +19,11 @@ describe('refreshRunningTasks 收口', () => {
   function harness(state: Partial<ChatState>) {
     const stop = vi.fn()
     const syncLiveTasks = vi.fn().mockResolvedValue(undefined)
-    const syncLiveSubagents = vi.fn().mockResolvedValue([])
+    const source = { state: 'ok', complete: true, items: [] }
+    const snapshot = { sessionId: 's1', runtimeId: 'demo', tasks: source, subagents: source }
+    request.mockResolvedValue(snapshot)
     const st = {
-      sessionId: 's1', hostId: 'h', runtimeHost: 'h',
+      sessionId: 's1', ...connectedRuntime('demo', { taskList: true, subagentList: true }),
       applyRunningSubagents: (rows: unknown[]) => { if (rows.length) st.entries = [{ kind: 'subagent', running: true }] as never },
       startTopTaskPolling: vi.fn(),
       cwd: '/w',
@@ -26,7 +31,6 @@ describe('refreshRunningTasks 收口', () => {
       detachedTasks: [],
       entries: [],
       syncLiveTasks,
-      syncLiveSubagents,
       stopTopTaskPolling: stop,
       ...state,
     } as unknown as ChatState
@@ -34,7 +38,7 @@ describe('refreshRunningTasks 收口', () => {
       Object.assign(st, typeof partial === 'function' ? partial(st) : partial)
     }
     const actions = livePollActions(set, () => st)
-    return { st, actions, stop, syncLiveTasks, syncLiveSubagents }
+    return { st, actions, stop, syncLiveTasks, snapshot }
   }
 
   it('没有活可盯 → 停轮询', async () => {
@@ -67,8 +71,8 @@ describe('refreshRunningTasks 收口', () => {
   })
 
   it('本轮子代理注册表发现活 → 不停', async () => {
-    const { actions, stop, syncLiveSubagents } = harness({})
-    syncLiveSubagents.mockResolvedValue([{ subagentId: 'sa1' }] as never)
+    const { actions, stop, snapshot } = harness({})
+    request.mockResolvedValue({ ...snapshot, subagents: { ...snapshot.subagents, items: [{ subagentId: 'sa1', parentSessionId: 's1' }] } })
     await actions.refreshRunningTasks?.('s1', '/w')
     expect(stop).not.toHaveBeenCalled()
   })

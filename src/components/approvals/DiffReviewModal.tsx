@@ -1,4 +1,3 @@
-import { interactionKind } from '../../api/interaction'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Diamond, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -196,7 +195,7 @@ export function DiffReviewModal() {
   const closeDiffReview = useUiStore((s) => s.closeOverlay)
 
   // Request path wins over the notification payload when both exist.
-  const req = xaiRequests.find((r) => interactionKind(r) === 'diff_review')
+  const req = xaiRequests.find((r) => r.interactionKind === 'diff_review')
   const notifOpen = diffReviewOpen && Array.isArray(diffReview) && diffReview.length > 0
   const visible = !!req || notifOpen
 

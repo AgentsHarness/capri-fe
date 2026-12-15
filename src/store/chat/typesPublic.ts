@@ -136,35 +136,15 @@ export type WorkflowRun = {
 }
 
 
-/** One fuzzy file-search match (x.ai/search/fuzzy/status FuzzyMatch). */
+/** Paths and match offsets are relative to the selected workspace. */
 export type FileSearchMatch = {
-  /**
-   * Path the picker shows and inserts. The wire's `path` is absolute; the
-   * store cuts the search root off (the wire's `indices` are offsets into
-   * that relative form), so this is normally relative to the workspace cwd.
-   */
   path: string
-  /** Match score (higher is better) when the wire carries it. */
   score?: number
-  /** Indices of matched chars within `path` (for highlight). */
   matchedIndices?: number[]
 }
 
-/**
- * Live fuzzy file-search session (Composer @ picker engine state, TUI
- * fuzzy file search). `matches` is the full snapshot of the newest
- * generation — the workspace replaces (not appends) per batch.
- */
 export type FileSearchState = {
-  searchId: string
-  /**
-   * Root the engine searches (`cwd` passed to search/fuzzy open). Match
-   * paths are absolute under it; it's what gets stripped for display.
-   */
-  root?: string
   matches: FileSearchMatch[]
-  /** True when the engine finished the current query (status done flag). */
   done: boolean
-  /** Total engine-side matches when the wire carries it. */
   total?: number
 }

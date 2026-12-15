@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { CAPABILITY_VERSION } from '../../api/types/session.generated'
+import { runtimeInfo } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GuestIdentity, HostStatus } from '../../api/types'
 import { transport } from '../../api/client'
@@ -32,7 +34,6 @@ vi.mock('../../api/client', () => ({
     newSession: vi.fn(),
     sendPrompt: vi.fn(),
     cancel: vi.fn(),
-    forkSession: vi.fn(),
     setHost: vi.fn(),
     setMode: vi.fn(),
     setModel: vi.fn(),
@@ -46,10 +47,7 @@ vi.mock('../../api/client', () => ({
     onEvent: vi.fn(() => () => {}),
     loadSessionHistory: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
-    sessionRunningTasks: vi.fn(),
     sessionActivity: vi.fn(),
-    subagentListRunning: vi.fn(async () => ({ subagents: [] })),
-    listTasks: vi.fn(),
     queueStatus: vi.fn(),
     status: vi.fn(),
   },
@@ -92,11 +90,9 @@ describe('访客首屏', () => {
     clearHistoryWindowBuffer()
     setGuestActive(true)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(snapshot() as never)
-    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
-    vi.mocked(transport.listTasks).mockResolvedValue([] as never)
     vi.mocked(transport.queueStatus).mockResolvedValue({ queue: [] } as never)
     vi.mocked(transport.status).mockResolvedValue({
-      ready: true,
+      capabilityVersion: CAPABILITY_VERSION, ready: true,
       busy: false,
       sessionId: SID,
       cwd: CWD,
@@ -112,6 +108,17 @@ describe('访客首屏', () => {
       hostId: undefined,
       hosts: [],
     } as never)
+  })
+
+  it('访客遇到旧 Host 时阻止回放，升级后恢复同一授权会话', async () => {
+    const get = useChatStore.getState
+    vi.mocked(transport.status).mockResolvedValueOnce({ hostId: HOST, sessionId: SID, capabilityVersion: CAPABILITY_VERSION - 1 })
+    await get().switchGuestSession(identity.sessions[0])
+    expect(get().hostUpgradeRequired).toBe(true)
+    expect(transport.loadSessionHistory).not.toHaveBeenCalled()
+    await get().refreshGuestStatus()
+    expect(get().hostUpgradeRequired).toBe(false)
+    expect(transport.loadSessionHistory).toHaveBeenCalledOnce()
   })
 
   it('switchGuestSession 落地后滚动区离开加载态', async () => {
@@ -131,8 +138,8 @@ describe('访客首屏', () => {
 
   it.each(['switch-first', 'refresh-first', 'during-replay', 'reconnected'])('访客首屏与状态刷新重叠时只读取一次获授权的活动 %s', async order => {
     const status: HostStatus = {
-      hostId: HOST, sessionId: SID, cwd: CWD, guestActivity: true, runtimeId: 'worker',
-      runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9, capabilities: { taskList: true } }],
+      hostId: HOST, sessionId: SID, cwd: CWD, capabilityVersion: CAPABILITY_VERSION, runtimeId: 'worker',
+      runtimes: [runtimeInfo('worker', { taskList: true })],
       sessionState: 'idle',
     }
     const resolve: ((value: HostStatus) => void)[] = []
@@ -166,7 +173,6 @@ describe('访客首屏', () => {
     await Promise.all([switching, refreshing])
     expect(transport.sessionActivity).toHaveBeenCalledTimes(1)
     expect(transport.sessionActivity).toHaveBeenCalledWith(SID, 'worker', CWD)
-    expect(transport.listTasks).not.toHaveBeenCalled()
     expect(transport.loadSessionHistory).toHaveBeenCalledTimes(1)
     expect(get().topTasks.map(task => task.taskId)).toEqual(['live'])
     expect(get().guestSessionState?.sessionState).toBe('idle')

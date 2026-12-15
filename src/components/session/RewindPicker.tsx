@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { History, X } from 'lucide-react'
 import type { RewindExecuteResult, RewindMode, RewindPoint } from '../../api/types/sessions'
@@ -30,7 +30,6 @@ export function RewindPicker() {
 function Picker({ scope }: { scope: string }) {
   const grants = useChatStore(useShallow(s => branchAccess(s).modes))
   const available = modes.some(mode => grants[mode])
-  const standard = useChatStore(s => branchAccess(s).standard)
   const [points, setPoints] = useState<RewindPoint[]>([])
   const [cursor, setCursor] = useState(0)
   const [point, setPoint] = useState<RewindPoint>()
@@ -47,10 +46,9 @@ function Picker({ scope }: { scope: string }) {
   const current = useCallback(() => useUiStore.getState().overlay === owner.current && workspaceScope(useChatStore.getState()) === scope, [scope])
   const allowed = (p: RewindPoint) => modes.filter(m => grants[m] && (m === 'conversation_only' || p.hasFileChanges))
   const files = mode !== 'conversation_only'
-  const needsPreview = files && standard
   const conflict = !!preview?.conflicts?.length
   const canExecute = !!point && available && allowed(point).includes(mode) && !writing && !error && !loading &&
-    (!needsPreview || !!preview?.previewId) && (!conflict || confirmed)
+    (!files || !!preview?.previewId) && (!conflict || confirmed)
   const readList = available && !writing && !outcome && !point && !error && !points.length
 
   useEffect(() => {
@@ -102,16 +100,16 @@ function Picker({ scope }: { scope: string }) {
     }
   }, [point, writing, outcome, grants, mode])
   useEffect(() => {
-    if (!point || !needsPreview || writing || !grants[mode] || error || outcome) return
+    if (!point || !files || writing || !grants[mode] || error || outcome) return
     let active = true
     setLoading(true)
     void useChatStore.getState().rewindPreview(point, mode).then(result => {
       if (active && current()) setPreview(result)
     }).catch(e => { if (active && current()) setError(String(e)) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; setLoading(false) }
-  }, [point, mode, needsPreview, writing, grants, current, error, outcome])
+  }, [point, mode, files, writing, grants, current, error, outcome])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -184,7 +182,7 @@ function Picker({ scope }: { scope: string }) {
             <p>{mode === 'files_only' ? '保留全部对话和当前草稿。' : '移除所选轮及之后的对话，原生返回的提问将填回草稿。'}
               {files ? '从所选轮起按快照覆盖或删除文件，影响共用目录中的其他会话。已使用的快照会被移除。' : '工作区文件保持当前内容。'}无法自动撤销。</p>
             {files && <div className="space-y-1 break-all text-xs">
-              {!standard ? <p>旧版 Host 无法预览受影响的路径，外部修改也可能被覆盖。</p> : loading ? <p>正在核对工作区…</p> : <>
+              {loading ? <p>正在核对工作区…</p> : <>
                 {preview?.cleanFiles?.map(path => <div key={path} className="font-mono">{path}</div>)}
                 {preview?.conflicts?.map(c => <div key={c.path} className="text-gn-yellow">{conflicts[c.conflictType] ?? c.conflictType} · {c.path}</div>)}
                 {conflict && <label className="block pt-2"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} /> 我确认覆盖以上外部变更</label>}

@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { connectedRuntime } from '../../test/runtime'
 import { useUiStore } from '../../store/ui'
 import { SessionInfoModal } from './SessionInfoModal'
 
@@ -22,15 +23,19 @@ const HOST = {
   sessionId: 'sess-42',
   title: 'My session',
   cwd: '/tmp/proj',
-  hostId: 'h1',
+  hostId: 'h',
+  runtimeId: 'grok',
   hostName: 'mac',
   homeDir: '/tmp',
 }
 
 beforeEach(() => {
-  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
   useChatStore.setState({
-    sessionId: 'sess-42', sessions: [], deviceAgent: undefined,
+    ...connectedRuntime('grok', { sessionInfo: true, contextUsage: true, 'grok.sessions': true }),
+    conn: 'ready',
+    sessionId: HOST.sessionId,
+    sessions: [],
+    deviceAgent: undefined,
   })
   useUiStore.setState({ overlay: { kind: 'session-info' } })
   hostMock.mockReset().mockResolvedValue({ ...HOST })
@@ -58,7 +63,7 @@ describe('SessionInfoModal', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('两份请求都显式带上当前 sessionId（防 host 填自己的活动会话）', async () => {
+  it('两份请求都显式带上当前 sessionId', async () => {
     render(<SessionInfoModal />)
     await waitFor(() => {
       expect(hostMock).toHaveBeenCalledWith('sess-42')

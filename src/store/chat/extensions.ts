@@ -1,23 +1,18 @@
-import { CAPABILITY_SINCE, type ExtensionKey } from '../../api/types/session.generated'
-import { extensionGranted, viewRuntime } from './runtimes'
+import { CAPABILITIES, type ExtensionKey } from '../../api/types/session.generated'
+import { currentRuntime, extensionGranted } from './runtimes'
 import type { ChatState } from './types'
 import { workspaceScope } from './workspace'
 
 export type Extension = Exclude<ExtensionKey, `${string}.manage`>
 
 function knownAction(key: string): key is ExtensionKey {
-  return key.includes('.') && Object.hasOwn(CAPABILITY_SINCE, key)
+  return key.includes('.') && CAPABILITIES.some(action => action === key)
 }
 
-// A pre-catalog hello came from the single native backend. V3 made the
-// old group authoritative. V9 requires each compiled operation separately.
-export function extension(s: ChatState, key: Extension, manage = false, id = viewRuntime(s)): boolean {
-  if (s.guestIdentity || !s.hostId || s.runtimeHost !== s.hostId || (s.selectedHostId && s.selectedHostId !== s.hostId) ||
-    (s.conn !== 'ready' && s.conn !== 'busy' && !(key === 'grok.restart' && s.conn === 'error'))) return false
-  const info = s.runtimes?.find(item => item.id === id)
-  if (s.runtimes && !info?.available) return false
+export function extension(s: ChatState, key: Extension, manage = false): boolean {
+  if (s.guestIdentity || (s.conn !== 'ready' && s.conn !== 'busy' && !(key === 'grok.restart' && s.conn === 'error'))) return false
   const action = manage ? `${key}.manage` : key
-  return knownAction(action) && extensionGranted(info, id, action)
+  return knownAction(action) && extensionGranted(currentRuntime(s), action)
 }
 
 export function sessionExtension(s: ChatState, key: Extension, manage = false) {
@@ -25,8 +20,8 @@ export function sessionExtension(s: ChatState, key: Extension, manage = false) {
 }
 
 export function extensionScope(s: ChatState) {
-  const runtime = s.runtimes?.find(item => item.id === viewRuntime(s))
-  return JSON.stringify([workspaceScope(s), s.runtimeHost, s.guestIdentity?.guest?.id, runtime?.capabilityVersion,
+  const runtime = currentRuntime(s)
+  return JSON.stringify([workspaceScope(s), s.runtimeHost, s.guestIdentity?.guest?.id, runtime?.id,
     runtime?.capabilities, s.conn === 'busy' || s.conn === 'ready'])
 }
 
@@ -36,15 +31,11 @@ export function currentExtension(get: () => ChatState, key: Extension, manage = 
 }
 
 export function literalSlashPadding(s: ChatState) {
-  const id = viewRuntime(s)
-  const info = s.runtimes?.find(item => item.id === id)
-  return info?.capabilities.literalSlashPadding ?? ((info?.capabilityVersion ?? 0) < CAPABILITY_SINCE.literalSlashPadding && id === 'pi')
+  return currentRuntime(s)?.capabilities.literalSlashPadding === true
 }
 
 export function inputOption(s: ChatState, key: 'literalSlashBlock' | 'queueShell') {
-  const id = viewRuntime(s)
-  const info = s.runtimes?.find(item => item.id === id)
-  return info?.capabilities[key] ?? ((info?.capabilityVersion ?? 0) < CAPABILITY_SINCE[key] && id === 'grok' && info?.capabilities.grokExtensions !== false)
+  return currentRuntime(s)?.capabilities[key] === true
 }
 
 export function hasAdvancedActions(s: ChatState) {

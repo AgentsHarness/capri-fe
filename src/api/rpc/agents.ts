@@ -1,3 +1,4 @@
+import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { assertRpcOk, readRpcJson } from './core'
 import { newIdempotencyKey } from '../idempotency'
@@ -82,22 +83,22 @@ export const agentsRpc = {
   async agentsList(this: TransportCore, cwd?: string, sessionId?: string): Promise<{ agents: AgentRow[]; configuredDefault: string }> {
     const params = new URLSearchParams({ ...(cwd && { cwd }), ...(sessionId && { sessionId }) })
     const q = params.size ? `?${params}` : ''
-    const data = await getJson(this, `/api/agents${q}`)
+    const data = await getJson(this, SESSION_PATH.GrokAgents + q)
     return {
       agents: Array.isArray(data.agents) ? (data.agents as AgentRow[]) : [],
       configuredDefault: typeof data.configuredDefault === 'string' ? data.configuredDefault : '',
     }
   },
   async agentsSetDefault(this: TransportCore, name: string, idempotencyKey?: string) {
-    await postJson(this, '/api/agents/default', { name }, idempotencyKey ?? newIdempotencyKey())
+    await postJson(this, SESSION_PATH.GrokAgentsDefault, { name }, idempotencyKey ?? newIdempotencyKey())
   },
   async agentsToggle(this: TransportCore, name: string, enabled: boolean, idempotencyKey?: string) {
-    await postJson(this, '/api/agents/toggle', { name, enabled }, idempotencyKey ?? newIdempotencyKey())
+    await postJson(this, SESSION_PATH.GrokAgentsToggle, { name, enabled }, idempotencyKey ?? newIdempotencyKey())
   },
   async personasList(this: TransportCore, cwd?: string, sessionId?: string): Promise<PersonaRow[]> {
     const params = new URLSearchParams({ ...(cwd && { cwd }), ...(sessionId && { sessionId }) })
     const q = params.size ? `?${params}` : ''
-    const data = await getJson(this, `/api/personas${q}`)
+    const data = await getJson(this, SESSION_PATH.GrokPersonas + q)
     return Array.isArray(data.personas) ? (data.personas as PersonaRow[]) : []
   },
   async personasCreate(
@@ -105,9 +106,9 @@ export const agentsRpc = {
     body: { name: string; description: string; instructions: string; scope: 'user' | 'project'; cwd?: string; sessionId?: string },
     idempotencyKey?: string,
   ) {
-    await postJson(this, '/api/personas', body, idempotencyKey ?? newIdempotencyKey())
+    await postJson(this, SESSION_PATH.GrokPersonas, body, idempotencyKey ?? newIdempotencyKey())
   },
   async personasDelete(this: TransportCore, path: string, idempotencyKey?: string, cwd?: string, sessionId?: string) {
-    await postJson(this, '/api/personas/delete', { path, cwd, sessionId }, idempotencyKey ?? newIdempotencyKey())
+    await postJson(this, SESSION_PATH.GrokPersonasDelete, { path, cwd, sessionId }, idempotencyKey ?? newIdempotencyKey())
   },
 }

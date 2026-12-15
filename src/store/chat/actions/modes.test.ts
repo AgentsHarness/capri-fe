@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime, runtimeInfo } from '../../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { modeActions } from './modes'
 import { promptRpc } from '../../../api/rpc/prompt'
@@ -10,7 +11,6 @@ vi.mock('../../../api/client', () => ({
     onEvent: vi.fn(),
     status: vi.fn(async () => ({ hostId: 'h', pendingRequests: [card('r1')] })),
     respondClientRequest: vi.fn().mockResolvedValue(undefined),
-    respondPermission: vi.fn().mockResolvedValue(undefined),
     setMode: vi.fn().mockResolvedValue({ ok: true }),
     togglePlanMode: vi.fn().mockResolvedValue({ ok: true }),
   },
@@ -38,7 +38,7 @@ import { pushToast } from '../../toast'
 
 function makeState(patch: Partial<ChatState> = {}): ChatState {
   return {
-    sessionId: 's1', hostId: 'h', runtimeHost: 'h', conn: 'ready',
+    sessionId: 's1', ...connectedRuntime('grok', { clientResponse: true, 'grok.mode': true, permissions: true }), conn: 'ready',
     cwd: '/w',
     xaiRequests: [],
     pending: [],
@@ -57,20 +57,17 @@ function bind(state: ChatState) {
 }
 
 const card = (requestId: string, method = 'x.ai/ask_user_question') => ({
-  requestId, sessionId: 's1',
-  method,
-  params: { questions: [] },
+  requestId, sessionId: 's1', receivedAt: 1, method,
+  interactionKind: method === 'x.ai/exit_plan_mode' ? 'plan' : 'question',
+  params: { questions: [{ question: 'Q', options: [] }] },
 })
 
 describe('按所属会话协商应答', () => {
-  function fixture(version: number, status = 200) {
+  function fixture(status = 200) {
     const pending = { ...card('p', 'provider/approval'), permissionMeta: true, interactionKind: 'permission', receivedAt: 21 }
     const state = makeState({
       pending: [pending], runtimeChoice: 'unrelated', sessions: [{ sessionId: 's1', runtimeId: 'owner', cwd: '/w' }],
-      runtimes: [
-        { id: 'unrelated', name: 'Other', available: true, capabilityVersion: version === 10 ? 9 : 10, capabilities: { clientResponse: true } },
-        { id: 'owner', name: 'Owner', available: true, capabilityVersion: version, capabilities: { clientResponse: true } },
-      ],
+      runtimes: [runtimeInfo('unrelated'), runtimeInfo('owner', { clientResponse: true })],
     })
     const requests: { url: string; body: unknown; key?: string }[] = []
     const core = {
@@ -81,38 +78,32 @@ describe('按所属会话协商应答', () => {
       },
     } as unknown as TransportCore
     vi.mocked(transport.respondClientRequest).mockImplementation(promptRpc.respondClientRequest.bind(core))
-    vi.mocked(transport.respondPermission).mockImplementation(promptRpc.respondPermission.bind(core))
     return { state, requests, actions: bind(state) }
   }
 
-  it('新版和旧版分别原样传递命令范围、拒绝跟进及三元身份', async () => {
+  it('同一接口传递命令范围、拒绝跟进及完整交互身份', async () => {
     const scope = { commandParts: ['git', 'log'], isGlob: false }
     const identity = { sessionId: 's1', requestId: 'p', receivedAt: 21 }
-    const modern = fixture(10)
+    const modern = fixture()
     await modern.actions.respondPermission('p', 'allow-always-command', false, scope, undefined)
     expect(modern.requests).toEqual([{ url: '/api/client-response', key: expect.any(String), body: {
       ...identity, interactionKind: 'permission', result: { outcome: 'accepted', optionId: 'allow-always-command', scope },
     } }])
     expect(modern.state.pending).toEqual([])
-    const followup = fixture(10)
+    const followup = fixture()
     await followup.actions.respondPermission('p', 'reject-once', true, undefined, 'revise')
     expect(followup.requests[0].body).toEqual({ ...identity, interactionKind: 'permission',
       result: { outcome: 'cancelled', optionId: 'reject-once', followupMessage: 'revise' } })
-    const legacy = fixture(9)
-    await legacy.actions.respondPermission('p', 'reject-once', true, undefined, 'revise')
-    expect(legacy.requests).toEqual([{ url: '/api/permission-response', key: expect.any(String), body: {
-      ...identity, optionId: 'reject-once', cancelled: true, followupMessage: 'revise',
-    } }])
   })
 
-  it('新版普通权限按选项 ID 提交，专用计划按语义结算', async () => {
-    const { state, requests, actions } = fixture(10)
+  it('普通权限按选项 ID 提交，专用计划按语义结算', async () => {
+    const { state, requests, actions } = fixture()
     state.xaiRequests = [
       { ...card('generic', 'other/confirm'), interactionKind: 'permission', receivedAt: 29 },
       { ...card('plan', 'other/plan'), interactionKind: 'plan', receivedAt: 30 },
     ]
     state.planMode = true
-    await actions.respondXai('generic', { outcome: 'accepted', optionId: 'yes', answers: { Q: ['Yes'] } })
+    await actions.respondXai('generic', { outcome: 'accepted', optionId: 'yes' })
     await actions.respondXai('plan', { outcome: 'approved' })
     expect(requests.map(r => r.body)).toEqual([
       { sessionId: 's1', requestId: 'generic', receivedAt: 29, interactionKind: 'permission', result: { outcome: 'accepted', optionId: 'yes' } },
@@ -121,8 +112,8 @@ describe('按所属会话协商应答', () => {
     expect(state.planMode).toBe(false)
   })
 
-  it('新版应答失败只重试原 URI 和幂等键，缺时间戳或已停用时拒绝发送', async () => {
-    const { state, requests, actions } = fixture(10, 422)
+  it('应答失败只重试原 URI 和幂等键，缺时间戳或已停用时拒绝发送', async () => {
+    const { state, requests, actions } = fixture(422)
     const submit = () => actions.respondPermission('p', 'once', false, undefined, undefined)
     await submit()
     await submit()
@@ -130,7 +121,7 @@ describe('按所属会话协商应答', () => {
     expect(requests[0].url).toBe('/api/client-response')
     expect(requests[1]).toEqual(requests[0])
     expect(state.pending).toHaveLength(1)
-    state.pending[0].receivedAt = undefined
+    state.pending[0].receivedAt = 0
     await submit()
     state.pending[0].receivedAt = 21
     state.runtimes![1].capabilities.clientResponse = false

@@ -1,7 +1,6 @@
 import { transport } from '../../api/client'
 import { activityAccess } from './activity'
 import { INITIAL_TURNS } from './historyPage'
-import { noteHistoryProjection } from './historyFill'
 import { loadHistoryWithTaskProbe } from './loadHistory'
 import type { ChatState, SetState } from './types'
 import { workspaceScope } from './workspace'
@@ -46,16 +45,12 @@ async function waitRewindAligned(
     }
     if (workspaceScope(get()) !== scope) return false
     try {
-      // 探针只要 promptStarts（回合起点索引），恒传 detail=meta：与 lite
-      // 开关无关——没有工具正文可拉，整页 updates 是纯浪费。旧 host 不认识
-      // 该档 → 回 full 页 + 不回 projected，顺手把这个 host 标记为不支持
-      // 投影（lite 就此停用）。
+      // 对齐探针只读取回合起点索引，与回放正文设置无关。
       const page = await transport.loadSessionHistory(sessionId, cwd, {
         turnIndex: INITIAL_TURNS,
         detail: 'meta',
       })
       if (workspaceScope(get()) !== scope) return false
-      noteHistoryProjection(get, true, page)
       const ps = page.promptStarts
       if (ps == null || ps.length <= target) return true
     } catch {

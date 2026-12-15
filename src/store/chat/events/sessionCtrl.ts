@@ -1,10 +1,10 @@
 import type { AcpEvent } from '../../../api/types'
-import { interactionKind } from '../../../api/interaction'
+import { validIdentity, sameInteraction } from '../../../api/interaction'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import {
   partitionPendingRequests, resolvedPatch,
-  syncPendingForSession, unifiedResponse,
+  syncPendingForSession,
 } from '../pending'
 import { appendEntry } from '../entries'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
@@ -56,16 +56,10 @@ export function handleSessionCtrlEvent(
           void syncPendingForSession(s.sessionId, get, set, runtime.sessionSwitchGen)
           break
         }
-        // Only untagged live requests from pre-v7 hosts can inherit a view.
-        if (!ev.sessionId && (ev.interactionKind || unifiedResponse(s))) break
-        const row = { ...ev, sessionId: ev.sessionId ?? s.sessionId }
-        const cards = partitionPendingRequests([...s.pending, ...s.xaiRequests, row], s.sessionId, s)
+        if (ev.sessionId !== s.sessionId) break
+        const cards = partitionPendingRequests([...s.pending, ...s.xaiRequests, ev], s.sessionId, s)
         if (cards.unsupported.length) {
-          if (!ev.interactionKind && !unifiedResponse(s) && ev.method?.startsWith('x.ai/')) {
-            void s.respondXai(ev.requestId, undefined, `前端不支持方法 ${ev.method}`)
-          } else {
-            appendEntry(set, { kind: 'error', text: '无法显示当前交互请求，请检查运行时版本' })
-          }
+          appendEntry(set, { kind: 'error', text: '无法显示当前交互请求，请检查运行时版本' })
         }
         set({ pending: cards.pending, xaiRequests: cards.xaiRequests })
         break
@@ -83,11 +77,9 @@ export function handleSessionCtrlEvent(
         // Multi-tab: another client (or this tab, or host timeout) settled
         // the request — drop the matching card. Idempotent when we already
         // cleared locally after respondPermission / respondXai.
-        const rid = ev.requestId
-        if (!rid) break
+        if (!validIdentity(ev)) break
         const s = get()
-        if (unifiedResponse(s) && (!ev.sessionId || !ev.receivedAt)) break
-        const card = s.xaiRequests.find((p) => p.requestId === rid && (!ev.receivedAt || !p.receivedAt || p.receivedAt === ev.receivedAt))
+        const card = s.xaiRequests.find(p => sameInteraction(p, ev))
         const outcome =
           ev.outcome ||
           (ev.result && typeof ev.result.outcome === 'string' ? ev.result.outcome : undefined)
@@ -95,9 +87,9 @@ export function handleSessionCtrlEvent(
           ev.cancelled === true ||
           outcome === 'cancelled' ||
           (typeof ev.error === 'string' && ev.error.length > 0)
-        const leavePlan = !!card && interactionKind(card) === 'plan' && !cancelled
+        const leavePlan = !!card && card.interactionKind === 'plan' && !cancelled
         set({
-          ...resolvedPatch(s, rid, ev.receivedAt),
+          ...resolvedPatch(s, ev),
           ...(leavePlan
             ? {
                 planMode: false,

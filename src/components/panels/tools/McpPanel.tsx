@@ -20,11 +20,11 @@ import { McpServerCard } from './mcp/McpServerCard'
 import { AddServerPanel, CallToolPanel, ReadResourcePanel } from './mcp/McpServerDialogs'
 
 /**
- * MCP server panel (x.ai/mcp/server_status + host /api/mcp/*) — web
+ * MCP server panel (x.ai/mcp/server_status + host /api/extensions/grok/mcp/*) — web
  * counterpart of the TUI /mcps modal.
  *
  * Renders `rows` — the merged view of the event stream (mcp_server_status)
- * and GET /api/mcp/list. Single unified card list with real-time status,
+ * and GET /api/extensions/grok/mcp/list. Single unified card list with real-time status,
  * server actions, configuration details, tool management, and debug console.
  */
 export function McpPanel({
@@ -90,7 +90,7 @@ export function McpPanel({
   const [reading, setReading] = useState(false)
   const reqSeq = useRef(0)
 
-  /** GET /api/mcp/list — keep the previous list on failure, show error line. */
+  /** GET /api/extensions/grok/mcp/list — keep the previous list on failure, show error line. */
   const refreshList = useCallback(async () => {
     if (extensionScope(useChatStore.getState()) !== scope) return
     const seq = ++reqSeq.current

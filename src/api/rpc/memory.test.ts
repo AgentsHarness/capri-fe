@@ -41,7 +41,7 @@ describe('memoryRpc.memoryList', () => {
       }),
     )
     const listing = await memoryRpc.memoryList.call(core, 's1')
-    expect(sentPath(core)).toBe('http://host.test/api/memory-list')
+    expect(sentPath(core)).toBe('http://host.test/api/extensions/grok/memory/list')
     expect(sentBody(core)).toEqual({ sessionId: 's1' })
     expect(listing.enabled).toBe(false)
     expect(listing.disabledReason).toBe('session_toggle')
@@ -49,15 +49,9 @@ describe('memoryRpc.memoryList', () => {
     expect(listing.files[0]).toMatchObject({ path: '/ws/.grok/memory/topics/t.md', sizeBytes: 9, title: 'T' })
   })
 
-  it('无 sessionId 时不发送该键（由 host 兜底活动会话）', async () => {
-    const core = coreWithBody(hostBody({ files: [] }))
-    await memoryRpc.memoryList.call(core)
-    expect(sentBody(core)).toEqual({})
-  })
-
   it('host 报错时抛出 host 的文案', async () => {
     const core = coreWithBody({ ok: false, error: '暂无活动会话' }, 404)
-    await expect(memoryRpc.memoryList.call(core)).rejects.toThrow('暂无活动会话')
+    await expect(memoryRpc.memoryList.call(core, 's1')).rejects.toThrow('暂无活动会话')
   })
 })
 
@@ -126,12 +120,12 @@ describe('memoryRpc.memoryForget', () => {
 })
 
 describe('memoryRpc.memoryDream', () => {
-  it('打到 /api/memory-dream 并返回 disposition 载荷', async () => {
+  it('打到 /api/extensions/grok/memory/dream 并返回 disposition 载荷', async () => {
     const core = coreWithBody(
       hostBody({ disposition: 'no_work', observation_count: 0, topics_affected: 0 }),
     )
     const res = await memoryRpc.memoryDream.call(core, 's1')
-    expect(sentPath(core)).toBe('http://host.test/api/memory-dream')
+    expect(sentPath(core)).toBe('http://host.test/api/extensions/grok/memory/dream')
     expect(res.disposition).toBe('no_work')
   })
 

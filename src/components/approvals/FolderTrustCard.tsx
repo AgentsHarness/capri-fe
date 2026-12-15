@@ -1,4 +1,3 @@
-import { interactionKind } from '../../api/interaction'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useChatStore } from '../../store/chat'
@@ -30,7 +29,7 @@ export function FolderTrustCard() {
   const xaiRequests = useChatStore((s) => s.xaiRequests)
   const respondXai = useChatStore((s) => s.respondXai)
 
-  const req = xaiRequests.find((r) => interactionKind(r) === 'folder_trust')
+  const req = xaiRequests.find((r) => r.interactionKind === 'folder_trust')
   const params = (req?.params ?? {}) as Record<string, unknown>
   const cwd = typeof params.cwd === 'string' ? params.cwd : ''
   const workspace = typeof params.workspace === 'string' ? params.workspace : ''

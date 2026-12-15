@@ -1,3 +1,4 @@
+import { connectedRuntime } from '../test/runtime'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import type { ScrollEntry } from '../api/types'
@@ -280,7 +281,7 @@ describe('useScrollbackKeys', () => {
     })
 
     it('TTL 内第二击（焦点仍在 scrollback 的兜底路径）→ openRewind', () => {
-      useChatStore.setState({ hostId: 'legacy', runtimeHost: 'legacy', sessionId: 'active', cwd: '/ws' })
+      useChatStore.setState({ ...connectedRuntime('demo', { rewindConversation: true }), sessionId: 'active', cwd: '/ws' })
       renderHook(() => useScrollbackKeys())
       key('Escape')
       // 焦点已切回 prompt——真实链路的第二击落在 composer（Composer 经

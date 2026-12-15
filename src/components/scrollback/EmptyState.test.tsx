@@ -6,10 +6,9 @@ import { EmptyStatePicker } from './EmptyState'
 
 vi.mock('../../api/client', () => ({
   transport: {
-    gitRepoRoot: vi.fn(),
-    gitBranches: vi.fn(),
+    workspaceGitStatus: vi.fn(),
     // worktree 现在只在发送时创建；picker 侧不该碰这个端点（用例断言）。
-    gitWorktreeCreate: vi.fn(),
+    workspaceWorktreeCreate: vi.fn(),
     // historyPins 在模块顶层注册 prefs_changed 监听（chat store 导入链）；
     // 本文件不测 prefs，给个 no-op。
     onEvent: vi.fn(() => () => {}),
@@ -35,9 +34,8 @@ vi.mock('./DirectoryPickerModal', () => ({
   ),
 }))
 
-const repoRootMock = vi.mocked(transport.gitRepoRoot)
-const branchesMock = vi.mocked(transport.gitBranches)
-const wtCreateMock = vi.mocked(transport.gitWorktreeCreate)
+const repoRootMock = vi.mocked(transport.workspaceGitStatus)
+const wtCreateMock = vi.mocked(transport.workspaceWorktreeCreate)
 
 /** 打开「工作目录」下拉：触发器是空状态里唯一带 aria-haspopup 的按钮。 */
 function openCwdMenu() {
@@ -62,21 +60,17 @@ describe('EmptyStatePicker', () => {
       emptyWorktree: false,
       emptyWorktreeLabel: undefined,
       emptyWorktreeBusy: false,
-      hostId: 'device', runtimeHost: 'device', workspace: undefined,
+      hostId: 'device', runtimeHost: 'device', workspace: { version: 1, gitRead: true, worktree: true, dirs: true },
       runtimes: undefined,
       runtimeChoice: undefined,
       workspaces: [],
       sessions: [],
     })
     repoRootMock.mockReset()
-    branchesMock.mockReset()
     wtCreateMock.mockReset()
-    // 默认：branches 探针不表态（非仓库目录上 agent 就是报错），让
-    // gitRepoRoot 单独决定门控结果。
-    branchesMock.mockRejectedValue(new Error('-32603 Internal error') as never)
   })
 
-  it('切到 Pi 清掉 Grok 专用的 worktree 意图和旧模型，不改变已选目录', () => {
+  it('切到 Pi 清掉旧模型，保留工作区的 worktree 选项和目录', () => {
     useChatStore.setState({
       hostId: 'mac',
       runtimeHost: 'mac',
@@ -90,7 +84,7 @@ describe('EmptyStatePicker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'pi' }))
     expect(useChatStore.getState()).toMatchObject({
       emptyCwd: '/project',
-      emptyWorktree: false,
+      emptyWorktree: true,
       runtimeChoice: 'pi',
       pendingModel: undefined,
     })
@@ -235,7 +229,7 @@ describe('EmptyStatePicker', () => {
 
     it('git 仓库中 → 开关可点；按下只翻状态，不立刻建 worktree', async () => {
       useChatStore.setState({ emptyCwd: '/repo' })
-      repoRootMock.mockResolvedValue({ gitRoot: '/repo' } as never)
+      repoRootMock.mockResolvedValue({ root: '/repo', commit: 'head' } as never)
       render(<EmptyStatePicker />)
       const btn = await screen.findByRole('button', { name: '使用 Worktree', pressed: false })
       expect(btn).not.toBeDisabled()
@@ -252,7 +246,7 @@ describe('EmptyStatePicker', () => {
 
     it('再次按下 → 关闭状态并清掉名称', async () => {
       useChatStore.setState({ emptyCwd: '/repo', emptyWorktree: true, emptyWorktreeLabel: 'my-wt' })
-      repoRootMock.mockResolvedValue({ gitRoot: '/repo' } as never)
+      repoRootMock.mockResolvedValue({ root: '/repo', commit: 'head' } as never)
       render(<EmptyStatePicker />)
       const off = await screen.findByRole('button', { name: '关闭 Worktree' })
       // 开启时显示名称输入框（预填已有名称）
@@ -265,7 +259,7 @@ describe('EmptyStatePicker', () => {
 
     it('名称输入写进 store，供发送时作为 label 带上', async () => {
       useChatStore.setState({ emptyCwd: '/repo', emptyWorktree: true })
-      repoRootMock.mockResolvedValue({ gitRoot: '/repo' } as never)
+      repoRootMock.mockResolvedValue({ root: '/repo', commit: 'head' } as never)
       render(<EmptyStatePicker />)
       fireEvent.change(await screen.findByLabelText('worktree 名称'), {
         target: { value: 'fix login' },
@@ -275,7 +269,7 @@ describe('EmptyStatePicker', () => {
 
     it('创建在飞 → 提示改成进行中且开关/名称输入禁用（不能重复触发）', async () => {
       useChatStore.setState({ emptyCwd: '/repo', emptyWorktree: true, emptyWorktreeBusy: true })
-      repoRootMock.mockResolvedValue({ gitRoot: '/repo' } as never)
+      repoRootMock.mockResolvedValue({ root: '/repo', commit: 'head' } as never)
       render(<EmptyStatePicker />)
       expect(await screen.findByText('正在创建 worktree…')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: '关闭 Worktree' })).toBeDisabled()
@@ -295,7 +289,7 @@ describe('EmptyStatePicker', () => {
       expect(useChatStore.getState().emptyWorktree).toBeFalsy()
     })
 
-    it('gitRepoRoot 抛错 → 开关置灰且不可点', async () => {
+    it('workspaceGitStatus 抛错 → 开关置灰且不可点', async () => {
       useChatStore.setState({ emptyCwd: '/probe-err' })
       repoRootMock.mockRejectedValue(new Error('probe down') as never)
       render(<EmptyStatePicker />)
@@ -307,7 +301,7 @@ describe('EmptyStatePicker', () => {
 
     it('目录换成非 git 仓库 → 开关自动复位（不让按钮停在做不到的状态）', async () => {
       useChatStore.setState({ emptyCwd: '/repo', emptyWorktree: true })
-      repoRootMock.mockResolvedValue({ gitRoot: '/repo' } as never)
+      repoRootMock.mockResolvedValue({ root: '/repo', commit: 'head' } as never)
       render(<EmptyStatePicker />)
       await screen.findByRole('button', { name: '关闭 Worktree' })
 

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
@@ -49,7 +50,7 @@ describe('loadHistory 从回放页恢复 goal 状态', () => {
     vi.mocked(transport.goalStatus).mockReset()
     vi.mocked(transport.goalStatus).mockResolvedValue({ ok: true, goal: null } as never)
     useChatStore.setState({
-      hostId: 'device', runtimeHost: 'device', conn: 'ready',
+      ...connectedRuntime('demo', { 'host.goal': true }), conn: 'ready',
       sessionId: SID,
       cwd: CWD,
       entries: [],
@@ -125,41 +126,13 @@ describe('loadHistory 从回放页恢复 goal 状态', () => {
     })
   })
 
-  it('旧 host（响应缺 goal 键）回退到一次 /api/goal/status', async () => {
-    vi.mocked(transport.goalStatus).mockResolvedValue({
-      ok: true,
-      goal: goal('修好构建', 'active'),
-    } as never)
-
+  it('缺少目标快照时不发额外请求', async () => {
     await useChatStore.getState().loadHistory(SID, CWD)
-    await Promise.resolve()
-
-    expect(transport.goalStatus).toHaveBeenCalledWith(SID)
-    expect(useChatStore.getState().goalState).toMatchObject({
-      objective: '修好构建',
-      status: 'active',
-    })
-  })
-
-  it('旧 host 回退返回 null 时不写状态', async () => {
-    await useChatStore.getState().loadHistory(SID, CWD)
-    await Promise.resolve()
-
-    expect(transport.goalStatus).toHaveBeenCalledWith(SID)
+    expect(transport.goalStatus).not.toHaveBeenCalled()
     expect(useChatStore.getState().goalState).toBeUndefined()
   })
 
-  it('旧 host 回退请求失败不破坏历史加载', async () => {
-    vi.mocked(transport.goalStatus).mockRejectedValue(new Error('404'))
-
-    await useChatStore.getState().loadHistory(SID, CWD)
-    await Promise.resolve()
-
-    expect(useChatStore.getState().historyLoading).toBe(false)
-    expect(useChatStore.getState().goalState).toBeUndefined()
-  })
-
-  it('访客在旧 host 上不回退查询（hub 中继白名单不含该端点）', async () => {
+  it('访客未收到目标快照时不额外查询', async () => {
     useChatStore.setState({
       guestIdentity: {
         role: 'guest',
@@ -174,7 +147,7 @@ describe('loadHistory 从回放页恢复 goal 状态', () => {
     expect(transport.goalStatus).not.toHaveBeenCalled()
   })
 
-  it('访客在新 host 上直接使用回放页里的 goal', async () => {
+  it('访客直接使用回放页里的 goal', async () => {
     useChatStore.setState({
       guestIdentity: {
         role: 'guest',

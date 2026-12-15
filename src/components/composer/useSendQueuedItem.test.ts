@@ -1,3 +1,4 @@
+import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { usePromptQueue } from '../../store/promptQueue'
@@ -5,7 +6,7 @@ import { useToastStore } from '../../store/toast'
 import { useSendQueuedItem } from './useSendQueuedItem'
 
 const chat = vi.hoisted(() => ({
-  sessionId: 's', conn: 'busy', hostId: 'host', runtimeHost: 'host', xaiRequests: [] as unknown[], pending: [] as unknown[], cancel: vi.fn(),
+  sessionId: 's', conn: 'busy', xaiRequests: [] as unknown[], pending: [] as unknown[], cancel: vi.fn(),
 }))
 vi.mock('../../store/chat', () => ({ useChatStore: { getState: () => chat } }))
 vi.mock('../../api/client', () => ({ transport: { onEvent: vi.fn(), queueInterject: vi.fn(async () => undefined) } }))
@@ -16,6 +17,7 @@ const options = { sendLocal: vi.fn(async () => undefined), pushHistory: vi.fn(),
 
 beforeEach(() => {
   vi.clearAllMocks()
+  Object.assign(chat, connectedRuntime('pi', { hostQueue: true, steer: true, queueInterject: true }))
   chat.pending = []
   usePromptQueue.setState({ sessionId: chat.sessionId, queue: [row], sending: false, snapshotReady: true })
   useToastStore.setState({ toasts: [] })

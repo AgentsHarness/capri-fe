@@ -109,7 +109,7 @@ export function GitSyncTab({
                     </button>
                     <button
                       type="button"
-                      disabled={busy || (target.workspace && !status?.upstream)}
+                      disabled={busy || !status?.upstream}
                       onClick={() =>
                         runOp('pull', async () => {
                           await transport.gitPull?.(target)

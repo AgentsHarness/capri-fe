@@ -14,7 +14,7 @@ import { CheckMarkIcon, TodoMark } from '../scrollback/todoMark'
  * which shows the **plan.md document**, not the todo list.
  *
  * Body sources, in TUI precedence order:
- *   1. the on-disk plan.md via host `/api/session-plan` (authoritative,
+ *   1. the on-disk plan.md via host `/api/extensions/grok/plan` (authoritative,
  *      readable while still in plan mode — the case the /plan re-entry
  *      hint points at);
  *   2. a pending `x.ai/exit_plan_mode` approval request's planContent;

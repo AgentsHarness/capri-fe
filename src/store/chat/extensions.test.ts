@@ -1,3 +1,4 @@
+import { connectedRuntime, runtimeInfo } from '../../test/runtime'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { filterSlashCommands, matchSlash } from '../../commands/registry'
 import { transport } from '../../api/client'
@@ -14,13 +15,10 @@ vi.mock('../../api/client', () => ({ transport: {
 } }))
 
 const { getState: get, setState: set } = useChatStore
-function driver(id: string, capabilities: Record<string, boolean>, capabilityVersion = 9) {
-  return { id, name: 'Demo', capabilities, capabilityVersion, available: true }
-}
-function session(id: string, caps: Record<string, boolean>, version = 9) {
-  set({ hostId: 'h', selectedHostId: 'h', runtimeHost: 'h', runtimeChoice: id,
+function session(id: string, caps: Record<string, boolean>) {
+  set({ ...connectedRuntime(id, caps), selectedHostId: 'h',
     sessions: [{ sessionId: 'opaque', runtimeId: id, cwd: '/a' }], sessionId: 'opaque', cwd: '/a',
-    runtimes: [driver(id, caps, version)], conn: 'ready', guestIdentity: undefined, historyLoading: false,
+    conn: 'ready', guestIdentity: undefined, historyLoading: false,
     newSessionPending: false, models: [], workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
 }
 
@@ -28,7 +26,7 @@ beforeEach(() => { vi.clearAllMocks() })
 
 it('gates every private read, management path and fallback on a matching handshake', async () => {
   const caps = { 'grok.memory': true, 'host.goal': true, 'grok.mcp': true, 'grok.mcp.auth': true }
-  session('sample', caps)
+  session('grok', caps)
   expect(matchSlash('/memory')).toBeTruthy()
   expect(matchSlash('/dream')).toBeNull()
   expect(extension(get(), 'grok.mcp.auth')).toBe(true)
@@ -37,7 +35,7 @@ it('gates every private read, management path and fallback on a matching handsha
   await expect(get().mcpToggle('one', true)).rejects.toThrow()
   expect(transport.goalSet).not.toHaveBeenCalled()
   for (const patch of [{ runtimeHost: undefined }, { selectedHostId: 'other' }, { guestIdentity: {} as never }, { conn: 'offline' as const }]) {
-    session('sample', caps)
+    session('grok', caps)
     set(patch)
     expect(sessionExtension(get(), 'grok.memory')).toBe(false)
     expect(matchSlash('/goal')).toBeNull()
@@ -60,53 +58,30 @@ it('standard commands and exact matches are independent of the driver name', () 
   expect(menus[0]).toEqual(menus[1])
 })
 
-it('requires named opt-in from v9 onward and honors all explicit vetoes', () => {
-  for (const version of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
-    session('grok', {}, version)
-    expect(extension(get(), 'grok.memory')).toBe(version < 3)
-    expect(sessionCapability(get(), 'compact')).toBe(false)
-    session('grok', { grokExtensions: true }, version)
-    expect(extension(get(), 'grok.memory', true)).toBe(version < 9)
-    session('grok', { grokExtensions: true, 'grok.memory': false, 'grok.memory.manage': true }, version)
-    expect(extension(get(), 'grok.memory', true)).toBe(false)
-    session('grok', { grokExtensions: false, 'grok.memory': true }, version)
-    expect(extension(get(), 'grok.memory')).toBe(false)
-  }
-  session('custom', { 'grok.memory': true, 'grok.memory.manage': true })
+it('requires explicit opt-in and all provider dependencies', () => {
+  session('grok', {})
+  expect(extension(get(), 'grok.memory')).toBe(false)
+  expect(sessionCapability(get(), 'compact')).toBe(false)
+  session('grok', { 'grok.memory': false, 'grok.memory.manage': true, 'grok.billing': true,
+    'grok.mode': true, 'grok.mcp.auth': true, 'host.goal.manage': true })
+  expect(extension(get(), 'grok.memory', true)).toBe(false)
+  expect(sessionCapability(get(), 'billing')).toBe(false)
+  expect(extension(get(), 'grok.billing')).toBe(false)
+  expect(extension(get(), 'grok.mode')).toBe(false)
+  expect(extension(get(), 'grok.mcp.auth')).toBe(false)
+  expect(extension(get(), 'host.goal', true)).toBe(false)
+  session('grok', { 'grok.memory': true, 'grok.memory.manage': true, billing: true, 'grok.billing': true,
+    permissions: true, 'grok.mode': true, 'grok.mcp': true, 'grok.mcp.auth': true, 'host.goal': true, 'host.goal.manage': true })
   expect(matchSlash('/dream')).toBeTruthy()
-  set({ runtimes: [driver('custom', { 'grok.memory': true, 'grok.memory.manage': false })] })
-  expect(matchSlash('/dream')).toBeNull()
-  expect(matchSlash('/memory')).toBeTruthy()
-})
-
-it('applies provider dependencies to both extension and session checks across the v9 boundary', () => {
-  for (const version of [8, 9, 10, 11]) {
-    const provider = version < 10 ? 'sample' : 'grok'
-    session(provider, { billing: true, grokExtensions: true }, version)
-    expect(sessionCapability(get(), 'billing')).toBe(version === 8)
-    expect(extension(get(), 'grok.billing')).toBe(version === 8)
-    session(provider, { 'grok.billing': true, 'grok.mode': true, 'grok.mcp.auth': true, 'host.goal.manage': true }, version)
-    expect(sessionCapability(get(), 'billing')).toBe(false)
-    expect(extension(get(), 'grok.billing')).toBe(false)
-    expect(extension(get(), 'grok.mode')).toBe(false)
-    expect(extension(get(), 'grok.mcp.auth')).toBe(false)
-    expect(extension(get(), 'host.goal', true)).toBe(false)
-    session(provider, { billing: true, 'grok.billing': true, permissions: true, 'grok.mode': true,
-      'grok.mcp': true, 'grok.mcp.auth': true, 'host.goal': true, 'host.goal.manage': true }, version)
-    expect(sessionCapability(get(), 'billing')).toBe(true)
-    expect(extension(get(), 'grok.mode')).toBe(true)
-    expect(extension(get(), 'grok.mcp.auth')).toBe(true)
-    expect(extension(get(), 'host.goal', true)).toBe(true)
-  }
-})
-
-it('v10 hides another provider’s actions even if a driver advertises all their grants', async () => {
-  const caps = { commands: true, grokExtensions: true, 'grok.memory': true, 'grok.memory.manage': true,
-    'grok.billing': true, billing: true, 'host.goal': true }
-  session('sample', caps, 9)
-  expect(matchSlash('/memory')).toBeTruthy()
   expect(sessionCapability(get(), 'billing')).toBe(true)
-  session('sample', caps, 10)
+  expect(extension(get(), 'grok.mode')).toBe(true)
+  expect(extension(get(), 'grok.mcp.auth')).toBe(true)
+  expect(extension(get(), 'host.goal', true)).toBe(true)
+})
+
+it('hides another provider’s actions even if a driver advertises all their grants', async () => {
+  session('sample', { commands: true, 'grok.memory': true, 'grok.memory.manage': true,
+    'grok.billing': true, billing: true, 'host.goal': true })
   expect(matchSlash('/memory')).toBeNull()
   expect(matchSlash('/dream')).toBeNull()
   expect(sessionCapability(get(), 'billing')).toBe(false)
@@ -118,19 +93,17 @@ it('v10 hides another provider’s actions even if a driver advertises all their
 })
 
 it('rejects unregistered management actions even when a Host advertises them', () => {
-  session('sample', { 'grok.plugins': true, 'grok.plugins.manage': true })
+  session('grok', { 'grok.plugins': true, 'grok.plugins.manage': true })
   expect(extension(get(), 'grok.plugins')).toBe(true)
   expect(extension(get(), 'grok.plugins', true)).toBe(false)
 })
 
-it('v10 lets an independent goal engine opt in with Grok extensions disabled', () => {
-  const caps = { grokExtensions: false, 'grok.memory': true, 'host.goal': true, 'host.goal.manage': true }
-  session('example', caps, 9)
-  expect(sessionExtension(get(), 'host.goal')).toBe(false)
-  session('example', caps, 10)
+it('lets an independent goal engine opt in with no provider grants', () => {
+  const caps = { 'host.goal': true, 'host.goal.manage': true }
+  session('example', caps)
   expect(sessionExtension(get(), 'host.goal', true)).toBe(true)
   expect(sessionExtension(get(), 'grok.memory')).toBe(false)
-  session('example', { ...caps, 'host.goal': false }, 10)
+  session('example', { ...caps, 'host.goal': false })
   expect(sessionExtension(get(), 'host.goal', true)).toBe(false)
 })
 
@@ -147,7 +120,7 @@ it('drops a late goal read after switching out and back to the same provider and
   resolve({ goal: { status: 'active', objective: 'late' } } as never)
   await pending
   expect(get().goalState).toBeUndefined()
-  set({ sessionId: undefined, runtimes: [driver('one', caps), driver('two', caps)] })
+  set({ sessionId: undefined, runtimes: [runtimeInfo('one', caps), runtimeInfo('two', caps)] })
   const original = currentExtension(get, 'host.goal')
   set(chooseRuntime(get(), 'two'))
   set(chooseRuntime(get(), 'one'))
@@ -162,8 +135,8 @@ it.each(['dsh', 'any-id'])('requires image handshake and current model support f
   expect(canUseImages(get())).toBe(true)
   set({ models: [{ modelId: 'text', name: 'Text', supportsImages: false }] })
   expect(canUseImages(get())).toBe(false)
-  set({ models: [], runtimes: [driver(id, { ...caps, images: false })] })
+  set({ models: [], runtimes: [runtimeInfo(id, { ...caps, images: false })] })
   expect(canUseImages(get())).toBe(false)
-  set({ runtimes: [driver(id, caps)], workspaceEpoch: 123456 })
+  set({ runtimes: [runtimeInfo(id, caps)], workspaceEpoch: 123456 })
   expect(canUseImages(get())).toBe(false)
 })

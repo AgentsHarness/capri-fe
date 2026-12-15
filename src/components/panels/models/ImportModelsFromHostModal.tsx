@@ -20,7 +20,7 @@ import { pushToast } from '../../../store/toast'
  *
  * 安全口径：
  * - 读取源 Host 走 hub 中继（`listCustomModelsFromHost`），写入仍只打当前
- *   Host 的 `/api/custom-model`——不扩大写入面；
+ *   Host 的 `/api/extensions/grok/models/upsert`——不扩大写入面；
  * - 目标上已存在的条目默认**跳过**，必须逐条勾选才覆盖；同 slug 属于别的 id
  *   （host 必拒）与缺必填字段的条目直接禁用；
  * - 密钥字段默认复制，可用开关关掉；关掉且该条为覆盖时保留目标原值，

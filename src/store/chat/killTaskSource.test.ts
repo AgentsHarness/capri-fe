@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
@@ -27,7 +28,7 @@ const killTaskRpc = vi.mocked(transport.killTask)
 describe('killTask notifyAgent → source', () => {
   beforeEach(() => {
     killTaskRpc.mockClear()
-    useChatStore.setState({ hostId: 'h', runtimeHost: 'h', sessionId: 's-1' })
+    useChatStore.setState({ ...connectedRuntime('demo', { taskKill: true }), sessionId: 's-1' })
   })
 
   it('缺省（不传 opts）走 clientUi，与 agent 的缺省一致', async () => {
@@ -54,7 +55,7 @@ describe('cancelTurn({stopTasks}) 走 teardown', () => {
   beforeEach(() => {
     killTaskRpc.mockClear()
     useChatStore.setState({
-      hostId: 'h', runtimeHost: 'h', sessionId: 's-1',
+      ...connectedRuntime('demo', { taskKill: true }), sessionId: 's-1',
       entries: [
         { id: 'e1', kind: 'bg_task', title: 'sleep', status: 'started', running: true, taskId: 't-1' },
         { id: 'e2', kind: 'bg_task', title: 'done', status: 'completed', taskId: 't-2' },

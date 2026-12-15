@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerQueueView } from './chat/queueAccess'
 import type { ChatState } from './chat/types'
@@ -40,7 +41,8 @@ const row = (id: string, text: string, over: Partial<QueuedPrompt> = {}): Queued
 
 beforeEach(() => {
   registerQueueView(() => ({
-    hostId: 'test', runtimeHost: 'test', conn: 'busy', sessionId: usePromptQueue.getState().sessionId ?? 's1',
+    ...connectedRuntime('grok', { followUp: true, images: true, steer: true, queueClear: true, queueRemove: true,
+      queueEdit: true, queueEditLock: true, queueReorder: true, queueInterject: true }), conn: 'busy', sessionId: usePromptQueue.getState().sessionId ?? 's1',
   } as ChatState))
   usePromptQueue.setState({
     snapshotReady: true, revision: undefined, editLock: undefined,
@@ -602,7 +604,7 @@ describe('Host 托管队列', () => {
     useToastStore.setState({ toasts: [] })
     registerQueueView(() => ({
       sessionId: sid, conn: 'busy', hostId: 'test', runtimeHost: 'test',
-      runtimes: [{ id: 'pi', name: 'test', available: true, capabilities: { images: true, queueEdit: true, queueClear: true } }],
+      runtimes: [{ id: 'pi', name: 'test', available: true, capabilities: { images: true, queueEdit: true, queueClear: true, queueRemove: true, queueReorder: true, hostQueue: true, followUp: true, steer: true } }],
     } as unknown as ChatState))
     state().switchSession(sid)
   })

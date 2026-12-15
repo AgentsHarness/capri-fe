@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { usePromptQueue } from '../promptQueue'
@@ -38,7 +39,7 @@ describe('host 离线时发出的消息可重试', () => {
       sessionId: undefined,
     })
     useChatStore.setState({
-      sessionId: 's1', hostId: 'h', runtimeHost: 'h',
+      sessionId: 's1', ...connectedRuntime('grok', { followUp: true, images: true }),
       cwd: '/repo',
       conn: 'ready',
       entries: [],

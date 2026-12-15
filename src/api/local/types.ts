@@ -17,9 +17,6 @@ import type { TransportMode } from '../transport'
  */
 export type LocalProbe = 'open' | 'pending' | 'hub-ok' | 'host-ok' | 'rejected'
 
-/** 当前设备及会话所属运行时协商的能力版本。 */
-export type RuntimeVersionSource = (hostId: string | null) => number | undefined
-
 /** 这三态才允许走近路（其余一律回落 hub 中继）。 */
 export function probeAllowsDirect(probe: LocalProbe): boolean {
   return probe === 'open' || probe === 'hub-ok' || probe === 'host-ok'

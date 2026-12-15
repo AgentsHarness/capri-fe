@@ -1,3 +1,4 @@
+import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
 import {
@@ -33,6 +34,7 @@ beforeEach(() => {
     if (path === '/api/host/config') {
       return json({
         ok: true,
+        capabilityVersion: CAPABILITY_VERSION,
         config: { host_name: 'MacBook Air', host_id: 'mba' },
         running: { port: 8765, bind: '127.0.0.1', hostId: 'mba', hostName: 'MacBook Air' },
       })
@@ -49,6 +51,18 @@ beforeEach(() => {
 })
 
 describe('设置页固定目标 Host', () => {
+  it('旧 Host 的设置页提示升级并阻止写入和探测', async () => {
+    const fallback = transportMock.apiFetch.getMockImplementation()!
+    transportMock.apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/host/config') return json({ ok: true, config: {} })
+      return fallback(path, init)
+    })
+    const view = render(<HostSettingsPage />)
+    expect(await view.findByText(/请升级 Host/)).toBeInTheDocument()
+    expect(view.queryByRole('button', { name: '保存' })).toBeNull()
+    expect(view.queryByRole('button', { name: '探测 grok' })).toBeNull()
+  })
+
   it('挂载后先把目标 Host 钉住，再发第一个请求', async () => {
     render(<HostSettingsPage />)
     await waitFor(() => expect(transportMock.apiFetch).toHaveBeenCalled())

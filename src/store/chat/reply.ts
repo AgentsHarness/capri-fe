@@ -1,9 +1,9 @@
 import type { PendingReq } from '../../api/types'
-import { interactionKind } from '../../api/interaction'
+import { sameInteraction, validIdentity } from '../../api/interaction'
 import { AgentTurnError } from '../../api/transport'
 import { pushToast } from '../toast'
 import { runtime } from './globals'
-import { canRespond, deadlineOf, interactionScope, resolvedPatch, syncPendingForSession, unifiedResponse } from './pending'
+import { canRespond, deadlineOf, interactionScope, resolvedPatch, syncPendingForSession } from './pending'
 import type { ChatState, SetState } from './types'
 
 const submitting = new Set<string>()
@@ -11,29 +11,27 @@ const uncertain = new Set<string>()
 
 export async function answerPending(
   set: SetState, get: () => ChatState, req: PendingReq,
-  send: (target: Pick<PendingReq, 'sessionId' | 'receivedAt' | 'interactionKind'>) => Promise<void>, silent = false,
+  send: (target: Pick<PendingReq, 'requestId' | 'sessionId' | 'receivedAt' | 'interactionKind'>) => Promise<void>, silent = false,
 ): Promise<boolean> {
   const state = get()
   const sid = state.sessionId
-  if (!sid || !canRespond(state) || req.sessionId && req.sessionId !== sid) return false
+  if (!sid || !canRespond(state) || req.sessionId !== sid) return false
   const current = interactionScope(get)
-  const standard = unifiedResponse(state)
-  const kind = interactionKind(req)
-  if (standard && (!kind || !req.sessionId || !Number.isSafeInteger(req.receivedAt) || (req.receivedAt ?? 0) <= 0)) {
+  if (!validIdentity(req)) {
     if (!silent) pushToast('交互请求缺少有效身份，请刷新会话')
     return false
   }
-  const target = { sessionId: sid, receivedAt: req.receivedAt, ...(standard ? { interactionKind: kind } : {}) }
-  const key = JSON.stringify([state.hostId, sid, req.requestId, req.receivedAt])
+  const target = { requestId: req.requestId, sessionId: sid, receivedAt: req.receivedAt, interactionKind: req.interactionKind }
+  const key = JSON.stringify([state.hostId, sid, req.requestId, req.receivedAt, req.interactionKind])
   if (submitting.has(key)) return false
   const clear = () => {
     uncertain.delete(key)
-    set(resolvedPatch(get(), req.requestId, req.receivedAt))
+    set(resolvedPatch(get(), req))
   }
   const reconcile = async () => {
     if (!await syncPendingForSession(sid, get, set, runtime.sessionSwitchGen) || !current()) return false
     uncertain.delete(key)
-    return [...get().pending, ...get().xaiRequests].some(r => r.requestId === req.requestId && r.receivedAt === req.receivedAt)
+    return [...get().pending, ...get().xaiRequests].some(r => sameInteraction(r, req))
   }
   submitting.add(key)
   try {
@@ -41,7 +39,7 @@ export async function answerPending(
       if (current() && uncertain.has(key)) pushToast('暂时无法核对应答状态，请稍后重试')
       return false
     }
-    if (!current() || !canRespond(get()) || unifiedResponse(get()) !== standard) return false
+    if (!current() || !canRespond(get())) return false
     if ((deadlineOf(req) ?? Infinity) <= Date.now()) {
       clear()
       return false

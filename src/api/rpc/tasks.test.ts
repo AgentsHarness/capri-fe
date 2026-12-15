@@ -1,54 +1,77 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { parseKillOutcome, tasksRpc } from './tasks'
+import { tasksRpc } from './tasks'
 import type { TransportCore } from '../transport'
 
-/** 最小 TransportCore：killTask 只用 fetch/url，回一个 ExtMethodResult 信封。 */
-function rpcThis(outcome: string) {
+function rpcThis(data: unknown) {
   return {
     url: (p: string) => p,
-    fetch: vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true, result: { result: { taskId: 't-1', outcome } } }),
-    }),
+    fetch: vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => data }),
   } as unknown as TransportCore
 }
 
 describe('tasksRpc.killTask', () => {
   it('带 sessionId 与 source，并读出 outcome', async () => {
-    const t = rpcThis('killed')
+    const t = rpcThis({ ok: true, result: { taskId: 't-1', outcome: 'killed' } })
     const res = await tasksRpc.killTask.call(t, 't-1', 's-1', 'teardown')
     expect(t.fetch).toHaveBeenCalledWith(
       '/api/task-kill',
-      expect.objectContaining({
-        body: JSON.stringify({ taskId: 't-1', sessionId: 's-1', source: 'teardown' }),
-      }),
+      expect.objectContaining({ body: JSON.stringify({ taskId: 't-1', sessionId: 's-1', source: 'teardown' }) }),
       expect.objectContaining({ idempotencyKey: expect.any(String) }),
     )
     expect(res).toBe('killed')
   })
 
-  it('不传 source 时不上 wire（老 host 与 agent 缺省都不受影响）', async () => {
-    const t = rpcThis('killed')
-    await tasksRpc.killTask.call(t, 't-1', 's-1')
+  it.each(['not_found', 'already_exited'])('省略 source 并保留实际结果 %s', async outcome => {
+    const t = rpcThis({ ok: true, result: { taskId: 't-1', outcome } })
+    expect(await tasksRpc.killTask.call(t, 't-1', 's-1')).toBe(outcome)
     expect(t.fetch).toHaveBeenCalledWith(
       '/api/task-kill',
-      expect.objectContaining({
-        body: JSON.stringify({ taskId: 't-1', sessionId: 's-1' }),
-      }),
+      expect.objectContaining({ body: JSON.stringify({ taskId: 't-1', sessionId: 's-1' }) }),
       expect.objectContaining({ idempotencyKey: expect.any(String) }),
     )
   })
 
-  it('not_found 包在成功响应里也要如实上报', async () => {
-    const t = rpcThis('not_found')
-    expect(await tasksRpc.killTask.call(t, 't-1')).toBe('not_found')
+  it.each([
+    { taskId: 'other', outcome: 'killed' },
+    { outcome: 'killed' },
+    { taskId: 't-1', outcome: 'pending' },
+    { result: { taskId: 't-1', outcome: 'killed' } },
+  ])('拒绝错误归属和无效回执 %j', async result => {
+    const t = rpcThis({ ok: true, result })
+    await expect(tasksRpc.killTask.call(t, 't-1', 's-1')).rejects.toThrow()
   })
 })
 
-describe('parseKillOutcome', () => {
-  it('未知 verdict → unknown（旧 host 不带 outcome）', () => {
-    expect(parseKillOutcome({ ok: true, result: { result: { taskId: 't-1' } } })).toBe('unknown')
+describe('tasksRpc.taskOutput', () => {
+  it('直接读取会话任务日志，保留截断信息', async () => {
+    const task = { taskId: 't-1', output: 'log', outputFile: '/out', truncated: true, pid: 42 }
+    const t = rpcThis({ ok: true, task })
+    const session = { sessionId: 's-1', cwd: '/w' }
+    expect(await tasksRpc.taskOutput.call(t, 't-1', session)).toEqual(task)
+    expect(t.fetch).toHaveBeenCalledWith('/api/task-output', expect.objectContaining({
+      body: JSON.stringify({ taskId: 't-1', ...session }),
+    }))
   })
+
+  it.each([
+    { taskId: 'other' },
+    { taskId: 't-1', sessionId: 'other' },
+    { task_id: 't-1' },
+    { output: 'missing id' },
+    { taskId: 't-1', output: 99 },
+    { taskId: 't-1', completed: 'false' },
+  ])('拒绝错误归属和无效日志 %j', async task => {
+    const t = rpcThis({ ok: true, task })
+    await expect(tasksRpc.taskOutput.call(t, 't-1', { sessionId: 's-1' })).rejects.toThrow()
+  })
+})
+
+it('所有会话活动操作均须显式指定 sessionId', async () => {
+  const t = rpcThis({ ok: true })
+  await expect(tasksRpc.killTask.call(t, 't-1', '')).rejects.toThrow('sessionId')
+  await expect(tasksRpc.taskOutput.call(t, 't-1', { sessionId: '' })).rejects.toThrow('sessionId')
+  await expect(tasksRpc.cancelSubagent.call(t, 'a-1', '')).rejects.toThrow('sessionId')
+  await expect(tasksRpc.sessionActivity.call(t, '', 'worker', '/w')).rejects.toThrow('sessionId')
+  expect(t.fetch).not.toHaveBeenCalled()
 })

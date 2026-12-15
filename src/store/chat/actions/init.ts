@@ -11,7 +11,6 @@ import {
 } from '../globals'
 import {
   applyToolDensityFromCache,
-  ensureDefaultModeFlags,
   loadGlobalModeFlags,
   loadPlanModes,
   MODE_FLAGS_KEY,
@@ -34,7 +33,7 @@ import { handleResyncRebuild } from '../resync'
 import { resolvedPatch, syncPendingForSession, watchPending } from '../pending'
 import { dropsForeignEvent } from '../events/attribution'
 import { notifSessionId, type WireEvent } from '../events/wire'
-import { negotiatedVersion } from '../runtimes'
+import { validIdentity } from '../../../api/interaction'
 
 /**
  * 状态栏 git 分支的补拉触发：聚焦 / 回到前台。
@@ -68,7 +67,6 @@ export function initChat(
   get: () => ChatState,
   api: StoreApi<ChatState>,
 ): () => void {
-    transport.setRuntimeVersionSource?.(hostId => negotiatedVersion(get(), hostId))
     const unsub = transport.onEvent((ev) => {
       const s = get()
       if (ev.type === 'local_sse_disconnected' && s.mode === 'local') {
@@ -76,9 +74,9 @@ export function initChat(
         set({ runtimeHost: undefined, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         return
       }
-      if (ev.type === 'client_request_resolved' && ev.requestId && !s.guestIdentity && ev.msgSeq == null &&
+      if (ev.type === 'client_request_resolved' && validIdentity(ev) && !s.guestIdentity && ev.msgSeq == null &&
           ev.sessionId && ev.sessionId !== s.sessionId && (!ev.hostId || ev.hostId === s.hostId)) {
-        set(resolvedPatch(s, ev.requestId, ev.receivedAt, ev.sessionId))
+        set(resolvedPatch(s, ev))
         return
       }
       // hub 慢消费者 resync：必须在下方 historyLoading 窗口过滤之前
@@ -247,19 +245,8 @@ export function initChat(
         hostName: 'Localhost',
       })
     }
-    // Prefetch `[ui]` permission default for maybeReseed / session/new.
-    // Do not paint the composer badge from config — wait for the agent echo.
-    // hub 模式交给 selectHost：settings 是 host 级的，host 选定之前那次预取
-    // 只会赶上 setHost 的 abort 风暴（实测两次 ERR_ABORTED）。local 模式没有
-    // host 选择这一步，这里自己取，并延到宏任务——StrictMode 的
-    // setup→cleanup→setup 会在同步阶段 disconnect 一次，直接调用必被 abort
-    // （与下面 pinsSyncTimer 同一个理由）。
-    let uiPrefetchTimer: ReturnType<typeof setTimeout> | undefined
-    if (mode !== 'hub') {
-      uiPrefetchTimer = setTimeout(() => void ensureDefaultModeFlags(), 0)
-    }
     // Live density flip: rematerialize tool rows when the density arrives
-    // (history often replays before GET /api/settings) or when the user
+    // (history often replays before GET /api/extensions/grok/settings) or when the user
     // changes it in /settings.
     onUiSettingsReady(() => applyToolDensityFromCache(set))
     const unsubUi = onUiSettingsChange(() => applyToolDensityFromCache(set))
@@ -312,7 +299,6 @@ export function initChat(
       unsubscribePending()
       unsubGitInfo()
       clearTimeout(pinsSyncTimer)
-      clearTimeout(uiPrefetchTimer)
       unsub()
       unsubMode()
       unsubUi()
@@ -320,7 +306,6 @@ export function initChat(
       clearPeerSessionLoad()
       get().stopTopTaskPolling()
       set({ runtimeHost: undefined, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
-      transport.setRuntimeVersionSource?.(undefined)
       transport.disconnect()
     }
   }

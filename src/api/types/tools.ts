@@ -16,7 +16,7 @@ export type ToolCall = {
  * TUI `BashCommandSelectedTerms` (xai-grok-workspace permission/prompter.rs):
  * a literal command-prefix word list (`isGlob: false`, the ←/→ word-scope)
  * or a single free-form pattern (`isGlob: true`, the pattern editor).
- * Sent as result.scope, or top-level scope on the legacy permission route.
+ * Sent as result.scope on the shared client response.
  */
 export type BashCommandScope = {
   commandParts: string[]

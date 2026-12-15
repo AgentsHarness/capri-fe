@@ -1,3 +1,4 @@
+import { SESSION_PATH } from '../api/types/session.generated'
 import { transport } from '../api/client'
 import {
   TOOL_CALL_DENSITY_CHOICES,
@@ -8,19 +9,17 @@ import {
 import { toolDefaultDisplay } from '../scrollback/toolDefault'
 
 /**
- * `[ui]` section of GET /api/settings — cached module-wide and shared by
+ * `[ui]` section of GET /api/extensions/grok/settings — cached module-wide and shared by
  * every FE-side replica of TUI behavior (page_flip_on_send,
  * collapsed_edit_blocks, remember_tool_approvals, [ui.notifications] …).
  *
  * config.toml stays the source of truth. GET carries every config.toml
- * table except custom-model definitions; POST /api/settings patches the
+ * table except custom-model definitions; POST /api/extensions/grok/settings patches the
  * four FE-consumed [ui] scalars. A FAILED
  * fetch is not cached — the abort window during host-switch / reconnect
  * must not permanently lose the config, so the next caller retries.
  *
- * `[ui]` 与下面的 `toolset` 是两个分区缓存，但读的是同一个 GET /api/settings
- * 应答——此前两边各发一条一模一样的请求。现在共用同一次拉取，并按端点键控：
- * 同一端点已经拿到手的数据绝不重问，端点变了（换 host / 换近路）才重读。
+ * 缓存按设备和请求地址隔离。
  */
 type UiSection = Record<string, unknown>
 
@@ -31,9 +30,7 @@ export function selectSettingsScope(scope?: string) {
   settingsScope = scope
   pending = null
   cachedUi = undefined
-  cachedToolset = undefined
   changeListeners.forEach(cb => cb())
-  notifyToolsetSettings()
 }
 
 let cachedUi: UiSection | undefined
@@ -43,11 +40,11 @@ const readyCallbacks = new Set<() => void>()
 const changeListeners = new Set<() => void>()
 
 /**
- * 本模块的 GET /api/settings 归属的端点：hub 模式下 `apiUrl` 随选中 host
+ * 本模块的 GET /api/extensions/grok/settings 归属的端点：hub 模式下 `apiUrl` 随选中 host
  * （?host= 或本机近路）变化，正是缓存该作废的信号。
  */
 function settingsUrl(): string {
-  return JSON.stringify([settingsScope, transport.apiUrl?.('/api/settings')])
+  return JSON.stringify([settingsScope, transport.apiUrl?.(SESSION_PATH.GrokSettings)])
 }
 
 /** hub 模式还没选中 host：host 级请求不带 ?host= 会打到 hub 根路径（404），
@@ -106,23 +103,6 @@ export function ensureUiSettings(): Promise<UiSection> {
   const url = settingsUrl()
   if (cachedUi !== undefined && cachedUiUrl === url) return Promise.resolve(cachedUi)
   return loadSettings().then((p) => applyUiPayload(p, url) ?? {})
-}
-
-/**
- * Re-read `[ui]` for the CURRENT host — settings are HOST-scoped, so a cached
- * section belongs to whichever endpoint it was read from and must not survive
- * a host switch. A fetch for that same endpoint already in flight is joined
- * rather than duplicated. Resolves null (cache left at the previous host's
- * value) when the fetch fails, so callers can tell "empty config" apart from
- * "couldn't reach the host".
- */
-export function refreshUiSettings(): Promise<UiSection | null> {
-  const before = cachedUi
-  const url = settingsUrl()
-  return loadSettings().then((p) => {
-    const ui = applyUiPayload(p, url)
-    return ui === null || ui === before ? null : ui
-  })
 }
 
 /** Sync accessor — `{}` until ensureUiSettings resolves. */
@@ -196,7 +176,7 @@ export function densityCollapsesCommands(d: ToolCallDensity = toolCallDensity())
   return toolDefaultDisplay('execute', d) === 'collapsed'
 }
 
-/** Replace the cached `[ui]` section (after GET/POST /api/settings). */
+/** Replace the cached `[ui]` section (after GET/POST /api/extensions/grok/settings). */
 export function applyUiSettings(ui: UiSection): void {
   cachedUi = ui
   cachedUiUrl = settingsUrl()
@@ -217,79 +197,4 @@ export function notificationsSettings(): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v)
     ? (v as Record<string, unknown>)
     : {}
-}
-
-/**
- * `toolset.ask_user_question` section of GET /api/settings — the host
- * filters the payload to the two timeout scalars. Cached per endpoint with
- * the same semantics as the `[ui]` cache above (same GET, shared fetch); a
- * FAILED fetch is not cached.
- */
-type ToolsetSection = {
-  ask_user_question?: { timeout_enabled?: boolean; timeout_secs?: number }
-}
-
-let cachedToolset: ToolsetSection | undefined
-let cachedToolsetUrl = ''
-const toolsetChangeListeners = new Set<() => void>()
-
-function notifyToolsetSettings(): void {
-  toolsetChangeListeners.forEach((cb) => cb())
-}
-
-/** 把应答里的 `toolset` 落进缓存；拉取失败时保持现状并回 null。 */
-function applyToolsetPayload(
-  payload: SettingsPayload | null,
-  url: string,
-): ToolsetSection | null {
-  if (payload === null || url !== settingsUrl()) return null
-  const ts =
-    payload.toolset && typeof payload.toolset === 'object' && !Array.isArray(payload.toolset)
-      ? (payload.toolset as ToolsetSection)
-      : {}
-  cachedToolset = ts
-  cachedToolsetUrl = url
-  notifyToolsetSettings()
-  return ts
-}
-
-/** Fetch (once per endpoint) and cache the `toolset` section; `{}` on failure
- *  (retried by the next caller, same as ensureUiSettings). */
-export function ensureToolsetSettings(): Promise<ToolsetSection> {
-  const url = settingsUrl()
-  if (cachedToolset !== undefined && cachedToolsetUrl === url) {
-    return Promise.resolve(cachedToolset)
-  }
-  return loadSettings().then((p) => applyToolsetPayload(p, url) ?? {})
-}
-
-/**
- * Re-read the `toolset` section with a fresh GET (same endpoint-deduped
- * request as ensureToolsetSettings, but never served from the cache). A
- * config.toml edited outside the FE must not leave a countdown armed on a
- * stale budget. Resolves null when the fetch fails (cache left as-is).
- */
-export function refreshToolsetSettings(): Promise<ToolsetSection | null> {
-  const url = settingsUrl()
-  return loadSettings().then((p) => applyToolsetPayload(p, url))
-}
-
-/** Sync accessor — `undefined` until ensureToolsetSettings resolves. */
-export function toolsetSettings(): ToolsetSection | undefined {
-  return cachedToolset
-}
-
-/** Replace the cached `toolset` section (after GET/POST /api/settings). */
-export function applyToolsetSettings(ts: ToolsetSection | undefined): void {
-  cachedToolset = ts
-  cachedToolsetUrl = settingsUrl()
-  notifyToolsetSettings()
-}
-
-/** Subscribe to every toolset cache update. */
-export function onToolsetSettingsChange(cb: () => void): () => void {
-  toolsetChangeListeners.add(cb)
-  return () => {
-    toolsetChangeListeners.delete(cb)
-  }
 }

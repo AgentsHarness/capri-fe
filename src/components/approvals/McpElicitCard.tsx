@@ -1,4 +1,3 @@
-import { interactionKind } from '../../api/interaction'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -24,7 +23,7 @@ import { beginUrlWait, clearUrlWait, subscribeUrlWait, urlWaitSnapshot, type Url
  * request, opens the link, and stays up until elicit_complete.
  */
 export function McpElicitCard() {
-  const req = useChatStore((s) => s.xaiRequests.find((r) => interactionKind(r) === 'mcp_elicit'))
+  const req = useChatStore((s) => s.xaiRequests.find((r) => r.interactionKind === 'mcp_elicit'))
   const [wait, setWait] = useState<UrlWait | null>(urlWaitSnapshot)
   useEffect(() => subscribeUrlWait(() => setWait(urlWaitSnapshot())), [])
 

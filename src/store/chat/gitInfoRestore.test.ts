@@ -8,7 +8,6 @@ vi.mock('../../api/client', () => ({
     sessionResume: vi.fn(),
     gitInfo: vi.fn(),
     sessionStats: vi.fn(),
-    sessionRunningTasks: vi.fn(),
     loadSessionHistory: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
     queueStatus: vi.fn(),
@@ -31,13 +30,15 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
  * （会话切换补拉 + 可见时 TTL 探盘，对齐 TUI cwd_git_info_lazy）。continueSession 在
  * resume 返回后立即 fire refreshGitInfo（不 await），而 loadHistory 的
  * 快照复位里也清 gitInfo——host 实测 git-info ~25ms、它前面的
- * session-running-tasks ~24ms，两者同量级，轮询结果常常先落地、随后被
+ * session/activity ~24ms，两者同量级，轮询结果常常先落地、随后被
  * 复位抹掉，且此后无人再取。
  */
 describe('会话切换后恢复状态栏 git 分支', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      hostId: 'local',
+      runtimeHost: 'local', workspace: { version: 1, gitRead: true },
       sessionId: SID,
       cwd: CWD,
       entries: [],
@@ -99,7 +100,6 @@ describe('会话切换后恢复状态栏 git 分支', () => {
     vi.mocked(transport.loadSessionHistory).mockImplementationOnce(() => new Promise(resolve => {
       releaseHistory = () => resolve({ updates: [], promptStarts: [], totalCount: 0, hasMore: false })
     }))
-    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] })
 
     const loading = useChatStore.getState().continueSession(SID, CWD)
     await vi.waitFor(() => expect(useChatStore.getState().gitInfo?.branch).toBe('main'))

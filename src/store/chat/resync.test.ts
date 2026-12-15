@@ -49,7 +49,6 @@ describe('handleResyncRebuild', () => {
       prefetchRunningTasks,
       startTopTaskPolling,
       // 在跑子代理注册表（回放收口后折进视图）——这条链路只要求它被调用。
-      syncLiveSubagents: vi.fn(() => Promise.resolve([])),
       applyRunningSubagents: vi.fn(),
       entries: [],
       topTasks: [{ taskId: 't1' }],
@@ -74,7 +73,6 @@ describe('handleResyncRebuild', () => {
         loadHistory: vi.fn(),
         prefetchRunningTasks: vi.fn(() => Promise.resolve()),
         startTopTaskPolling: vi.fn(),
-        syncLiveSubagents: vi.fn(() => Promise.resolve([])),
         applyRunningSubagents: vi.fn(),
         entries: [],
         topTasks,
@@ -113,7 +111,6 @@ describe('handleResyncRebuild', () => {
       loadHistory: vi.fn(),
       prefetchRunningTasks: vi.fn(() => new Promise<void>((r) => (settle = r))),
       startTopTaskPolling: vi.fn(),
-      syncLiveSubagents: vi.fn(() => Promise.resolve([])),
       applyRunningSubagents: vi.fn(),
       entries: [],
       topTasks: [{ taskId: 't1' }],

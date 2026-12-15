@@ -2,12 +2,10 @@ import { SESSION_PATH } from '../types/session.generated'
 import { parseSessionStats } from './sessionStats'
 import type { TransportCore } from '../transport'
 import type { SessionHistoryDetail, SessionHistoryPage, SessionHistoryProjected } from '../types'
-import { assertRpcOk, findArrayField, findObjectField, pickSummaryActivityAt, readRpcJson, requireRpcObject, unwrapExtResult, postResult } from './core'
+import { assertRpcOk, findObjectField, pickSummaryActivityAt, readRpcJson, requireRpcObject, unwrapExtResult, postResult } from './core'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type {
   HostStatus,
-  RewindMode,
-  RewindPoint,
   SessionInfo,
   SessionInfoDetail,
   SessionState,
@@ -306,16 +304,14 @@ export const sessionsRpc = {
       throw new Error(data.error || `history failed (${res.status})`)
     }
     if (data.sessionId && data.sessionId !== sessionId) throw new Error('会话历史归属不匹配')
-    // projected 是能力回显而非权威数据：非约定取值一律按「旧 host 不支持」
-    // 处理（丢字段），调用方据此降级 full。原键先剥掉，免得非法值穿透进
-    // 类型化结果。
+    // 透传历史可以返回完整页，仅保留 Host 确认生效的投影。
     const { projected: rawProjected, promptPreviews: rawPreviews, ...rest } = data
     const projected =
       rawProjected === 'lite' || rawProjected === 'meta'
         ? (rawProjected as SessionHistoryProjected)
         : undefined
     // promptPreviews 是展示元数据（轮次目录）：非纯字符串数组一律按缺失
-    // 处理（旧 host / 透传路径不带该键，FE 回退为已加载轮目录）。
+    // 处理，透传页可使用已加载轮目录。
     const promptPreviews = Array.isArray(rawPreviews)
       ? rawPreviews.filter((p): p is string => typeof p === 'string')
       : undefined
@@ -326,30 +322,6 @@ export const sessionsRpc = {
     }
   },
 
-  async sessionRunningTasks(this: TransportCore, 
-    sessionId: string,
-    cwd: string,
-  ): Promise<{
-    events?: import('../types').TaskTimelineEvent[]
-    /**
-     * Still-running tasks the agent's registry does not know (host-diffed
-     * against x.ai/task/list) — hint material only, never a task row.
-     * Raw host TaskEvent shape; `parseDetachedTask` normalizes it.
-     */
-    detached?: Array<Record<string, unknown>>
-  }> {
-    const res = await this.fetch(this.url(SESSION_PATH.RunningTasks), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd }),
-    })
-    const data = await res.json()
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `running tasks failed (${res.status})`)
-    }
-    return data
-  },
-
   async status(this: TransportCore): Promise<HostStatus> {
     const res = await this.fetch(this.url(SESSION_PATH.Status))
     const raw = await readRpcJson(res)
@@ -357,12 +329,11 @@ export const sessionsRpc = {
     return requireRpcObject(raw, SESSION_PATH.Status, res.status) as HostStatus
   },
 
-  async sessionInfo(this: TransportCore, sessionId?: string): Promise<SessionInfoDetail> {
+  async sessionInfo(this: TransportCore, sessionId: string): Promise<SessionInfoDetail> {
     const res = await this.fetch(this.url(SESSION_PATH.Info), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // 可选：目标会话（缺省 = host active 会话）。
-      body: JSON.stringify(sessionId ? { sessionId } : {}),
+      body: JSON.stringify({ sessionId }),
     })
     const data = await res.json()
     if (!res.ok || data.ok === false) {
@@ -371,16 +342,16 @@ export const sessionsRpc = {
     // Host wraps the payload in { ok, session: {...} } — same convention as
     // /api/sessions (data.sessions). Unwrap so the fields land on the
     // SessionInfoDetail shape.
-    return (data.session ?? data) as SessionInfoDetail
+    if (data.session?.sessionId !== sessionId) throw new Error('会话信息归属不匹配')
+    return data.session as SessionInfoDetail
   },
 
   /**
    * plan 模式的 plan.md 正文（host 直读 agent 写在会话目录里的同一个文件，
-   * TUI /view-plan 的数据源）。没有 plan 时返回空串；旧 host 无此端点 →
-   * 抛错，调用方回退到滚动区/审批请求里的 plan 正文。
+   * TUI /view-plan 的数据源）。没有 plan 时返回空串。
    */
   async sessionPlan(this: TransportCore, sessionId: string, cwd: string): Promise<string> {
-    const res = await this.fetch(this.url('/api/session-plan'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokPlan), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd }),
@@ -392,28 +363,13 @@ export const sessionsRpc = {
     return typeof data.content === 'string' ? data.content : ''
   },
 
-  async forkSession(this: TransportCore, params: Record<string, unknown> = {}, sessionId?: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/session-fork'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...params,
-        // 可选：源会话（缺省 = host active 会话）。
-        ...(sessionId ? { sessionId } : {}),
-      }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json()
-    assertRpcOk(res, data, 'fork failed')
-    return data
-  },
-
-  async renameSession(this: TransportCore, title: string, sessionId?: string, idempotencyKey?: string) {
+  async renameSession(this: TransportCore, title: string, sessionId: string, idempotencyKey?: string) {
     const res = await this.fetch(this.url(SESSION_PATH.Rename), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         title,
-        ...(sessionId ? { sessionId } : {}),
+        sessionId,
       }),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
@@ -421,13 +377,13 @@ export const sessionsRpc = {
     return data
   },
 
-  async recap(this: TransportCore, auto = false, sessionId?: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/recap'), {
+  async recap(this: TransportCore, auto: boolean, sessionId: string, idempotencyKey?: string) {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokRecap), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         auto,
-        ...(sessionId ? { sessionId } : {}),
+        sessionId,
       }),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
@@ -448,119 +404,8 @@ export const sessionsRpc = {
     return data
   },
 
-  async rewindPoints(this: TransportCore,
-    sessionId: string,
-    cwd: string,
-  ): Promise<{ points: RewindPoint[] }> {
-    const res = await this.fetch(this.url('/api/rewind-points'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd }),
-    })
-    const data = await res.json()
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `rewind points failed (${res.status})`)
-    }
-    const points = (findArrayField(data, 'points') as Record<string, unknown>[])
-      .filter(
-        (p): p is Record<string, unknown> & { index: number } =>
-          !!p && typeof p === 'object' && typeof p.index === 'number' && Number.isSafeInteger(p.index) && p.index >= 0,
-      )
-      .map((p) => ({
-        index: p.index,
-        ...(p.timestamp != null ? { timestamp: p.timestamp as number | string } : {}),
-        ...(typeof p.summary === 'string' && p.summary ? { summary: p.summary } : {}),
-        ...(typeof p.hasFileChanges === 'boolean'
-          ? { hasFileChanges: p.hasFileChanges }
-          : {}),
-      }))
-    return { points }
-  },
-
-  async rewindExecute(this: TransportCore,
-    sessionId: string,
-    targetIndex: number,
-    mode?: RewindMode,
-    idempotencyKey?: string,
-  ): Promise<import('../types').RewindExecuteResult> {
-    const res = await this.fetch(this.url('/api/rewind-execute'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        sessionId,
-        targetIndex,
-        // Omitted when unset — the host defaults to conversation_only
-        // (TUI /rewind behavior).
-        ...(mode ? { mode } : {}),
-      }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json()
-    assertRpcOk(res, data, 'rewind failed')
-    // The agent reports rewind failure inside `result.success` (TUI
-    // RewindResponse.success) — e.g. when the host omits force/mode and
-    // the agent declines the rollback. Treat `success: false` as an
-    // error so the picker shows the failure instead of pretending the
-    // history was rewound (which left the scrollback unchanged).
-    const outer = data.result
-    const result = outer?.result ?? outer
-    if (outer?.success === false || outer?.ok === false || outer?.error || result?.success !== true || result.error || result.ok === false) {
-      throw new Error(
-        (typeof result?.error === 'string' && result.error) ||
-          `回退失败: 目标点 ${targetIndex} 未被接受`,
-      )
-    }
-    // RewindResponse detail fields (snake_case or camelCase on the wire):
-    //   target_prompt_index — 回退目标轮次（本地即时截断用）
-    //   prompt_text    — 回退点的 prompt 原文（Composer 恢复用）
-    //   reverted_files — 实际还原（写回/删除）的文件
-    //   clean_files    — 本就干净的文件
-    //   conflicts      — 与外部修改冲突的文件（mode=all 时已被快照覆盖）
-    // 全部防御性解析：非字符串数组 / 非对象项直接丢弃。
-    const o =
-      result && typeof result === 'object' && !Array.isArray(result)
-        ? (result as Record<string, unknown>)
-        : {}
-    const strArr = (snake: string, camel: string): string[] | undefined => {
-      const v = o[snake] ?? o[camel]
-      return Array.isArray(v)
-        ? v.filter((x): x is string => typeof x === 'string')
-        : undefined
-    }
-    const rawPrompt =
-      (typeof o.prompt_text === 'string' && o.prompt_text) ||
-      (typeof o.promptText === 'string' && o.promptText)
-    const rawConflicts = Array.isArray(o.conflicts) ? o.conflicts : undefined
-    const conflicts = rawConflicts
-      ?.filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
-      .map((c) => ({
-        path: String(c.path ?? ''),
-        conflictType: String(c.conflict_type ?? c.conflictType ?? ''),
-      }))
-      .filter((c) => c.path)
-    let rawTarget: number | undefined
-    if (typeof o.target_prompt_index === 'number') rawTarget = o.target_prompt_index
-    else if (typeof o.targetPromptIndex === 'number') rawTarget = o.targetPromptIndex
-    if ((rawTarget != null && rawTarget !== targetIndex) || (o.mode != null && o.mode !== (mode ?? 'conversation_only'))) {
-      throw new Error('回退结果与所选目标不一致，请重新加载会话')
-    }
-    return {
-      ...(typeof o.warning === 'string' ? { warning: o.warning } : {}),
-      ...(rawTarget != null && Number.isFinite(rawTarget)
-        ? { targetPromptIndex: rawTarget }
-        : {}),
-      ...(rawPrompt && rawPrompt.trim() ? { promptText: rawPrompt } : {}),
-      ...(strArr('reverted_files', 'revertedFiles')
-        ? { revertedFiles: strArr('reverted_files', 'revertedFiles') }
-        : {}),
-      ...(strArr('clean_files', 'cleanFiles')
-        ? { cleanFiles: strArr('clean_files', 'cleanFiles') }
-        : {}),
-      ...(conflicts && conflicts.length > 0 ? { conflicts } : {}),
-    }
-  },
-
   async schedulerDelete(this: TransportCore, sessionId: string, taskId: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/scheduler-delete'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokSchedulerDelete), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, taskId }),
@@ -636,7 +481,7 @@ export const sessionsRpc = {
     }
   },
 
-  async sessionClose(this: TransportCore, opts: { sessionId?: string; idempotencyKey?: string } = {}): Promise<unknown> {
+  async sessionClose(this: TransportCore, opts: { sessionId: string; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
     return unwrapExtResult(await postResult(this, SESSION_PATH.Close, body, { idempotencyKey }))
   },
@@ -650,12 +495,12 @@ export const sessionsRpc = {
   }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
     if (opts.updates && opts.updates.length === 0) delete body.updates
-    return unwrapExtResult(await postResult(this, '/api/session-import', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionImport, body, { idempotencyKey }))
   },
 
   async sessionRepair(this: TransportCore, opts: { dryRun?: boolean; idempotencyKey?: string } = {}): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, '/api/session-repair', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionRepair, body, { idempotencyKey }))
   },
 
   async sessionRehydrate(this: TransportCore, opts: {
@@ -666,28 +511,28 @@ export const sessionsRpc = {
     idempotencyKey?: string
   }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, '/api/session-rehydrate', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionRehydrate, body, { idempotencyKey }))
   },
 
   async sessionUpdateMcpServers(this: TransportCore, opts: { mcpServers: unknown[]; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, '/api/session-update-mcp-servers', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionUpdateMCPServers, body, { idempotencyKey }))
   },
 
   async sessionAddLocalWorkspace(this: TransportCore, opts: { meta?: Record<string, unknown>; idempotencyKey?: string } = {}): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, '/api/session-add-local-workspace', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionAddLocalWorkspace, body, { idempotencyKey }))
   },
 
   async sessionResolveWorktreeResume(this: TransportCore, opts: { cwd: string }): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, '/api/session-resolve-worktree-resume', opts))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionResolveWorktreeResume, opts))
   },
 
-  async sessionInfoExt(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
+  async sessionInfoExt(this: TransportCore, opts: { sessionId: string }): Promise<unknown> {
     return unwrapExtResult(await postResult(this, SESSION_PATH.Details, opts))
   },
 
-  async sessionUsage(this: TransportCore, opts: { sessionId?: string } = {}): Promise<SessionUsageData> {
+  async sessionUsage(this: TransportCore, opts: { sessionId: string }): Promise<SessionUsageData> {
     const raw = unwrapExtResult<unknown>(await postResult(this, SESSION_PATH.Usage, opts))
     return parseSessionUsage(raw)
   },
@@ -726,35 +571,20 @@ export const sessionsRpc = {
       body.offset = Math.max(0, Math.min(Math.floor(opts.offset), 1000))
     }
     if (opts.includeContent !== undefined) body.includeContent = opts.includeContent
-    return unwrapExtResult(await postResult(this, '/api/session/search', body))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionSearch, body))
   },
 
-  async sessionShare(this: TransportCore, opts: { sessionId?: string; idempotencyKey?: string } = {}): Promise<unknown> {
+  async sessionShare(this: TransportCore, opts: { sessionId: string; idempotencyKey?: string }): Promise<unknown> {
     const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, '/api/session/share', body, { idempotencyKey }))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionShare, body, { idempotencyKey }))
   },
 
   async sessionsListExt(this: TransportCore): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, '/api/sessions/list', {}))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionsList, {}))
   },
 
   async sessionSummariesSessionList(this: TransportCore, opts: { workspaceDirectory: string }): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, '/api/session-summaries/session-list', opts))
-  },
-
-  async subagentListRunning(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, SESSION_PATH.SubagentList, opts))
-  },
-
-  async subagentGet(this: TransportCore, opts: {
-    subagentId: string
-    block?: boolean
-    timeoutMs?: number
-  }): Promise<unknown> {
-    const body: Record<string, unknown> = { subagentId: opts.subagentId }
-    if (opts.block !== undefined) body.block = opts.block
-    if (opts.timeoutMs !== undefined) body.timeoutMs = opts.timeoutMs
-    return unwrapExtResult(await postResult(this, '/api/subagent/get', body))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionSummariesSessionList, opts))
   },
 
   async workspacesList(this: TransportCore, opts: {
@@ -768,17 +598,13 @@ export const sessionsRpc = {
     if (opts.pageToken !== undefined && opts.pageToken !== '') body.pageToken = opts.pageToken
     if (opts.query !== undefined && opts.query !== '') body.query = opts.query
     if (opts.kind !== undefined && opts.kind !== '') body.kind = opts.kind
-    return unwrapExtResult(await postResult(this, '/api/workspaces/list', body))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokWorkspacesList, body))
   },
 
   async promptHistory(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<unknown> {
     const body: Record<string, unknown> = {}
     if (opts.cwd) body.cwd = opts.cwd
     if (opts.sessionId) body.sessionId = opts.sessionId
-    return unwrapExtResult(await postResult(this, '/api/prompt-history', body))
+    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokPromptHistory, body))
   },
-
-  async commandsList(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, '/api/commands-list', opts))
-  }
 }

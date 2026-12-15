@@ -15,7 +15,7 @@ beforeEach(() => {
     xaiRequests: [
       {
         requestId: 'el-1',
-        method: 'x.ai/mcp/elicit',
+        sessionId: 's1', receivedAt: 1, interactionKind: 'mcp_elicit', method: 'x.ai/mcp/elicit',
         params: {
           mode: 'form',
           serverName: 'github',

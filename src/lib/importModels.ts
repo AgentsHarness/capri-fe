@@ -103,7 +103,7 @@ export function classifyImportRows(
 }
 
 /**
- * 构造写入目标 Host 的 values（不含 id：host 的 `/api/custom-model` 把它当
+ * 构造写入目标 Host 的 values（不含 id：host 的 `/api/extensions/grok/models/upsert` 把它当
  * 小节键单独收）。字段泛化透传（源条目上 FE 类型不认识的键也照抄），
  * host 侧 normalizeConfigValue 继续负责 TOML 数值归一。
  *

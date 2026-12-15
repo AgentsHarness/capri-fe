@@ -256,7 +256,7 @@ export function GitChangesTab({
                                       {block.header}
                                     </span>
                                     {!readOnly && selectedPath &&
-                                      target.workspace && selectedRow?.status === 'modified' && diff.file?.type === 'edit' &&
+                                      selectedRow?.status === 'modified' && diff.file?.type === 'edit' &&
                                       !diff.note && block.header.startsWith('@@ ') && (
                                         <button
                                           type="button"

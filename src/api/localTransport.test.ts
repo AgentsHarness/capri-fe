@@ -259,8 +259,8 @@ describe('urlForHost（跨 host 读别的 host）', () => {
     const t = makeTransport()
     t.setConnectionMode('hub', 'https://hub.example')
     t.setHost('mine')
-    expect(t.urlForHost('other', '/api/custom-models')).toBe(
-      'https://hub.example/api/custom-models?host=other',
+    expect(t.urlForHost('other', '/api/extensions/grok/models/list')).toBe(
+      'https://hub.example/api/extensions/grok/models/list?host=other',
     )
   })
 
@@ -301,18 +301,18 @@ describe('urlForHost（跨 host 读别的 host）', () => {
     t.setHost('mine')
     // 选中 host 的近路已建立：普通请求直连 127.0.0.1，但问「另一台」时
     // 仍然必须走 hub 的 ?host= 中继（否则会打到本机这台）。
-    expect(t.apiUrl('/api/custom-models')).toBe('http://127.0.0.1:8765/api/custom-models')
-    expect(t.urlForHost('other', '/api/custom-models')).toBe(
-      'https://hub.example/api/custom-models?host=other',
+    expect(t.apiUrl('/api/extensions/grok/models/list')).toBe('http://127.0.0.1:8765/api/extensions/grok/models/list')
+    expect(t.urlForHost('other', '/api/extensions/grok/models/list')).toBe(
+      'https://hub.example/api/extensions/grok/models/list?host=other',
     )
   })
 
   it('local 模式 / 空 hostId → null（没有第二台可问）', () => {
     const t = makeTransport()
-    expect(t.urlForHost('other', '/api/custom-models')).toBeNull()
+    expect(t.urlForHost('other', '/api/extensions/grok/models/list')).toBeNull()
     t.setConnectionMode('hub', 'https://hub.example')
-    expect(t.urlForHost('', '/api/custom-models')).toBeNull()
-    expect(t.urlForHost('   ', '/api/custom-models')).toBeNull()
+    expect(t.urlForHost('', '/api/extensions/grok/models/list')).toBeNull()
+    expect(t.urlForHost('   ', '/api/extensions/grok/models/list')).toBeNull()
   })
 })
 
@@ -399,7 +399,7 @@ describe('forceRelay（跨 host 请求的钥匙与 401 归因）', () => {
     expect(models).toEqual([])
     // 路径与钥匙都在传输层定死：走 hub 的 ?host= 中继，出示 hub 槽那把
     // （页面 origin 那条 port 0 近路绝不能被认领）。
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/custom-models?host=other')
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('/api/extensions/grok/models/list?host=other')
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
       'Bearer hub-key',
     )
@@ -439,7 +439,7 @@ describe('forceRelay（跨 host 请求的钥匙与 401 归因）', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
     await t.listCustomModelsFromHost('other')
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`${HUB_URL}/api/custom-models?host=other`)
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`${HUB_URL}/api/extensions/grok/models/list?host=other`)
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
       'Bearer hub-key',
     )

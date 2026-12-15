@@ -72,7 +72,7 @@ export function resetSessionState(
     xaiRequests: [],
     // 访客状态属于「当前会话」：切会话后必须重拉，不能把上一个会话的
     // 「在等审批」挂在新视图上。
-    guestSessionState: undefined, guestActivity: undefined,
+    guestSessionState: undefined,
     diffReview: undefined,
     memoryListing: undefined,
     memoryStatus: undefined,

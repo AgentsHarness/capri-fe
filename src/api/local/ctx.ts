@@ -2,7 +2,7 @@ import type { AcpEvent, GuestIdentity } from '../types'
 import type { TransportHandler, TransportMode } from '../transport'
 import type { EventSequencer, SequencedEvent } from '../liveSequencing'
 import type { RouteChoice } from '../credentials'
-import type { FetchOpts, LocalProbe, LocalRoute, RuntimeVersionSource } from './types'
+import type { FetchOpts, LocalProbe, LocalRoute } from './types'
 import type { RpcApi } from '../rpc/mixins'
 
 /** 去掉 mixin 方法的 `this: TransportCtx`，得到调用方看到的签名。 */
@@ -101,7 +101,6 @@ export interface TransportCtx extends TransportApi, TransportInternals {
   handlers: Set<TransportHandler>
   base: string
   selectedHostId: string | null
-  runtimeVersion?: RuntimeVersionSource
   mode: TransportMode
   hubUrl: string
   lastHubUrl: string

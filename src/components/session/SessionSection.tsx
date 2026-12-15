@@ -50,7 +50,7 @@ export function SessionSection({
   const sessionId = useChatStore((st) => st.sessionId)
   const pinnedWorkspaces = usePins((st) => st.pinnedWorkspaces)
   // agent 目录（id → 展示名）：二级分类的标题优先用它，未列出的 runtime
-  // 按 id 首字母大写兑底（旧 host 不报 catalog 时也能读）。
+  // 按 id 首字母大写显示，尚未确认归属的会话单列。
   const runtimes = useChatStore((st) => st.runtimes)
   /** 本组当前选中的 agent（'all' = 全部）；随组件挂载存续。 */
   const [agentPicked, setAgentPicked] = useState<string>('all')

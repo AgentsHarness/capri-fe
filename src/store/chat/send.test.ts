@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContentBlock, ScrollEntry } from '../../api/types'
 import { transport } from '../../api/client'
@@ -19,7 +20,6 @@ vi.mock('../../api/client', async () => {
       gitInfo: vi.fn(),
       sessionResume: vi.fn(),
       sessionStats: vi.fn(),
-      sessionRunningTasks: vi.fn(),
       loadSessionHistory: vi.fn(),
       goalStatus: vi.fn().mockResolvedValue({ goal: null }),
       queueStatus: vi.fn(),
@@ -40,13 +40,30 @@ describe('sendPrompt 切换会话守卫', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      sessionId: 'sess-test-1', hostId: 'h', runtimeHost: 'h',
+      sessionId: 'sess-test-1', ...connectedRuntime('grok', { followUp: true, images: true }),
       cwd: '/workspace',
       entries: [],
       pending: [],
       historyLoading: false,
       conn: 'ready',
     })
+  })
+
+  it('握手要求升级时，发送、新建和恢复入口都保留现有会话', async () => {
+    useChatStore.setState({ hostUpgradeRequired: true })
+    try {
+      const state = useChatStore.getState()
+      await state.send('hello')
+      await state.newSession('/workspace')
+      await state.continueSession('other', '/workspace')
+      expect(transport.prompt).not.toHaveBeenCalled()
+      expect(transport.newSession).not.toHaveBeenCalled()
+      expect(transport.sessionResume).not.toHaveBeenCalled()
+      expect(transport.loadSessionHistory).not.toHaveBeenCalled()
+      expect(useChatStore.getState().sessionId).toBe('sess-test-1')
+    } finally {
+      useChatStore.setState({ hostUpgradeRequired: false })
+    }
   })
 
   it('正在切换会话（historyLoading 为 true）时阻止发送并弹出 toast 提示', async () => {
@@ -72,7 +89,7 @@ describe('无会话发送：建会话与 prompt 复用同一次操作身份', ()
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      sessionId: undefined,
+      ...connectedRuntime(), sessionId: undefined,
       cwd: undefined,
       emptyCwd: undefined,
       emptyWorktree: false,
@@ -142,7 +159,7 @@ describe('忙时入队复用调用方 promptId', () => {
     useChatStore.setState({
       sessionId: 'sess-busy',
       cwd: '/workspace',
-      conn: 'busy', hostId: 'h', runtimeHost: 'h',
+      conn: 'busy', ...connectedRuntime('grok', { followUp: true, images: true }),
       turnStartedAt: Date.now(),
       historyLoading: false,
       entries: [],
@@ -184,7 +201,7 @@ describe('纯图片 prompt（正文为空，图片只在 blocks 里）', () => {
       sessionId: undefined,
     })
     useChatStore.setState({
-      sessionId: 'sess-test-1', hostId: 'h', runtimeHost: 'h',
+      sessionId: 'sess-test-1', ...connectedRuntime('grok', { followUp: true, images: true }),
       cwd: '/workspace',
       entries: [],
       pending: [],

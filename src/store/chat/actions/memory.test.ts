@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { runtimeInfo } from '../../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { memoryActions } from './memory'
 import type { ChatState, SetState } from '../types'
@@ -18,9 +19,8 @@ import { transport } from '../../../api/client'
 function makeStore(initial: Partial<ChatState> = {}) {
   let state = {
     entries: [], sessionId: 's1', statusText: '', conn: 'ready', hostId: 'device', runtimeHost: 'device',
-    sessions: [{ sessionId: 's1', cwd: '/ws', runtimeId: 'worker' }],
-    runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9,
-      capabilities: { 'grok.memory': true, 'grok.memory.manage': true } }],
+    sessions: [{ sessionId: 's1', cwd: '/ws', runtimeId: 'grok' }],
+    runtimes: [runtimeInfo('grok', { 'grok.memory': true, 'grok.memory.manage': true })],
     ...initial,
   } as unknown as ChatState
   const set: SetState = (patch) => {
@@ -95,8 +95,7 @@ describe('memoryActions.memoryDream', () => {
   })
 
   it('只能读取记忆时，直接调用整合命令也不应发送或进入等待态', async () => {
-    const store = makeStore({ runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9,
-      capabilities: { 'grok.memory': true, 'grok.memory.manage': false } }] })
+    const store = makeStore({ runtimes: [runtimeInfo('grok', { 'grok.memory': true, 'grok.memory.manage': false })] })
     await memoryActions(store.set, store.get).memoryDream()
     expect(transport.memoryDream).not.toHaveBeenCalled()
     expect(store.state().memoryCommandPending).toBeUndefined()

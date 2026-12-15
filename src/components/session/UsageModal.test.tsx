@@ -1,4 +1,5 @@
 import { useChatStore } from '../../store/chat'
+import { connectedRuntime } from '../../test/runtime'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { transport } from '../../api/client'
@@ -17,9 +18,12 @@ const billingMock = vi.mocked(transport.billing)
 const usageMock = vi.mocked(transport.usageReport)
 
 beforeEach(() => {
-  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready', sessionId: 'quota',
-    sessions: [{ sessionId: 'quota', runtimeId: 'provider' }],
-    runtimes: [{ id: 'provider', name: 'Provider', available: true, capabilities: { billing: true } }] })
+  useChatStore.setState({
+    ...connectedRuntime('grok', { billing: true, 'grok.billing': true }),
+    conn: 'ready',
+    sessionId: 'quota',
+    sessions: [{ sessionId: 'quota', runtimeId: 'grok' }],
+  })
   useUiStore.setState({ overlay: { kind: 'usage' } })
   billingMock.mockReset()
   usageMock.mockReset()
@@ -49,6 +53,15 @@ describe('UsageModal', () => {
     usageMock.mockReturnValue(new Promise(() => {}))
     render(<UsageModal />)
     expect(screen.getAllByText('加载中…').length).toBe(2)
+  })
+
+  it('仅声明通用 billing 时展示用量报告，跳过 Grok 额度请求', async () => {
+    useChatStore.setState(connectedRuntime('grok', { billing: true }))
+    usageMock.mockResolvedValue({ sessions: 1, total })
+    render(<UsageModal />)
+    expect(await screen.findByText('1 会话 · 20 回合')).toBeInTheDocument()
+    expect(screen.queryByText('credits')).toBeNull()
+    expect(billingMock).not.toHaveBeenCalled()
   })
 
   it('billing 配置齐全 → 配额/余额/层级/按需/周期', async () => {

@@ -1,7 +1,7 @@
+import { runtimeInfo } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
-import { applyToolsetSettings, ensureToolsetSettings, ensureUiSettings } from '../../store/settings'
 import type { PendingReq } from '../../api/types'
 import { QuestionModal } from './QuestionModal'
 
@@ -16,8 +16,6 @@ const dismissXaiMock = vi.fn(async () => {})
 
 const ANCHOR_ID = 'capri-xai-question-anchor'
 
-/** 一张单题卡片。卡片 portal 到 Composer 的 anchor。requestId 逐用例唯一：
- *  倒计时锚点按 requestId 记在模块级 Map 里，同 id 会跨用例复用。 */
 function askRow(
   requestId: string,
   params: Record<string, unknown>,
@@ -25,7 +23,8 @@ function askRow(
 ) {
   return {
     requestId,
-    method: 'x.ai/ask_user_question',
+    sessionId: 's1', receivedAt: Date.now(),
+    interactionKind: typeof params.interactionKind === 'string' ? params.interactionKind : 'question',
     params: {
       questions: [
         {
@@ -59,7 +58,6 @@ function renderCard(
 
 afterEach(() => {
   useChatStore.setState({ hostId: undefined, runtimeHost: undefined, sessionId: undefined, sessions: [], runtimes: undefined })
-  applyToolsetSettings(undefined)
   transportMock.settings.mockReset()
   transportMock.settings.mockResolvedValue({})
   document.getElementById(ANCHOR_ID)?.remove()
@@ -72,7 +70,7 @@ it('标准提问只按 Host 给出的绝对截止时间倒计时，无需读取�
     useChatStore.setState({
       conn: 'ready', hostId: 'device', runtimeHost: 'device', sessionId: 's1',
       sessions: [{ sessionId: 's1', cwd: '/ws', runtimeId: 'worker' }],
-      runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9, capabilities: { clientResponse: true } }],
+      runtimes: [runtimeInfo('worker', { clientResponse: true })],
     })
     renderCard({ deadlineAt: Date.now() + 120_000 }, 'r-neutral', {
       sessionId: 's1', interactionKind: 'question', receivedAt: Date.now() - 20_000, deadlineAt: Date.now() + 25_000,
@@ -86,223 +84,41 @@ it('标准提问只按 Host 给出的绝对截止时间倒计时，无需读取�
   }
 })
 
-describe('QuestionModal timeout 呈现', () => {
-  beforeEach(async () => {
-    transportMock.settings.mockResolvedValue({})
-    useChatStore.setState({
-      conn: 'ready', hostId: 'device', runtimeHost: 'device', sessionId: 's1',
-      sessions: [{ sessionId: 's1', cwd: '/ws', runtimeId: 'grok' }],
-      runtimes: [{ id: 'grok', name: 'Grok', available: true, capabilityVersion: 8, capabilities: { grokExtensions: true } }],
-    })
-    // 握手时默认模式会预读 UI 配置，以下只统计旧提问触发的读取。
-    await ensureUiSettings()
-    transportMock.settings.mockClear()
+describe('QuestionModal 超时与输入', () => {
+  it('缺少绝对截止时间时不启动计时器，也不读取 Agent 设置', () => {
+    renderCard({ timeout_secs: 30 })
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(transportMock.settings).not.toHaveBeenCalled()
   })
 
-  it('wire 无 deadline + 配置开启 → 按配置秒数实时倒计时并逐秒递减', async () => {
+  it('重连沿用 Host 截止时间，超时后禁止再次提交', () => {
     vi.useFakeTimers()
     try {
-      transportMock.settings.mockResolvedValue({
-        toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 45 } },
-      })
-      await ensureToolsetSettings()
-      renderCard({}, 'r-tick')
-      const status = () => screen.getByRole('status')
-      // deadline = 请求到达 + 45s，先显示满值。
-      expect(status().textContent).toContain('提问倒计时 0:45')
-      act(() => {
-        vi.advanceTimersByTime(5000)
-      })
-      expect(status().textContent).toContain('提问倒计时 0:40')
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('wire 无 deadline + timeout 关闭 → 不显示任何超时提示', async () => {
-    transportMock.settings.mockResolvedValue({
-      toolset: { ask_user_question: { timeout_enabled: false, timeout_secs: 45 } },
-    })
-    await ensureToolsetSettings()
-    renderCard({}, 'r-disabled')
-    await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull())
-    expect(screen.queryByText(/自动放弃/)).toBeNull()
-    expect(screen.queryByText(/倒计时|超时/)).toBeNull()
-  })
-
-  it('wire 无 deadline + 未配置 → 按 agent 默认 1800 秒倒计时', async () => {
-    vi.useFakeTimers()
-    try {
-      // 锚点取请求到达时的 Date.now()，首次渲染晚 1ms 就会 floor 成 29:59；
-      // 固定系统时钟让满值断言不依赖调度速度。
-      vi.setSystemTime(1_700_000_000_000)
-      transportMock.settings.mockResolvedValue({})
-      await ensureToolsetSettings()
-      renderCard({}, 'r-default')
-      // 1800s = 30:00。
-      expect(screen.getByRole('status').textContent).toContain('提问倒计时 30:00')
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('冷缓存 → 先按默认预算，配置落地后收敛到真值（同一锚点，不重新计时）', async () => {
-    vi.useFakeTimers()
-    try {
-      transportMock.settings.mockResolvedValue({
-        toolset: { ask_user_question: { timeout_secs: 45 } },
-      })
-      // 不预先 await ensureToolsetSettings()：卡片到达时 toolset 缓存是空的。
-      renderCard({}, 'r-cold')
-      const status = () => screen.getByRole('status')
-      expect(status().textContent).toContain('提问倒计时 30:00')
-      // GET 回来后必须改用真值，否则用户以为还有 30 分钟。
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(0)
-      })
-      expect(status().textContent).toContain('提问倒计时 0:45')
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('重连快照重放同一请求 → 倒计时从原锚点继续，不回到满值', async () => {
-    vi.useFakeTimers()
-    try {
-      transportMock.settings.mockResolvedValue({
-        toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 45 } },
-      })
-      applyToolsetSettings({ ask_user_question: { timeout_enabled: true, timeout_secs: 45 } })
-      renderCard({}, 'r-replay')
-      act(() => {
-        vi.advanceTimersByTime(20_000)
-      })
-      expect(screen.getByRole('status').textContent).toContain('提问倒计时 0:25')
-      // hello 把同一条 pending 请求换成新对象塞回 xaiRequests（req 换引用）。
-      act(() => {
-        useChatStore.setState({ xaiRequests: [askRow('r-replay', {})] })
-      })
-      expect(screen.getByRole('status').textContent).toContain('提问倒计时 0:25')
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('host 重启后 requestId 重号 → 按 toolCallId 分别锚定，不串用旧锚点', async () => {
-    vi.useFakeTimers()
-    try {
-      transportMock.settings.mockResolvedValue({
-        toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 45 } },
-      })
-      applyToolsetSettings({ ask_user_question: { timeout_enabled: true, timeout_secs: 45 } })
-      const first = renderCard({ toolCallId: 'tc-1' }, 'acp_cr_1')
-      act(() => {
-        vi.advanceTimersByTime(20_000)
-      })
-      expect(screen.getByRole('status').textContent).toContain('提问倒计时 0:25')
-      first.unmount()
-      // host 的 acp_cr_N 计数器随进程重启归零：requestId 相同、toolCallId 不同。
-      renderCard({ toolCallId: 'tc-2' }, 'acp_cr_1')
-      expect(screen.getByRole('status').textContent).toContain('提问倒计时 0:45')
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('host 携带 receivedAt → 所有标签页/设备共享统一起点（20s 后打开的标签页直接显示剩余 25s）', async () => {
-    vi.useFakeTimers()
-    try {
-      const t0 = 1_700_000_000_000
-      vi.setSystemTime(t0 + 20_000) // 20 秒后当前标签页才初次渲染
-      transportMock.settings.mockResolvedValue({
-        toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 45 } },
-      })
-      applyToolsetSettings({ ask_user_question: { timeout_enabled: true, timeout_secs: 45 } })
-
-      // host 在 t0 收到 agent 请求并打上 receivedAt
-      renderCard({}, 'r-host-origin', { receivedAt: t0 })
-      const status = () => screen.getByRole('status')
-      // 45s - 20s = 25s，倒计时直接显示 0:25，而不是重新从 0:45 满值倒计
-      expect(status().textContent).toContain('提问倒计时 0:25')
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('多标签页共享相同 receivedAt 时，即使各标签页 sessionStorage 隔离，倒计时也完全对齐', async () => {
-    vi.useFakeTimers()
-    try {
-      const t0 = 1_700_000_000_000
-      vi.setSystemTime(t0)
-      transportMock.settings.mockResolvedValue({
-        toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 60 } },
-      })
-      applyToolsetSettings({ ask_user_question: { timeout_enabled: true, timeout_secs: 60 } })
-
-      // 标签页 A 实时收到请求
-      const tabA = renderCard({}, 'r-multi-tab', { receivedAt: t0 })
-      expect(screen.getByRole('status').textContent).toContain('提问倒计时 1:00')
-
-      // 15 秒后，另一个设备或新标签页 B 打开（无 tab A 的本地缓存）
-      act(() => {
-        vi.advanceTimersByTime(15_000)
-      })
-      tabA.unmount()
-      window.sessionStorage.clear()
-
-      // 标签页 B 通过快照拿到同一个 receivedAt
-      renderCard({}, 'r-multi-tab', { receivedAt: t0 })
-      expect(screen.getByRole('status').textContent).toContain('提问倒计时 0:45')
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('每条新提问重读一次配置（config.toml 手改后倒计时跟得上）', async () => {
-    transportMock.settings.mockResolvedValue({
-      toolset: { ask_user_question: { timeout_secs: 30 } },
-    })
-    const first = renderCard({}, 'r-refetch-a')
-    // 冷缓存：ensure 与 refresh 共享同一条在途 GET。
-    await waitFor(() => expect(transportMock.settings).toHaveBeenCalledTimes(1))
-    first.unmount()
-    renderCard({}, 'r-refetch-b')
-    // 缓存已热，ensure 不再问，refresh 必问。
-    await waitFor(() => expect(transportMock.settings).toHaveBeenCalledTimes(2))
-  })
-
-  it('wire 带 deadlineAt（未来扩展）→ 真实倒计时，到点等待 agent 收尾', async () => {
-    vi.useFakeTimers()
-    try {
-      vi.setSystemTime(1_700_000_000_000)
-      transportMock.settings.mockResolvedValue({})
-      await ensureToolsetSettings()
-      renderCard({ deadlineAt: 1_700_000_000_000 + 120_000 }, 'r-wire')
-      const status = () => screen.getByRole('status')
-      expect(status().textContent).toContain('提问倒计时 2:00')
-      // 推进过 deadline：倒计时归零，等待 agent 收尾（FE 不自动应答）
-      act(() => {
-        vi.advanceTimersByTime(121_000)
-      })
-      expect(status().textContent).toContain('提问已超时，等待 agent 收尾…')
+      const card = { receivedAt: Date.now(), deadlineAt: Date.now() + 45_000 }
+      renderCard({}, 'replay', card)
+      act(() => vi.advanceTimersByTime(20_000))
+      act(() => useChatStore.setState({ xaiRequests: [askRow('replay', {}, card)] }))
+      expect(screen.getByRole('status')).toHaveTextContent('0:25')
+      act(() => vi.advanceTimersByTime(25_000))
+      expect(screen.getByRole('status')).toHaveTextContent('已超时')
+      respondXaiMock.mockClear()
+      fireEvent.click(screen.getByRole('button', { name: '提交' }))
       expect(respondXaiMock).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('wire deadlineAt 已过期 → 直接显示已超时（保留过期 deadline，不回退配置预算）', async () => {
-    transportMock.settings.mockResolvedValue({
-      toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 45 } },
-    })
-    await ensureToolsetSettings()
-    renderCard({ deadlineAt: 1000 }, 'r-wire-expired') // 早已过期
-    await waitFor(() =>
-      expect(screen.getByText('提问已超时，等待 agent 收尾…')).not.toBeNull(),
-    )
-    expect(screen.queryByText(/倒计时/)).toBeNull()
+  it('普通单选使用选项 ID，重名选项也能区分', async () => {
+    respondXaiMock.mockClear()
+    renderCard({ questions: [{ question: '选择', options: [{ id: 'a', label: '重复' }, { id: 'b', label: '重复' }] }] },
+      'select', { interactionKind: 'select' })
+    fireEvent.click(screen.getAllByText('重复')[1])
+    fireEvent.click(screen.getByRole('button', { name: '提交' }))
+    await waitFor(() => expect(respondXaiMock).toHaveBeenCalledWith('select', { outcome: 'accepted', optionId: 'b' }))
   })
 })
+
 describe('QuestionModal 键盘选择 + 提交', () => {
   beforeEach(() => {
     respondXaiMock.mockClear()
@@ -332,7 +148,7 @@ describe('QuestionModal 键盘选择 + 提交', () => {
     fireEvent.click(choices[1]!)
     fireEvent.click(screen.getByRole('button', { name: '提交' }))
     await waitFor(() => expect(respondXaiMock).toHaveBeenCalledWith('r1', {
-      outcome: 'accepted', optionId: 'always', answers: { '执行？': ['允许'] },
+      outcome: 'accepted', optionId: 'always',
     }))
   })
 
@@ -484,12 +300,12 @@ describe('QuestionModal 提交等待态', () => {
 
 it('保留编辑请求的多行预填与提交时的缩进', async () => {
   respondXaiMock.mockReset().mockResolvedValue(undefined)
-  renderCard({ interactionKind: 'input', multiline: true, prefill: '  one\ntwo', questions: [{ question: 'edit', options: [] }] }, 'editor')
+  renderCard({ multiline: true, prefill: '  one\ntwo', questions: [{ question: 'edit', options: [] }] }, 'editor', { interactionKind: 'editor' })
   const input = screen.getByRole('textbox', { name: 'edit' })
   expect(input).toHaveValue('  one\ntwo')
   fireEvent.change(input, { target: { value: '  three\n    four\n' } })
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '提交' })) })
   await waitFor(() => expect(respondXaiMock).toHaveBeenCalledWith('editor', expect.objectContaining({
-    annotations: { edit: { notes: '  three\n    four\n' } },
+    value: '  three\n    four\n',
   })))
 })

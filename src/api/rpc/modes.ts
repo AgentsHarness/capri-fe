@@ -1,3 +1,4 @@
+import { SESSION_PATH } from '../types/session.generated'
 import { assertRpcOk } from './core'
 import type { TransportCore } from '../transport'
 import { newIdempotencyKey } from '../idempotency'
@@ -5,7 +6,7 @@ import { newIdempotencyKey } from '../idempotency'
 /** 权限/模式控制：ask/auto/always-approve 切换、plan 模式、权限规则重置。 */
 export const modesRpc = {
   async setMode(this: TransportCore, modeId: string, sessionId?: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url('/api/set-mode'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokModeSet), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -24,7 +25,7 @@ export const modesRpc = {
     sessionId?: string,
     idempotencyKey?: string,
   ): Promise<{ ok?: boolean; planMode?: boolean }> {
-    const res = await this.fetch(this.url('/api/toggle-plan-mode'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokModeTogglePlan), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sessionId ? { sessionId } : {}),
@@ -35,7 +36,7 @@ export const modesRpc = {
   },
 
   async permissionsReset(this: TransportCore, sessionId?: string, idempotencyKey?: string): Promise<void> {
-    const res = await this.fetch(this.url('/api/permissions-reset'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokModeReset), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(sessionId ? { sessionId } : {}),

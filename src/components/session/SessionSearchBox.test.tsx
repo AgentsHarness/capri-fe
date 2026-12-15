@@ -1,3 +1,4 @@
+import { runtimeInfo } from '../../test/runtime'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useChatStore } from '../../store/chat'
@@ -9,10 +10,10 @@ afterEach(() => vi.useRealTimers())
 
 it('matches all loaded titles and folders, scopes native hits and deduplicates by opaque ID', async () => {
   vi.useFakeTimers()
-  const current = { id: 'test', name: 'Test', capabilityVersion: 9, available: true, capabilities: {} }
+  const current = runtimeInfo('grok')
   const continueSession = vi.fn()
   useChatStore.setState({ hostId: 'h', runtimeHost: 'h', sessionId: 'opaque', conn: 'ready', runtimes: [current],
-    sessions: [{ sessionId: 'opaque', runtimeId: 'test', title: 'Alpha', cwd: '/Shared' },
+    sessions: [{ sessionId: 'opaque', runtimeId: 'grok', title: 'Alpha', cwd: '/Shared' },
       { sessionId: 'second', runtimeId: 'other', title: 'Beta', cwd: '/Shared' }], continueSession })
   render(<SessionSearchBox onActive={vi.fn()} />)
   const input = screen.getByRole('textbox')

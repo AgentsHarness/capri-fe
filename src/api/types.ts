@@ -36,7 +36,6 @@ export type {
   SessionStats,
   SessionUsageData,
   SessionUsageModel,
-  TaskTimelineEvent,
   TopTask,
   DetachedTask,
   WorkspaceGroup,

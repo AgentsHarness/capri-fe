@@ -1,3 +1,4 @@
+import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { assertRpcOk, findField, readRpcJson, unwrapExtResult, postResult } from './core'
 import { newIdempotencyKey } from '../idempotency'
@@ -27,16 +28,16 @@ function str(v: unknown): string | undefined {
 }
 
 export const memoryRpc = {
-  /** POST /api/memory-list → the /memory modal's listing. */
-  async memoryList(this: TransportCore, sessionId?: string): Promise<MemoryListing> {
+  /** POST /api/extensions/grok/memory/list → the /memory modal's listing. */
+  async memoryList(this: TransportCore, sessionId: string): Promise<MemoryListing> {
     const raw = unwrapExtResult<unknown>(
-      await postResult(this, '/api/memory-list', sessionId ? { sessionId } : {}),
+      await postResult(this, SESSION_PATH.GrokMemoryList, { sessionId }),
     )
     return normalizeMemoryListing(raw)
   },
 
   /**
-   * POST /api/memory-toggle → flip memory for the session. The reply is
+   * POST /api/extensions/grok/memory/toggle → flip memory for the session. The reply is
    * authoritative (a refusal leaves memory where it was) and carries a fresh
    * listing, so the caller does not need a second round trip.
    */
@@ -47,7 +48,7 @@ export const memoryRpc = {
     idempotencyKey?: string,
   ): Promise<MemoryToggleResult> {
     const raw = unwrapExtResult<Record<string, unknown>>(
-      await postResult(this, '/api/memory-toggle', { sessionId, enabled }, {
+      await postResult(this, SESSION_PATH.GrokMemoryToggle, { sessionId, enabled }, {
         idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
       }),
     )
@@ -62,13 +63,13 @@ export const memoryRpc = {
   },
 
   /**
-   * POST /api/memory-dream → run consolidation now (TUI /dream). Like
+   * POST /api/extensions/grok/memory/dream → run consolidation now (TUI /dream). Like
    * /flush, consolidation is model work the pager waits on without a cap, so
    * no transport deadline (`timeoutMs: 0`).
    */
-  async memoryDream(this: TransportCore, sessionId?: string, idempotencyKey?: string) {
+  async memoryDream(this: TransportCore, sessionId: string, idempotencyKey?: string) {
     return unwrapExtResult<Record<string, unknown>>(
-      await postResult(this, '/api/memory-dream', sessionId ? { sessionId } : {}, {
+      await postResult(this, SESSION_PATH.GrokMemoryDream, { sessionId }, {
         timeoutMs: 0,
         idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
       }),
@@ -76,7 +77,7 @@ export const memoryRpc = {
   },
 
   /**
-   * POST /api/memory-forget → delete one note. `expectedContentHash` must be
+   * POST /api/extensions/grok/memory/forget → delete one note. `expectedContentHash` must be
    * the BLAKE3 hex of the bytes the caller previewed: the store refuses
    * anything else, which is what stops a note edited after the preview from
    * being deleted unnoticed.
@@ -89,7 +90,7 @@ export const memoryRpc = {
     idempotencyKey?: string,
   ): Promise<MemoryForgetResult> {
     const raw = unwrapExtResult<Record<string, unknown>>(
-      await postResult(this, '/api/memory-forget', { sessionId, path, expectedContentHash }, {
+      await postResult(this, SESSION_PATH.GrokMemoryForget, { sessionId, path, expectedContentHash }, {
         idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
       }),
     )
@@ -105,12 +106,12 @@ export const memoryRpc = {
   },
 
   /**
-   * POST /api/fs/read-file → note text for the preview pane. The agent owns
+   * POST /api/extensions/grok/fs/read-file → note text for the preview pane. The agent owns
    * file access (the host never reads memory paths itself); the response
    * nests the payload inside the ext-result envelope, so `findField` digs.
    */
   async fsReadFile(this: TransportCore, path: string): Promise<{ content: string; size?: number }> {
-    const res = await this.fetch(this.url('/api/fs/read-file'), {
+    const res = await this.fetch(this.url(SESSION_PATH.GrokFSReadFile), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path }),

@@ -2,10 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatState } from './types'
 
-vi.mock('../../api/client', () => ({
-  transport: { subagentListRunning: vi.fn().mockResolvedValue({ subagents: [] }) },
-}))
-import { transport } from '../../api/client'
+import { livePollActions } from './actions/livePoll'
+import { connectedRuntime } from '../../test/runtime'
+
+const request = vi.hoisted(() => vi.fn())
+vi.mock('../../api/client', () => ({ transport: { sessionActivity: request } }))
 import {
   foldRunningSubagents,
   parseRunningSubagent,
@@ -18,6 +19,7 @@ const SID = 'sess-1'
 
 function makeState(patch: Partial<ChatState> = {}): ChatState {
   return {
+    ...connectedRuntime('custom', { subagentList: true }),
     sessionId: SID,
     cwd: '/w',
     entries: [],
@@ -25,7 +27,7 @@ function makeState(patch: Partial<ChatState> = {}): ChatState {
     subagentIndex: {},
     subagentChildIndex: {},
     subagentViews: {},
-    topTasks: [],
+    topTasks: [], detachedTasks: [], runningProbeTaskIds: [], startTopTaskPolling: vi.fn(),
     ...patch,
   } as unknown as ChatState
 }
@@ -43,10 +45,7 @@ function bind(initial: ChatState) {
   return {
     get: () => current,
     set,
-    actions: liveTaskActions(set as never, () => current) as Pick<
-      ChatState,
-      'syncLiveSubagents' | 'applyRunningSubagents'
-    >,
+    actions: { ...liveTaskActions(set, () => current), ...livePollActions(set, () => current) },
     snapshot: () => current,
   }
 }
@@ -87,10 +86,10 @@ describe('parseRunningSubagent', () => {
     })
   })
 
-  it('snake_case 兜底；缺 subagentId 的行丢弃', () => {
+  it('忽略旧字段名和缺少有效 subagentId 的行', () => {
     expect(
       parseRunningSubagent({ subagent_id: 'sa-2', child_session_id: 'c2' }),
-    ).toMatchObject({ subagentId: 'sa-2', childSessionId: 'c2' })
+    ).toBeNull()
     expect(parseRunningSubagent({ description: 'no id' })).toBeNull()
     expect(parseRunningSubagent({ subagentId: '   ' })).toBeNull()
   })
@@ -115,23 +114,20 @@ describe('parseRunningSubagent', () => {
     expect(row!.toolsUsed).toEqual(['read_file', 'grep'])
   })
 
-  it('两种 toolsUsed 拼写都不在时保持 undefined（不写空数组）', () => {
+  it('缺少 toolsUsed 时保持 undefined', () => {
     expect(parseRunningSubagent({ subagentId: 'sa-1' })!.toolsUsed).toBeUndefined()
   })
 })
 
 describe('parseRunningSubagents', () => {
-  it('剥掉 host 的 result 包络', () => {
-    const rows = parseRunningSubagents({
-      ok: true,
-      result: { result: { subagents: [{ subagentId: 'a' }, { subagentId: 'b' }] } },
-    })
+  it('从活动快照的 items 读取子代理，跳过无效项', () => {
+    const rows = parseRunningSubagents([{ subagentId: 'a' }, null, {}, { subagentId: 'b' }])
     expect(rows.map((r) => r.subagentId)).toEqual(['a', 'b'])
   })
 
   it('形状不认识时返回空数组（不抛）', () => {
     expect(parseRunningSubagents(undefined)).toEqual([])
-    expect(parseRunningSubagents({ result: { error: 'nope' } })).toEqual([])
+    expect(parseRunningSubagents({ result: { subagents: [{ subagentId: 'a' }] } })).toEqual([])
   })
 })
 
@@ -315,31 +311,30 @@ describe('foldRunningSubagents', () => {
   })
 })
 
-describe('syncLiveSubagents', () => {
+describe('prefetchRunningTasks', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
+  function respond(items: unknown[]) {
+    request.mockResolvedValue({ sessionId: SID, runtimeId: 'custom', subagents: { state: 'ok', complete: true, items } })
+  }
 
   it('按 parentSessionId 过滤掉别的会话的行', async () => {
-    ;(transport.subagentListRunning as ReturnType<typeof vi.fn>).mockResolvedValue({
-      subagents: [
-        { subagentId: 'mine', parentSessionId: SID },
-        { subagentId: 'other', parentSessionId: 'other-session' },
-      ],
-    })
+    respond([
+      { subagentId: 'mine', parentSessionId: SID },
+      { subagentId: 'other', parentSessionId: 'other-session' },
+    ])
     const h = bind(makeState())
-    await h.actions.syncLiveSubagents(SID)
+    h.actions.applyRunningSubagents(await h.actions.prefetchRunningTasks(SID, '/w'))
     expect(h.snapshot().entries.map((e) => (e as { subagentId?: string }).subagentId)).toEqual([
       'mine',
     ])
   })
 
-  it("mode 'defer' 只取数不落地（回放会整体替换 entries）", async () => {
-    ;(transport.subagentListRunning as ReturnType<typeof vi.fn>).mockResolvedValue({
-      subagents: [{ subagentId: 'sa-1', parentSessionId: SID }],
-    })
+  it('预取时不落地（回放会整体替换 entries）', async () => {
+    respond([{ subagentId: 'sa-1', parentSessionId: SID }])
     const h = bind(makeState())
-    const rows = await h.actions.syncLiveSubagents(SID, 'defer')
+    const rows = await h.actions.prefetchRunningTasks(SID, '/w')
     expect(rows.map((r) => r.subagentId)).toEqual(['sa-1'])
     expect(h.snapshot().entries).toEqual([])
 
@@ -348,11 +343,11 @@ describe('syncLiveSubagents', () => {
   })
 
   it('请求失败 → 空数组且不动视图', async () => {
-    ;(transport.subagentListRunning as ReturnType<typeof vi.fn>).mockRejectedValue(
+    request.mockRejectedValue(
       new Error('offline'),
     )
     const h = bind(makeState())
-    expect(await h.actions.syncLiveSubagents(SID)).toEqual([])
+    expect(await h.actions.prefetchRunningTasks(SID, '/w')).toEqual([])
     expect(h.snapshot().entries).toEqual([])
   })
 })

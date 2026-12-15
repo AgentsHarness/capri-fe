@@ -15,13 +15,10 @@ export function worktreePathFromCreate(raw: unknown): string | undefined {
 export async function createEmptyStateWorktree(opts: {
   sourcePath: string
   label?: string
-  local?: boolean
   idempotencyKey: string
 }): Promise<string> {
   const { sourcePath, label, idempotencyKey } = opts
-  const raw = opts.local
-    ? await transport.workspaceWorktreeCreate({ cwd: sourcePath, label, idempotencyKey })
-    : await transport.gitWorktreeCreate({ sourcePath, ...(label ? { label } : {}), copyMode: 'dirty', idempotencyKey })
+  const raw = await transport.workspaceWorktreeCreate({ cwd: sourcePath, label, idempotencyKey })
   const path = worktreePathFromCreate(raw)
   if (!path) throw new Error('响应缺少 worktree 路径')
   return path

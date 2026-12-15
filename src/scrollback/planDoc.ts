@@ -1,10 +1,9 @@
-import { interactionKind } from '../api/interaction'
 import type { PendingReq, ScrollEntry } from '../api/types'
 
 /**
  * plan 正文（plan.md）在前端可见的三条来源：
  *
- * 1. host `/api/session-plan`（权威，直读 agent 会话目录里的 plan.md，
+ * 1. host `/api/extensions/grok/plan`（权威，直读 agent 会话目录里的 plan.md，
  *    TUI /view-plan 读的就是这个文件）——由弹窗自己拉；
  * 2. 待应答的 `x.ai/exit_plan_mode` 审批请求参数 `planContent`；
  * 3. 滚动区里 `exit_plan_mode` 工具行的输出
@@ -48,7 +47,7 @@ export function planDocFromRequests(
 ): string | undefined {
   for (let i = reqs.length - 1; i >= 0; i--) {
     const r = reqs[i]
-    if (interactionKind(r) !== 'plan') continue
+    if (r.interactionKind !== 'plan') continue
     const p = r.params as { planContent?: unknown } | undefined
     const c = p?.planContent
     if (typeof c === 'string' && c.trim()) return c

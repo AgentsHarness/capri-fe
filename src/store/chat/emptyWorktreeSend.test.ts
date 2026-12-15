@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
@@ -9,12 +10,10 @@ vi.mock('../../api/client', () => ({
   transport: {
     newSession: vi.fn(),
     gitInfo: vi.fn(),
-    gitWorktreeCreate: vi.fn(),
     workspaceWorktreeCreate: vi.fn(),
     prompt: vi.fn(),
     sessionResume: vi.fn(),
     sessionStats: vi.fn(),
-    sessionRunningTasks: vi.fn(),
     loadSessionHistory: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
     queueStatus: vi.fn(),
@@ -36,7 +35,7 @@ describe('空状态首条消息建 worktree', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      hostId: 'device', runtimeHost: 'device', workspace: undefined,
+      ...connectedRuntime(), workspace: { version: 1, worktree: true },
       sessionId: undefined,
       cwd: undefined,
       emptyCwd: SRC,
@@ -49,7 +48,7 @@ describe('空状态首条消息建 worktree', () => {
       conn: 'ready',
     })
     vi.mocked(transport.newSession).mockResolvedValue({ sessionId: NEW_SID } as never)
-    vi.mocked(transport.gitWorktreeCreate).mockResolvedValue({
+    vi.mocked(transport.workspaceWorktreeCreate).mockResolvedValue({
       status: 'creating',
       sessionId: 'nosession-1',
       worktreePath: WT,
@@ -71,7 +70,6 @@ describe('空状态首条消息建 worktree', () => {
     useChatStore.getState().setEmptyCwd(SRC)
     resolve({ worktreePath: WT })
     await sending
-    expect(transport.gitWorktreeCreate).not.toHaveBeenCalled()
     expect(transport.newSession).not.toHaveBeenCalled()
     expect(transport.prompt).not.toHaveBeenCalled()
   })
@@ -81,9 +79,8 @@ describe('空状态首条消息建 worktree', () => {
 
     await useChatStore.getState().send('你好')
 
-    expect(transport.gitWorktreeCreate).toHaveBeenCalledWith({
-      sourcePath: SRC, idempotencyKey: expect.stringMatching(/:worktree$/),
-      copyMode: 'dirty',
+    expect(transport.workspaceWorktreeCreate).toHaveBeenCalledWith({
+      cwd: SRC, idempotencyKey: expect.stringMatching(/:worktree$/),
     })
     expect(transport.newSession).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: WT }),
@@ -92,7 +89,7 @@ describe('空状态首条消息建 worktree', () => {
     expect(useChatStore.getState().cwd).toBe(WT)
     expect(transport.prompt).toHaveBeenCalled()
     // 建 worktree 必须先于建会话：反过来会话会落在源目录上。
-    expect(vi.mocked(transport.gitWorktreeCreate).mock.invocationCallOrder[0]).toBeLessThan(
+    expect(vi.mocked(transport.workspaceWorktreeCreate).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(transport.newSession).mock.invocationCallOrder[0]!,
     )
     expect(useChatStore.getState().emptyWorktreeBusy).toBe(false)
@@ -101,7 +98,7 @@ describe('空状态首条消息建 worktree', () => {
   it('开关关闭：不碰 worktree 端点，直接用所选目录建会话', async () => {
     await useChatStore.getState().send('你好')
 
-    expect(transport.gitWorktreeCreate).not.toHaveBeenCalled()
+    expect(transport.workspaceWorktreeCreate).not.toHaveBeenCalled()
     expect(transport.newSession).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: SRC }),
     )
@@ -113,16 +110,15 @@ describe('空状态首条消息建 worktree', () => {
 
     await useChatStore.getState().send('你好')
 
-    expect(transport.gitWorktreeCreate).toHaveBeenCalledWith({
-      sourcePath: SRC, idempotencyKey: expect.stringMatching(/:worktree$/),
+    expect(transport.workspaceWorktreeCreate).toHaveBeenCalledWith({
+      cwd: SRC, idempotencyKey: expect.stringMatching(/:worktree$/),
       label: 'Fix Login',
-      copyMode: 'dirty',
     })
   })
 
   it('建 worktree 失败：不建会话、不发送，用 toast 说明原因', async () => {
     useChatStore.setState({ emptyWorktree: true })
-    vi.mocked(transport.gitWorktreeCreate).mockRejectedValue(new Error('not a git repo'))
+    vi.mocked(transport.workspaceWorktreeCreate).mockRejectedValue(new Error('not a git repo'))
 
     await useChatStore.getState().send('你好')
 
@@ -136,7 +132,7 @@ describe('空状态首条消息建 worktree', () => {
 
   it('响应缺 worktreePath：按失败处理（不把会话落到空目录）', async () => {
     useChatStore.setState({ emptyWorktree: true })
-    vi.mocked(transport.gitWorktreeCreate).mockResolvedValue({ status: 'creating' } as never)
+    vi.mocked(transport.workspaceWorktreeCreate).mockResolvedValue({ status: 'creating' } as never)
 
     await useChatStore.getState().send('你好')
 
@@ -151,7 +147,7 @@ describe('空状态首条消息建 worktree', () => {
 
     await useChatStore.getState().send('再发一次')
 
-    expect(transport.gitWorktreeCreate).not.toHaveBeenCalled()
+    expect(transport.workspaceWorktreeCreate).not.toHaveBeenCalled()
     expect(transport.newSession).not.toHaveBeenCalled()
     expect(pushToast).toHaveBeenCalledWith('正在创建 worktree，请稍候')
   })
@@ -172,10 +168,10 @@ describe('空状态首条消息建 worktree', () => {
     expect(useChatStore.getState().emptyCwd).toBe(WT)
     expect(useChatStore.getState().emptyWorktreeLabel).toBeUndefined()
 
-    vi.mocked(transport.gitWorktreeCreate).mockClear()
+    vi.mocked(transport.workspaceWorktreeCreate).mockClear()
     vi.mocked(transport.newSession).mockResolvedValue({ sessionId: NEW_SID } as never)
     await useChatStore.getState().send('你好')
-    expect(transport.gitWorktreeCreate).not.toHaveBeenCalled()
+    expect(transport.workspaceWorktreeCreate).not.toHaveBeenCalled()
     expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({ cwd: WT }))
   })
 
@@ -184,7 +180,7 @@ describe('空状态首条消息建 worktree', () => {
 
     await useChatStore.getState().send('你好')
 
-    expect(transport.gitWorktreeCreate).not.toHaveBeenCalled()
+    expect(transport.workspaceWorktreeCreate).not.toHaveBeenCalled()
     expect(transport.newSession).toHaveBeenCalledWith(expect.not.objectContaining({ cwd: SRC }))
   })
 })

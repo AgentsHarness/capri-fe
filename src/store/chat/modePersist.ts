@@ -12,7 +12,6 @@ import {
   densityCollapsesCommands,
   densityCollapsesEdits,
   ensureUiSettings,
-  refreshUiSettings,
   toolCallDensity,
   uiSettingsLoaded,
 } from '../settings'
@@ -207,7 +206,7 @@ export let cachedDefaultModeFlags: ModeFlags | undefined
 export let cachedDefaultFlagsPromise: Promise<ModeFlags> | null = null
 
 /**
- * Fetch the client-global default permission flags (host /api/settings,
+ * Fetch the client-global default permission flags (host /api/extensions/grok/settings,
  * shared cache in settings.ts). A FAILED fetch is NOT cached: the abort
  * window during host-switch / reconnect (abortInflight kills in-flight
  * fetches) must not permanently lose the config default — the next
@@ -241,22 +240,10 @@ export function ensureDefaultModeFlags(): Promise<ModeFlags> {
 }
 
 /**
- * Re-read `[ui]` for the CURRENT host and re-derive the permission default.
- * Called on host selection: the eager boot prefetch runs before a host is
- * chosen (hub mode) and gets cancelled by the setHost abort storm anyway,
- * and a `[ui]` section cached from another host must not leak across.
- */
-export function refreshDefaultModeFlags(): Promise<void> {
-  return refreshUiSettings().then((ui) => {
-    if (ui) syncDefaultModeFlagsFromUi(ui)
-  })
-}
-
-/**
  * hello 快照的权威权限模式（host 记录，canonical ask/auto/always-approve）
  * → store flags。无条件映射：ask 也显式给出（清掉 stale 的权限值），
  * 因为 host 的记录就是 agent 的真实状态——agent 内存态、经 host 每次
- * 变更与回显更新、随 agent 重启复位为 ask。缺字段（老 host / hub 直连）
+ * 变更与回显更新、随 agent 重启复位为 ask。缺字段
  * 返回 {} 不干预。
  */
 export function permissionModeFromSnapshot(mode: unknown): ModeFlags {
@@ -330,7 +317,7 @@ export function collapsedCommandBlocks(): boolean {
 }
 
 /**
- * 上次按密度重排时用的档位。启动时读缓存（GET /api/settings 往往晚于历史
+ * 上次按密度重排时用的档位。启动时读缓存（GET /api/extensions/grok/settings 往往晚于历史
  * 回放），缓存到达后 `applyToolDensityFromCache` 再按实际档位重排。
  */
 let lastAppliedDensity = toolCallDensity()

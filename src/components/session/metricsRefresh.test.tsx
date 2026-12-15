@@ -8,7 +8,7 @@ import { sessionCapability } from '../../store/chat/runtimes'
 import { SessionStatsBar } from './SessionStatsBar'
 
 const { getState: get, setState: set } = useChatStore
-const catalog = { id: 'sample', name: 'Sample', available: true, capabilityVersion: 4, capabilities: { sessionStats: true } }
+const catalog = { id: 'sample', name: 'Sample', available: true, capabilities: { sessionStats: true } }
 function snapshot(totalTokens = 12, usageSeq = 0): SessionStats {
   return { turns: 1, steps: 0, llmDurationMs: 2, cacheHitRate: 0, inputTokens: totalTokens - 2,
     outputTokens: 2, totalTokens, modelCalls: 1, cachedReadTokens: 0, usageSeq, costUsd: 0, context: { used: 5, size: 100 } }
@@ -81,7 +81,7 @@ it('deduplicates history and live deltas, keeps real zero, and corrects a gap an
   expect(get().sessionStats?.totalTokens).toBe(27)
 })
 
-it('refreshes legacy totals after 15 seconds of missing deltas and stops when hidden, offline or unmounted', async () => {
+it('refreshes unsequenced totals after 15 seconds of missing deltas and stops when hidden, offline or unmounted', async () => {
   const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   const read = vi.spyOn(transport, 'sessionStats').mockResolvedValue({ ...snapshot(), usageSeq: undefined })
   const view = render(<SessionStatsBar />)
@@ -120,20 +120,20 @@ it('drops the old window on a compact terminal without a start or a replacement 
   expect(get().usage).toEqual({ size: 100 })
 })
 
-it('requires the selected catalog, honors false before v4, and only permits a pinned guest read', () => {
+it('requires the selected catalog, honors explicit vetoes, and only permits a pinned guest read', () => {
   for (const runtimeHost of [undefined, 'other']) {
     set({ runtimeHost })
     expect(statsScope(get())).toBeUndefined()
   }
   set({ runtimeHost: 'h', runtimes: [{ ...catalog, capabilities: {} }] })
   expect(statsScope(get())).toBeUndefined()
-  set({ runtimes: [{ ...catalog, capabilityVersion: 1, capabilities: {} }] })
-  expect(statsScope(get())).toBeTruthy()
   expect(sessionCapability(get(), 'billing')).toBe(false)
-  set({ runtimes: [{ ...catalog, capabilityVersion: 1, capabilities: { sessionStats: false } }] })
+  set({ runtimes: [{ ...catalog, capabilities: { sessionStats: false } }] })
   expect(statsScope(get())).toBeUndefined()
   const sessions = [{ hostId: 'h', sessionId: 'a', cwd: '/repo', title: 'a', hostName: 'H' }]
   set({ guestIdentity: { role: 'guest', guest: { id: 'g', label: 'G', expiresAt: 0 }, sessions }, guestSessions: sessions, runtimes: undefined })
+  expect(statsScope(get())).toBeUndefined()
+  set({ runtimes: [catalog] })
   expect(statsScope(get())).toBeTruthy()
   expect(reportAllowed(get())).toBe(false)
   set({ cwd: '/other' })

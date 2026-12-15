@@ -9,7 +9,7 @@ import type { QueuedPrompt } from '../../store/promptQueue'
 import type { useQueueNav } from './useQueueNav'
 
 type QueueStripProps = {
-  access?: QueueAccess
+  access: QueueAccess
   /** useQueueNav() 的返回（选择/焦点/拖拽状态与整行拖拽事件）。 */
   nav: ReturnType<typeof useQueueNav>
   /** 行内「立即发送」/ 双 Enter 队首发送（见 Composer.sendQueuedItem）。 */
@@ -71,7 +71,7 @@ export function QueueStrip({
   } = nav
   const ready = usePromptQueue(s => s.snapshotReady)
   if (queue.length === 0 || !queuePanelOpen) return null
-  const hosted = access?.hosted ?? queue.some((row) => row.behavior)
+  const hosted = access.hosted
   const canReorder = !readonly && !queue.some(row => row.optimistic || row.degraded || row.uncertain || row.pending)
   return (
     <div
@@ -109,8 +109,8 @@ export function QueueStrip({
       <div className="gn-no-scrollbar flex max-h-40 flex-col gap-1 overflow-y-auto touch-pan-y overscroll-contain">
         {queue.map((q: QueuedPrompt, i: number) => {
           const locked = readonly || queueRowLocked(q)
-          const actions = access && rowActions(q, access, ready)
-          const draggable = !locked && canReorder && actions?.reorder !== false
+          const actions = rowActions(q, access, ready)
+          const draggable = !locked && canReorder && actions.reorder
           const editing = queueEditIndex === i
           const selected = queueFocus && queueSel === i
           const actionClass =
@@ -198,7 +198,7 @@ export function QueueStrip({
                 className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-gn-gray"
                 title={q.degraded ? `发送失败：${q.errorText ?? ''}` : rowText}
                 onDoubleClick={() => {
-                  if (locked || actions?.edit === false) return
+                  if (locked || !actions.edit) return
                   setQueueSel(i)
                   setQueueFocus(true)
                   usePromptQueue.getState().startEdit(i)
@@ -265,7 +265,7 @@ export function QueueStrip({
               ) : null}
               {locked ? null : (
                 <>
-                  {actions?.promote !== false && <button
+                  {actions.promote && <button
                     type="button"
                     disabled={sendingId === q.id}
                     onClick={() => sendQueuedItem(q.id)}
@@ -278,7 +278,7 @@ export function QueueStrip({
                     <span className="hidden sm:inline">立即发送</span>
                     <span className="sm:hidden">发送</span>
                   </button>}
-                  {actions?.edit !== false && <button
+                  {actions.edit && <button
                     type="button"
                     disabled={sendingId === q.id}
                     onClick={() => {
@@ -291,7 +291,7 @@ export function QueueStrip({
                   >
                     编辑
                   </button>}
-                  {actions?.remove !== false && <button
+                  {actions.remove && <button
                     type="button"
                     disabled={sendingId === q.id}
                     onClick={() => usePromptQueue.getState().removeAt(q.id)}

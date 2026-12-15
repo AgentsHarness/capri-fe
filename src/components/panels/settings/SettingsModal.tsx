@@ -28,7 +28,7 @@ import { AdvancedActions } from './AdvancedActions'
 import { queueAccess } from '../../../store/chat/queueAccess'
 import { usePromptQueue } from '../../../store/promptQueue'
 import { setRuntimeFollowUp } from '../../../store/chat/runtimes'
-import { applyUiSettings, applyToolsetSettings } from '../../../store/settings'
+import { applyUiSettings } from '../../../store/settings'
 import { pushToast } from '../../../store/toast'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
@@ -350,7 +350,6 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
       setData(next)
       const ui = next.ui ?? {}
       applyUiSettings(ui)
-      applyToolsetSettings(next.toolset)
       applyToolDensityFromCache(useChatStore.setState)
       syncDefaultModeFlagsFromUi(ui)
       if (p.permission_mode) {

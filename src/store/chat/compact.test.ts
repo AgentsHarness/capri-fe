@@ -1,3 +1,5 @@
+import { CAPABILITY_VERSION } from '../../api/types/session.generated'
+import { runtimeInfo } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcpEvent } from '../../api/types'
 import { matchSlash } from '../../commands/registry'
@@ -16,10 +18,10 @@ vi.mock('../../api/client', async () => {
 const { getState: get, setState: set } = useChatStore
 const refresh = vi.fn().mockResolvedValue(undefined)
 const success = () => Response.json({ ok: true, result: {} })
-function select(id: string, compact?: boolean, version?: number) {
+function select(id: string, compact?: boolean) {
   const capabilities = { commands: true, ...(compact == null ? {} : { compact }) }
   set({
-    ...runtimeCatalog('device', [{ id, name: id, available: true, capabilityVersion: version, capabilities }]),
+    ...runtimeCatalog('device', [runtimeInfo(id, capabilities)]),
     sessions: [{ sessionId: 'opaque', runtimeId: id }],
   })
   set({ catalogs: { commands: { key: catalogKey(get(), 'commands')!, data: [{ name: 'COMPACT' }] } } })
@@ -35,36 +37,31 @@ beforeEach(() => {
   refresh.mockClear()
   resetSessionState(set, { hostId: 'device', selectedHostId: 'device', sessionId: 'opaque', cwd: '/repo',
     refreshSessionStats: refresh, guestIdentity: undefined, historyLoading: false })
-  select('fifth', true, 1)
+  select('fifth', true)
 })
 
 describe('compact session', () => {
-  it.each([
-    ['grok', 1, true, '/api/session/compact', 'customInstructions'],
-    ['pi', undefined, true, '/api/session/compact', 'customInstructions'],
-    ['fifth', 1, true, '/api/session/compact', 'customInstructions'],
-    ['grok', undefined, undefined, '/api/compact', 'note'],
-  ] as const)('routes %s v%s once using the negotiated schema', async (runtime, version, enabled, path, field) => {
-    select(runtime, enabled, version)
+  it.each(['grok', 'pi', 'fifth'])('routes %s using the standard schema', async runtime => {
+    select(runtime, true)
     const command = matchSlash('/compact keep tests')!
     await command.cmd.run('keep tests')
     expect(request).toHaveBeenCalledTimes(1)
     const [url, init, options] = request.mock.calls[0]
-    expect(url).toBe(path)
-    expect(JSON.parse(init.body)).toEqual({ sessionId: 'opaque', [field]: 'keep tests' })
+    expect(url).toBe('/api/session/compact')
+    expect(JSON.parse(init.body)).toEqual({ sessionId: 'opaque', customInstructions: 'keep tests' })
     expect(options.idempotencyKey).toBeTruthy()
     expect(get().compaction).toBeUndefined()
-    if (field === 'note') expect(refresh).toHaveBeenCalledTimes(1)
+    expect(refresh).not.toHaveBeenCalled()
   })
 
-  it('requires a handshake for legacy fallback and respects false and absent versioned keys', async () => {
+  it('requires an explicit compact grant on the current device', async () => {
     set({ runtimes: undefined, runtimeHost: undefined, sessions: [] })
     expect(sessionCapability(get(), 'compact')).toBe(false)
     set(runtimeCatalog('device'))
-    expect(sessionCapability(get(), 'compact')).toBe(true)
+    expect(sessionCapability(get(), 'compact')).toBe(false)
     for (const id of ['grok', 'codex', 'dsh', 'fifth']) {
       for (const enabled of [false, undefined]) {
-        select(id, enabled, 1)
+        select(id, enabled)
         expect(matchSlash('/compact')).toBeNull()
         await get().compactSession()
       }
@@ -139,7 +136,7 @@ describe('compact session', () => {
 
   it('restores manual work on reconnect without inventing a prompt turn', async () => {
     set({ cwd: undefined, conn: 'connecting' })
-    const hello = (compacting: boolean) => get().handleEvent({ type: 'hello', hostId: 'device', ready: true,
+    const hello = (compacting: boolean) => get().handleEvent({ type: 'hello', capabilityVersion: CAPABILITY_VERSION, hostId: 'device', ready: true,
       runtimes: get().runtimes, roster: [{ sessionId: 'opaque', busy: compacting, compacting }] })
     hello(true)
     expect(get().compaction?.sessionId).toBe('opaque')
@@ -170,7 +167,7 @@ describe('compact session', () => {
   })
 
   it('never changes route on timeout, invalid response, or a rejected write', async () => {
-    select('grok', true, 1)
+    select('grok', true)
     request.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(new Response(''))
       .mockResolvedValueOnce(Response.json({ ok: false, error: 'unknown' }, { status: 409 }))
     for (let i = 0; i < 3; i++) {

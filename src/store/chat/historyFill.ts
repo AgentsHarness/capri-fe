@@ -24,13 +24,6 @@ import { toolCallIdOf } from './tools'
 // - 零结构变化：不增删条目、不改顺序，只动 raw 的正文/参数与补全态；
 // - 切会话作废：结果回来后先过 scope / sessionSwitchGen 校验，整包丢弃。
 
-/**
- * host 对 `detail` 的能力（契约 [B]）：请求过投影但响应没带 `projected`
- * = 旧 host 不认识该字段 → 停用这个 host 的 lite（按 host 记；切回支持的
- * host 仍然开）。只活在内存里：刷新 / 换 host 重新试探一次。
- */
-const liteUnsupportedHosts = new Set<string>()
-
 /** 同一区间只拉一次：在途共享同一 promise + 已成功集合（切会话清空）。 */
 const fillInflight = new Map<string, Promise<void>>()
 const fillSettled = new Set<string>()
@@ -50,33 +43,8 @@ export type FillWindow =
 /** 补全目标：缺省主 scrollback 的 entries，或某个子代理迷你视图的 items。 */
 export type FillTarget = { childSessionId?: undefined } | { childSessionId: string }
 
-function hostScope(s: ChatState): string {
-  return s.selectedHostId || s.hostId || 'local'
-}
-
-/**
- * 本次历史请求该带的 `detail`：直连 / 开关关闭 / 该 host 不支持时返回
- * undefined——请求体里连键都不带，即逐字节 full。
- */
-export function historyDetailParam(get: () => ChatState): 'lite' | undefined {
-  if (!currentLiteReplay()) return undefined
-  if (liteUnsupportedHosts.has(hostScope(get()))) return undefined
-  return 'lite'
-}
-
-/**
- * 消费 host 的投影回显。`asked` = 本次请求要过投影（lite / meta）：回了
- * projected 就把该 host 记为支持，没回就停用它的 lite（本次按 full 渲染）。
- */
-export function noteHistoryProjection(
-  get: () => ChatState,
-  asked: boolean,
-  page: Pick<SessionHistoryPage, 'projected'> | undefined,
-): void {
-  if (!asked) return
-  const host = hostScope(get())
-  if (page?.projected === 'lite' || page?.projected === 'meta') liteUnsupportedHosts.delete(host)
-  else liteUnsupportedHosts.add(host)
+export function historyDetailParam(): 'lite' | undefined {
+  return currentLiteReplay() ? 'lite' : undefined
 }
 
 /**
@@ -204,18 +172,10 @@ function windowKey(sid: string, win: FillWindow): string {
     : `${sid}@${win.offset}:${win.offset + win.limit - 1}`
 }
 
-/**
- * 切会话 / 重建快照：正文去重集合一律作废（条目是全新的一批）。host 能力
- * 档案不清——它是 host 属性，跟会话无关。
- */
+/** 切会话或重建快照时，清空正文去重集合。 */
 export function resetToolFillCache(): void {
   fillInflight.clear()
   fillSettled.clear()
-}
-
-/** 清空 host 能力档案（测试用；线上靠换 host / 刷新自然重探）。 */
-export function resetLiteCapability(): void {
-  liteUnsupportedHosts.clear()
 }
 
 /** 一页全量信封里，某次工具调用目前为止的正文（按 toolCallId 合并后）。 */

@@ -1,3 +1,4 @@
+import { connectedRuntime } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionHistoryPage } from '../../api/types'
 import { transport } from '../../api/client'
@@ -14,10 +15,7 @@ vi.mock('../../api/client', () => ({
     loadSession: vi.fn(),
     mcpList: vi.fn().mockResolvedValue({ servers: [] }),
     sessionStats: vi.fn(),
-    sessionRunningTasks: vi.fn(),
-    // 在跑子代理注册表（continueSession 的 defer 拉取 + 宽限窗口复拉）。
-    subagentListRunning: vi.fn().mockResolvedValue({ subagents: [] }),
-    listTasks: vi.fn().mockResolvedValue([]),
+    sessionActivity: vi.fn(),
     gitInfo: vi.fn(),
     status: vi.fn(),
     rewindExecute: vi.fn(),
@@ -34,6 +32,10 @@ vi.mock('../../api/client', () => ({
 
 const SID = 's-para'
 const CWD = '/w'
+const source = <Item>(items: Item[]) => ({ state: 'ok' as const, at: 123, complete: true, items })
+const activity = (agents: Record<string, unknown>[] = []) => ({
+  sessionId: SID, runtimeId: 'grok', tasks: source([]), subagents: source(agents), probe: source([]), detached: [],
+})
 const T0 = 1_700_000_000_000
 const COARSE = Math.floor(T0 / 1000)
 
@@ -90,10 +92,12 @@ beforeEach(() => {
   // 代际推进让上个用例的在途请求作废。
   runtime.sessionSwitchGen += 1
   resetToolFillCache()
+  vi.mocked(transport.sessionActivity).mockResolvedValue(activity())
   useChatStore.setState({
     sessionId: SID,
     cwd: CWD,
-    hostId: 'h1', runtimeHost: 'h1',
+    ...connectedRuntime('grok', { taskList: true, taskProbe: true, subagentList: true, permissions: true, 'grok.mode': true, 'grok.mcp': true }),
+    conn: 'ready', sessions: [], workspaces: [],
     selectedHostId: undefined,
     entries: [],
     pending: [],
@@ -110,16 +114,14 @@ afterEach(() => {
 })
 
 // ── continueSession 并行切会话（2026-09 性能）────────────────────────
-// 打开历史会话的三个请求（sessionResume / sessionRunningTasks /
-// session-updates）互不依赖，必须同时发出；快照的回放应用仍需等探活
-// 完成（replayUpdates 跳过仍在跑任务的 started 行）。
+// 恢复与历史页并行，活动查询使用确认后的运行时归属。
 describe('continueSession 并行切会话', () => {
-  it('resume 未返回时探活与历史快照已发出（并行而非串行）', async () => {
+  it('历史快照与恢复并行，确认会话归属后才发探活', async () => {
     const resume = deferred<Record<string, unknown>>()
-    const tasks = deferred<{ events: unknown[] }>()
+    const tasks = deferred<ReturnType<typeof activity>>()
     const hist = deferred<SessionHistoryPage>()
     vi.mocked(transport.sessionResume).mockReturnValue(resume.p as never)
-    vi.mocked(transport.sessionRunningTasks).mockReturnValue(tasks.p as never)
+    vi.mocked(transport.sessionActivity).mockReturnValue(tasks.p as never)
     vi.mocked(transport.loadSessionHistory).mockReturnValue(hist.p as never)
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
@@ -127,10 +129,8 @@ describe('continueSession 并行切会话', () => {
 
     const p = useChatStore.getState().continueSession(SID, CWD)
     await tick()
-    // resume 尚未返回，但另两个请求已经发出——旧实现要等 resume
-    // await 完才会发探活与快照。
     expect(vi.mocked(transport.sessionResume)).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(transport.sessionRunningTasks)).toHaveBeenCalledTimes(1)
+    expect(transport.sessionActivity).not.toHaveBeenCalled()
     expect(vi.mocked(transport.loadSessionHistory)).toHaveBeenCalledTimes(1)
     expect(vi.mocked(transport.loadSessionHistory)).toHaveBeenCalledWith(
       SID,
@@ -138,16 +138,18 @@ describe('continueSession 并行切会话', () => {
       expect.objectContaining({ turnIndex: 1 }),
     )
 
-    resume.resolve({} as never)
+    resume.resolve({ runtimeId: 'grok' })
+    await tick()
+    expect(transport.sessionActivity).toHaveBeenCalledWith(SID, 'grok', CWD)
     hist.resolve(simplePage())
-    tasks.resolve({ events: [] })
+    tasks.resolve(activity())
     await p
   })
 
   it('探活未回时快照回放不落地，探活回后才渲染 entries', async () => {
-    const tasks = deferred<{ events: unknown[] }>()
+    const tasks = deferred<ReturnType<typeof activity>>()
     vi.mocked(transport.sessionResume).mockResolvedValue({} as never)
-    vi.mocked(transport.sessionRunningTasks).mockReturnValue(tasks.p as never)
+    vi.mocked(transport.sessionActivity).mockReturnValue(tasks.p as never)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage() as never)
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
@@ -157,15 +159,13 @@ describe('continueSession 并行切会话', () => {
     await tick()
     // 快照响应已到手，但探活未回 → 卡在回放前，view 还是空的。
     expect(useChatStore.getState().entries).toEqual([])
-    tasks.resolve({ events: [] })
+    tasks.resolve(activity())
     await p
     expect(useChatStore.getState().entries.length).toBeGreaterThan(0)
   })
 
-  it('resume 与回退 loadSession 都失败：失败态收口并清掉已回放内容', async () => {
+  it('resume 失败：失败态收口并清掉已回放内容', async () => {
     vi.mocked(transport.sessionResume).mockRejectedValue(new Error('no resume'))
-    vi.mocked(transport.loadSession).mockRejectedValue(new Error('no load'))
-    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage() as never)
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
@@ -179,7 +179,6 @@ describe('continueSession 并行切会话', () => {
 
   it('会话切换不预取 MCP，首次使用才读取权威列表', async () => {
     vi.mocked(transport.sessionResume).mockResolvedValue({} as never)
-    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage() as never)
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
@@ -210,7 +209,6 @@ describe('continueSession 并行切会话', () => {
 // actor 时不会继承全局权限状态。带上 _meta 才能让新 actor 与右下角一致。
 describe('continueSession 恢复会话带上权限模式', () => {
   beforeEach(() => {
-    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage() as never)
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
@@ -230,18 +228,12 @@ describe('continueSession 恢复会话带上权限模式', () => {
     })
   })
 
-  it('resume 失败回退 loadSession 时合并 noReplay 与权限种子', async () => {
-    useChatStore.setState({ permissionMode: 'always-approve' })
+  it('恢复失败时保留错误状态，不触发额外的 load 或活动读取', async () => {
     vi.mocked(transport.sessionResume).mockRejectedValue(new Error('no resume'))
-    vi.mocked(transport.loadSession).mockResolvedValue({} as never)
-
     await useChatStore.getState().continueSession(SID, CWD)
-
-    expect(transport.loadSession).toHaveBeenCalledWith(SID, CWD, {
-      noReplay: true,
-      yoloMode: true,
-      autoMode: false,
-    })
+    expect(transport.loadSession).not.toHaveBeenCalled()
+    expect(transport.sessionActivity).not.toHaveBeenCalled()
+    expect(useChatStore.getState().historyLoadError).toBeTruthy()
   })
 })
 
@@ -252,13 +244,10 @@ describe('continueSession 恢复会话带上权限模式', () => {
 describe('continueSession 清掉上一条会话的运行态', () => {
   beforeEach(() => {
     vi.mocked(transport.sessionResume).mockResolvedValue({} as never)
-    vi.mocked(transport.sessionRunningTasks).mockResolvedValue({ events: [] } as never)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage() as never)
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
     vi.mocked(transport.status).mockResolvedValue({} as never)
-    // 目标会话没有任何在跑的子代理。
-    vi.mocked(transport.subagentListRunning).mockResolvedValue({ subagents: [] } as never)
   })
 
   it('上一条会话的 topTasks / detached / scheduledTasks / sessionStatus / runningHook 不跨会话', async () => {
@@ -306,8 +295,7 @@ describe('continueSession 清掉上一条会话的运行态', () => {
   })
 
   it('本会话注册表里的在跑子代理在回放收口后补回顶部', async () => {
-    vi.mocked(transport.subagentListRunning).mockResolvedValue({
-      subagents: [
+    vi.mocked(transport.sessionActivity).mockResolvedValue(activity([
         {
           subagentId: 'sa-live',
           childSessionId: 'child-live',
@@ -315,8 +303,7 @@ describe('continueSession 清掉上一条会话的运行态', () => {
           description: '还没跑完的子代理',
           startedAtEpochMs: 1_700_000_000_000,
         },
-      ],
-    } as never)
+    ]))
 
     await useChatStore.getState().continueSession(SID, CWD)
 
@@ -337,9 +324,7 @@ describe('continueSession 清掉上一条会话的运行态', () => {
   })
 
   it('只有子代理在跑（没有任何 Task）也要开轮询收口', async () => {
-    vi.mocked(transport.subagentListRunning).mockResolvedValue({
-      subagents: [{ subagentId: 'sa-live', parentSessionId: SID }],
-    } as never)
+    vi.mocked(transport.sessionActivity).mockResolvedValue(activity([{ subagentId: 'sa-live', parentSessionId: SID }]))
     const startTopTaskPolling = vi.fn()
     useChatStore.setState({ startTopTaskPolling } as never)
 

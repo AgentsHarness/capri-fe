@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { connectedRuntime } from '../../../test/runtime'
 import { liveTaskActions } from './liveTasks'
 import type { ChatState, SetState } from '../types'
 
 vi.mock('../../../api/client', () => ({
   transport: {
     taskOutput: vi.fn().mockResolvedValue({ taskId: 't1', output: 'new log' }),
-    listTasks: vi.fn().mockResolvedValue([]),
   },
 }))
 
@@ -14,7 +14,7 @@ import { transport } from '../../../api/client'
 
 function makeState(patch: Partial<ChatState> = {}): ChatState {
   return {
-    sessionId: 's1', hostId: 'h', runtimeHost: 'h',
+    sessionId: 's1', ...connectedRuntime('grok', { taskOutput: true }),
     cwd: '/w',
     entries: [],
     bgTaskIndex: {},
@@ -106,42 +106,47 @@ describe('refreshTaskOutput', () => {
 })
 
 describe('syncLiveTasks', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it('前台命令与已结束任务绝不进入 topTasks；仅真实在跑的后台任务进入', async () => {
-    ;(transport.listTasks as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { taskId: 'fg-1', command: 'ls', completed: true, isBackgrounded: false, running: false },
-      { taskId: 'fg-run', command: 'ls', completed: false, isBackgrounded: false, running: false },
-      { taskId: 'bg-done', command: 'sleep 1', completed: true, isBackgrounded: true, running: false },
-      { taskId: 'bg-run', command: 'npm run dev', completed: false, isBackgrounded: true, running: true },
-    ])
+  it('仅在跑且未失败的后台任务进入 topTasks', () => {
+    const tasks = [
+      { sessionId: 's1', taskId: 'bg-failed', command: 'ls', failed: true, running: true },
+      { sessionId: 's1', taskId: 'bg-done', command: 'sleep 1', running: false },
+      { sessionId: 's1', taskId: 'bg-run', command: 'npm run dev', running: true },
+    ]
     const h = bind(makeState({ topTasks: [] }))
-    await h.actions.syncLiveTasks()
+    h.actions.syncLiveTasks('s1', tasks)
     expect(h.snapshot().topTasks.map((t) => t.taskId)).toEqual(['bg-run'])
   })
 
-  it('后台任务完成后从 topTasks 自动摘除', async () => {
+  it('后台任务完成后从 topTasks 自动摘除', () => {
     const h = bind(
       makeState({
         topTasks: [{ taskId: 'bg-1', title: 'npm run dev', command: 'npm run dev' }],
       }),
     )
-    ;(transport.listTasks as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { taskId: 'bg-1', command: 'npm run dev', completed: true, isBackgrounded: true, running: false },
-    ])
-    await h.actions.syncLiveTasks()
+    const tasks = [
+      { sessionId: 's1', taskId: 'bg-1', command: 'npm run dev', running: false },
+    ]
+    h.actions.syncLiveTasks('s1', tasks)
     expect(h.snapshot().topTasks).toEqual([])
   })
 
-  it('过滤非当前会话的后台任务', async () => {
-    ;(transport.listTasks as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { taskId: 'bg-other', command: 'npm run dev', completed: false, isBackgrounded: true, running: true, sessionId: 'other-session' },
-      { taskId: 'bg-mine', command: 'npm run dev', completed: false, isBackgrounded: true, running: true, sessionId: 's1' },
-    ])
+  it('注册表结算保留实时日志和输出文件', () => {
+    const h = bind(makeState({
+      entries: [{ id: 'e1', kind: 'bg_task', taskId: 't1', title: 'task', running: true, output: 'stream', outputFile: '/log' } as never],
+      bgTaskIndex: { t1: 'e1' }, topTasks: [],
+    }))
+    h.actions.syncLiveTasks('s1', [{ sessionId: 's1', taskId: 't1', running: false, failed: true }])
+    expect(h.snapshot().entries[0]).toMatchObject({ running: false, status: 'failed', output: 'stream', outputFile: '/log' })
+  })
+
+  it('过滤非当前会话的后台任务', () => {
+    const tasks = [
+      { taskId: 'bg-unknown', running: true, sessionId: '' },
+      { taskId: 'bg-other', command: 'npm run dev', running: true, sessionId: 'other-session' },
+      { taskId: 'bg-mine', command: 'npm run dev', running: true, sessionId: 's1' },
+    ]
     const h = bind(makeState({ sessionId: 's1', topTasks: [] }))
-    await h.actions.syncLiveTasks('s1')
+    h.actions.syncLiveTasks('s1', tasks)
     expect(h.snapshot().topTasks.map((t) => t.taskId)).toEqual(['bg-mine'])
   })
 })

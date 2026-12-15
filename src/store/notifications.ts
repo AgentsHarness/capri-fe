@@ -1,7 +1,7 @@
 import { useChatStore } from './chat'
 import { canRespond } from './chat/pending'
-import { viewRuntime } from './chat/runtimes'
-import { interactionKind, sameInteraction } from '../api/interaction'
+import { currentRuntime } from './chat/runtimes'
+import { sameInteraction } from '../api/interaction'
 import type { AskQuestion } from '../api/types/events'
 import { completedSessionIds } from './chat/sessionCompletion'
 import { transport } from '../api/client'
@@ -48,12 +48,12 @@ export function initUiNotifications(): void {
   // ── approval_required: a permission request just appeared ─────────
   useChatStore.subscribe((s, prev) => {
     if (s.pending === prev.pending && s.xaiRequests === prev.xaiRequests) return
-    const req = s.pending[0] ?? s.xaiRequests.find(r => interactionKind(r) === 'permission')
+    const req = s.pending[0] ?? s.xaiRequests.find(r => r.interactionKind === 'permission')
     if (!req || !canRespond(s)) return
     const identity = JSON.stringify([s.hostId, req.sessionId, req.requestId, req.receivedAt])
     if (identity === notifiedApprovalReq || !shouldNotify('approval_required')) return
     notifiedApprovalReq = identity
-    const runtime = s.runtimes?.find(r => r.id === viewRuntime(s))
+    const runtime = currentRuntime(s)
     const title = `${runtime?.name || 'Agent'} 需要审批`
     const questions = req.params?.questions as AskQuestion[] | undefined
     const opts = (req.params?.options ?? questions?.[0]?.options) as { name?: string; label?: string }[] | undefined

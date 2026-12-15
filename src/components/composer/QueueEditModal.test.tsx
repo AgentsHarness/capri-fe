@@ -1,5 +1,6 @@
+import { connectedRuntime } from '../../test/runtime'
 import { useChatStore } from '../../store/chat'
-import { registerQueueView } from '../../store/chat/queueAccess'
+import { queueAccess, registerQueueView } from '../../store/chat/queueAccess'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { act } from 'react'
@@ -62,7 +63,7 @@ const edit = (i: number) => act(() => q().startEdit(i))
 const stopEdit = () => act(() => { void q().cancelEdit() })
 
 beforeEach(() => {
-  useChatStore.setState({ hostId: 'host', runtimeHost: 'host', conn: 'busy', sessionId: 'sess-1' })
+  useChatStore.setState({ ...connectedRuntime('grok', { queueEdit: true, queueEditLock: true, queueInterject: true, queueRemove: true, queueClear: true, images: true }), conn: 'busy', sessionId: 'sess-1' })
   registerQueueView(useChatStore.getState)
   usePromptQueue.setState({
     snapshotReady: true, editLock: undefined, revision: undefined,
@@ -87,7 +88,7 @@ describe('QueueEditModal', () => {
   it('点行上「编辑」打开弹窗：整段正文进 textarea，行内不再有输入框', () => {
     const { container } = render(
       <>
-        <QueueStrip nav={makeNav()} sendQueuedItem={vi.fn()} headSteer={false} />
+        <QueueStrip access={queueAccess(useChatStore.getState())} nav={makeNav()} sendQueuedItem={vi.fn()} headSteer={false} />
         <QueueEditModal />
       </>,
     )
@@ -322,16 +323,17 @@ describe('QueueEditModal', () => {
 
 describe('Host 托管队列操作', () => {
   it('原生引导只允许清空，follow-up 可编辑正文但不能替换附图', () => {
+    useChatStore.setState(connectedRuntime('pi', { hostQueue: true, steer: true, queueInterject: true, queueEdit: true, queueClear: true }))
     const notes = [
       row('s', 'steer', { behavior: 'steer', version: 1 }),
       row('f', 'follow', { behavior: 'followUp', version: 1, blocks: [
         { type: 'text', text: 'follow' }, { type: 'image', data: 'AAA', mimeType: 'image/png' },
       ] }),
     ]
-    usePromptQueue.setState({ queue: notes })
+    applyQueueChanged({ hostQueue: true, entries: notes }, 'sess-1')
     const sendQueuedItem = vi.fn()
     const { container } = render(<>
-      <QueueStrip nav={makeNav()} sendQueuedItem={sendQueuedItem} headSteer canClear />
+      <QueueStrip access={queueAccess(useChatStore.getState())} nav={makeNav()} sendQueuedItem={sendQueuedItem} headSteer canClear />
       <QueueEditModal />
     </>)
     const [steer, follow] = container.querySelectorAll('[data-queue-idx]')
@@ -354,7 +356,7 @@ describe('Host 托管队列操作', () => {
 
   it('访客和未获清空能力的视图不暴露清空按钮', () => {
     usePromptQueue.setState({ queue: [row('f', 'follow', { behavior: 'followUp', version: 2 })] })
-    const props = { nav: makeNav(), sendQueuedItem: vi.fn(), headSteer: false }
+    const props = { access: queueAccess(useChatStore.getState()), nav: makeNav(), sendQueuedItem: vi.fn(), headSteer: false }
     const { rerender } = render(<QueueStrip {...props} canClear={false} />)
     expect(screen.queryByRole('button', { name: '清空队列' })).toBeNull()
     rerender(<QueueStrip {...props} readonly />)

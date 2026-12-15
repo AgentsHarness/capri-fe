@@ -1,24 +1,11 @@
 import type { ScrollEntry } from '../../api/types'
-import { findArrayField } from '../../api/rpc/core'
 import type { ChatState } from './types'
 import { nid } from './ids'
 import { nonBlankStr } from './util'
 
 /**
- * agent 的活动子代理注册表（`x.ai/subagent/list_running`）→ subagent 条目。
- *
- * 为什么需要它：`subagent_spawned` 只在它自己那一轮被回放到时才建行，而
- * 首屏只回放最后 1 轮（INITIAL_TURNS）。所以在别的轮次里派出去、现在还
- * 在跑的子代理，切换/刷新会话后顶部完全看不到——TUI 不会这样，它
- * `session/load` 后按 agent 侧的注册表重建 tasks / subagent 面板。
- * 这里补上同一条路：注册表是「当前仍在跑」的权威来源，与顶部任务条
- * 取自 `x.ai/task/list` 的分工完全一致。
- *
- * 与中继探活的分工（同 topTasks 的取舍）：注册表里的行都杀得掉
- * （`x.ai/subagent/cancel`），所以它才是条目的唯一来源。
+ * 首屏只回放最近一轮。通过会话活动快照补齐更早派出、仍在运行的子代理。
  */
-
-/** 注册表行（agent `SubagentLiveSnapshotDto`，camelCase 由 serde 决定）。 */
 export interface RunningSubagentRow {
   subagentId: string
   childSessionId?: string
@@ -36,15 +23,11 @@ export interface RunningSubagentRow {
   errorCount?: number
 }
 
-/**
- * 归一一行注册表条目。字段名两种拼写都收（host 透传 agent 的 camelCase，
- * 但旧 host / 直连 agent 可能给 snake_case），缺 subagentId 的行丢弃。
- */
+/** 把会话活动的 ActivitySubagent 映射到视图字段。 */
 export function parseRunningSubagent(
   src: Record<string, unknown>,
 ): RunningSubagentRow | null {
-  const subagentId =
-    nonBlankStr(src.subagentId) ?? nonBlankStr(src.subagent_id)
+  const subagentId = nonBlankStr(src.subagentId)
   if (!subagentId) return null
   const num = (v: unknown): number | undefined =>
     typeof v === 'number' && Number.isFinite(v) ? v : undefined
@@ -52,39 +35,28 @@ export function parseRunningSubagent(
     ? (src.toolsUsed as unknown[]).filter(
         (t): t is string => typeof t === 'string' && t !== '',
       )
-    : Array.isArray(src.tools_used)
-      ? (src.tools_used as unknown[]).filter(
-          (t): t is string => typeof t === 'string' && t !== '',
-        )
-      : undefined
+    : undefined
   return {
     subagentId,
-    childSessionId:
-      nonBlankStr(src.childSessionId) ?? nonBlankStr(src.child_session_id),
-    parentSessionId:
-      nonBlankStr(src.parentSessionId) ?? nonBlankStr(src.parent_session_id),
-    subagentType:
-      nonBlankStr(src.subagentType) ?? nonBlankStr(src.subagent_type),
+    childSessionId: nonBlankStr(src.childSessionId),
+    parentSessionId: nonBlankStr(src.parentSessionId),
+    subagentType: nonBlankStr(src.subagentType),
     description: nonBlankStr(src.description),
-    startedAtMs:
-      num(src.startedAtEpochMs) ?? num(src.started_at_epoch_ms),
-    durationMs: num(src.durationMs) ?? num(src.duration_ms),
-    turns: num(src.turnCount) ?? num(src.turn_count),
-    toolCalls: num(src.toolCallCount) ?? num(src.tool_call_count),
-    tokensUsed: num(src.tokensUsed) ?? num(src.tokens_used),
-    contextWindowTokens:
-      num(src.contextWindowTokens) ?? num(src.context_window_tokens),
-    contextUsagePct:
-      num(src.contextUsagePct) ?? num(src.context_usage_pct),
+    startedAtMs: num(src.startedAtEpochMs),
+    durationMs: num(src.durationMs),
+    turns: num(src.turnCount),
+    toolCalls: num(src.toolCallCount),
+    tokensUsed: num(src.tokensUsed),
+    contextWindowTokens: num(src.contextWindowTokens),
+    contextUsagePct: num(src.contextUsagePct),
     toolsUsed: tools,
-    errorCount: num(src.errorCount) ?? num(src.error_count),
+    errorCount: num(src.errorCount),
   }
 }
 
-/** 从任意响应包络里取出注册表数组（host 可能包一层 result）。 */
-export function parseRunningSubagents(raw: unknown): RunningSubagentRow[] {
-  const list = findArrayField(raw, 'subagents')
-  return list
+export function parseRunningSubagents(items: unknown): RunningSubagentRow[] {
+  if (!Array.isArray(items)) return []
+  return items
     .filter(
       (x): x is Record<string, unknown> =>
         !!x && typeof x === 'object' && !Array.isArray(x),
@@ -98,7 +70,7 @@ export function parseRunningSubagents(raw: unknown): RunningSubagentRow[] {
  *
  * 与 `subagent_spawned`（subagentEvent.handleSubagentEvent）产出的条目形状
  * 保持一致：同一个 BlockViewer / 任务条渲染路径、同一个 cancel 入口。
- * startedAt 取注册表的 `started_at_epoch_ms`（真实派发时刻，不是拉取时刻）
+ * startedAt 取注册表的 `startedAtEpochMs`（真实派发时刻）
  * ——否则切换会话后 elapsed 会从 0 重新计时。
  */
 export function subagentEntryFrom(row: RunningSubagentRow, now: number): ScrollEntry {

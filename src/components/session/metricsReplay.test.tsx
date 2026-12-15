@@ -1,3 +1,4 @@
+import { CAPABILITY_VERSION } from '../../api/types/session.generated'
 import { act, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
@@ -20,7 +21,7 @@ it('replays the same 100 ms reads, live calls, terminal, compact, switch, reconn
   vi.setSystemTime(new Date('2026-12-01T00:00:00Z'))
   const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
   const rows = ['a', 'b'].map(sessionId => ({ sessionId, cwd: '/repo', title: sessionId, runtimeId: 'example' }))
-  const runtimes = [{ id: 'example', name: 'Example', available: true, capabilityVersion: 4,
+  const runtimes = [{ capabilityVersion: CAPABILITY_VERSION, id: 'example', name: 'Example', available: true,
     capabilities: { sessionStats: true, sessionUsage: true, sessionInfo: true, contextUsage: true, compact: true } }]
   set({ hostId: 'h', runtimeHost: 'h', selectedHostId: 'h', sessions: rows, runtimes, conn: 'ready', sessionId: 'a', cwd: '/repo',
     loadHistory: vi.fn().mockResolvedValue(undefined), refreshGitInfo: vi.fn().mockResolvedValue(undefined) })
@@ -70,7 +71,7 @@ it('replays the same 100 ms reads, live calls, terminal, compact, switch, reconn
   phase = 'reconnect'
   act(() => {
     set({ conn: 'connecting' })
-    get().handleEvent({ type: 'hello', hostId: 'h', ready: true, runtimes, roster: rows } as AcpEvent)
+    get().handleEvent({ type: 'hello', capabilityVersion: CAPABILITY_VERSION, hostId: 'h', ready: true, runtimes, roster: rows } as AcpEvent)
     for (let i = 0; i < 4; i++) void get().refreshSessions()
   })
   await advance(1000)

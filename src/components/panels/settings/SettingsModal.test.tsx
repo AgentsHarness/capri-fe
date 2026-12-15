@@ -7,6 +7,7 @@ import { usePins } from '../../../store/historyPins'
 import { useToastStore } from '../../../store/toast'
 import { loadDefaultSelectedPermission } from '../../../lib/defaultSelectedPermission'
 import { permissionOf } from '../../../store/chat/modeView'
+import { connectedRuntime } from '../../../test/runtime'
 
 const settingsMock = vi.hoisted(() => ({
   settings: vi.fn(),
@@ -55,7 +56,13 @@ async function openAt(name: string) {
 beforeEach(() => {
   vi.mocked(transport.settings).mockResolvedValue({ ui: { ...uiData }, session: {} })
   useChatStore.setState({
-    sessionId: 'sess-1', hostId: 'test', runtimeHost: 'test', conn: 'ready',
+    ...connectedRuntime('grok', {
+      'grok.settings': true, 'grok.settings.manage': true,
+      'grok.models': true, 'grok.personas': true,
+      'grok.mode': true, permissions: true,
+      followUp: true, nativeFollowUpPreference: true,
+    }),
+    sessionId: 'sess-1', conn: 'ready',
     permissionMode: undefined,
   })
   useUiStore.setState({ overlay: null })

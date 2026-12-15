@@ -21,7 +21,7 @@ function setup(overrides: Record<string, unknown> = {}, overlay: Overlay | null 
 /** 一个统一 diff 字符串请求。 */
 function reqWith(content: Array<Record<string, unknown>>, requestId = 'r1') {
   return setup({
-    xaiRequests: [{ requestId, method: 'x.ai/diff_review', params: { content } }],
+    xaiRequests: [{ requestId, sessionId: 's1', receivedAt: 1, interactionKind: 'diff_review', method: 'x.ai/diff_review', params: { content } }],
   })
 }
 
@@ -179,7 +179,7 @@ describe('DiffReviewModal', () => {
   it('request 路径优先于通知（两者同时存在时）', () => {
     setup(
       {
-        xaiRequests: [{ requestId: 'r1', method: 'x.ai/diff_review', params: { content: [{ path: '/req.ts', diff: '+r' }] } }],
+        xaiRequests: [{ requestId: 'r1', sessionId: 's1', receivedAt: 1, interactionKind: 'diff_review', method: 'x.ai/diff_review', params: { content: [{ path: '/req.ts', diff: '+r' }] } }],
         diffReview: [{ path: '/notif.ts', content: 'n' }],
       },
       { kind: 'diff-review' },

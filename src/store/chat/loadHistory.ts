@@ -1,4 +1,4 @@
-import { currentExtension, extension } from './extensions'
+import { extension } from './extensions'
 import type { ScrollEntry } from '../../api/types'
 import { transport } from '../../api/client'
 import { reconcileQueue } from '../promptQueue'
@@ -32,7 +32,6 @@ import {
 import { applyEntryLiteStats, applyEntryMsgSeq, replayUpdates } from './envelopeReplay'
 import {
   historyDetailParam,
-  noteHistoryProjection,
   resetToolFillCache,
 } from './historyFill'
 import { entryTimestamp } from './entries'
@@ -246,10 +245,6 @@ export async function loadHistory(
       workflowRuns: {},
       scheduledTasks: [],
     })
-    // 新 host 的 /api/session-updates 响应自带本会话的 goal 快照
-    // （goal 键；null = 没有），回放直接用它恢复 GoalChip，不再每个会话
-    // 单独打 /api/goal/status。旧 host 没有该键时才回退到一次状态查询
-    // （访客没有该端点的中继白名单，不查询）。
     // goalSnapAt 是快照的保守时间锚：加载窗口里到达的 live goal_updated
     // 若晚于它，就不能被这份更旧的快照覆盖。
     const goalSnapAt = Date.now()
@@ -281,7 +276,7 @@ export async function loadHistory(
       // so assistant text / turn_completed after the cap never appeared
       // between that user message and the next. Older turns still page via
       // loadMoreHistory (previousTurnWindow / offset fallback).
-      const detail = opts.page ? undefined : historyDetailParam(get)
+      const detail = opts.page ? undefined : historyDetailParam()
       const r = opts.page ?? await transport.loadSessionHistory(sessionId, cwd, {
         turnIndex: INITIAL_TURNS,
         ...(detail ? { detail } : {}),
@@ -290,9 +285,6 @@ export async function loadHistory(
         abandon()
         return
       }
-      // 能力回显：请求过 lite 却没回 projected = 旧 host（本页就是全量，
-      // 条目自然不带 lite 字段），停用该 host 的 lite。
-      noteHistoryProjection(get, detail != null, r)
       // 并行切会话（continueSession）：快照 fetch 与任务探活同时发出，
       // 但回放应用必须等探活结果（replayUpdates 跳过仍在跑任务的
       // started 行）。探活失败已被调用方内部消化，await 不会抛；等待上限
@@ -481,13 +473,6 @@ export async function loadHistory(
       }
       if ((get().guestIdentity || extension(get(), 'host.goal')) && 'goal' in r) {
         applyGoalSnapshot(r.goal)
-      } else if (extension(get(), 'host.goal')) {
-        const current = currentExtension(get, 'host.goal')
-        // 旧 host：响应没有 goal 键，回退到一次按会话查询。
-        void transport.goalStatus(sessionId).then(
-          (data) => { if (current()) applyGoalSnapshot(data?.goal) },
-          () => {},
-        )
       }
       // 方案 A：快照重建完成，回放窗口期（historyLoading 期间）缓冲的
       // live 内容事件——busy 会话切换时快照拉取间隙产生的 chunk/

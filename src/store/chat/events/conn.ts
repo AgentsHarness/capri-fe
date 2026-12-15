@@ -4,6 +4,7 @@ import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import { extension } from '../extensions'
 import { runtimeCatalog } from '../runtimes'
+import { acceptHost } from '../hostProtocol'
 import { resetSessionState } from '../reset'
 import {
   pendingSnapshot,
@@ -75,7 +76,7 @@ export function handleConnEvent(
         // the selected host's snapshot is applied by switchHost.
         if (ev.service === 'hub') {
           if (get().guestIdentity) void get().refreshGuestStatus()
-          set({ conn: 'ready', phaseText: '就绪' })
+          if (!get().hostUpgradeRequired) set({ conn: 'ready', phaseText: '就绪' })
           if (ev.hosts) set({ hosts: ev.hosts })
           // 在线 FE 订阅数（访客的 hello 不带该字段 → 保留旧值，不写 undefined）。
           if (typeof ev.feSubscribers === 'number') {
@@ -100,8 +101,8 @@ export function handleConnEvent(
         // （models/modes/pending 都是会话级的——套用会把当前会话的
         // 模型/审批卡覆盖成别的会话的）。`ready` 事件有同款守卫；
         // hello 是唯一无条件重新锚定的入口。
-        // A partial reconnect snapshot must not downgrade known capability declarations.
         if (ev.hostId && get().selectedHostId && ev.hostId !== get().selectedHostId) break
+        if (!acceptHost(set, get(), ev)) break
         const previous = get()
         if (ev.hostId && previous.hostId && ev.hostId !== previous.hostId && !previous.selectedHostId) {
           // A direct URL can serve a different device after a restart.
@@ -112,12 +113,11 @@ export function handleConnEvent(
           })
         }
         get().stopTopTaskPolling?.()
-        const catalog = ev.runtimes ?? (ev.hostId === get().runtimeHost ? get().runtimes : undefined)
-        const selected = runtimeCatalog(ev.hostId, catalog, ev.defaultRuntimeId)
+        const selected = runtimeCatalog(ev.hostId, ev.runtimes, ev.defaultRuntimeId)
         set({ ...selected, deviceAgent: { agentInfo: ev.agentInfo, authMeta: ev.authMeta },
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, catalogs: undefined, modelCatalogScope: undefined, modelWriting: undefined,
           ...(selected.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
-          workspace: ev.workspace ?? (!ev.runtimes && ev.hostId === get().runtimeHost ? get().workspace : undefined),
+          workspace: ev.workspace,
           workspaceEpoch: (get().workspaceEpoch ?? 0) + 1, emptyWorktreeBusy: false })
         const localSession = get().sessionId
         // 迟到的旧会话 hello：resetSessionState 清锚之后、newSession 响应

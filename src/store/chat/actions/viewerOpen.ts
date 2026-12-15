@@ -3,13 +3,12 @@ import type { ScrollEntry, ToolCall } from '../../../api/types'
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
 import { envelopeMsgSeq, envelopeToEvents } from '../envelopeParse'
-import { fillEntryRange, historyDetailParam, noteHistoryProjection } from '../historyFill'
+import { fillEntryRange, historyDetailParam } from '../historyFill'
 import { SUBAGENT_VIEW_PAGE_SIZE } from '../subagentEvent'
 import { subagentToolItem, subagentViewAppend } from '../subagentView'
 
 /**
- * 本页最老信封在宿主 msgSeq 空间里的行号；整页都不带 msgSeq（旧 host /
- * 透传回退）→ undefined。
+ * 本页最老信封在宿主 msgSeq 空间里的行号；整页都不带 msgSeq（透传路径）→ undefined。
  *
  * 游标必须用这个，不能用 `totalCount - 本页条数`：lite 投影会把同
  * toolCallId 的 tool_call/update、连续 thought 并成一封，本页条数因此
@@ -143,15 +142,14 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
       // （时间正序）回放——同一 subagentViewAppend 处理器，live 与
       // 回放事件不会出现两套渲染逻辑。lite 开关同样生效（子代理整页往往
       // 全是工具正文，是裁字节的大头）。
-      const detail = historyDetailParam(get)
+      const detail = historyDetailParam()
       const r = await transport.loadSessionHistory(childSessionId, cwd, {
-        ...(s.guestActivity && s.sessionId ? { parentSessionId: s.sessionId } : {}),
+        ...(s.guestIdentity && s.sessionId ? { parentSessionId: s.sessionId } : {}),
         offset: -SUBAGENT_VIEW_PAGE_SIZE,
         limit: SUBAGENT_VIEW_PAGE_SIZE,
         ...(detail ? { detail } : {}),
       })
       if (scope !== activityScope(get())) return
-      noteHistoryProjection(get, detail != null, r)
       // 先独立回放出一条基线（磁盘权威），再与现有 live 条目合并：
       // - 回放有内容 → 用它重建视图（丢弃 pre-loading 的 live 子集，避免重复/乱序）
       // - 回放为空（子代理会话无落盘 / 宿主未找到该子代理）→ 保留现有 live
@@ -251,15 +249,14 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
       // 包络重复回放成重复行。
       const reqOffset = Math.max(0, loadedStart - SUBAGENT_VIEW_PAGE_SIZE)
       const reqLimit = loadedStart - reqOffset
-      const detail = historyDetailParam(get)
+      const detail = historyDetailParam()
       const r = await transport.loadSessionHistory(childSessionId, cwd, {
-        ...(s.guestActivity && s.sessionId ? { parentSessionId: s.sessionId } : {}),
+        ...(s.guestIdentity && s.sessionId ? { parentSessionId: s.sessionId } : {}),
         offset: reqOffset,
         limit: reqLimit,
         ...(detail ? { detail } : {}),
       })
       if (scope !== activityScope(get())) return false
-      noteHistoryProjection(get, detail != null, r)
       // 旧页在隔离数组里回放（主 scrollback loadMoreHistory 的隔离切片同
       // 款）：不经过现存视图，user_chunk 聚合 / 流切换收口只看本页边界，
       // 不会改写已加载区条目，再整体前插。

@@ -1,3 +1,5 @@
+import { workspaceScope } from '../../store/chat/workspace'
+import { connectedRuntime } from '../../test/runtime'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { WorkspaceBar } from './WorkspaceBar'
@@ -47,7 +49,7 @@ function resetChat(over: Record<string, unknown> = {}) {
   accessToken = ''
   useChatStore.setState({
     hostName: '',
-    hostId: 'local', runtimeHost: 'local',
+    ...connectedRuntime('grok', { modelCatalog: true, 'grok.mcp': true }), sessionId: 's1',
     hosts: [],
     feSubscribers: undefined,
     mode: 'local',
@@ -70,6 +72,7 @@ function resetChat(over: Record<string, unknown> = {}) {
     switchHost: vi.fn(async () => undefined),
     ...over,
   })
+  useChatStore.setState({ modelCatalogScope: workspaceScope(useChatStore.getState()) })
   useUiStore.setState({
     overlay: null,
     tasksBarOpen: false,

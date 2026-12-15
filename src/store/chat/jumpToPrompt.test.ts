@@ -10,7 +10,6 @@ vi.mock('../../api/client', () => ({
     sessionResume: vi.fn(),
     loadSession: vi.fn(),
     sessionStats: vi.fn(),
-    sessionRunningTasks: vi.fn(),
     gitInfo: vi.fn(),
     status: vi.fn(),
     rewindExecute: vi.fn(),

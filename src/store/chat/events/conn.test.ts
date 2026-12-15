@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
+import { handleChatEvent } from '../events'
+import { runtimeInfo } from '../../../test/runtime'
 import { describe, expect, it, vi } from 'vitest'
 import { handleConnEvent } from './conn'
 import type { AcpEvent, ScrollEntry } from '../../../api/types'
@@ -170,12 +173,30 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
   const hostHello = (
     over: Partial<Extract<AcpEvent, { type: 'hello' }>> = {},
   ): AcpEvent =>
-    ({ type: 'hello', hostId: 'h1', hostName: 'H1', ready: true, ...over }) as AcpEvent
+    ({ type: 'hello', hostId: 'h1', capabilityVersion: CAPABILITY_VERSION, hostName: 'H1', ready: true, ...over }) as AcpEvent
+
+  it.each([
+    { capabilityVersion: undefined },
+    { capabilityVersion: CAPABILITY_VERSION - 1 },
+    { runtimes: [{ ...runtimeInfo(), capabilityVersion: CAPABILITY_VERSION - 1 }] },
+  ])('拒绝旧 Host，清空能力并忽略迟到事件，升级后重新握手 %o', snapshot => {
+    const { set, get } = makeStore({ hostId: 'h1', runtimeHost: 'h1', sessionId: 'old',
+      workspace: { version: 1, gitWrite: true }, runtimes: [runtimeInfo()], loadHistory: vi.fn() })
+    handleChatEvent(set, get, hostHello({ ...snapshot, sessionId: 'old', cwd: '/w' }))
+    expect(get()).toMatchObject({ hostUpgradeRequired: true, conn: 'error', sessions: [] })
+    expect(get().runtimeHost).toBeUndefined()
+    expect(get().workspace).toBeUndefined()
+    expect(get().loadHistory).not.toHaveBeenCalled()
+    handleChatEvent(set, get, ready({ sessionId: 'old' }))
+    expect(get().conn).toBe('error')
+    handleChatEvent(set, get, hostHello({ runtimes: [runtimeInfo('pi')] }))
+    expect(get()).toMatchObject({ hostUpgradeRequired: false, conn: 'ready', runtimeHost: 'h1', runtimeChoice: 'pi' })
+  })
 
   it('同一直连地址换设备后只恢复新设备自己的目录和能力', () => {
     const { set, get } = makeStore({ hostId: 'old', runtimeHost: 'old', emptyCwd: '/private',
       emptyCwdByHost: { old: '/private', h1: '/project' }, workspace: { version: 1, gitWrite: true } })
-    handleConnEvent(set, get, { type: 'hello', hostId: 'h1', ready: true,
+    handleConnEvent(set, get, { type: 'hello', hostId: 'h1', capabilityVersion: CAPABILITY_VERSION, ready: true,
       workspace: { version: 1, gitWrite: false } } as AcpEvent)
     expect(get().emptyCwd).toBe('/project')
     expect(get().workspace?.gitWrite).toBe(false)
@@ -192,8 +213,6 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
       loadHistory,
       prefetchRunningTasks: vi.fn(() => probeP),
       startTopTaskPolling: vi.fn(),
-      syncLiveSubagents: vi.fn(() => Promise.resolve([])),
-      applyRunningSubagents: vi.fn(),
       clearCompletedNotice: vi.fn(),
       topTasks: [],
       detachedTasks: [],
@@ -215,8 +234,6 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
       loadHistory,
       prefetchRunningTasks: vi.fn(),
       startTopTaskPolling: vi.fn(),
-      syncLiveSubagents: vi.fn(() => Promise.resolve([])),
-      applyRunningSubagents: vi.fn(),
       clearCompletedNotice: vi.fn(),
     })
     handleConnEvent(set, get, hostHello({ sessionId: 's1', cwd: '/w' }))

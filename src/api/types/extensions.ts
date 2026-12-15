@@ -1,5 +1,5 @@
 
-/** GET /api/extensions — one hook row. */
+/** Grok hook registry entry. */
 export type ExtensionHook = {
   name: string
   /** TUI HookEvent wire name (e.g. "pre_tool_use"). */
@@ -18,19 +18,16 @@ export type ExtensionHook = {
   disabled?: boolean
   /** Managed-policy enforced — disable refused (TUI `[policy]` badge). */
   pinned?: boolean
-  /** Legacy local-scan fields (host fallback path only). */
-  enabled?: boolean
-  source?: string
 }
 
-/** GET /api/extensions — one plugin row. */
+/** Grok plugin registry entry. */
 export type ExtensionPlugin = {
   name: string
   source?: string
   enabled?: boolean
 }
 
-/** GET /api/extensions — one skill row (path = SKILL.md location). */
+/** Grok skill registry entry (path = SKILL.md location). */
 export type ExtensionSkill = {
   name: string
   scope?: string
@@ -40,7 +37,7 @@ export type ExtensionSkill = {
 }
 
 /**
- * POST /api/workflows/list (x.ai/workflows/list) — one workflow catalog
+ * POST /api/extensions/grok/workflows/list (x.ai/workflows/list) — one workflow catalog
  * entry. Mirrors the shell's `WorkflowListing`
  * (xai-grok-shell/src/session/workflow/registry.rs) and the pager's
  * `WorkflowInfo` (extensions_modal.rs): name / description always present;
@@ -112,7 +109,7 @@ export type CustomModelConfig = {
 }
 
 /**
- * POST /api/model-filters — config.toml `[models]` 下的两个目录过滤名单。
+ * POST /api/extensions/grok/models/filters — config.toml `[models]` 下的两个目录过滤名单。
  * `hidden` 对应 `hidden_models`：命中的条目从模型列表/选择器消失，但仍能用
  * `-m` 指定；`disabled` 对应 `disabled_models`：命中的条目从目录里整条移除。
  * 条目按「目录键名或模型 id」做 glob 匹配，所以既可写 id（grok-4.6），也可写

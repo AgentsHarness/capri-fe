@@ -19,22 +19,10 @@ function source(s: ChatState) {
   return { access, sessionId, cwd, runtimeId: access.runtimeId }
 }
 
-// Older native hosts only accept ordinals from their own checkpoint list.
-// Recheck the complete list on submission. Never derive an ordinal from DOM rows.
-async function legacyList(sessionId: string, cwd: string) {
-  const { points } = await transport.rewindPoints(sessionId, cwd)
-  if (new Set(points.map(p => p.index)).size !== points.length) throw new Error('历史序号重复')
-  const lastChange = points.reduce((last, p) => p.hasFileChanges ? Math.max(last, p.index) : last, -1)
-  return points.map(p => ({ ...p, hasFileChanges: p.index <= lastChange, entryId: `legacy:${p.index}:${points.length}:${p.timestamp ?? ''}` }))
-}
-
 export async function branchRows(s: ChatState, tab: 'list' | 'tree') {
   const { access, sessionId, cwd, runtimeId } = source(s)
   if (!(tab === 'tree' ? access.tree : access.fork)) throw new Error('当前会话不支持此操作')
-  if (tab === 'list' && access.legacy) {
-    return (await legacyList(sessionId, cwd)).map(p => ({ entryId: p.entryId, text: p.summary ?? '', index: p.index }))
-  }
-  const data = await transport.sessionBranch(sessionId, tab, undefined, access.standard ? { cwd, runtimeId } : undefined)
+  const data = await transport.sessionBranch(sessionId, tab, undefined, { cwd, runtimeId })
   const rows = tab === 'list' ? data.messages : data.tree
   if (!rows) throw new Error('无法读取历史分支')
   return rows
@@ -62,12 +50,12 @@ export function branchActions(set: SetState, get: () => ChatState) {
   const release = (scope: string) => {
     if (get().historyWriteScope === scope) set({ historyWriteScope: undefined })
   }
-  async function createChild(opts: ForkSessionOpts, s: ChatState, scope: string, key: string): Promise<BranchResult> {
+  async function createChild(opts: ForkSessionOpts, s: ChatState, key: string): Promise<BranchResult> {
     const { access, sessionId, cwd, runtimeId } = source(s)
     const { worktree, entryId } = opts
     if (worktree) {
       const r = await transport.gitWorktreeResumeSession({ sessionId, sourceCwd: cwd, copyMode: 'dirty',
-        ...(access.standard && { runtimeId }), idempotencyKey: key }) as Record<string, unknown>
+        runtimeId, idempotencyKey: key }) as Record<string, unknown>
       const path = r.effectiveCwd ?? r.effective_cwd ?? r.worktreePath ?? r.worktree_path
       const id = r.sessionId ?? r.session_id
       if (r.success === false || r.ok === false || r.error || typeof id !== 'string' || typeof path !== 'string' || !path || path === cwd) {
@@ -75,21 +63,9 @@ export function branchActions(set: SetState, get: () => ChatState) {
       }
       return { sessionId: id, cwd: path, warning: typeof r.warning === 'string' ? r.warning : undefined }
     }
-    if (access.legacy) {
-      const params: Record<string, unknown> = { sourceCwd: cwd }
-      if (entryId != null) {
-        const point = (await legacyList(sessionId, cwd)).find(p => p.entryId === entryId)
-        if (!point || !current(scope)) throw new Error('分叉点已失效，请重新选择')
-        params.targetPromptIndex = point.index
-      }
-      const reply = await transport.forkSession(params, sessionId, key)
-      const r = reply.result?.result ?? reply.result
-      if (reply.result?.error || reply.result?.success === false || r?.error || r?.success === false || r?.parentSessionId && r.parentSessionId !== sessionId || r?.newCwd && r.newCwd !== cwd) throw new Error('原生派生失败')
-      return { sessionId: r?.newSessionId, cwd, warning: r?.warning }
-    }
     const action = entryId == null ? 'clone' : 'fork'
-    const result = await transport.sessionBranch(sessionId, action, entryId, access.standard ? { cwd, runtimeId } : undefined, key)
-    if (action === 'fork' && access.standard && result.includesTurn !== access.includesTurn) {
+    const result = await transport.sessionBranch(sessionId, action, entryId, { cwd, runtimeId }, key)
+    if (action === 'fork' && result.includesTurn !== access.includesTurn) {
       return { ...result, canReopen: false, warning: '分叉边界与声明不一致，请从名册检查' }
     }
     if (action === 'fork' && !access.includesTurn && (typeof result.text !== 'string' || !result.text)) {
@@ -115,7 +91,7 @@ export function branchActions(set: SetState, get: () => ChatState) {
     const epoch = s.workspaceEpoch
     const sourceId = s.sessionId
     const sourceCwd = s.cwd
-    const request = JSON.stringify([s.hostId, access.runtimeId, sourceId, sourceCwd, access.legacy, access.standard, worktree === true, entryId])
+    const request = JSON.stringify([s.hostId, access.runtimeId, sourceId, sourceCwd, worktree === true, entryId])
     const previous = retries.get(request)
     const key = previous ?? newIdempotencyKey()
     try {
@@ -125,11 +101,10 @@ export function branchActions(set: SetState, get: () => ChatState) {
         if (!current(scope)) return
         release(scope)
         const latest = branchAccess(get())
-        if (latest.standard !== access.standard || latest.legacy !== access.legacy ||
-          !(worktree ? latest.worktree : entryId ? latest.fork : latest.clone)) return
+        if (!(worktree ? latest.worktree : entryId ? latest.fork : latest.clone)) return
       }
       retries.set(request, key)
-      const operation = createChild(opts, get(), scope, key)
+      const operation = createChild(opts, get(), key)
       set({ historyWriteScope: scope })
       const child = await operation
       if (!current(scope)) return
@@ -196,14 +171,13 @@ export function branchActions(set: SetState, get: () => ChatState) {
   async function rewindPoints() {
     const { access, sessionId, cwd, runtimeId } = source(get())
     if (!access.rewind) throw new Error('当前会话无法回退')
-    if (access.legacy) return legacyList(sessionId, cwd)
     const data = await transport.sessionRewind({ sessionId, cwd, runtimeId, action: 'list' })
     return data.points ?? []
   }
 
   async function rewindPreview(point: RewindPoint, mode: RewindMode) {
     const { access, sessionId, cwd, runtimeId } = source(get())
-    if (!access.standard || !access.modes[mode] || !point.hasFileChanges || !point.entryId || mode === 'conversation_only') throw new Error('文件预览不可用')
+    if (!access.modes[mode] || !point.hasFileChanges || !point.entryId || mode === 'conversation_only') throw new Error('文件预览不可用')
     const data = await transport.sessionRewind({ sessionId, cwd, runtimeId, action: 'preview', entryId: point.entryId, mode })
     if (data.targetPromptIndex !== point.index) throw new Error('文件预览与目标不匹配')
     return data
@@ -215,9 +189,9 @@ export function branchActions(set: SetState, get: () => ChatState) {
     const scope = workspaceScope(s)
     const files = mode !== 'conversation_only'
     if (!access.modes[mode] || !Number.isSafeInteger(point.index) || point.index < 0 || !point.entryId ||
-      files && (!point.hasFileChanges || access.standard && !previewId)) throw new Error('回退点或文件预览无效')
+      files && (!point.hasFileChanges || !previewId)) throw new Error('回退点或文件预览无效')
     const body = { sessionId, cwd, runtimeId, action: 'execute' as const, mode, entryId: point.entryId, confirmed: true, previewId, confirmConflicts }
-    const request = JSON.stringify([s.hostId, access.legacy, body])
+    const request = JSON.stringify([s.hostId, body])
     const previous = retries.get(request)
     const key = previous ?? newIdempotencyKey()
     set({ historyWriteScope: scope })
@@ -226,17 +200,12 @@ export function branchActions(set: SetState, get: () => ChatState) {
         await get().refreshSessionLists(0, { immediate: true })
         if (!current(scope)) throw new Error('会话已经切换')
         const latest = branchAccess({ ...get(), historyWriteScope: undefined })
-        if (latest.legacy !== access.legacy || !latest.modes[mode]) throw new Error('当前会话无法回退')
-      }
-      if (access.legacy) {
-        const points = await legacyList(sessionId, cwd)
-        if (!current(scope) || !points.some(p => p.entryId === point.entryId && p.index === point.index)) throw new Error('回退点已失效，请重新选择')
+        if (!latest.modes[mode]) throw new Error('当前会话无法回退')
       }
       retries.set(request, key)
-      const result = access.legacy ? await transport.rewindExecute(sessionId, point.index, mode, key) : await transport.sessionRewind(body, key)
+      const result = await transport.sessionRewind(body, key)
       if (!current(scope)) return result
-      if (result.targetPromptIndex != null && result.targetPromptIndex !== point.index ||
-        access.standard && (result.mode !== mode || result.targetPromptIndex == null)) throw new Error('回退结果与所选目标不一致')
+      if (result.targetPromptIndex !== point.index || result.mode !== mode) throw new Error('回退结果与所选目标不一致')
       retries.delete(request)
       if (mode !== 'files_only') {
         if (result.promptText) set({ branchDraft: { scope, text: result.promptText } })

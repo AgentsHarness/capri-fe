@@ -39,11 +39,12 @@ export function memoryActions(set: SetState, get: () => ChatState) {
 
     /** Reload the listing via x.ai/memory/list (modal open / refresh button). */
     refreshMemory: async () => {
-      if (!sessionExtension(get(), 'grok.memory')) return
+      const state = get()
+      if (!state.sessionId || !sessionExtension(state, 'grok.memory')) return
       const current = currentExtension(get, 'grok.memory')
       set({ memoryStatus: get().memoryListing ? 'ready' : 'loading' })
       try {
-        const listing = await transport.memoryList(sessionOf(get))
+        const listing = await transport.memoryList(state.sessionId)
         if (current()) applyListing(listing)
       } catch (e) {
         if (!current()) return

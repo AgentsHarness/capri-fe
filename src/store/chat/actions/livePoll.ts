@@ -1,5 +1,4 @@
 import { transport } from '../../../api/client'
-import { parseTaskSnap } from '../../../api/rpc/tasks'
 import { activityAccess, activityScope } from '../activity'
 import { viewRuntime } from '../runtimes'
 import { parseRunningSubagents, type RunningSubagentRow } from '../subagentRegistry'
@@ -18,27 +17,12 @@ export function livePollActions(set: SetState, get: () => ChatState) {
   async function read(sessionId: string, cwd: string, key: string): Promise<Read> {
     const access = activityAccess(get())
     if (!access.available || denied === key) return { agents: [], forbidden: true }
-    if (!access.snapshot) {
-      // A legacy hub omits guestActivity. Choose its read-only surface once,
-      // before attempting any request. Never retry a denied snapshot here.
-      const [, agents, probe] = await Promise.all([
-        access.tasks && get().syncLiveTasks(sessionId),
-        access.subagents ? get().syncLiveSubagents(sessionId, 'defer') : [],
-        access.probe ? transport.sessionRunningTasks(sessionId, cwd).catch(() => undefined) : undefined,
-      ])
-      if (key === scope() && probe) {
-        const ids = (probe.events ?? []).map(row => row.taskId ?? '').filter(Boolean)
-        applyDetachedProbe(get, set, ids, probe.detached ?? [])
-      }
-      return { agents }
-    }
     try {
       const data = await transport.sessionActivity(sessionId, viewRuntime(get()), cwd)
       if (key !== scope()) return { agents: [] }
       const { tasks, subagents, probe } = data
       if (access.tasks && tasks?.state === 'ok' && Array.isArray(tasks.items)) {
-        const rows = tasks.items.filter(row => row?.sessionId === sessionId && typeof row.running === 'boolean')
-        await get().syncLiveTasks(sessionId, rows.map(row => parseTaskSnap(row)))
+        get().syncLiveTasks(sessionId, tasks.items)
       }
       if (key !== scope()) return { agents: [] }
       if (access.probe && probe?.state === 'ok' && Array.isArray(probe.items)) {
@@ -60,7 +44,7 @@ export function livePollActions(set: SetState, get: () => ChatState) {
         if (entries.length !== get().entries.length) set({ entries })
       }
       const agents = access.subagents && subagents?.state === 'ok'
-        ? parseRunningSubagents({ subagents: subagents.items }).filter(row => row.parentSessionId === sessionId)
+        ? parseRunningSubagents(subagents.items).filter(row => row.parentSessionId === sessionId)
         : []
       const retry = [access.tasks && tasks, access.subagents && subagents, access.probe && probe]
         .some(part => part !== false && (!part || part.state === 'failed' || part.state === 'ok' && !part.complete))

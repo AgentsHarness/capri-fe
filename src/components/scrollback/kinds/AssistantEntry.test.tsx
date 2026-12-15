@@ -53,7 +53,7 @@ const asAssistant = (e: ScrollEntry) => e as Extract<ScrollEntry, { kind: 'assis
 
 describe('AssistantEntry — 消息级 Fork', () => {
   beforeEach(() => {
-    useChatStore.setState({ hostId: 'h', runtimeHost: 'h', conn: 'ready', sessionId: 'opaque', cwd: '/ws', sessions: [{ sessionId: 'opaque', cwd: '/ws', runtimeId: 'test' }], runtimes: [{ id: 'test', name: 'test', available: true, capabilityVersion: 5, capabilities: { fork: true, forkIncludesTurn: true } }], forkSession: vi.fn().mockResolvedValue(undefined) })
+    useChatStore.setState({ hostId: 'h', runtimeHost: 'h', conn: 'ready', sessionId: 'opaque', cwd: '/ws', sessions: [{ sessionId: 'opaque', cwd: '/ws', runtimeId: 'test' }], runtimes: [{ id: 'test', name: 'test', available: true, capabilities: { fork: true, forkIncludesTurn: true } }], forkSession: vi.fn().mockResolvedValue(undefined) })
   })
 
   it('重复提问及 shell 行只按原生标识分叉', () => {

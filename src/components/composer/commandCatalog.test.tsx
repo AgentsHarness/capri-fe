@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { runtimeInfo } from '../../test/runtime'
 import { transport } from '../../api/client'
 import { publicCommands, type RuntimeCommand } from '../../api/rpc/runtimes'
 import { filterSlashCommands, matchSlash, mergedSlashCommands } from '../../commands/registry'
@@ -15,16 +16,17 @@ import { Composer } from './Composer'
 
 vi.mock('../../api/client', () => ({ transport: {
   onEvent: vi.fn(), prompt: vi.fn(async () => {}), cancel: vi.fn(), interject: vi.fn(),
-  runtimeCommands: vi.fn(), commandsList: vi.fn(), extensions: vi.fn(), skillsList: vi.fn(),
+  runtimeCommands: vi.fn(), extensions: vi.fn(), skillsList: vi.fn(),
   hooksList: vi.fn(), workflowsList: vi.fn(), skillsToggle: vi.fn(), hooksAction: vi.fn(),
   getConnectionMode: () => 'local', isLocalDirect: () => false, lastLiveEventAt: () => undefined,
 } }))
 
 const { getState: get, setState: set } = useChatStore
 const remote = vi.mocked(transport.runtimeCommands)
-const native = { name: 'Demo', id: 'custom', available: true, capabilityVersion: 3,
-  capabilities: { commands: true, followUp: true, fork: true } }
-const extension = { ...native, id: 'grok', capabilities: { ...native.capabilities, grokExtensions: true, permissions: true } }
+const native = runtimeInfo('custom', { commands: true, followUp: true, fork: true, literalSlashPadding: true })
+const extension = runtimeInfo('grok', { commands: true, followUp: true, fork: true, permissions: true,
+  'grok.plugins': true, 'grok.hooks': true, 'grok.skills': true, 'grok.workflows': true, 'grok.workflows.manage': true, 'grok.mcp': true,
+  'grok.loop': true, 'grok.mode': true, literalSlashBlock: true })
 const sid = 'opaque'
 
 function select(driver = native, cwd = '/one') {
@@ -65,7 +67,6 @@ beforeEach(() => {
   vi.mocked(transport.hooksList).mockResolvedValue({ hooks: [] })
   vi.mocked(transport.skillsList).mockResolvedValue([])
   vi.mocked(transport.extensions).mockResolvedValue({ plugins: [], hooks: [], skills: [] })
-  vi.mocked(transport.commandsList).mockResolvedValue({ commands: [] })
   useUiStore.setState({ overlay: null })
   usePromptQueue.setState({ sessionId: sid, queue: [], sending: false })
   select()
@@ -368,21 +369,14 @@ describe('catalog lifecycle', () => {
     expect(remote).toHaveBeenCalledTimes(2)
   })
 
-  it('negotiates legacy, absent, false and unready capabilities, and checks shortcuts at dispatch', async () => {
-    for (const capabilityVersion of [1, 2]) {
-      select(extension)
-      set({ runtimes: [{ ...extension, capabilityVersion, capabilities: {} }] })
-      expect(commandAccess(get()).discovery).toBe('legacy')
-      vi.mocked(transport.skillsList).mockResolvedValue([{ name: 'off', enabled: false }, { name: 'private', userInvocable: false }])
-      await read()
-      expect(matchSlash('/off')?.cmd.disabled).toBe(true)
-      expect(matchSlash('/private')).toBeNull()
-      set({ runtimes: [{ ...extension, capabilityVersion, capabilities: { commands: false, grokExtensions: false } }] })
+  it('requires explicit discovery grants and checks shortcuts at dispatch', async () => {
+    for (const caps of [{}, { commands: false }] as Record<string, boolean>[]) {
+      select(runtimeInfo('grok', caps))
       expect(commandAccess(get()).discovery).toBe('none')
       expect(matchSlash('/workflows')).toBeNull()
+      await read()
+      expect(remote).not.toHaveBeenCalled()
     }
-    set({ runtimes: [{ ...extension, capabilities: {} }] })
-    expect(commandAccess(get()).extensions).toBe(false)
     expect(matchSlash('/prefs')).toBeTruthy()
     await read()
     expect(remote).not.toHaveBeenCalled()
@@ -404,15 +398,16 @@ describe('catalog lifecycle', () => {
     expect(remote).not.toHaveBeenCalled()
   })
 
-  it('shares legacy fallback reads across discovery, hooks, skills and installed plugins', async () => {
+  it('keeps failed discovery and private reads independent from the plugin inventory', async () => {
     select(extension)
-    set({ runtimes: [{ ...extension, capabilityVersion: 2, capabilities: {} }] })
-    vi.mocked(transport.commandsList).mockRejectedValueOnce(new Error('legacy'))
-    vi.mocked(transport.skillsList).mockRejectedValueOnce(new Error('legacy'))
-    vi.mocked(transport.hooksList).mockRejectedValueOnce(new Error('legacy'))
+    remote.mockRejectedValueOnce(new Error('commands failed'))
+    vi.mocked(transport.skillsList).mockRejectedValueOnce(new Error('skills failed'))
+    vi.mocked(transport.hooksList).mockRejectedValueOnce(new Error('hooks failed'))
     vi.mocked(transport.extensions).mockResolvedValue({ hooks: [], plugins: [], skills: [{ name: 'user-skill' }] })
-    await Promise.all([read(), readCatalog(get, set, 'skills'), readCatalog(get, set, 'hooks'), readCatalog(get, set, 'plugins')])
-    expect(counts()).toEqual([0, 1, 1, 1, 0])
-    expect(matchSlash('/user-skill')?.cmd.source).toBe('skill')
+    await Promise.all([read(), readCatalog(get, set, 'skills'), readCatalog(get, set, 'hooks')])
+    expect(counts()).toEqual([1, 0, 1, 1, 0])
+    expect(catalog(get(), 'skills')?.error).toBe('skills failed')
+    expect(catalog(get(), 'hooks')?.error).toBe('hooks failed')
+    expect(matchSlash('/user-skill')).toBeNull()
   })
 })

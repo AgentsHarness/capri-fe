@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { connectedRuntime } from '../../test/runtime'
 import { useUiStore } from '../../store/ui'
 import { SessionUsageModal } from './SessionUsageModal'
 
@@ -15,9 +16,11 @@ vi.mock('../../api/client', () => ({
 const usageMock = vi.mocked(transport.sessionUsage)
 
 beforeEach(() => {
-  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
   useChatStore.setState({
+    ...connectedRuntime('grok', { sessionUsage: true, contextUsage: true }),
+    conn: 'ready',
     sessionId: 'sess-42',
+    sessions: [{ sessionId: 'sess-42', runtimeId: 'grok' }],
   })
   useUiStore.setState({ overlay: { kind: 'session-usage' } })
   usageMock.mockReset()
@@ -30,7 +33,7 @@ describe('SessionUsageModal', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('请求显式带上当前 sessionId（防 host 填自己的活动会话）', async () => {
+  it('请求显式带上当前 sessionId', async () => {
     usageMock.mockResolvedValue({})
     render(<SessionUsageModal />)
     await waitFor(() =>

@@ -60,7 +60,7 @@ export class AccessTokenError extends Error {
 export type TransportMode = 'local' | 'hub'
 
 
-/** One configured MCP server from GET /api/mcp/list (host reads config). */
+/** One configured MCP server from GET /api/extensions/grok/mcp/list (host reads config). */
 export type McpListServer = {
   name: string
   /** Agent `displayName` — human label; `name` stays the stable id. */
@@ -102,7 +102,7 @@ export type McpToolInfo = {
 }
 
 
-/** GET /api/extensions — full payload (arrays always present, maybe empty). */
+/** GET /api/extensions/grok/plugins — full payload (arrays always present, maybe empty). */
 export type ExtensionsPayload = {
   hooks: ExtensionHook[]
   plugins: ExtensionPlugin[]
@@ -165,7 +165,7 @@ export const TOOL_CALL_DENSITY_CHOICES: {
 ]
 
 /**
- * GET / POST /api/settings — every scalar config.toml table, keyed by its
+ * GET / POST /api/extensions/grok/settings — every scalar config.toml table, keyed by its
  * TOML path (e.g. `subagents.toggle`). The host filters custom-model
  * definitions (`[model]` / `[model.<id>]`) out of the payload. `toolset`
  * carries [toolset.ask_user_question].timeout_enabled / timeout_secs (the
@@ -190,7 +190,7 @@ export type SettingsPayload = {
   }
 }
 
-/** POST /api/settings body — FE-consumed [ui] + [toolset.ask_user_question]
+/** POST /api/extensions/grok/settings body — FE-consumed [ui] + [toolset.ask_user_question]
  *  scalars (host allowlists both). `collapsed_edit_blocks` 已退役：编辑行
  *  是否折成一行由 `tool_call_density` 档位决定。 */
 export type SettingsPatch = {

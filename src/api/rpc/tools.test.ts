@@ -54,7 +54,7 @@ describe('command catalog RPC', () => {
     await change()
     const [first, retry] = core.fetch.mock.calls
     expect(retry).toEqual(first)
-    expect(first[0]).toBe(`http://host.test/api/${path}`)
+    expect(first[0]).toBe(`http://host.test/api/extensions/grok/${path}`)
     expect(JSON.parse(first[1].body)).not.toHaveProperty('idempotencyKey')
     expect(first[2]).toEqual({ idempotencyKey: 'same-request' })
   })
@@ -67,7 +67,7 @@ describe('toolsRpc.memoryFlush', () => {
       result: { flushed: true, disposition: 'flushed', through_turn: 12 },
     })
     const res = await toolsRpc.memoryFlush.call(core, 's1')
-    expect(String(core.fetch.mock.calls[0][0])).toBe('http://host.test/api/memory-flush')
+    expect(String(core.fetch.mock.calls[0][0])).toBe('http://host.test/api/extensions/grok/memory/flush')
     expect(JSON.parse(String(core.fetch.mock.calls[0][1]?.body))).toEqual({ sessionId: 's1' })
     expect(res).toEqual({ flushed: true, disposition: 'flushed', through_turn: 12 })
   })
@@ -88,7 +88,7 @@ describe('toolsRpc.memoryRewrite', () => {
   it('下发 sessionId + 原文 + 上下文，返回 host 体（调用方读 result.rewritten）', async () => {
     const core = coreWithBody({ ok: true, result: { rewritten: '## 部署' } })
     const res = await toolsRpc.memoryRewrite.call(core, 's1', '部署用 eu-west', 'CWD: /w')
-    expect(String(core.fetch.mock.calls[0][0])).toBe('http://host.test/api/memory-rewrite')
+    expect(String(core.fetch.mock.calls[0][0])).toBe('http://host.test/api/extensions/grok/memory/rewrite')
     expect(JSON.parse(String(core.fetch.mock.calls[0][1]?.body))).toEqual({
       sessionId: 's1',
       rawText: '部署用 eu-west',

@@ -23,7 +23,7 @@ beforeEach(() => {
   useChatStore.setState({
     hostId: 'device', runtimeHost: 'device', cwd: '/ws', sessionId: 'opaque', conn: 'ready',
     sessions: [{ sessionId: 'opaque', cwd: '/ws', runtimeId: 'other' }],
-    runtimes: [{ id: 'other', name: 'other', available: true, capabilityVersion: 5,
+    runtimes: [{ id: 'other', name: 'other', available: true,
       capabilities: { rewindConversation: true, rewindFiles: true, rewindAll: true } }],
     workspace: { version: 1, gitWrite: true }, rewindPoints, rewindExecute, rewindPreview,
   })

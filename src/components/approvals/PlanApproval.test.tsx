@@ -7,7 +7,7 @@ import type { PendingReq } from '../../api/types'
 function setRequest(params?: Record<string, unknown>, requestId = 'r1') {
   useChatStore.setState({
     xaiRequests: [
-      { requestId, method: 'x.ai/exit_plan_mode', params },
+      { requestId, sessionId: 's1', receivedAt: 1, interactionKind: 'plan', method: 'x.ai/exit_plan_mode', params },
     ] as PendingReq[],
     respondXai: vi.fn(),
     dismissXai: vi.fn(),

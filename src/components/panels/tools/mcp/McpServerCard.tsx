@@ -146,7 +146,7 @@ export function McpServerCard({
                         {s.fromList && (
                           <span
                             className="shrink-0 rounded border border-gn-prompt-border/80 bg-gn-bg-base/60 px-1.5 py-px text-[9.5px] leading-[13px] text-gn-cyan"
-                            title="来自 GET /api/mcp/list（host 配置），非事件流"
+                            title="来自 GET /api/extensions/grok/mcp/list（host 配置），非事件流"
                           >
                             agent-list
                           </span>
@@ -226,7 +226,7 @@ export function McpServerCard({
                             ? 'border-gn-prompt-border bg-gn-bg-base/80 text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg'
                             : 'border-gn-green/40 bg-gn-green/10 text-gn-green hover:bg-gn-green/20'
                         }`}
-                        title={enabled ? '禁用该服务器（/api/mcp-toggle）' : '启用该服务器（/api/mcp-toggle）'}
+                        title={enabled ? '禁用该服务器（/api/extensions/grok/mcp/toggle）' : '启用该服务器（/api/extensions/grok/mcp/toggle）'}
                       >
                         {isBusy('toggle') ? '…' : enabled ? '禁用' : '启用'}
                       </button>}
@@ -240,7 +240,7 @@ export function McpServerCard({
                             ? 'border-gn-orange/50 bg-gn-orange/10 text-gn-orange hover:bg-gn-orange/20'
                             : 'border-gn-prompt-border bg-gn-bg-base/80 text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg'
                         }`}
-                        title="触发 OAuth 认证（/api/mcp-auth-trigger）"
+                        title="触发 OAuth 认证（/api/extensions/grok/mcp/auth-trigger）"
                       >
                         {isBusy('auth') ? '…' : '认证'}
                       </button>}
@@ -250,7 +250,7 @@ export function McpServerCard({
                         disabled={busy != null || toolBusy != null}
                         onClick={() => onRemoveServer(s.name)}
                         className="rounded border border-gn-prompt-border/60 bg-gn-bg-base/60 p-1 text-gn-muted transition-colors hover:border-gn-red/50 hover:bg-gn-diff-del-bg/30 hover:text-gn-red disabled:opacity-50"
-                        title="删除该服务器（/api/mcp-remove）"
+                        title="删除该服务器（/api/extensions/grok/mcp/remove）"
                       >
                         {isBusy('remove') ? '…' : <Trash2 size={13} aria-hidden />}
                         <span className="sr-only">删除</span>
@@ -400,7 +400,7 @@ export function McpServerCard({
                                       ? 'text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg'
                                       : 'bg-gn-bg-highlight text-gn-fg'
                                   }`}
-                                  title={`${tEnabled ? '禁用' : '启用'}工具 ${t.name}（/api/mcp/toggle-tool）`}
+                                  title={`${tEnabled ? '禁用' : '启用'}工具 ${t.name}（/api/extensions/grok/mcp/toggle-tool）`}
                                 >
                                   {isToolItemBusy ? '…' : tEnabled ? '禁用' : '启用'}
                                 </button>}

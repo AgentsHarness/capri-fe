@@ -17,7 +17,6 @@ import {
 import { applyEntryLiteStats, applyEntryMsgSeq, replayUpdates } from './envelopeReplay'
 import {
   historyDetailParam,
-  noteHistoryProjection,
 } from './historyFill'
 
 type LiveReplayState = Pick<
@@ -144,14 +143,13 @@ export async function loadMoreHistory(
     }
     set({ historyLoadingMore: true, historyAnchorId: anchorId, historyLoadError: undefined })
     try {
-      const detail = historyDetailParam(get)
+      const detail = historyDetailParam()
       const r = await transport.loadSessionHistory(s.historySessionId, s.historyCwd, {
         offset: reqOffset,
         limit: reqLimit,
         ...(detail ? { detail } : {}),
       })
       if (!isCurrent()) return
-      noteHistoryProjection(get, detail != null, r)
       const fetched = r.updates?.length ?? 0
       // 真·live 回合：本端发送中 / 已知 promptId / loadHistory 对仍 open
       // 回合恢复的 turnStartedAt。turnOpen 已收紧（completed 后 stray
@@ -260,7 +258,7 @@ export async function loadMoreHistory(
         r.promptStarts && r.promptStarts.length > 0
           ? r.promptStarts
           : s.historyPromptStarts
-      // 预览与 promptStarts 同进退：本页不带（旧 host / 透传路径）→ 保留
+      // 预览与 promptStarts 同进退：本页不带（透传路径）→ 保留
       // 已有值；host 两条路径按会话内容稳定选择，不会出现 mix。
       const promptPreviews =
         r.promptPreviews && r.promptPreviews.length > 0

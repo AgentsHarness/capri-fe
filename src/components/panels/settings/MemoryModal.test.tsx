@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { transport } from '../../../api/client'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
+import { connectedRuntime } from '../../../test/runtime'
 import { memoryContentHash, type MemoryListing } from '../../../lib/memory'
 import { MemoryModal } from './MemoryModal'
 
@@ -57,7 +58,8 @@ beforeEach(() => {
           : TOPIC_BODY,
   }))
   useChatStore.setState({
-    hostId: 'device', runtimeHost: 'device', conn: 'ready',
+    ...connectedRuntime('grok', { 'grok.memory': true, 'grok.memory.manage': true, 'grok.fs': true }),
+    conn: 'ready',
     sessionId: 'sess-1',
     memoryListing: undefined,
     memoryStatus: undefined,

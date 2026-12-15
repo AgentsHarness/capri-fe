@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { runtimeInfo } from '../../test/runtime'
 import { afterEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import type { PendingReq } from '../../api/types'
@@ -17,7 +18,7 @@ const row: PendingReq = {
 
 function store() {
   const state = {
-    sessionId: 'opaque', sessions: [{ sessionId: 'opaque', runtimeId: 'custom' }],
+    sessionId: 'opaque', runtimes: [runtimeInfo('custom', { clientResponse: true })], sessions: [{ sessionId: 'opaque', runtimeId: 'custom' }],
     hostId: 'host', runtimeHost: 'host', conn: 'busy', workspaceEpoch: 3, pending: [], xaiRequests: [row],
   } as unknown as ChatState
   const set: SetState = partial => Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
@@ -26,13 +27,11 @@ function store() {
 
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks() })
 
-it('应答按当前设备和版本协商，工具审批关闭时普通对话仍可应答', () => {
+it('应答要求当前设备显式授权，工具审批关闭时普通对话仍可应答', () => {
   const { state } = store()
-  expect(canRespond(state)).toBe(true)
-  for (const [version, enabled, want] of [[6, undefined, true], [6, false, false], [7, undefined, false], [7, true, true]] as const) {
-    state.runtimes = [{ id: 'custom', name: 'Fixture', available: true, capabilityVersion: version,
-      capabilities: { permissions: false, ...(enabled == null ? {} : { clientResponse: enabled }) } }]
-    expect(canRespond(state)).toBe(want)
+  for (const enabled of [undefined, false, true]) {
+    state.runtimes = [runtimeInfo('custom', { permissions: false, ...(enabled == null ? {} : { clientResponse: enabled }) })]
+    expect(canRespond(state)).toBe(enabled === true)
   }
   for (const patch of [{ runtimeHost: undefined }, { runtimeHost: 'other' }, { selectedHostId: 'another' }, { guestIdentity: {} }, { sessionId: undefined }]) {
     expect(canRespond({ ...state, ...patch } as ChatState)).toBe(false)
@@ -44,7 +43,7 @@ it('快照保留在途实时新卡，跨会话已解决卡、过期卡和乱序�
   const first = beginPendingRead(get)
   const latest = beginPendingRead(get)
   state.sessionId = 'elsewhere'
-  set(resolvedPatch(state, row.requestId, row.receivedAt, 'opaque'))
+  set(resolvedPatch(state, row))
   state.sessionId = row.sessionId
   const fresh = { ...row, requestId: 'new' }
   state.xaiRequests = [fresh]
@@ -72,7 +71,7 @@ it('同一会话复用 requestId 时保留时间戳最新的交互，乱序旧�
   for (const rows of [[row, fresh], [fresh, row]]) {
     const { xaiRequests } = partitionPendingRequests(rows, state.sessionId, state)
     set({ xaiRequests })
-    set(resolvedPatch(state, row.requestId, row.receivedAt))
+    set(resolvedPatch(state, row))
     expect(state.xaiRequests).toEqual([expect.objectContaining(fresh)])
   }
 })
@@ -85,7 +84,7 @@ it('同卡并发只发一次，网络结果未知时先对账，查不到原卡�
   expect(state.xaiRequests).toHaveLength(1)
   await answerPending(set, get, row, send)
   expect(transport.status).toHaveBeenCalledTimes(2)
-  expect(send).toHaveBeenCalledExactlyOnceWith({ sessionId: 'opaque', receivedAt: 20 })
+  expect(send).toHaveBeenCalledExactlyOnceWith({ requestId: 'r', sessionId: 'opaque', receivedAt: 20, interactionKind: 'editor' })
   expect(state.xaiRequests).toEqual([])
 })
 

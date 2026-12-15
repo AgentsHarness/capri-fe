@@ -31,7 +31,7 @@ function remember(s: ChatState, choice: Choice) {
 export async function confirmSelection(get: () => ChatState, set: SetState, choice: Choice, result: Result) {
   const scope = workspaceScope(get())
   if (result.models) applyCatalog(get(), set, result.models)
-  else if (!modelAccess(get()).snapshot) {
+  else {
     const fresh = await readModels(get, set).catch((error: unknown) => {
       if (!result.warning) throw error
       return undefined
@@ -53,13 +53,12 @@ const writes = new Map<string, Promise<void>>()
 
 export async function selectRuntimeModel(
   get: () => ChatState, set: SetState, modelId: string, requested?: string,
-  opts?: { asDefault?: boolean; contextWindow?: number }, creating = false,
+  opts?: { asDefault?: boolean; contextWindow?: number },
 ) {
   const state = get()
-  const blocked = (s: ChatState) => modelBusy(creating ? { ...s, newSessionPending: false } : s)
   if (blockGuestWrite(state)) return
   const access = modelAccess(state)
-  if (!access.write || blocked(state)) {
+  if (!access.write || modelBusy(state)) {
     pushToast('当前无法切换模型，请检查运行时和会话状态')
     return
   }
@@ -85,7 +84,7 @@ export async function selectRuntimeModel(
   const current = () => key === workspaceScope(get()) && modelAccess(get()).write
   let confirmed = false
   const run = async () => {
-    if (!current() || blocked(get()) || !validChoice(modelRows(get()), choice)) return
+    if (!current() || modelBusy(get()) || !validChoice(modelRows(get()), choice)) return
     const before = get()
     const prevName = before.modelName
     const prev = modelLabel(prevName || '', before.reasoningEffort)
@@ -96,14 +95,7 @@ export async function selectRuntimeModel(
     try {
       const result = (await (window ? transport.setModel(modelId, effort, sid, window) : transport.setModel(modelId, effort, sid))) ?? {}
       if (!current()) return
-      // Legacy ACP's atomic success has no separate read endpoint.
-      if (access.snapshot && !result.models && !result.warning && revision === get().runtimeModelRevision) {
-        set({ currentModelId: modelId, modelName: name, reasoningEffort: effort,
-          ...(window ? { models: get().models.map((m) => m.modelId === modelId ? { ...m, contextWindowSelection: window } : m),
-            usage: { used: get().usage?.used, size: window } } : {}),
-        })
-      }
-      const confirmation = revision !== get().runtimeModelRevision && !access.snapshot ? { warning: result.warning } : result
+      const confirmation = revision !== get().runtimeModelRevision ? { warning: result.warning } : result
       const applied = await confirmSelection(get, set, choice, confirmation)
       if (!current()) return
       if (applied) {

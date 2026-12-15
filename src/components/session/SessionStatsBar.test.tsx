@@ -1,11 +1,13 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, act, fireEvent, screen } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
+import { connectedRuntime } from '../../test/runtime'
 import { SessionStatsBar } from './SessionStatsBar'
 
 beforeEach(() => {
-  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
   useChatStore.setState({
+    ...connectedRuntime('grok', { sessionStats: true }),
+    sessions: [{ sessionId: 's1', runtimeId: 'grok' }],
     sessionStats: undefined,
     sessionId: undefined,
     cwd: undefined,

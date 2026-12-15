@@ -12,7 +12,7 @@ type Lists = {
   commands: RuntimeCommand[]
   workflows: WorkflowInfo[]
   plugins: ExtensionsPayload
-  skills: { items: AgentSkill[]; local?: ExtensionsPayload; warning?: string }
+  skills: AgentSkill[]
   hooks: Awaited<ReturnType<typeof transport.hooksList>>
 }
 type Kind = keyof Lists
@@ -50,43 +50,12 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-type Dependency = <K extends 'plugins' | 'skills'>(kind: K) => Promise<Lists[K]>
-
-async function legacyCommands(sessionId: string, dependency: Dependency, advertised?: RuntimeCommand[]) {
-  const [list, skills] = await Promise.allSettled([
-    advertised ?? transport.commandsList({ sessionId }).then((result) => {
-      const rows = (result as { commands?: unknown })?.commands
-      if (!Array.isArray(rows)) throw new Error('命令列表格式错误')
-      return publicCommands(rows)
-    }),
-    dependency('skills'),
-  ])
-  if (list.status === 'rejected' && skills.status === 'rejected') throw skills.reason
-  const commands = list.status === 'fulfilled' ? list.value : []
-  const rows: AgentSkill[] = skills.status === 'fulfilled' ? skills.value.local?.skills ?? skills.value.items : []
-  const supplemental = rows.filter((row) => row.userInvocable !== false && (row.enabled === false || list.status === 'rejected')).map((row) => ({
-    ...row, source: 'skill', qualifiedName: row.qualifiedName ?? (row.scope ? `${row.scope}:${row.name}` : undefined),
-  }))
-  const projected = publicCommands(supplemental)
-  return list.status === 'rejected' ? projected : withDisabled(commands, projected, 'read')
-}
-
-type Loader<K extends Kind> = (s: ChatState, sessionId: string, dependency: Dependency, advertised?: RuntimeCommand[]) => Promise<Lists[K]>
+type Loader<K extends Kind> = (s: ChatState, sessionId: string) => Promise<Lists[K]>
 const loaders: { [K in Kind]: Loader<K> } = {
-  commands: (s, id, dependency, advertised) => commandAccess(s).discovery === 'legacy'
-    ? legacyCommands(id, dependency, advertised) : transport.runtimeCommands(id, viewRuntime(s), s.cwd),
+  commands: (s, id) => transport.runtimeCommands(id, viewRuntime(s), s.cwd),
   plugins: () => transport.extensions(),
-  hooks: async (_, sessionId, dependency) => {
-    try { return await transport.hooksList({ sessionId }) }
-    catch { return { hooks: (await dependency('plugins')).hooks } }
-  },
-  skills: async (s, sessionId, dependency) => {
-    try {
-      return { items: await transport.skillsList({ sessionId, cwd: s.cwd }) }
-    } catch (error) {
-      return { items: [], local: await dependency('plugins'), warning: message(error) }
-    }
-  },
+  hooks: (_, sessionId) => transport.hooksList({ sessionId }),
+  skills: (s, sessionId) => transport.skillsList({ sessionId, cwd: s.cwd }),
   workflows: async (_, sessionId) => {
     const { workflows } = await transport.workflowsList({ sessionId })
     if (!Array.isArray(workflows)) throw new Error('工作流列表格式错误')
@@ -140,15 +109,8 @@ export function readCatalog(get: () => ChatState, set: SetState, kind: Kind, ref
   const entry = catalog(s, kind)
   if (entry?.pending) return entry.pending
   if (!refresh && entry?.loaded) return Promise.resolve()
-  async function dependency<K extends 'skills' | 'plugins'>(target: K): Promise<Lists[K]> {
-    if (catalogKey(get(), kind) !== key) throw new Error('会话已切换')
-    await readCatalog(get, set, target)
-    const result = catalog(get(), target)
-    if (!result?.data) throw new Error(result?.error ?? '目录已失效')
-    return result.data
-  }
   const advertised = !refresh && entry?.live ? catalog(s, 'commands')?.data : undefined
-  const pending: Promise<void> = loaders[kind](s, s.sessionId ?? '', dependency, advertised).then((result) => {
+  const pending: Promise<void> = loaders[kind](s, s.sessionId ?? '').then((result) => {
     const current = catalog(get(), kind)
     if (current?.pending !== pending) return
     let data = result

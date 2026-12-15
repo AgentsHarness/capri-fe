@@ -70,6 +70,7 @@ export function handleChatEvent(
   // 必须在 flushStreamBufBeforeEvent 之前返回——否则它会误当成一次流边界
   // 把正在流式的文本切段。目标会话的正文由 loadHistory 从宿主历史重建。
   if (ev.type === 'trimmed') return
+  if (get().hostUpgradeRequired && ev.type !== 'hello' && ev.type !== 'hosts_changed' && ev.type !== 'hub_conn') return
   // Buffered events can outlive the transport's host selection.
   const source = (ev as { hostId?: string }).hostId
   const selected = get().selectedHostId

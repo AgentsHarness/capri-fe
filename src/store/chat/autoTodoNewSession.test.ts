@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { connectedRuntime } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
@@ -10,7 +11,6 @@ vi.mock('../../api/client', () => ({
     gitInfo: vi.fn(),
     sessionResume: vi.fn(),
     sessionStats: vi.fn(),
-    sessionRunningTasks: vi.fn(),
     loadSessionHistory: vi.fn(),
     goalStatus: vi.fn().mockResolvedValue({ goal: null }),
     queueStatus: vi.fn(),
@@ -33,6 +33,7 @@ describe('发起新对话自动设置为待办', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      ...connectedRuntime(), workspace: { version: 1, gitRead: true },
       sessionId: undefined,
       cwd: CWD,
       entries: [],

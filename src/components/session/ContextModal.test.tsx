@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { connectedRuntime } from '../../test/runtime'
 import { useUiStore } from '../../store/ui'
 import { ContextModal } from './ContextModal'
 
@@ -15,8 +16,12 @@ vi.mock('../../api/client', () => ({
 const extMock = vi.mocked(transport.sessionInfoExt)
 
 beforeEach(() => {
-  useChatStore.setState({ hostId: 'h1', runtimeHost: 'h1', conn: 'ready' })
-  useChatStore.setState({ sessionId: 's1' })
+  useChatStore.setState({
+    ...connectedRuntime('grok', { contextUsage: true, sessionUsage: true, sessionInfo: true }),
+    conn: 'ready',
+    sessionId: 's1',
+    sessions: [{ sessionId: 's1', runtimeId: 'grok' }],
+  })
   useUiStore.setState({ overlay: { kind: 'context' } })
   extMock.mockReset()
 })
@@ -195,8 +200,8 @@ describe('ContextModal', () => {
     })
   })
 
-  it('锁定当前会话：sessionId 随请求带上（否则 host 填活动会话）', async () => {
-    useChatStore.setState({ sessionId: 'sess-42' })
+  it('锁定当前会话：sessionId 随请求带上', async () => {
+    useChatStore.setState({ sessionId: 'sess-42', sessions: [{ sessionId: 'sess-42', runtimeId: 'grok' }] })
     extMock.mockResolvedValue({ model: 'grok' })
     render(<ContextModal />)
     await waitFor(() =>

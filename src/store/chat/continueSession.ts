@@ -1,6 +1,5 @@
 import { extension } from './extensions'
 import { transport } from '../../api/client'
-import { CAPABILITY_SINCE } from '../../api/types/session.generated'
 import { usePromptQueue } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 import {
@@ -17,7 +16,6 @@ import { permissionSeedMeta, restorePlanMode } from './modePersist'
 import { sessionModesPatch } from './modeApply'
 import { applySessionModelState, parseConfigOptions } from './model'
 import { buildSessionRowIndex } from './sessionRows'
-import { activityAccess } from './activity'
 import { hasLiveRunningWork } from './topTasks'
 export type PreparedSession = {
   loaded: Awaited<ReturnType<typeof transport.sessionResume>>
@@ -25,15 +23,8 @@ export type PreparedSession = {
 }
 
 export async function resumeTarget(get: () => ChatState, sessionId: string, cwd: string) {
-  const scope = captureAsyncScope(get)
-  const epoch = get().workspaceEpoch
   const meta = extension({ ...get(), sessionId }, 'grok.mode') ? permissionSeedMeta({ permissionMode: get().permissionMode }) : undefined
-  try {
-    return await transport.sessionResume({ sessionId, cwd, ...(meta ? { meta } : {}) })
-  } catch (error) {
-    if (!isAsyncScopeCurrent(get, scope) || epoch !== get().workspaceEpoch || get().guestIdentity) throw error
-    return transport.loadSession(sessionId, cwd, { noReplay: true, ...meta })
-  }
+  return transport.sessionResume({ sessionId, cwd, ...(meta ? { meta } : {}) })
 }
 
 export async function continueSession(
@@ -43,7 +34,7 @@ export async function continueSession(
   cwd: string,
   prepared?: PreparedSession,
 ): Promise<void> {
-    if (get().historyLoading || get().historyLoadingMore) return
+    if (get().hostUpgradeRequired || get().historyLoading || get().historyLoadingMore) return
     get().stopTopTaskPolling()
     // A previous session's grace-window callback must never fire after we
     // start switching again (it would re-anchor the OLD session's snapshot).
@@ -75,7 +66,7 @@ export async function continueSession(
     // Opening the session clears its completion notice.
     get().clearCompletedNotice(sessionId)
     // 立即选中：同步锚定目标会话——列表行马上高亮"当前"、视图即刻切到
-    // 新会话的加载态，不等 loadSession 的 HTTP 往返（旧实现要等返回才
+    // 新会话的加载态，不等 resume 的 HTTP 往返（旧实现要等返回才
     // 锚定，点击后行高亮有明显延迟）。加载失败时停留在该选中态并显示
     // 失败（下方 catch 收口为 historyLoadError，scrollback 中央转"加载
     // 失败"）。
@@ -166,11 +157,8 @@ export async function continueSession(
       // 运行中任务必须先于历史回放落地（replayUpdates 跳过仍在跑任务的
       // started 行）：作为 awaitBeforeReplay 传给 loadHistory，与快照的
       // 网络往返重叠，回放应用仍严格等它完成。
-      // A new provider needs the resident session before its registry is
-      // authoritative. Legacy probes still overlap resume and history.
-      const tasksP = activityAccess(get()).snapshot || prepared || get().runtimes?.some(info => (info.capabilityVersion ?? 0) >= CAPABILITY_SINCE.taskList)
-        ? resumeP.then(() => current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
-        : get().prefetchRunningTasks(sessionId, cwd)
+      // The registry is authoritative only after the runtime owns the session.
+      const tasksP = resumeP.then(() => current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
       historyP = get().loadHistory(sessionId, cwd, { awaitBeforeReplay: tasksP, ...(prepared && { page: prepared.page }) })
 
       const loaded = await resumeP
@@ -210,7 +198,7 @@ export async function continueSession(
       // (that state lives in the top task strip only — see replayUpdates).
       // Probing first closes the window where the newest page would
       // otherwise render a dangling started row with no completion.
-      // 已与 resume / 快照 fetch 并行发出（见上方），快照回放内等待其完成。
+      // resume 确认归属后发出探测，快照回放内等待其完成。
       await historyP
       if (!current()) return
       // 权限模式是进程级全局状态（跟随 agent 广播），store 中即最新值，

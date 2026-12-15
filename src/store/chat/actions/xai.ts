@@ -49,10 +49,11 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   return {
   ...branchActions(set, get),
   requestRecap: async () => {
-    if (!sessionExtension(get(), 'grok.recap')) return
+    const state = get()
+    if (!state.sessionId || !sessionExtension(state, 'grok.recap')) return
     const current = currentExtension(get, 'grok.recap')
     try {
-      await transport.recap(false, get().sessionId)
+      await transport.recap(false, state.sessionId)
       if (!current()) return
       // fire-and-forget：显示等待指示（turn status 行 spinner + 相位
       // 计时），直到 session_recap / session_recap_unavailable 返回。
@@ -232,6 +233,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
 
   renameSession: async (title) => {
     const scope = captureAsyncScope(get, get().sessionId)
+    if (!scope.sessionId) return
     try {
       await transport.renameSession(title, scope.sessionId)
       if (!isAsyncScopeCurrent(get, scope)) return
@@ -247,10 +249,11 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   },
 
   cancelSubagent: async (subagentId) => {
-    if (!activityAccess(get()).cancel) return
+    const state = get()
+    if (!state.sessionId || !activityAccess(state).cancel) return
     const scope = activityScope(get())
     try {
-      await transport.cancelSubagent(subagentId, get().sessionId)
+      await transport.cancelSubagent(subagentId, state.sessionId)
       if (scope !== activityScope(get())) return
       set({ phaseText: '正在取消子代理…' })
     } catch (e) {
@@ -264,7 +267,8 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   },
 
   killTask: async (taskId, opts) => {
-    if (!activityAccess(get()).kill) return
+    const state = get()
+    if (!state.sessionId || !activityAccess(state).kill) return
     const scope = activityScope(get())
     // notifyAgent 决定 wire 上的 source：false → teardown（agent 收尾时不再
     // 为这条任务唤醒模型）；其余一律 clientUi，与 agent 自己的缺省一致。
@@ -272,7 +276,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     try {
       // 结果必须读 outcome：agent 把 not_found 包在成功响应里返回，
       // 只看 HTTP ok 会把"这个进程里没有这条任务"演成"正在终止"。
-      const outcome = await transport.killTask(taskId, get().sessionId, source)
+      const outcome = await transport.killTask(taskId, state.sessionId, source)
       if (scope !== activityScope(get())) return
       if (outcome === 'killed') {
         // task_completed 紧随其后，由它把行结算掉；phaseText 只在回合
@@ -286,22 +290,13 @@ export function xaiActions(set: SetState, get: () => ChatState) {
         )
         return
       }
+      // 已退出或不归当前运行时持有的任务都不会再收到完成事件。
+      settleUntrackedTask(get, set, taskId)
       if (outcome === 'already_exited') {
-        // No task_completed will ever arrive for a task that exited while
-        // this UI wasn't tracking it — settle the row here.
-        settleUntrackedTask(get, set, taskId)
         pushToast('该任务已退出', { type: 'info' })
-        return
-      }
-      if (outcome === 'not_found') {
-        // 本 agent 进程的注册表里没有这条任务（上一代进程残留，或由别的
-        // 客户端持有）：这里杀不掉它，行就地摘除，别再挂个假的"运行中"。
-        settleUntrackedTask(get, set, taskId)
+      } else {
         pushToast('该任务不属于当前进程，无法在此终止', { type: 'warning' })
-        return
       }
-      if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
-      pushToast('已发送终止请求（未收到结果确认）', { type: 'info' })
     } catch (e) {
       if (scope !== activityScope(get())) return
       if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)

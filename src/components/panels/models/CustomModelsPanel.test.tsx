@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { CustomModelsPanel } from './CustomModelsPanel'
 import { useChatStore } from '../../../store/chat'
+import { runtimeInfo } from '../../../test/runtime'
 import type { CustomModelConfig, CustomModelFilters } from '../../../api/types'
 
 const sampleModels: CustomModelConfig[] = [
@@ -48,7 +49,10 @@ vi.mock('../../../api/client', () => ({ transport: transportMock }))
 
 describe('CustomModelsPanel', () => {
   beforeEach(() => {
-    useChatStore.setState({ hostId: 'mine', selectedHostId: 'mine', runtimeHost: 'mine', conn: 'ready' })
+    useChatStore.setState({
+      hostId: 'mine', selectedHostId: 'mine', runtimeHost: 'mine', conn: 'ready',
+      runtimes: [runtimeInfo('grok', { 'grok.models': true, 'grok.models.manage': true })],
+    })
     vi.clearAllMocks()
     vi.mocked(transportMock.listCustomModels).mockResolvedValue(sampleModels)
     vi.mocked(transportMock.listModelFilters).mockResolvedValue({ hidden: [], disabled: [] })

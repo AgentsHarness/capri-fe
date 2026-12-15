@@ -2,7 +2,6 @@ import { currentExtension } from '../extensions'
 import { answerPending } from '../reply'
 import { canCycleMode } from '../commandAccess'
 import { transport } from '../../../api/client'
-import { interactionKind } from '../../../api/interaction'
 import type { ChatState, SetState } from '../types'
 import {
   bumpReseedGen,
@@ -383,11 +382,8 @@ export function modeActions(set: SetState, get: () => ChatState) {
     const req = get().pending.find(r => r.requestId === requestId)
     if (!req) return
     const ok = await answerPending(set, get, req, target => {
-      if (!target.interactionKind) {
-        return transport.respondPermission(requestId, optionId, cancelled, scope, followupMessage, undefined, target)
-      }
       const result = { outcome: cancelled ? 'cancelled' : 'accepted', optionId, scope, followupMessage }
-      return transport.respondClientRequest(requestId, result, undefined, undefined, target)
+      return transport.respondClientRequest(target, { result })
     })
     if (ok && canCycleMode(get()) && optionId === ENABLE_ALWAYS_APPROVE_OPTION_ID && !cancelled && !inAlwaysApprove(get())) {
       const s = get()
@@ -399,15 +395,10 @@ export function modeActions(set: SetState, get: () => ChatState) {
 
   respondXai: async (requestId: string, result?: Record<string, unknown>, error?: string) => {
     const req = get().xaiRequests.find((r) => r.requestId === requestId)
-    if (!req && !error) return
-    const card = req ?? { requestId, sessionId: get().sessionId, method: '' }
-    const ok = await answerPending(set, get, card, target => {
-      // Legacy question cards also carry option labels. A typed permission
-      // uses the exact ID even when several choices have the same label.
-      const answer = target.interactionKind === 'permission' && result?.outcome === 'accepted'
-        ? { outcome: result.outcome, optionId: result.optionId } : result
-      return transport.respondClientRequest(requestId, answer, error, undefined, target)
-    }, !!error)
+    const answer = error ? { error } : result ? { result } : undefined
+    if (!req || !answer) return
+    const ok = await answerPending(set, get, req, target =>
+      transport.respondClientRequest(target, answer), !!error)
     if (!ok) return
     // x.ai/exit_plan_mode with an approving/abandoning outcome leaves
     // plan mode. Clear the local plan flag immediately — the agent does
@@ -417,7 +408,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
     // 稍后再说) keeps plan mode.
     if (
       !error &&
-      req && interactionKind(req) === 'plan' &&
+      req.interactionKind === 'plan' &&
       (result as { outcome?: string } | undefined)?.outcome !== 'cancelled'
     ) {
       const s = get()

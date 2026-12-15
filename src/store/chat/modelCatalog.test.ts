@@ -13,7 +13,7 @@ vi.mock('../../api/client', () => ({ transport: {
 const get = useChatStore.getState
 const set = useChatStore.setState
 const caps = { modelCatalog: true, modelSwitch: true, modelPreview: true, reasoningEffort: true, modelPreference: true, images: true }
-const driver = { id: 'third', name: 'Peer', available: true, capabilityVersion: 2, capabilities: caps }
+const driver = { id: 'third', name: 'Peer', available: true, capabilities: caps }
 const data = { currentModelId: 'p/a', reasoningEffort: 'high', availableModels: [
   { modelId: 'p/a', name: 'Shared', reasoningEfforts: ['high', 'low'], supportsImages: false, contextWindow: 100 },
   { modelId: 'q/a', name: 'Shared', supportsReasoning: false, reasoningEfforts: ['low'], contextWindow: 200 },
@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.mocked(transport.runtimeModels).mockResolvedValue(data)
 })
 
-it('negotiates preview, session read, switch and v1 Compact independently', async () => {
+it('negotiates preview, session read, switch and Compact independently', async () => {
   set({ runtimeHost: undefined })
   expect(matchSlash('/model')).toBeNull()
   set({ runtimeHost: 'two' })
@@ -49,12 +49,8 @@ it('negotiates preview, session read, switch and v1 Compact independently', asyn
   set({ runtimes: [{ ...driver, capabilities: { ...caps, modelPreview: false } }] })
   await readModels(get, set)
   expect(transport.runtimeModels).not.toHaveBeenCalled()
-  set({ runtimeChoice: 'grok', runtimes: [{ ...driver, id: 'grok', capabilityVersion: 1, capabilities: {} }] })
+  set({ runtimeChoice: 'grok', runtimes: [{ ...driver, id: 'grok', capabilities: {} }] })
   expect(sessionCapability(get(), 'compact')).toBe(false)
-  expect(modelAccess(get()).snapshot).toBe(true)
-  set({ runtimes: [{ ...driver, id: 'grok', capabilityVersion: 1, capabilities: { modelPreview: false } }] })
-  expect(modelAccess(get()).read).toBe(false)
-  set({ runtimes: [{ ...driver, id: 'grok', capabilities: {} }] })
   expect(modelAccess(get()).read).toBe(false)
   expect(transport.setModel).not.toHaveBeenCalled()
 })
@@ -148,8 +144,8 @@ it('stops before the first prompt on partial success, retains actual state and r
   expect(get().modelCatalogScope).toBe(workspaceScope(get()))
 })
 
-it('waits for the live directory before sending to an older host and stores only confirmed preferences', async () => {
-  set({ sessionId: undefined, cwd: undefined, emptyCwd: '/project', runtimes: [{ ...driver, capabilityVersion: 1 }] })
+it('waits for the live directory before sending and stores only confirmed preferences', async () => {
+  set({ sessionId: undefined, cwd: undefined, emptyCwd: '/project' })
   await readModels(get, set)
   await get().setModel('p/a', 'low', { asDefault: true })
   expect(runtimeDefault('one', 'third')).toBeUndefined()

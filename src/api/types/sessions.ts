@@ -1,5 +1,6 @@
 
 export type HostInfo = {
+  upgradeRequired?: boolean
   hostId: string
   hostName: string
   online: boolean
@@ -113,48 +114,19 @@ export type WorkspaceGroup = {
   sessions: WorkspaceSummary[]
 }
 
-/**
- * One still-running task event (POST /api/session-running-tasks) — the
- * host scan of updates.jsonl, liveness-probed (task_backgrounded orphans
- * whose output log is held open by a live process). Mirrors the wire
- * update fields so the FE can reuse its live task handler for replay.
- */
-export type TaskTimelineEvent = {
-  timestamp?: number
-  kind: 'task_backgrounded'
-  taskId?: string
-  command?: string
-  description?: string
-  monitorDescription?: string
-  outputFile?: string
-  cwd?: string
-  /** Liveness-probed: the process is (very likely) still running. */
-  running?: boolean
-}
-
-/**
- * One running task of THIS session's agent — the top task strip's state
- * row. Populated from the agent's live registry (x.ai/task/list) at
- * resume and kept fresh by the poller; NOT a scrollback entry (no
- * scrollback pollution), lives only in the top strip and updates via live
- * task events. Every row here is killable — that is the whole point of
- * sourcing the strip from the registry instead of a liveness probe.
- */
+/** A task in the current runtime's live registry, shown in the top strip. */
 export type TopTask = {
   taskId: string
   title: string
   command?: string
   isMonitor?: boolean
-  /** Absolute path to the on-disk log (wire output_file). */
+  /** Absolute path to the on-disk log. */
   outputFile?: string
 }
 
 /**
- * A still-running background command the agent's registry does NOT know
- * (host `detached` on /api/session-running-tasks): left behind by a
- * previous grok process or held by another client (an open TUI on the
- * same session). We surface it as a one-off status-bar hint with its pid —
- * never as a task row, because the UI cannot kill it.
+ * A process in /api/session/activity's detached list belongs to a previous
+ * runtime process or another client. The UI can only show its status.
  */
 export type DetachedTask = {
   taskId: string
@@ -180,9 +152,9 @@ export type ScheduledTask = {
   nextFireAt?: string
 }
 
-/** Opaque v5 locator, or a legacy checkpoint revalidated on submission. */
+/** An opaque entry ID identifies the selected prompt. */
 export type RewindPoint = {
-  entryId?: string
+  entryId: string
   index: number
   timestamp?: number | string
   summary?: string
@@ -226,10 +198,7 @@ export type RewindExecuteResult = {
   conflicts?: RewindConflict[]
 }
 
-/**
- * The legacy endpoint accepts conversation_only and all. Only the standard
- * endpoint supports files_only with a verified preview.
- */
+/** File changes require a preview before execution. */
 export type RewindMode = 'conversation_only' | 'files_only' | 'all'
 
 /**

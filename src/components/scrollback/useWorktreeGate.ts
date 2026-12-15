@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { transport } from '../../api/client'
-import { findField } from '../../api/rpc/core'
 import { useChatStore } from '../../store/chat'
-import { workspaceMode, workspaceScope } from '../../store/chat/workspace'
+import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
 
 export type WorktreeGateState =
   | { status: 'idle' }
@@ -12,18 +11,12 @@ export type WorktreeGateState =
 
 export const NOT_A_GIT_REPO_TEXT = '该目录不是 git 仓库'
 
-async function probe(cwd: string, local: boolean): Promise<WorktreeGateState> {
+async function probe(cwd: string): Promise<WorktreeGateState> {
   try {
-    if (local) {
-      const status = await transport.workspaceGitStatus({ cwd })
-      if (status.subdirectory) return { status: 'not-repo', reason: '请先选择仓库根目录' }
-      if (status.root && !status.commit) return { status: 'not-repo', reason: '请先创建初始提交' }
-      if (status.root && status.commit) return { status: 'ready', repoRoot: status.root }
-    } else {
-      const raw = await transport.gitRepoRoot({ cwd })
-      const root = findField(raw, 'gitRoot') ?? findField(raw, 'git_root')
-      if (typeof root === 'string' && root.trim()) return { status: 'ready', repoRoot: root }
-    }
+    const status = await transport.workspaceGitStatus({ cwd })
+    if (status.subdirectory) return { status: 'not-repo', reason: '请先选择仓库根目录' }
+    if (status.root && !status.commit) return { status: 'not-repo', reason: '请先创建初始提交' }
+    if (status.root && status.commit) return { status: 'ready', repoRoot: status.root }
     return { status: 'not-repo', reason: NOT_A_GIT_REPO_TEXT }
   } catch (e) {
     return { status: 'not-repo', reason: `${NOT_A_GIT_REPO_TEXT}（探测失败：${e instanceof Error ? e.message : String(e)}）` }
@@ -35,16 +28,16 @@ async function probe(cwd: string, local: boolean): Promise<WorktreeGateState> {
 export function useWorktreeGate(cwd?: string): WorktreeGateState {
   const scope = useChatStore(workspaceScope)
   const revision = useChatStore((s) => s.workspaceGitRevision)
-  const local = useChatStore(workspaceMode) === 'host'
+  const available = useChatStore(s => workspaceCan(s, 'worktree') && workspaceCan(s, 'gitRead'))
   const [result, setResult] = useState<{ scope: string; state: WorktreeGateState }>()
   useEffect(() => {
-    if (!cwd) return
+    if (!cwd || !available) return
     let active = true
     let seq = 0
     const refresh = () => {
       const request = ++seq
       setResult(undefined)
-      void probe(cwd, local).then((state) => {
+      void probe(cwd).then((state) => {
         if (active && request === seq) setResult({ scope, state })
       })
     }
@@ -58,7 +51,7 @@ export function useWorktreeGate(cwd?: string): WorktreeGateState {
       window.removeEventListener('focus', refresh)
       off?.()
     }
-  }, [scope, cwd, local, revision])
-  if (!cwd) return { status: 'idle' }
+  }, [scope, cwd, available, revision])
+  if (!cwd || !available) return { status: 'idle' }
   return result?.scope === scope ? result.state : { status: 'checking' }
 }

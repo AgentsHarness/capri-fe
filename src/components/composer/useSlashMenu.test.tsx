@@ -1,3 +1,5 @@
+import { workspaceScope } from '../../store/chat/workspace'
+import { connectedRuntime } from '../../test/runtime'
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,7 +17,8 @@ vi.mock('../../store/promptQueue', () => ({
 }))
 vi.mock('../../api/client', () => ({
   transport: { onEvent: vi.fn(),
-    commandsList: vi.fn(async () => ({ commands: [] })),
+    runtimeCommands: vi.fn(async () => []),
+    runtimeModels: vi.fn(async () => ({ availableModels: [] })),
     skillsList: vi.fn(async () => []),
     extensions: vi.fn(() => Promise.resolve({ hooks: [], plugins: [], skills: [] })),
     workflowsList: vi.fn(() => Promise.resolve({ workflows: [] })),
@@ -27,6 +30,7 @@ import { registerModelMenuOpener, slashCommands } from '../../commands/registry'
 import { useSlashMenu } from './useSlashMenu'
 
 type FakeChat = {
+  modelCatalogScope?: string
   models: ModelOption[]
   modelName: string
   reasoningEffort?: string
@@ -45,7 +49,7 @@ const fakeChat: FakeChat = {
   modelName: '',
   conn: 'ready',
   selectedHostId: null,
-  hostId: 'legacy', runtimeHost: 'legacy',
+  ...connectedRuntime('grok', { modelCatalog: true, modelSwitch: true, reasoningEffort: true, compact: true, 'grok.loop': true }),
   sessionId: 's1',
   appendLocalEntry: vi.fn(),
   setModel: vi.fn(() => Promise.resolve()),
@@ -53,6 +57,7 @@ const fakeChat: FakeChat = {
 }
 
 beforeEach(() => {
+  fakeChat.modelCatalogScope = workspaceScope(fakeChat as never)
   fakeChat.models = []
   fakeChat.modelName = ''
   fakeChat.reasoningEffort = undefined
@@ -189,7 +194,8 @@ describe('useSlashMenu — 两层下拉的 Enter 路由', () => {
     expect(fakeChat.setModel).toHaveBeenCalledWith('m1', 'high')
 
     // 没有任何候选可列时，空参仍走 run（回一条用法错误，而不是无声吞掉 Enter）
-    fakeChat.models = []
+    fakeChat.modelCatalogScope = workspaceScope(fakeChat as never)
+  fakeChat.models = []
     fakeChat.modelName = ''
     fakeChat.setModel.mockClear()
     const h2 = harness('/effort ')

@@ -1,4 +1,3 @@
-import { interactionKind } from './api/interaction'
 import { extension, extensionScope } from './store/chat/extensions'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChatStore } from './store/chat'
@@ -11,6 +10,7 @@ import { AccessTokenGate } from './components/shell/AccessTokenGate'
 import { TopBar } from './components/shell/TopBar'
 import { HistorySidebar } from './components/session/HistorySidebar'
 import { Scrollback } from './components/scrollback/Scrollback'
+import { upgradeMessage } from './api/hostProtocol'
 import { Composer } from './components/composer/Composer'
 import { SessionStatsBar } from './components/session/SessionStatsBar'
 import { ApprovalStrip } from './components/approvals/ApprovalStrip'
@@ -424,6 +424,7 @@ export default function App() {
  */
 export function GuestShell({ onExit }: { onExit: () => void }) {
   const init = useChatStore((s) => s.init)
+  const upgrade = useChatStore(s => s.hostUpgradeRequired)
   const guestSessions = useChatStore((s) => s.guestSessions)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
   const sessionId = useChatStore((s) => s.sessionId)
@@ -445,7 +446,7 @@ export function GuestShell({ onExit }: { onExit: () => void }) {
   // 加载态。条件是「没有历史、没有在加载、没有失败」→ 再拉一次，最多两次。
   const attempts = useRef({ key: '', n: 0 })
   useEffect(() => {
-    if (guestSessions.length === 0) return
+    if (upgrade || guestSessions.length === 0) return
     if (historyLoading || historyLoadError) return
     if (historyLoadedAt || entryCount > 0) return
     const target = guestSessions.find(s => s.hostId === selectedHostId && s.sessionId === sessionId) ?? guestSessions[0]
@@ -457,6 +458,7 @@ export function GuestShell({ onExit }: { onExit: () => void }) {
     attempts.current.n += 1
     void switchGuestSession(target)
   }, [
+    upgrade,
     guestSessions,
     selectedHostId,
     sessionId,
@@ -476,7 +478,7 @@ export function GuestShell({ onExit }: { onExit: () => void }) {
             管理员应答，由那一行承担，不再另挂一条。 */}
         {/* Composer 保留可见（访客看得到输入区与模型/模式读数），但以
             guest 只读态挂载：输入框禁用，菜单与发送入口都不渲染。 */}
-        <Composer guest />
+        {upgrade ? <UpgradeNotice /> : <Composer guest />}
         {/* /api/session-stats 在访客白名单里（只读聚合），统计条与管理员壳
             同款挂载；无数据时它自己留底距占位。 */}
         <SessionStatsBar />
@@ -485,6 +487,10 @@ export function GuestShell({ onExit }: { onExit: () => void }) {
       <ToastStack />
     </div>
   )
+}
+
+function UpgradeNotice() {
+  return <p role="alert" className="px-4 py-5 text-center text-sm text-gn-fg">{upgradeMessage}</p>
 }
 
 function AppShell({
@@ -498,8 +504,9 @@ function AppShell({
   onEnterGuest: () => void
 }) {
   const init = useChatStore((s) => s.init)
+  const upgrade = useChatStore(s => s.hostUpgradeRequired)
   const interactive = useChatStore(canRespond)
-  const readOnlyDiff = useChatStore(s => !s.xaiRequests.some(r => interactionKind(r) === 'diff_review'))
+  const readOnlyDiff = useChatStore(s => !s.xaiRequests.some(r => r.interactionKind === 'diff_review'))
   const privateScope = useChatStore(extensionScope)
   const [mcpScope, setMcpScope] = useState<string>()
   const mcpOpen = useChatStore(s => extension(s, 'grok.mcp')) && mcpScope === privateScope
@@ -547,7 +554,7 @@ function AppShell({
           {interactive && <PlanApproval />}
           <CancelPanel />
           {interactive && <McpElicitCard />}
-          <Composer />
+          {upgrade ? <UpgradeNotice /> : <Composer />}
           {/* 会话统计条：独立组件，位于 composer 下方（host 聚合数据，
               仅展示；空会话时零高度不占布局）。 */}
           <SessionStatsBar />

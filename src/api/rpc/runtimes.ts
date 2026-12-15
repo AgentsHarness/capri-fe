@@ -104,10 +104,8 @@ export const runtimesRpc = {
     return publicCommands(commands)
   },
 
-  async compactSession(this: TransportCore, sessionId: string, customInstructions?: string, legacy = false) {
-    // Choose once, before sending. An unknown outcome must keep its URI and key.
-    const result = await postResult(this, legacy ? '/api/compact' : SESSION_PATH.Compact,
-      legacy ? { sessionId, note: customInstructions } : { sessionId, customInstructions },
+  async compactSession(this: TransportCore, sessionId: string, customInstructions?: string) {
+    const result = await postResult(this, SESSION_PATH.Compact, { sessionId, customInstructions },
       { timeoutMs: 0, idempotencyKey: newIdempotencyKey() })
     if (result === undefined) throw new Error('未收到压缩结果，请检查会话状态')
     return result

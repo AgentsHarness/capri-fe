@@ -1,3 +1,4 @@
+import { runtimeInfo } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { transport } from '../../api/client'
@@ -39,8 +40,8 @@ function toolEntryWithPlan(content: string): ScrollEntry {
 beforeEach(() => {
   useChatStore.setState({
     conn: 'ready', hostId: 'device', runtimeHost: 'device',
-    runtimes: [{ id: 'worker', name: 'Worker', available: true, capabilityVersion: 9, capabilities: { 'grok.plan': true } }],
-    sessions: [{ sessionId: 's1', runtimeId: 'worker', cwd: '/ws' }],
+    runtimes: [runtimeInfo('grok', { 'grok.plan': true })],
+    sessions: [{ sessionId: 's1', runtimeId: 'grok', cwd: '/ws' }],
     sessionId: 's1',
     cwd: '/ws',
     todos: undefined,
@@ -76,7 +77,7 @@ describe('PlanViewerModal', () => {
       xaiRequests: [
         {
           requestId: 'r1',
-          method: 'x.ai/exit_plan_mode',
+          sessionId: 's1', receivedAt: 1, interactionKind: 'plan', method: 'x.ai/exit_plan_mode',
           params: { planContent: '# 待审批的 plan\n正文' },
         },
       ] as never,

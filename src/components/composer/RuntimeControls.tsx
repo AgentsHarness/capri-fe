@@ -3,7 +3,7 @@ import { registerModelMenuOpener } from '../../commands/registry'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
 import { modelAccess, modelBusy, modelRows, readModels } from '../../store/chat/modelCatalog'
-import { runtimeDefault, setRuntimeDefault, sessionCapability } from '../../store/chat/runtimes'
+import { currentRuntime, runtimeDefault, setRuntimeDefault, sessionCapability } from '../../store/chat/runtimes'
 import { workspaceScope } from '../../store/chat/workspace'
 import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
@@ -21,7 +21,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const menu = useModelMenu()
   const { modelOpen, setModelOpen, modelMenuPos } = menu
   const scope = useChatStore(workspaceScope)
-  const runtime = useChatStore((s) => s.runtimes?.find((item) => item.id === runtimeId))
+  const runtime = useChatStore(currentRuntime)
   const access = useChatStore((s) => modelAccess(s).read)
   const canOpenInfo = useChatStore(s => (s.conn === 'ready' || s.conn === 'busy') && sessionCapability(s, 'sessionInfo'))
   const busy = useChatStore(modelBusy)
@@ -32,13 +32,13 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const [loading, setLoading] = useState(false)
   const [retry, setRetry] = useState(0)
   const state = useChatStore.getState()
-  const { write, snapshot, manage, preference } = modelAccess(state)
+  const { write, manage, preference } = modelAccess(state)
   const saved = preference && runtimeDefault(state.hostId, runtimeId)
   const models = modelRows(state)
   const canRead = !guest && access
   const auto = !!sessionId || !!saved || modelOpen || retry > 0 || !!state.pendingModel || loaded
   useEffect(() => {
-    if (!canRead || snapshot || !auto || loadingSession || writing) {
+    if (!canRead || !auto || loadingSession || writing) {
       setLoading(false)
       return
     }
@@ -50,7 +50,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       if (active) pushToast(error instanceof Error ? error.message : '读取模型失败')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [canRead, scope, auto, revision, snapshot, retry, loadingSession, writing])
+  }, [canRead, scope, auto, revision, retry, loadingSession, writing])
 
   useEffect(() => {
     registerModelMenuOpener(() => {
@@ -115,7 +115,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
         {sessionId && runtime && canOpenInfo && !guest ? (
           <button type="button" className="shrink-0 text-gn-cyan hover:underline" title="查看会话信息"
             onClick={() => useUiStore.getState().openOverlay({ kind: 'session-info' })}>{runtime.name}</button>
-        ) : <span className="shrink-0 text-gn-cyan">{runtime?.name ?? runtimeId}</span>}
+        ) : <span className="shrink-0 text-gn-cyan">{runtime?.name || runtimeId || '待确认'}</span>}
         {canRead && picker}
       </div>
     </div>

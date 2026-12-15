@@ -145,21 +145,6 @@ describe('applyUiSettings / 同步访问器', () => {
 
 // ── 同端点只问一次（GET /api/settings 是同一份完整应答）────────────────
 describe('settings 请求去重', () => {
-  it('[ui] 与 toolset 两个分区共用同一次 GET', async () => {
-    const mod = await freshSettings()
-    settingsMock.mockResolvedValue({
-      ui: { page_flip_on_send: true },
-      toolset: { ask_user_question: { timeout_secs: 60 } },
-    })
-    const [ui, ts] = await Promise.all([
-      mod.ensureUiSettings(),
-      mod.ensureToolsetSettings(),
-    ])
-    expect(ui).toEqual({ page_flip_on_send: true })
-    expect(ts.ask_user_question?.timeout_secs).toBe(60)
-    expect(settingsMock).toHaveBeenCalledTimes(1)
-  })
-
   it('同一端点已读到数据 → 再次 ensure 不发请求', async () => {
     const mod = await freshSettings()
     settingsMock.mockResolvedValue({ ui: { a: 1 } })
@@ -191,49 +176,5 @@ describe('settings 请求去重', () => {
     settingsMock.mockResolvedValue({ ui: { k: true } })
     expect(await mod.ensureUiSettings()).toEqual({ k: true })
     expect(settingsMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('refreshUiSettings 与在途的 ensure 共享同一条请求', async () => {
-    const mod = await freshSettings()
-    let resolve!: (v: unknown) => void
-    settingsMock.mockReturnValue(
-      new Promise((r) => {
-        resolve = r
-      }) as never,
-    )
-    const a = mod.ensureUiSettings()
-    const b = mod.refreshUiSettings()
-    resolve({ ui: { page_flip_on_send: true } })
-    expect(await a).toEqual({ page_flip_on_send: true })
-    expect(await b).toEqual({ page_flip_on_send: true })
-    expect(settingsMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('refreshToolsetSettings 绕过缓存重读，并把 toolset 变更广播出去', async () => {
-    const mod = await freshSettings()
-    settingsMock.mockResolvedValue({ toolset: { ask_user_question: { timeout_secs: 60 } } })
-    expect(await mod.ensureToolsetSettings()).toEqual({
-      ask_user_question: { timeout_secs: 60 },
-    })
-    const cb = vi.fn()
-    const off = mod.onToolsetSettingsChange(cb)
-    // 缓存已热，ensure 不再问；refresh 必问。
-    settingsMock.mockResolvedValue({ toolset: { ask_user_question: { timeout_secs: 1800 } } })
-    expect(await mod.refreshToolsetSettings()).toEqual({
-      ask_user_question: { timeout_secs: 1800 },
-    })
-    expect(settingsMock).toHaveBeenCalledTimes(2)
-    expect(cb).toHaveBeenCalledTimes(1)
-    expect(mod.toolsetSettings()).toEqual({ ask_user_question: { timeout_secs: 1800 } })
-    off()
-  })
-
-  it('refreshToolsetSettings 拉取失败 → 保持旧缓存并回 null', async () => {
-    const mod = await freshSettings()
-    settingsMock.mockResolvedValue({ toolset: { ask_user_question: { timeout_secs: 60 } } })
-    await mod.ensureToolsetSettings()
-    settingsMock.mockRejectedValue(new Error('boom'))
-    expect(await mod.refreshToolsetSettings()).toBeNull()
-    expect(mod.toolsetSettings()).toEqual({ ask_user_question: { timeout_secs: 60 } })
   })
 })

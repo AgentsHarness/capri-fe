@@ -1,3 +1,4 @@
+import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { assertHubOk, readRpcJson, requireRpcObject, responseError } from './core'
 import { newIdempotencyKey } from '../idempotency'
@@ -192,7 +193,7 @@ export const hostsRpc = {
   },
 
   /**
-   * POST /api/agent-restart — 用户显式重启当前选中 host 的 agent
+   * POST /api/extensions/grok/restart — 用户显式重启当前选中 host 的 agent
    * 进程：杀旧进程、清 host 状态、重新 boot、恢复上次会话。host 从不
    * 自动重启 agent（假设 agent 可靠，传输/扫描失败只报错）——这是
    * 唯一的重启通道。mode-aware：local 模式同源本机；hub 模式经
@@ -202,7 +203,7 @@ export const hostsRpc = {
    */
   async restartAgent(this: TransportCore, idempotencyKey?: string): Promise<void> {
     const res = await this.fetch(
-      this.url('/api/agent-restart'),
+      this.url(SESSION_PATH.GrokRestart),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

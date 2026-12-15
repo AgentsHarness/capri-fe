@@ -1,3 +1,4 @@
+import { runtimeInfo } from '../../test/runtime'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
 import { TopBar } from './TopBar'
@@ -495,15 +496,15 @@ describe('TopBar', () => {
     expect(onLogout).not.toHaveBeenCalled()
   })
 
-  it('旧协议用 Pi 的 gitDiff，新协议由设备同时控制桌面和移动端入口', () => {
-    const pi = { id: 'pi', name: 'Pi', available: true, capabilities: { gitDiff: false } }
+  it('Git 入口由设备能力控制，运行时无法单独授权', () => {
+    const pi = runtimeInfo('pi')
     resetChat({ sessionId: 'pi_' + 'a'.repeat(32), runtimes: [pi] })
     const onOpenGit = vi.fn()
     render(<TopBar onOpenGit={onOpenGit} />)
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
     expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
     act(() => useChatStore.setState({ runtimes: [{ ...pi, capabilities: { gitDiff: true } }] }))
-    expect(screen.getAllByRole('button', { name: 'git' })).toHaveLength(2)
+    expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
     act(() => useChatStore.setState({ workspace: { version: 1, gitRead: false } }))
     expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
     act(() => useChatStore.setState({ workspace: { version: 1, gitRead: true }, runtimes: [pi] }))
@@ -516,7 +517,8 @@ describe('TopBar', () => {
   })
 
   it('桌面操作按钮：mcp / git / ext / usage / settings', () => {
-    resetChat({ conn: 'ready', sessionId: 's1' })
+    resetChat({ conn: 'ready', sessionId: 's1', workspace: { version: 1, gitRead: true, gitWrite: true },
+      runtimes: [runtimeInfo('grok', { 'grok.mcp': true, 'grok.hooks': true, 'grok.hooks.manage': true, billing: true, 'grok.billing': true })] })
     const onOpenMcp = vi.fn()
     const onOpenGit = vi.fn()
     render(<TopBar onOpenMcp={onOpenMcp} onOpenGit={onOpenGit} />)
@@ -533,7 +535,8 @@ describe('TopBar', () => {
   })
 
   it('桌面操作按钮：对应面板打开时共用选中高亮；再点关闭', () => {
-    resetChat({ conn: 'ready', sessionId: 's1' })
+    resetChat({ conn: 'ready', sessionId: 's1', workspace: { version: 1, gitRead: true, gitWrite: true },
+      runtimes: [runtimeInfo('grok', { 'grok.mcp': true, 'grok.hooks': true, 'grok.hooks.manage': true, billing: true, 'grok.billing': true })] })
     render(<TopBar onOpenMcp={() => {}} onOpenGit={() => {}} mcpOpen gitOpen />)
     for (const title of [
       'MCP 服务器状态',

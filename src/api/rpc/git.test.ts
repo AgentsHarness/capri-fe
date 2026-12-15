@@ -25,9 +25,9 @@ describe('gitRpc.gitLog', () => {
     expect(core.fetch).toHaveBeenCalledTimes(2)
   })
 
-  it('按协商选择写入路径，重试复用请求和键', async () => {
+  it('使用设备工作区写入路径，重试复用请求和键', async () => {
     const core = gitCore()
-    const opts = { workspace: true, sessionId: 'opaque', cwd: '/work', paths: ['a'], idempotencyKey: 'stage-1' }
+    const opts = { sessionId: 'opaque', cwd: '/work', paths: ['a'], idempotencyKey: 'stage-1' }
     core.fetch.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(Response.json({ ok: true, result: {} }))
     await expect(gitRpc.gitStage.call(core, opts)).rejects.toThrow('timeout')
     await gitRpc.gitStage.call(core, opts)

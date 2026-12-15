@@ -1,65 +1,49 @@
 import type { PendingReq } from '../../api/types'
-import { interactionKind, questionCard } from '../../api/interaction'
-import { CAPABILITY_SINCE, PROTOCOL_SINCE } from '../../api/types/session.generated'
+import { questionCard, validIdentity } from '../../api/interaction'
 import { transport } from '../../api/client'
 import { pushToast } from '../toast'
 import type { ChatState, SetState } from './types'
 import { captureAsyncScope, isAsyncScopeCurrent, runtime } from './globals'
-import { viewRuntime } from './runtimes'
+import { currentRuntime, viewRuntime } from './runtimes'
 
 const specialized = new Set(['plan', 'diff_review', 'folder_trust', 'mcp_elicit'])
 
 export function deadlineOf(req: PendingReq): number | undefined {
-  const deadline = req.deadlineAt ?? req.params?.deadlineAt
+  const deadline = req.deadlineAt
   return typeof deadline === 'number' && Number.isFinite(deadline) && deadline > 0 ? deadline : undefined
 }
 
-function normalized(req: PendingReq): PendingReq | undefined {
-  const typed = req.interactionKind ?? req.params?.interactionKind
-  const kind = interactionKind(req)
-  if (!kind) return
-  const permissionMeta = kind === 'permission' && (req.permissionMeta ?? !typed)
-  const question = questionCard(req)
-  if (!permissionMeta && !question && !specialized.has(kind)) return
-  if (typed && question) {
-    const questions = req.params?.questions
-    if (!Array.isArray(questions) || !questions.length || questions.some(q => !q || typeof q.question !== 'string' ||
-      !Array.isArray(q.options) || q.options.some((o: unknown) => !o || typeof (o as {label?: unknown}).label !== 'string'))) return
+function validCard(req: PendingReq) {
+  if (!validIdentity(req)) return false
+  if (req.permissionMeta) {
+    const options = req.params?.options
+    return req.interactionKind === 'permission' && Array.isArray(options) && options.every(o => typeof o?.optionId === 'string')
   }
-  if (typed && permissionMeta && (!Array.isArray(req.params?.options) || req.params.options.some(o => !o || typeof o.optionId !== 'string'))) return
-  if (req.permissionMeta === permissionMeta && req.deadlineAt === deadlineOf(req)) return req
-  return { ...req, permissionMeta, deadlineAt: deadlineOf(req) }
+  if (!questionCard(req)) return specialized.has(req.interactionKind)
+  const questions = req.params?.questions
+  const needsID = req.interactionKind === 'select' || req.interactionKind === 'permission'
+  return Array.isArray(questions) && questions.length > 0 && questions.every(q => typeof q?.question === 'string' &&
+    Array.isArray(q.options) && q.options.every((o: { id?: string; label?: string }) => typeof o?.label === 'string' &&
+      (!needsID || typeof o.id === 'string' && o.id !== '')))
 }
 
-function requestKey(hostId: string | undefined, sid: string | undefined, id: string) {
-  return JSON.stringify([hostId, sid, id])
+function requestKey(hostId: string | undefined, req: PendingReq) {
+  return JSON.stringify([hostId, req.sessionId, req.requestId, req.interactionKind])
 }
 
-export function resolvedPatch(s: ChatState, id: string, receivedAt?: number, sid = s.sessionId): Partial<ChatState> {
-  const key = requestKey(s.hostId, sid, id)
-  const matches = (r: PendingReq) => r.requestId === id && (!receivedAt || !r.receivedAt || r.receivedAt === receivedAt)
-  const stamp = receivedAt ?? (sid === s.sessionId ? s.pending.find(matches)?.receivedAt ?? s.xaiRequests.find(matches)?.receivedAt : undefined) ?? 0
+export function resolvedPatch(s: ChatState, req: PendingReq): Partial<ChatState> {
+  const key = requestKey(s.hostId, req)
+  const matches = (r: PendingReq) => r.requestId === req.requestId && r.receivedAt === req.receivedAt && r.interactionKind === req.interactionKind
   const settled = new Map(s.resolvedInteractions)
-  settled.set(key, Math.max(stamp, settled.get(key) ?? 0))
+  settled.set(key, Math.max(req.receivedAt, settled.get(key) ?? 0))
   if (settled.size > 512) settled.delete(settled.keys().next().value!)
-  if (sid !== s.sessionId) return { resolvedInteractions: settled }
+  if (req.sessionId !== s.sessionId) return { resolvedInteractions: settled }
   return { resolvedInteractions: settled, pending: s.pending.filter(r => !matches(r)), xaiRequests: s.xaiRequests.filter(r => !matches(r)) }
 }
 
-function responseRuntime(s: ChatState) {
-  return s.runtimes?.find(row => row.id === viewRuntime(s))
-}
-
-export function unifiedResponse(s: ChatState): boolean {
-  return (responseRuntime(s)?.capabilityVersion ?? 0) >= PROTOCOL_SINCE.unifiedResponse
-}
-
 export function canRespond(s: ChatState): boolean {
-  if (!s.sessionId || s.guestIdentity || !s.hostId || s.hostId !== s.runtimeHost ||
-    (s.selectedHostId && s.selectedHostId !== s.hostId) || (s.conn !== 'ready' && s.conn !== 'busy')) return false
-  const info = responseRuntime(s)
-  if (s.runtimes && !info?.available) return false
-  return info?.capabilities.clientResponse ?? ((info?.capabilityVersion ?? 0) < CAPABILITY_SINCE.clientResponse)
+  return !!s.sessionId && !s.guestIdentity && (s.conn === 'ready' || s.conn === 'busy') &&
+    currentRuntime(s)?.capabilities.clientResponse === true
 }
 
 export function partitionPendingRequests(
@@ -75,17 +59,16 @@ export function partitionPendingRequests(
   if (sessionId && !state?.guestIdentity) {
     for (const req of reqs ?? []) {
       if (!req?.requestId || req.sessionId !== sessionId) continue
-      const closed = state?.resolvedInteractions?.get(requestKey(hostId, sessionId, req.requestId))
-      if (closed != null && (!closed || !req.receivedAt || req.receivedAt <= closed)) continue
+      const closed = state?.resolvedInteractions?.get(requestKey(hostId, req))
+      if (closed != null && req.receivedAt <= closed) continue
       const prior = latest.get(req.requestId)
-      if (!prior || (req.receivedAt ?? 0) > (prior.receivedAt ?? 0)) latest.set(req.requestId, req)
+      if (!prior || req.receivedAt > prior.receivedAt) latest.set(req.requestId, req)
     }
     for (const req of latest.values()) {
       if ((deadlineOf(req) ?? Infinity) <= Date.now()) continue
-      const row = normalized(req)
-      if (!row) unsupported.push(req)
-      else if (row.permissionMeta) pending.push(row)
-      else xaiRequests.push(row)
+      if (!validCard(req)) unsupported.push(req)
+      else if (req.permissionMeta) pending.push(req)
+      else xaiRequests.push(req)
     }
   }
   return { pending, xaiRequests, unsupported }

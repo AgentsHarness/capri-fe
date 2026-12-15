@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatState, SetState } from '../types'
 import type { GuestIdentity } from '../../../api/types'
@@ -14,7 +15,7 @@ vi.mock('../../../api/client', () => ({
     newSession: vi.fn(),
     sendPrompt: vi.fn(),
     cancel: vi.fn(),
-    forkSession: vi.fn(),
+    sessionBranch: vi.fn(),
     setHost: vi.fn(),
     setMode: vi.fn(),
     setModel: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('../../../api/client', () => ({
     prefsOrigin: vi.fn(() => 'https://hub.example'),
     isGuest: vi.fn(() => true),
     status: vi.fn(async () => ({
+      capabilityVersion: CAPABILITY_VERSION,
       ready: true,
       busy: false,
       sessionId: 's2',
@@ -110,7 +112,7 @@ describe('访客守卫', () => {
     await sessionActions(set, () => s).newSession?.('/w1')
     await xaiActions(set, () => s).forkSession?.({})
     expect(transport.newSession).not.toHaveBeenCalled()
-    expect(transport.forkSession).not.toHaveBeenCalled()
+    expect(transport.sessionBranch).not.toHaveBeenCalled()
   })
 
   it('switchHost 在访客下被拦（host 由白名单会话决定）', async () => {
@@ -237,6 +239,7 @@ describe('guestSessionState（只读状态）', () => {
     const s = state({ sessionId: 's1' })
     const set = bind(s)
     vi.mocked(transport.status).mockResolvedValueOnce({
+      capabilityVersion: CAPABILITY_VERSION,
       sessionId: 'someone-else',
       sessionState: 'awaiting',
       busy: true,
@@ -258,7 +261,8 @@ describe('guestSessionState（只读状态）', () => {
       },
     })
     const set = bind(s)
-    vi.mocked(transport.status).mockResolvedValueOnce({ sessionId: 's1', busy: true } as never)
+    vi.mocked(transport.status).mockResolvedValueOnce({
+      capabilityVersion: CAPABILITY_VERSION, sessionId: 's1', busy: true } as never)
     await guestActions(set, () => s).refreshGuestStatus('s1')
     expect(s.guestSessionState).toBeUndefined()
   })
@@ -267,6 +271,7 @@ describe('guestSessionState（只读状态）', () => {
     const s = state({ sessionId: 's1' })
     const set = bind(s)
     vi.mocked(transport.status).mockResolvedValueOnce({
+      capabilityVersion: CAPABILITY_VERSION,
       sessionId: 's1',
       sessionState: 'awaiting',
       busy: true,
@@ -286,6 +291,7 @@ describe('guestSessionState（只读状态）', () => {
     const s = state({ sessionId: 's1' })
     const set = bind(s)
     vi.mocked(transport.status).mockResolvedValueOnce({
+      capabilityVersion: CAPABILITY_VERSION,
       sessionId: 's1',
       sessionState: 'awaiting',
       busy: true,
@@ -300,6 +306,7 @@ describe('guestSessionState（只读状态）', () => {
     const s = state({ sessionId: 's1' })
     const set = bind(s)
     vi.mocked(transport.status).mockResolvedValueOnce({
+      capabilityVersion: CAPABILITY_VERSION,
       sessionId: 's1',
       sessionState: 'idle',
       busy: false,
@@ -326,6 +333,7 @@ describe('guestSessionState（只读状态）', () => {
     })
     const set = bind(s)
     vi.mocked(transport.status).mockResolvedValueOnce({
+      capabilityVersion: CAPABILITY_VERSION,
       sessionId: 's2',
       sessionState: 'idle',
       busy: false,

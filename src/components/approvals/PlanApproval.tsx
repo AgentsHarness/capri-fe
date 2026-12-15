@@ -1,4 +1,3 @@
-import { interactionKind } from '../../api/interaction'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -88,7 +87,7 @@ export function PlanApproval() {
   const respondXai = useChatStore((s) => s.respondXai)
   const dismissXai = useChatStore((s) => s.dismissXai)
 
-  const req = xaiRequests.find((r) => interactionKind(r) === 'plan')
+  const req = xaiRequests.find((r) => r.interactionKind === 'plan')
   const [feedback, setFeedback] = useState('')
   const [feedbackFocused, setFeedbackFocused] = useState(false)
   const [showPlan, setShowPlan] = useState(true)

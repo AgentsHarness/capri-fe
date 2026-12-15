@@ -23,7 +23,7 @@ beforeEach(() => {
   useChatStore.setState({
     conn: 'ready', sessionId, cwd: '/project', hostId: 'test', runtimeHost: 'test', entries: [],
     runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: {
-      commands: true, contextUsage: true, modelSwitch: true, reasoningEffort: true,
+      commands: true, modelCatalog: true, contextUsage: true, modelSwitch: true, reasoningEffort: true,
       compact: true, clone: true, fork: true, queueClear: true,
     } }],
     refreshSessionStats: vi.fn(), refreshSessionLists: vi.fn(),
@@ -53,7 +53,7 @@ describe('runtime command routing', () => {
     useChatStore.setState({ sessionId: 'grok-session' })
     expect(matchSlash('/plan')).toBeNull()
     useChatStore.setState({ runtimeHost: 'another', runtimes: undefined })
-    expect(matchSlash('/plan')).toBeTruthy()
+    expect(matchSlash('/plan')).toBeNull()
     expect(matchSlash('/my-tool')).toBeNull()
   })
 
@@ -75,7 +75,7 @@ describe('runtime command routing', () => {
     await matchSlash('/clear-queue')!.cmd.run('')
     expect(transport.queueClear).toHaveBeenCalledWith(sessionId)
     await useChatStore.getState().compactSession('keep names')
-    expect(transport.compactSession).toHaveBeenCalledWith(sessionId, 'keep names', false)
+    expect(transport.compactSession).toHaveBeenCalledWith(sessionId, 'keep names')
     useChatStore.setState({ conn: 'busy' })
     for (const line of ['/model', '/effort', '/compact']) expect(matchSlash(line)).toBeNull()
     await useChatStore.getState().compactSession('busy')
@@ -90,7 +90,7 @@ describe('runtime command routing', () => {
       return { sessionId: 'child', text: 'draft' }
     })
     await useChatStore.getState().forkSession({ entryId: 'u1' })
-    expect(transport.sessionBranch).toHaveBeenCalledWith(sessionId, 'fork', 'u1', undefined, expect.any(String))
+    expect(transport.sessionBranch).toHaveBeenCalledWith(sessionId, 'fork', 'u1', { cwd: '/project', runtimeId: 'pi' }, expect.any(String))
     expect(next).not.toHaveBeenCalled()
     expect(useChatStore.getState().branchDraft).toBeUndefined()
   })
@@ -100,7 +100,7 @@ describe('runtime command routing', () => {
     const forkSession = vi.fn()
     const select = (capabilities: Record<string, boolean>) => useChatStore.setState({
       forkSession, sessionId: 'opaque', sessions: [{ sessionId: 'opaque', cwd: '/project', runtimeId: 'example' }],
-      runtimes: [{ id: 'example', name: 'Example', available: true, capabilityVersion: 5, capabilities }],
+      runtimes: [{ id: 'example', name: 'Example', available: true, capabilities }],
       workspace: { version: 1, gitWrite: true, worktree: true },
     })
     try {
