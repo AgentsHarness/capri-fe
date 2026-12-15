@@ -395,7 +395,7 @@ describe('forceRelay（跨 host 请求的钥匙与 401 归因）', () => {
       new Response(JSON.stringify({ ok: true, models: [] }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
-    const models = await t.listCustomModelsFromHost('other')
+    const models = await t.providers.grok.listCustomModelsFromHost('other')
     expect(models).toEqual([])
     // 路径与钥匙都在传输层定死：走 hub 的 ?host= 中继，出示 hub 槽那把
     // （页面 origin 那条 port 0 近路绝不能被认领）。
@@ -412,7 +412,7 @@ describe('forceRelay（跨 host 请求的钥匙与 401 归因）', () => {
       'fetch',
       vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 401 })),
     )
-    await expect(t.listCustomModelsFromHost('other')).rejects.toThrow()
+    await expect(t.providers.grok.listCustomModelsFromHost('other')).rejects.toThrow()
     expect(t.getLocalRoute('mine')).not.toBeNull()
     expect(t.getRouteChoice('mine')).toBe('direct')
     expect(t.getAccessToken()).toBe('')
@@ -424,7 +424,7 @@ describe('forceRelay（跨 host 请求的钥匙与 401 归因）', () => {
       new Response(JSON.stringify({ ok: true, models: [] }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
-    await t.listCustomModels()
+    await t.providers.grok.listCustomModels()
     // 本机那台不设 FE_TOKEN：近路请求不带任何钥匙（也不该把 hub 密钥漏出去）。
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBeNull()
   })
@@ -438,7 +438,7 @@ describe('forceRelay（跨 host 请求的钥匙与 401 归因）', () => {
       new Response(JSON.stringify({ ok: true, models: [] }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
-    await t.listCustomModelsFromHost('other')
+    await t.providers.grok.listCustomModelsFromHost('other')
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`${HUB_URL}/api/extensions/grok/models/list?host=other`)
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
       'Bearer hub-key',

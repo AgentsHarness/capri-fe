@@ -1,7 +1,7 @@
-import { SESSION_PATH } from '../types/session.generated'
-import type { TransportCore } from '../transport'
-import { assertRpcOk, readRpcJson } from './core'
-import { newIdempotencyKey } from '../idempotency'
+import { SESSION_PATH } from '../../types/session.generated'
+import type { TransportCore } from '../../transport'
+import { assertRpcOk, readRpcJson } from '../core'
+import { newIdempotencyKey } from '../../idempotency'
 
 export type AgentRow = {
   name: string

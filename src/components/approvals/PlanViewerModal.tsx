@@ -60,7 +60,7 @@ export function PlanViewerModal() {
     if (!sessionId || !cwd) return
     let dead = false
     setLoading(true)
-    transport
+    transport.providers.grok
       .sessionPlan(sessionId, cwd)
       .then((content) => {
         if (!dead) setFilePlan(content)

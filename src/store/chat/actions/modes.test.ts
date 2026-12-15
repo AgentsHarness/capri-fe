@@ -2,6 +2,7 @@
 import { connectedRuntime, runtimeInfo } from '../../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { modeActions } from './modes'
+import { replyActions } from './replies'
 import { promptRpc } from '../../../api/rpc/prompt'
 import type { TransportCore } from '../../../api/transport'
 import type { ChatState, SetState } from '../types'
@@ -11,8 +12,10 @@ vi.mock('../../../api/client', () => ({
     onEvent: vi.fn(),
     status: vi.fn(async () => ({ hostId: 'h', pendingRequests: [card('r1')] })),
     respondClientRequest: vi.fn().mockResolvedValue(undefined),
-    setMode: vi.fn().mockResolvedValue({ ok: true }),
-    togglePlanMode: vi.fn().mockResolvedValue({ ok: true }),
+    providers: { grok: {
+      setMode: vi.fn().mockResolvedValue({ ok: true }),
+      togglePlanMode: vi.fn().mockResolvedValue({ ok: true }),
+    } },
   },
 }))
 
@@ -53,7 +56,8 @@ function bind(state: ChatState) {
   const set: SetState = (partial) => {
     Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
   }
-  return modeActions(set, () => state)
+  const get = () => state
+  return { ...modeActions(set, get), ...replyActions(set, get) }
 }
 
 const card = (requestId: string, method = 'x.ai/ask_user_question') => ({
@@ -204,21 +208,29 @@ describe('respondXai', () => {
 describe('togglePlanMode & selectMode', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    ;(transport.setMode as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true })
+    ;(transport.providers.grok.setMode as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true })
   })
 
   it('togglePlanMode: 未在 plan 模式时进入 plan 模式并调用 transport.togglePlanMode', async () => {
     const state = makeState({ planMode: false, showModeBanner: vi.fn() })
     await bind(state).togglePlanMode()
     expect(state.planMode).toBe(true)
-    expect(transport.togglePlanMode).toHaveBeenCalledWith('s1')
+    expect(transport.providers.grok.togglePlanMode).toHaveBeenCalledWith('s1')
+  })
+
+  it('a rejected plan toggle rolls back without invoking a second endpoint', async () => {
+    vi.mocked(transport.providers.grok.togglePlanMode).mockRejectedValueOnce(Object.assign(new Error('denied'), { httpStatus: 405 }))
+    const state = makeState({ showModeBanner: vi.fn() })
+    await bind(state).togglePlanMode()
+    expect(state.planMode).toBe(false)
+    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
   })
 
   it('togglePlanMode: 已在 plan 模式时退出 plan 模式并调用 transport.togglePlanMode', async () => {
     const state = makeState({ planMode: true, showModeBanner: vi.fn() })
     await bind(state).togglePlanMode()
     expect(state.planMode).toBe(false)
-    expect(transport.togglePlanMode).toHaveBeenCalledWith('s1')
+    expect(transport.providers.grok.togglePlanMode).toHaveBeenCalledWith('s1')
   })
 
   it('selectMode: plan 作为独立开关可直接关闭与开启', async () => {
@@ -237,7 +249,7 @@ describe('togglePlanMode & selectMode', () => {
 
     await bind(state).selectMode('auto')
     expect(state.permissionMode).toBe('auto')
-    expect(transport.setMode).toHaveBeenCalledWith('auto', 's1')
+    expect(transport.providers.grok.setMode).toHaveBeenCalledWith('auto', 's1')
 
     await bind(state).selectMode('always-approve')
     expect(state.permissionMode).toBe('always-approve')
@@ -245,7 +257,7 @@ describe('togglePlanMode & selectMode', () => {
 
     await bind(state).selectMode('normal')
     expect(state.permissionMode).toBeUndefined()
-    expect(transport.setMode).toHaveBeenCalledWith('normal', 's1')
+    expect(transport.providers.grok.setMode).toHaveBeenCalledWith('normal', 's1')
   })
 
   it('selectMode: plan 与权限叠加，切权限不动 plan', async () => {
@@ -283,7 +295,7 @@ describe('togglePlanMode & selectMode', () => {
     await bind(state).cycleMode()
     expect(state.planMode).toBe(false)
     expect(state.permissionMode).toBe('always-approve')
-    expect(transport.setMode).toHaveBeenNthCalledWith(1, 'default', 's1')
-    expect(transport.setMode).toHaveBeenNthCalledWith(2, 'always-approve', 's1')
+    expect(transport.providers.grok.setMode).toHaveBeenNthCalledWith(1, 'default', 's1')
+    expect(transport.providers.grok.setMode).toHaveBeenNthCalledWith(2, 'always-approve', 's1')
   })
 })

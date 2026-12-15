@@ -20,7 +20,7 @@ const { transportMock } = vi.hoisted(() => ({
     settings: vi.fn(),
   },
 }))
-vi.mock('../../../api/client', () => ({ transport: transportMock }))
+vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
 vi.mock('../../../store/toast', () => ({ pushToast: vi.fn() }))
 
 const record = (over: Record<string, unknown> = {}) => ({

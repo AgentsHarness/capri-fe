@@ -1,24 +1,14 @@
 import { currentExtension, extension, extensionScope, sessionExtension } from '../extensions'
-import { activityAccess, activityScope } from '../activity'
+import { sendControlPrompt } from '../control'
 import { commandAccess } from '../commandAccess'
 import { transport, type McpListServer } from '../../../api/client'
-import type { TaskKillSource } from '../../../api/rpc/tasks'
 import type { ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState, McpServerInfo } from '../types'
 import { nid } from '../ids'
 import { appendEntry } from '../entries'
-import {
-  scheduledTaskDeletedText,
-  settleUntrackedTask,
-  TASK_KILL_STATUS_TEXT,
-} from '../tasks'
+import { scheduledTaskDeletedText } from '../tasks'
 import { formatTurnDuration } from '../format'
 import { memoryFlushOutcome } from '../../../lib/memory'
-import { usePins } from '../../historyPins'
-import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
-import { branchActions } from './branches'
-import { clearPlanMode } from '../modePersist'
-import { pushToast } from '../../toast'
 import { blockGuestWrite } from '../guestMode'
 
 /** Composer status while /flush runs (TUI AgentCommand::MemoryFlush label). */
@@ -26,7 +16,7 @@ const FLUSH_STATUS = 'Flushing memory…'
 /** Composer status while a /remember note is being rewritten (no TUI label). */
 const REWRITE_STATUS = '正在改写记忆笔记…'
 
-export function xaiActions(set: SetState, get: () => ChatState) {
+export function grokActions(set: SetState, get: () => ChatState) {
   let mcpRead: { key: string; pending: Promise<McpListServer[]> } | undefined
   const mcpKey = () => JSON.stringify([extensionScope(get()), get().mcpVersion])
   const mcpChanged = (key: string) => {
@@ -38,7 +28,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     if (!extension(get(), 'grok.mcp')) throw new Error('当前设备不支持 MCP 管理')
     const key = mcpKey()
     if (mcpRead?.key === key) return mcpRead.pending
-    const pending = transport.mcpList().then(result => {
+    const pending = transport.providers.grok.mcpList().then(result => {
       if (mcpKey() !== key) throw new Error('会话已切换')
       return result.servers ?? []
     }).finally(() => { if (mcpRead?.pending === pending) mcpRead = undefined })
@@ -47,13 +37,12 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   }
 
   return {
-  ...branchActions(set, get),
   requestRecap: async () => {
     const state = get()
     if (!state.sessionId || !sessionExtension(state, 'grok.recap')) return
     const current = currentExtension(get, 'grok.recap')
     try {
-      await transport.recap(false, state.sessionId)
+      await transport.providers.grok.recap(false, state.sessionId)
       if (!current()) return
       // fire-and-forget：显示等待指示（turn status 行 spinner + 相位
       // 计时），直到 session_recap / session_recap_unavailable 返回。
@@ -97,7 +86,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       ],
     })
     try {
-      const raw = await transport.btw({ question, sessionId: sid })
+      const raw = await transport.providers.grok.btw({ question, sessionId: sid })
       if (!current()) return
       const answer =
         raw && typeof raw === 'object'
@@ -144,7 +133,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     const pending = get().memoryCommandPending
     const startedAt = Date.now()
     try {
-      const { summary, succeeded } = memoryFlushOutcome(await transport.memoryFlush(sid))
+      const { summary, succeeded } = memoryFlushOutcome(await transport.providers.grok.memoryFlush(sid))
       // 会话在命令期间被切走：结果行属于发起它的那个视图，放弃追加。
       if (current()) {
         appendEntry(set, {
@@ -196,7 +185,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     })
     const pending = get().memoryCommandPending
     try {
-      const data: unknown = await transport.memoryRewrite(
+      const data: unknown = await transport.providers.grok.memoryRewrite(
         sid,
         rawText,
         extractRememberContext(st),
@@ -231,112 +220,53 @@ export function xaiActions(set: SetState, get: () => ChatState) {
     }
   },
 
-  renameSession: async (title) => {
-    const scope = captureAsyncScope(get, get().sessionId)
-    if (!scope.sessionId) return
-    try {
-      await transport.renameSession(title, scope.sessionId)
-      if (!isAsyncScopeCurrent(get, scope)) return
-      set({ sessionTitle: title, statusText: `已重命名为「${title}」` })
-      void get().refreshSessionLists()
-    } catch (e) {
-      if (!isAsyncScopeCurrent(get, scope)) return
-      const msg = e instanceof Error ? e.message : String(e)
-      set({
-        entries: [...get().entries, { id: nid(), kind: 'error', text: `重命名失败: ${msg}` }],
-      })
-    }
+  workflowControl: (runId, action) => {
+    const st = get()
+    if (!sessionExtension(st, 'grok.workflows', true) || !commandAccess(st).prompt) return
+    const run = st.workflowRuns[runId]
+    if (!run) return
+    const verb = action === 'pause' ? '暂停' : action === 'resume' ? '恢复' : '停止'
+    const targetStatus =
+      action === 'pause' ? 'paused' : action === 'resume' ? 'running' : 'cancelled'
+    set({
+      workflowRuns: {
+        ...st.workflowRuns,
+        [runId]: { ...run, status: targetStatus, pendingControl: action },
+      },
+    })
+    sendControlPrompt(
+      get,
+      set,
+      `请${verb}工作流 ${run.name}（用 workflow 工具的 ${action}）`,
+      `工作流「${run.name}」${verb}指令已发送（等待 workflow_updated 校正）`,
+    )
   },
 
-  cancelSubagent: async (subagentId) => {
-    const state = get()
-    if (!state.sessionId || !activityAccess(state).cancel) return
-    const scope = activityScope(get())
-    try {
-      await transport.cancelSubagent(subagentId, state.sessionId)
-      if (scope !== activityScope(get())) return
-      set({ phaseText: '正在取消子代理…' })
-    } catch (e) {
-      if (scope !== activityScope(get())) return
-      if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
-      const msg = e instanceof Error ? e.message : String(e)
+  /**
+   * "Save script" — local-only: copies the run's script payload (when
+   * the workflow_updated event carried one) to the clipboard and reports
+   * a summary on the status line. No wire round-trip; runs without a
+   * script payload just report it as unavailable.
+   */
+  saveWorkflowScript: async (runId) => {
+    if (!sessionExtension(get(), 'grok.workflows')) return
+    const run = get().workflowRuns[runId]
+    if (!run) return
+    const script = run.script ?? ''
+    if (!script.trim()) {
       set({
-        entries: [...get().entries, { id: nid(), kind: 'error', text: `取消子代理失败: ${msg}` }],
+        statusText: `工作流「${run.name}」脚本不可用（workflow_updated 未携带 script 字段）`,
       })
+      return
     }
-  },
-
-  killTask: async (taskId, opts) => {
-    const state = get()
-    if (!state.sessionId || !activityAccess(state).kill) return
-    const scope = activityScope(get())
-    // notifyAgent 决定 wire 上的 source：false → teardown（agent 收尾时不再
-    // 为这条任务唤醒模型）；其余一律 clientUi，与 agent 自己的缺省一致。
-    const source: TaskKillSource = opts?.notifyAgent === false ? 'teardown' : 'clientUi'
     try {
-      // 结果必须读 outcome：agent 把 not_found 包在成功响应里返回，
-      // 只看 HTTP ok 会把"这个进程里没有这条任务"演成"正在终止"。
-      const outcome = await transport.killTask(taskId, state.sessionId, source)
-      if (scope !== activityScope(get())) return
-      if (outcome === 'killed') {
-        // task_completed 紧随其后，由它把行结算掉；phaseText 只在回合
-        // 运行时可见，所以这里同时给一条 toast。
-        if (!get().activityFinished?.has(taskId)) set({ phaseText: TASK_KILL_STATUS_TEXT })
-        pushToast(
-          source === 'teardown'
-            ? '已请求静默终止后台任务（不通知 agent）'
-            : '已请求终止后台任务',
-          { type: 'success' },
-        )
-        return
-      }
-      // 已退出或不归当前运行时持有的任务都不会再收到完成事件。
-      settleUntrackedTask(get, set, taskId)
-      if (outcome === 'already_exited') {
-        pushToast('该任务已退出', { type: 'info' })
-      } else {
-        pushToast('该任务不属于当前进程，无法在此终止', { type: 'warning' })
-      }
-    } catch (e) {
-      if (scope !== activityScope(get())) return
-      if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
-      const msg = e instanceof Error ? e.message : String(e)
+      await navigator.clipboard.writeText(script)
       set({
-        entries: [...get().entries, { id: nid(), kind: 'error', text: `终止任务失败: ${msg}` }],
+        statusText: `已复制「${run.name}」脚本到剪贴板（${script.length} 字符）`,
       })
-    }
-  },
-
-  deleteSession: async (sessionId, cwd) => {
-    // Capture the verdict BEFORE the delete request: sessionDelete can
-    // take a while (worktree cleanup etc.), and the user may switch to
-    // that session mid-request — the auto-fallback decision must reflect
-    // the session's identity when the delete was issued, not after the
-    // await (otherwise a historical delete could spuriously end the
-    // newly-focused session and create a fresh one).
-    const isCurrent = sessionId === get().sessionId
-    try {
-      await transport.sessionDelete(sessionId, cwd)
-      usePins.getState().removeSessionPrefs(sessionId)
-      get().clearCompletedNotice?.(sessionId)
-      clearPlanMode(sessionId)
-      set({ statusText: `已删除会话 ${sessionId.slice(0, 8)}` })
-      // Deleting the ACTIVE session lands in the EMPTY state (no
-      // auto-new): reset all session-scoped state and drop the anchor.
-      // The host clears its active-session pointer on the same delete,
-      // so the next prompt without a sessionId creates a fresh session
-      // there. Historical deletes just refresh the list.
-      // resetToEmpty bumps sessionSwitchGen — run it BEFORE the list
-      // refreshes: both capture an async scope keyed on that generation,
-      // and a bump after dispatch makes isAsyncScopeCurrent drop the
-      // fresh lists (the sidebar kept showing the deleted session until
-      // an unrelated refresh).
-      if (isCurrent) get().resetToEmpty()
-      void get().refreshSessionLists()
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
       set({
-        entries: [...get().entries, { id: nid(), kind: 'error', text: `删除会话失败: ${msg}` }],
+        statusText: `复制失败: ${e instanceof Error ? e.message : String(e)}`,
       })
     }
   },
@@ -350,7 +280,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
       return
     }
     try {
-      await transport.schedulerDelete(s.sessionId, taskId)
+      await transport.providers.grok.schedulerDelete(s.sessionId, taskId)
       if (!current()) return
       // Optimistic local removal — the host's scheduled_task_deleted SSE
       // (either carrier) arrives later and is idempotent on a missing id.
@@ -374,7 +304,7 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   syncMcpServers: async (prefetched?: McpListServer[]) => {
     // 访客不挂 MCP 面板，也不该为只读视图拉 host 的 MCP 配置。
     if (blockGuestWrite(get()) || !extension(get(), 'grok.mcp')) return
-    if (!prefetched && typeof transport.mcpList !== 'function') return
+    if (!prefetched && typeof transport.providers.grok.mcpList !== 'function') return
     try {
       const key = mcpKey()
       const servers = prefetched ?? await mcpList()
@@ -414,34 +344,34 @@ export function xaiActions(set: SetState, get: () => ChatState) {
   mcpToggle: async (name, enabled) => {
     const key = mcpKey()
     if (!extension(get(), 'grok.mcp', true)) throw new Error('当前设备未授权 MCP 管理')
-    await transport.mcpToggle(name, enabled)
+    await transport.providers.grok.mcpToggle(name, enabled)
     mcpChanged(key)
   },
 
   mcpToggleTool: async (serverName, toolName, enabled) => {
     const key = mcpKey()
     if (!extension(get(), 'grok.mcp', true)) throw new Error('当前设备未授权 MCP 管理')
-    await transport.mcpToggleTool(serverName, toolName, enabled, undefined, get().sessionId)
+    await transport.providers.grok.mcpToggleTool(serverName, toolName, enabled, undefined, get().sessionId)
     mcpChanged(key)
   },
 
   mcpAdd: async (server) => {
     const key = mcpKey()
     if (!extension(get(), 'grok.mcp', true)) throw new Error('当前设备未授权 MCP 管理')
-    await transport.mcpAdd(server)
+    await transport.providers.grok.mcpAdd(server)
     mcpChanged(key)
   },
 
   mcpRemove: async (name) => {
     const key = mcpKey()
     if (!extension(get(), 'grok.mcp', true)) throw new Error('当前设备未授权 MCP 管理')
-    await transport.mcpRemove(name)
+    await transport.providers.grok.mcpRemove(name)
     mcpChanged(key)
   },
 
   mcpAuthTrigger: async (name) => {
     if (!extension(get(), 'grok.mcp.auth')) throw new Error('当前设备未授权 MCP 登录')
-    const r = await transport.mcpAuthTrigger(name)
+    const r = await transport.providers.grok.mcpAuthTrigger(name)
     // Agent contract: { status, setup?, error? } — surface a readable
     // message; keep url/code passthrough for hosts that offer an OAuth
     // link directly.

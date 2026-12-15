@@ -24,7 +24,7 @@ import {
   imagineUsageMessage,
   imagineVideoInstruction,
   imagineVideoUsageMessage,
-} from './imagine'
+} from './grok/imagine'
 
 interface FakeChat {
   conn: string

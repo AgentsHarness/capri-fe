@@ -1,4 +1,4 @@
-import { sessionExtension } from '../../store/chat/extensions'
+import { feature } from '../../store/chat/extensions'
 import { activityAccess } from '../../store/chat/activity'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Diamond, LoaderCircle, X } from 'lucide-react'
@@ -425,7 +425,7 @@ export function GoalChip({
   // Panel visibility lives in the ui store so the GoalChip can toggle the
   // goal detail panel.
   const open = useUiStore((s) => s.overlay?.kind === 'goal-panel')
-  const workflows = useChatStore(s => sessionExtension(s, 'grok.workflows'))
+  const workflows = useChatStore(s => !!feature(s, 'workflows'))
   const goalStatus = useChatStore((s) => s.goalStatus)
   const goalPause = useChatStore((s) => s.goalPause)
   const goalResume = useChatStore((s) => s.goalResume)
@@ -743,7 +743,7 @@ export function DetachedChip({ readonly = false }: { readonly?: boolean }) {
     return (
       <span
         className="inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums text-gn-warning"
-        title={`发现 ${tasks.length} 个仍在运行、但不属于当前 Grok 进程的后台命令（此处无法终止）`}
+        title={`发现 ${tasks.length} 个仍在运行、但不属于当前运行时进程的后台命令（此处无法终止）`}
       >
         <span className="mr-1 inline-flex shrink-0 items-center" aria-hidden>
           <Diamond size={12} strokeWidth={2} />
@@ -760,7 +760,7 @@ export function DetachedChip({ readonly = false }: { readonly?: boolean }) {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         className="inline-flex shrink-0 items-center cursor-pointer whitespace-nowrap rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums text-gn-warning hover:bg-gn-bg-highlight"
-        title={`发现 ${tasks.length} 个仍在运行、但不属于当前 Grok 进程的后台命令（此处无法终止）· 点击查看`}
+        title={`发现 ${tasks.length} 个仍在运行、但不属于当前运行时进程的后台命令（此处无法终止）· 点击查看`}
         aria-label={`游离后台进程：${tasks.length} 个`}
       >
         <span className="mr-1 inline-flex shrink-0 items-center" aria-hidden>
@@ -775,7 +775,7 @@ export function DetachedChip({ readonly = false }: { readonly?: boolean }) {
         anchorRef={anchorRef}
       >
         <div className="px-2 py-1 text-[11px] text-gn-muted">
-          这些命令由其他 Grok 进程持有（上一代 agent 或本会话的 TUI），当前会话无法终止它们。
+          这些命令由其他运行时进程持有（上一代 agent 或本会话的 TUI），当前会话无法终止它们。
         </div>
         {tasks.map((t) => (
           <div
@@ -804,7 +804,7 @@ export function DetachedChip({ readonly = false }: { readonly?: boolean }) {
         ))}
         <div className="flex items-center justify-between gap-2 px-2 py-1">
           <span className="min-w-0 truncate font-mono text-[10px] text-gn-gutter">
-            要停止它们：在持有它的 Grok 会话里终止，或在宿主机上 kill 上面的 pid
+            要停止它们：在持有它的会话里终止，或在宿主机上 kill 上面的 pid
           </span>
           <button
             type="button"

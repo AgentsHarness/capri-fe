@@ -17,7 +17,7 @@ const { transportMock } = vi.hoisted(() => ({
     onEvent: vi.fn(() => () => {}),
   },
 }))
-vi.mock('../../../api/client', () => ({ transport: transportMock }))
+vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
 
 import { ExtensionsModal } from './ExtensionsModal'
 

@@ -1,7 +1,7 @@
-import { SESSION_PATH } from '../types/session.generated'
-import { assertRpcOk } from './core'
-import type { TransportCore } from '../transport'
-import { newIdempotencyKey } from '../idempotency'
+import { SESSION_PATH } from '../../types/session.generated'
+import { assertRpcOk } from '../core'
+import type { TransportCore } from '../../transport'
+import { newIdempotencyKey } from '../../idempotency'
 
 /** 权限/模式控制：ask/auto/always-approve 切换、plan 模式、权限规则重置。 */
 export const modesRpc = {

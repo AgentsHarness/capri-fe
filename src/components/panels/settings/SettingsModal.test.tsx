@@ -10,6 +10,7 @@ import { permissionOf } from '../../../store/chat/modeView'
 import { connectedRuntime } from '../../../test/runtime'
 
 const settingsMock = vi.hoisted(() => ({
+  goalStatus: vi.fn(async () => ({ goal: null })),
   settings: vi.fn(),
   updateSettings: vi.fn(),
   setMode: vi.fn(async () => undefined),
@@ -22,7 +23,7 @@ const settingsMock = vi.hoisted(() => ({
   hubInfo: vi.fn(async () => ({ service: 'capri-hub', version: 'dev' })),
 }))
 
-vi.mock('../../../api/client', () => ({ transport: settingsMock }))
+vi.mock('../../../api/client', () => ({ transport: { ...settingsMock, providers: { grok: settingsMock } } }))
 
 import { transport } from '../../../api/client'
 
@@ -54,7 +55,7 @@ async function openAt(name: string) {
 }
 
 beforeEach(() => {
-  vi.mocked(transport.settings).mockResolvedValue({ ui: { ...uiData }, session: {} })
+  vi.mocked(transport.providers.grok.settings).mockResolvedValue({ ui: { ...uiData }, session: {} })
   useChatStore.setState({
     ...connectedRuntime('grok', {
       'grok.settings': true, 'grok.settings.manage': true,
@@ -79,17 +80,17 @@ beforeEach(() => {
       groupHoldMs: 1000,
     },
   })
-  vi.mocked(transport.settings).mockReset()
-  vi.mocked(transport.updateSettings).mockReset()
+  vi.mocked(transport.providers.grok.settings).mockReset()
+  vi.mocked(transport.providers.grok.updateSettings).mockReset()
   vi.mocked(transport.prefsOrigin).mockReturnValue('')
   vi.mocked(transport.hubInfo).mockReset()
   vi.mocked(transport.hubInfo).mockResolvedValue({ service: 'capri-hub', version: 'dev' })
-  vi.mocked(transport.setMode).mockReset()
-  vi.mocked(transport.listCustomModels).mockReset()
-  vi.mocked(transport.settings).mockResolvedValue({
+  vi.mocked(transport.providers.grok.setMode).mockReset()
+  vi.mocked(transport.providers.grok.listCustomModels).mockReset()
+  vi.mocked(transport.providers.grok.settings).mockResolvedValue({
     ui: { ...uiData },
   })
-  vi.mocked(transport.updateSettings).mockImplementation(async (patch) => {
+  vi.mocked(transport.providers.grok.updateSettings).mockImplementation(async (patch) => {
     // toolset 键独立回显，不混入 [ui]。
     const { toolset, ...uiPatch } = patch
     return {
@@ -97,7 +98,7 @@ beforeEach(() => {
       ...(toolset ? { toolset: { ask_user_question: { ...toolset.ask_user_question } } } : {}),
     }
   })
-  vi.mocked(transport.listCustomModels).mockResolvedValue([])
+  vi.mocked(transport.providers.grok.listCustomModels).mockResolvedValue([])
 })
 
 describe('SettingsModal', () => {
@@ -123,7 +124,7 @@ describe('SettingsModal', () => {
 
   it('加载中显示 加载设置…', async () => {
     let resolveSettings: (v: unknown) => void = () => {}
-    vi.mocked(transport.settings).mockReturnValue(
+    vi.mocked(transport.providers.grok.settings).mockReturnValue(
       new Promise((res) => {
         resolveSettings = res
       }) as never,
@@ -153,7 +154,7 @@ describe('SettingsModal', () => {
   })
 
   it('左侧分类：只渲染选中分类，只读分组汇总进「高级」一栏', async () => {
-    vi.mocked(transport.settings).mockResolvedValue({
+    vi.mocked(transport.providers.grok.settings).mockResolvedValue({
       ui: { ...uiData },
       session: { some_value: 'hello' },
       models: { key1: { nested: true } },
@@ -215,7 +216,7 @@ describe('SettingsModal', () => {
   })
 
   it('高级展示任意表路径，且不重复列可编辑的 toolset.ask_user_question', async () => {
-    vi.mocked(transport.settings).mockResolvedValue({
+    vi.mocked(transport.providers.grok.settings).mockResolvedValue({
       ui: { extra_ui_key: 'x' },
       features: { telemetry: false },
       'subagents.toggle': { minimal: true },
@@ -234,9 +235,19 @@ describe('SettingsModal', () => {
     expect(screen.queryByText('timeout_secs')).toBeNull()
   })
 
+  it('an independent driver can manage host goals without loading provider settings', async () => {
+    useChatStore.setState({
+      ...connectedRuntime('example', { 'host.goal': true, 'host.goal.manage': true }),
+    })
+    await openAt('高级')
+    fireEvent.click(screen.getByRole('button', { name: '查看目标状态' }))
+    await waitFor(() => expect(transport.goalStatus).toHaveBeenCalledWith('sess-1'))
+    expect(transport.providers.grok.settings).not.toHaveBeenCalled()
+  })
+
   it('没有只读键时仍可通过「高级」访问私有操作，精简回放在外观与显示里', async () => {
     // [ui] 全是 consumed 键（在「会话与权限 / 外观与显示」里编辑）、[session] 空
-    vi.mocked(transport.settings).mockResolvedValue({
+    vi.mocked(transport.providers.grok.settings).mockResolvedValue({
       ui: {
         permission_mode: 'ask',
         approval_mode: 'ask',
@@ -277,20 +288,18 @@ describe('SettingsModal', () => {
     expect(askBtn.disabled).toBe(false)
     // 点击已选中项不重复请求
     fireEvent.click(askBtn)
-    expect(transport.updateSettings).not.toHaveBeenCalled()
+    expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('自动'))
     await waitFor(() => {
-      expect(transport.updateSettings).toHaveBeenCalledWith({ permission_mode: 'auto' })
+      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ permission_mode: 'auto' })
     })
     // applyLivePermission：setMode('auto') + store 切 auto
-    expect(transport.setMode).toHaveBeenCalledWith('auto', 'sess-1')
+    expect(transport.providers.grok.setMode).toHaveBeenCalledWith('auto', 'sess-1')
     expect(useChatStore.getState().permissionMode).toBe('auto')
   })
 
-  it('always-approve：依次尝试三个 mode id，成功置 permissionMode', async () => {
-    vi.mocked(transport.setMode)
-      .mockRejectedValueOnce(Object.assign(new Error('no'), { httpStatus: 400 }))
-      .mockResolvedValueOnce(undefined)
+  it('always-approve 使用协议约定的唯一拼法', async () => {
+    vi.mocked(transport.providers.grok.setMode).mockResolvedValueOnce(undefined)
     openModal()
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByText('始终允许')).not.toBeNull())
@@ -298,12 +307,11 @@ describe('SettingsModal', () => {
     await waitFor(() => {
       expect(useChatStore.getState().permissionMode).toBe('always-approve')
     })
-    expect(transport.setMode).toHaveBeenNthCalledWith(1, 'always-approve', 'sess-1')
-    expect(transport.setMode).toHaveBeenNthCalledWith(2, 'always_approve', 'sess-1')
+    expect(transport.providers.grok.setMode).toHaveBeenCalledExactlyOnceWith('always-approve', 'sess-1')
   })
 
-  it('always-approve 全部失败 → 错误 toast', async () => {
-    vi.mocked(transport.setMode).mockRejectedValue(new Error('boom'))
+  it('always-approve 失败 → 错误 toast', async () => {
+    vi.mocked(transport.providers.grok.setMode).mockRejectedValue(new Error('boom'))
     openModal()
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByText('始终允许')).not.toBeNull())
@@ -326,14 +334,14 @@ describe('SettingsModal', () => {
     expect(offTab().getAttribute('aria-checked')).toBe('false')
     fireEvent.click(offTab())
     await waitFor(() => {
-      expect(transport.updateSettings).toHaveBeenCalledWith({ remember_tool_approvals: false })
+      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ remember_tool_approvals: false })
     })
     // mock 回显 → 选中态切到 off
     await waitFor(() => expect(offTab().getAttribute('aria-checked')).toBe('true'))
   })
 
   it('updateSettings 失败 → toast', async () => {
-    vi.mocked(transport.updateSettings).mockRejectedValue(new Error('patch failed'))
+    vi.mocked(transport.providers.grok.updateSettings).mockRejectedValue(new Error('patch failed'))
     openModal()
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByTitle('remember_tool_approvals')).not.toBeNull())
@@ -357,17 +365,17 @@ describe('SettingsModal', () => {
     expect(steerBtn().className).not.toContain('text-gn-green')
     // 点击已选中项不重复请求
     fireEvent.click(queueBtn())
-    expect(transport.updateSettings).not.toHaveBeenCalled()
+    expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
     fireEvent.click(steerBtn())
     await waitFor(() => {
-      expect(transport.updateSettings).toHaveBeenCalledWith({ follow_up_behavior: 'steer' })
+      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ follow_up_behavior: 'steer' })
     })
     // mock 回显 patch → 选中态切到 steer，不再弹回
     await waitFor(() => expect(steerBtn().className).toContain('text-gn-green'))
   })
 
   it('follow_up 更新失败 → toast 展示 host 错误，选中态不跳变', async () => {
-    vi.mocked(transport.updateSettings).mockRejectedValue(
+    vi.mocked(transport.providers.grok.updateSettings).mockRejectedValue(
       new Error('不允许的设置项 follow_up_behavior'),
     )
     openModal()
@@ -392,10 +400,10 @@ describe('SettingsModal', () => {
     expect(detailed().className).not.toContain('text-gn-green')
     // 点已选中项不重复请求
     fireEvent.click(compact())
-    expect(transport.updateSettings).not.toHaveBeenCalled()
+    expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
     fireEvent.click(detailed())
     await waitFor(() => {
-      expect(transport.updateSettings).toHaveBeenCalledWith({ tool_call_density: 'detailed' })
+      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ tool_call_density: 'detailed' })
     })
     await waitFor(() => expect(detailed().className).toContain('text-gn-green'))
     // hint 跟着选中档位的说明走
@@ -418,7 +426,7 @@ describe('SettingsModal', () => {
     expect(onTab().getAttribute('aria-checked')).toBe('true')
     fireEvent.click(offTab())
     await waitFor(() => {
-      expect(transport.updateSettings).toHaveBeenCalledWith({ page_flip_on_send: false })
+      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ page_flip_on_send: false })
     })
     await waitFor(() => expect(offTab().getAttribute('aria-checked')).toBe('true'))
   })
@@ -498,7 +506,7 @@ describe('SettingsModal', () => {
   })
 
   it('加载失败 → 错误 + 重试', async () => {
-    vi.mocked(transport.settings).mockRejectedValueOnce(new Error('net down')).mockResolvedValueOnce({
+    vi.mocked(transport.providers.grok.settings).mockRejectedValueOnce(new Error('net down')).mockResolvedValueOnce({
       ui: { ...uiData },
     })
     openModal()
@@ -572,7 +580,7 @@ describe('SettingsModal', () => {
   })
 
   it('timeout_enabled 开关 patch toolset 并回显', async () => {
-    vi.mocked(transport.settings).mockResolvedValue({
+    vi.mocked(transport.providers.grok.settings).mockResolvedValue({
       ui: { ...uiData },
       toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 60 } },
     })
@@ -586,7 +594,7 @@ describe('SettingsModal', () => {
     expect(onTab().getAttribute('aria-checked')).toBe('true')
     fireEvent.click(offTab())
     await waitFor(() => {
-      expect(transport.updateSettings).toHaveBeenCalledWith({
+      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({
         toolset: { ask_user_question: { timeout_enabled: false } },
       })
     })
@@ -595,7 +603,7 @@ describe('SettingsModal', () => {
   })
 
   it('timeout_secs 输入 Enter 提交；非法值不提交', async () => {
-    vi.mocked(transport.settings).mockResolvedValue({
+    vi.mocked(transport.providers.grok.settings).mockResolvedValue({
       ui: { ...uiData },
       toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 60 } },
     })
@@ -608,7 +616,7 @@ describe('SettingsModal', () => {
     fireEvent.change(inputEl, { target: { value: '123' } })
     fireEvent.keyDown(inputEl, { key: 'Enter' })
     await waitFor(() => {
-      expect(transport.updateSettings).toHaveBeenCalledWith({
+      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({
         toolset: { ask_user_question: { timeout_secs: 123 } },
       })
     })
@@ -616,7 +624,7 @@ describe('SettingsModal', () => {
     fireEvent.change(inputEl, { target: { value: '0' } })
     fireEvent.keyDown(inputEl, { key: 'Enter' })
     fireEvent.blur(inputEl)
-    expect(transport.updateSettings).toHaveBeenCalledTimes(1)
+    expect(transport.providers.grok.updateSettings).toHaveBeenCalledTimes(1)
   })
 
   it('右上角版本号徽标接的是构建期注入的 __APP_VERSION__', async () => {

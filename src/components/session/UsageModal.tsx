@@ -1,5 +1,5 @@
 import { useChatStore } from '../../store/chat'
-import { sessionExtension } from '../../store/chat/extensions'
+import { feature, extensionScope } from '../../store/chat/extensions'
 import { useMetricScope, useMetricRead } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
@@ -30,17 +30,20 @@ export function UsageModal() {
   const [usageLoading, setUsageLoading] = useState(false)
   const [usageError, setUsageError] = useState<string>()
 
-  const billingSid = useChatStore(s => sessionExtension(s, 'grok.billing') ? s.sessionId : undefined)
+  const billingSid = useChatStore(s => feature(s, 'billing') ? s.sessionId : undefined)
+  const billingScope = useChatStore(extensionScope)
   const billingSeq = useRef(0)
   const readBilling = useMetricRead<BillingConfigResponse>()
   const readReport = useMetricRead<UsageReportData>()
   const fetchBilling = useCallback(async (force = true) => {
-    if (!billingSid) return
+    const state = useChatStore.getState()
+    const quota = feature(state, 'billing')
+    if (!billingSid || !quota || billingScope !== extensionScope(state)) return
     const seq = ++billingSeq.current
     setBillingLoading(true)
     setBillingError(undefined)
     try {
-      const result = await readBilling('billing', () => transport.billing(billingSid), force)
+      const result = await readBilling(billingScope, () => quota.read(billingSid), force)
       if (seq === billingSeq.current) setBilling(result)
     } catch (e) {
       if (seq !== billingSeq.current) return
@@ -49,7 +52,7 @@ export function UsageModal() {
     } finally {
       if (seq === billingSeq.current) setBillingLoading(false)
     }
-  }, [billingSid, readBilling])
+  }, [billingSid, billingScope, readBilling])
 
   const fetchUsage = useCallback(async (win: WindowKey, custom?: CustomRange, force = true) => {
     const seq = ++reqSeq.current

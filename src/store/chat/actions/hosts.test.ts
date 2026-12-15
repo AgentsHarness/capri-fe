@@ -23,7 +23,7 @@ vi.mock('../../../api/client', () => ({
     disconnect: vi.fn(),
     setModel: vi.fn(),
     runtimeModels: vi.fn(),
-    setDefaultModel: vi.fn().mockResolvedValue({ ok: true }),
+    providers: { grok: { setDefaultModel: vi.fn().mockResolvedValue({ ok: true }) } },
     // switchHost 路径
     setHost: vi.fn(),
     status: vi.fn().mockResolvedValue({ ready: true }),
@@ -291,7 +291,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     const state = makeState({ sessionId: undefined, entries: [], models: CATALOG })
     await bindWith(state).setModel('grok-4', 'low', { asDefault: true })
     expect(transport.setModel).not.toHaveBeenCalled()
-    expect(transport.setDefaultModel).not.toHaveBeenCalled()
+    expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
     expect(state.pendingModel).toEqual({
       modelId: 'grok-4',
       reasoningEffort: 'low',
@@ -390,7 +390,7 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     const state = makeState({ sessionId: 'sess-1', entries: [], models: CATALOG })
     await bindWith(state).setModel('grok-4', 'low', { asDefault: true, contextWindow: 256000 })
     expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'low', 'sess-1', 256000)
-    expect(transport.setDefaultModel).not.toHaveBeenCalled()
+    expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
   })
 
   it('空状态 + contextWindow → 记入 pendingModel', async () => {

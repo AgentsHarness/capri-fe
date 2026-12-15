@@ -45,7 +45,13 @@ const transportMock = vi.hoisted(() => ({
   getConnectionMode: () => 'hub' as const,
 }))
 
-vi.mock('../../../api/client', () => ({ transport: transportMock }))
+vi.mock('../../../api/client', () => ({ transport: {
+  onEvent: transportMock.onEvent,
+  getHubUrl: transportMock.getHubUrl,
+  prefsOrigin: transportMock.prefsOrigin,
+  getConnectionMode: () => transportMock.getConnectionMode(),
+  providers: { grok: transportMock },
+} }))
 
 describe('CustomModelsPanel', () => {
   beforeEach(() => {

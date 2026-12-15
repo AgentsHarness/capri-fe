@@ -2,7 +2,6 @@ import { sessionExtension, currentExtension } from '../extensions'
 import { commandAccess } from '../commandAccess'
 import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
-import { sendControlPrompt } from '../control'
 
 export function goalActions(set: SetState, get: () => ChatState) {
   let sequence = 0
@@ -37,68 +36,10 @@ export function goalActions(set: SetState, get: () => ChatState) {
     }
   }
   return {
-  goalSet: (objective, budget) => update('set', objective, budget),
-  goalStatus: () => update('status'),
-  goalPause: () => update('pause'),
-  goalResume: () => update('resume'),
-  goalClear: () => update('clear'),
-
-  /**
-   * Workflow pause/resume/stop — same protocol gap as goals: no wire
-   * method exists for workflow control, so the instruction goes through
-   * the prompt path. Before sending, the row is optimistically updated
-   * to the target status with a pendingControl marker; the next
-   * workflow_updated for this run corrects both (the event is
-   * authoritative).
-   */
-  workflowControl: (runId, action) => {
-    const st = get()
-    if (!sessionExtension(st, 'grok.workflows', true) || !commandAccess(st).prompt) return
-    const run = st.workflowRuns[runId]
-    if (!run) return
-    const verb = action === 'pause' ? '暂停' : action === 'resume' ? '恢复' : '停止'
-    const targetStatus =
-      action === 'pause' ? 'paused' : action === 'resume' ? 'running' : 'cancelled'
-    set({
-      workflowRuns: {
-        ...st.workflowRuns,
-        [runId]: { ...run, status: targetStatus, pendingControl: action },
-      },
-    })
-    sendControlPrompt(
-      get,
-      set,
-      `请${verb}工作流 ${run.name}（用 workflow 工具的 ${action}）`,
-      `工作流「${run.name}」${verb}指令已发送（等待 workflow_updated 校正）`,
-    )
-  },
-
-  /**
-   * "Save script" — local-only: copies the run's script payload (when
-   * the workflow_updated event carried one) to the clipboard and reports
-   * a summary on the status line. No wire round-trip; runs without a
-   * script payload just report it as unavailable.
-   */
-  saveWorkflowScript: async (runId) => {
-    const run = get().workflowRuns[runId]
-    if (!run) return
-    const script = run.script ?? ''
-    if (!script.trim()) {
-      set({
-        statusText: `工作流「${run.name}」脚本不可用（workflow_updated 未携带 script 字段）`,
-      })
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(script)
-      set({
-        statusText: `已复制「${run.name}」脚本到剪贴板（${script.length} 字符）`,
-      })
-    } catch (e) {
-      set({
-        statusText: `复制失败: ${e instanceof Error ? e.message : String(e)}`,
-      })
-    }
-  },
+    goalSet: (objective, budget) => update('set', objective, budget),
+    goalStatus: () => update('status'),
+    goalPause: () => update('pause'),
+    goalResume: () => update('resume'),
+    goalClear: () => update('clear'),
   } satisfies Partial<ChatState>
 }

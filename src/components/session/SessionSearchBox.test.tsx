@@ -5,7 +5,7 @@ import { useChatStore } from '../../store/chat'
 import { transport } from '../../api/client'
 import { SessionSearchBox } from './SessionSearchBox'
 
-vi.mock('../../api/client', () => ({ transport: { onEvent: vi.fn(), sessionSearch: vi.fn() } }))
+vi.mock('../../api/client', () => ({ transport: { onEvent: vi.fn(), providers: { grok: { sessionSearch: vi.fn() } } } }))
 afterEach(() => vi.useRealTimers())
 
 it('matches all loaded titles and folders, scopes native hits and deduplicates by opaque ID', async () => {
@@ -24,13 +24,13 @@ it('matches all loaded titles and folders, scopes native hits and deduplicates b
   await act(() => vi.advanceTimersByTimeAsync(400))
   expect(screen.getByText('Alpha')).toBeInTheDocument()
   expect(screen.getByText('Beta')).toBeInTheDocument()
-  expect(transport.sessionSearch).not.toHaveBeenCalled()
-  vi.mocked(transport.sessionSearch).mockResolvedValue({ results: [{ sessionId: 'opaque', snippet: 'text' }] })
+  expect(transport.providers.grok.sessionSearch).not.toHaveBeenCalled()
+  vi.mocked(transport.providers.grok.sessionSearch).mockResolvedValue({ results: [{ sessionId: 'opaque', snippet: 'text' }] })
   act(() => useChatStore.setState({ runtimes: [{ ...current, capabilities: { 'grok.historySearch': true } }] }))
   await act(() => vi.advanceTimersByTimeAsync(400))
   expect(screen.getByText('Alpha')).toBeInTheDocument()
   expect(screen.getByText('text')).toBeInTheDocument()
-  expect(transport.sessionSearch).toHaveBeenCalledTimes(1)
+  expect(transport.providers.grok.sessionSearch).toHaveBeenCalledTimes(1)
   fireEvent.click(screen.getByText('Beta'))
   expect(continueSession).toHaveBeenCalledWith('second', '/Shared')
 })

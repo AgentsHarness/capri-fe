@@ -10,7 +10,7 @@ vi.mock('../../api/client', () => ({
     newSession: vi.fn(),
     runtimeModels: vi.fn(),
     setModel: vi.fn(),
-    setDefaultModel: vi.fn(),
+    providers: { grok: { setDefaultModel: vi.fn() } },
     gitInfo: vi.fn(),
     sessionResume: vi.fn(),
     sessionStats: vi.fn(),
@@ -51,7 +51,7 @@ describe('空状态选的模型随新会话下发', () => {
     await readModels(useChatStore.getState, useChatStore.setState)
     vi.mocked(transport.newSession).mockResolvedValue({ sessionId: NEW_SID, runtimeId: 'grok', models: catalog })
     vi.mocked(transport.setModel).mockResolvedValue({ ok: true } as never)
-    vi.mocked(transport.setDefaultModel).mockResolvedValue({ ok: true } as never)
+    vi.mocked(transport.providers.grok.setDefaultModel).mockResolvedValue({ ok: true } as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({ branch: 'b' } as never)
   })
 
@@ -74,7 +74,7 @@ describe('空状态选的模型随新会话下发', () => {
       runtimeId: 'pi', runtimeModel: 'local/test', runtimeEffort: 'low',
     })
     expect(useChatStore.getState()).toMatchObject({ sessionId, cwd: '/home/pi', pendingModel: undefined })
-    expect(transport.setDefaultModel).not.toHaveBeenCalled()
+    expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
     expect(transport.setModel).not.toHaveBeenCalled()
   })
 
@@ -112,13 +112,13 @@ describe('空状态选的模型随新会话下发', () => {
     await useChatStore.getState().newSession()
 
     expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({ runtimeModel: 'grok-4', runtimeEffort: 'low' }))
-    expect(transport.setDefaultModel).not.toHaveBeenCalled()
+    expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
   })
 
   it('没选过模型 → 建会话不发切换请求', async () => {
     await useChatStore.getState().newSession()
     expect(transport.setModel).not.toHaveBeenCalled()
-    expect(transport.setDefaultModel).not.toHaveBeenCalled()
+    expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
   })
 
   it('运行时归属未确认时拒绝创建会话', async () => {

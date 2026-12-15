@@ -19,9 +19,11 @@ vi.mock('../../api/client', () => ({
   transport: { onEvent: vi.fn(),
     runtimeCommands: vi.fn(async () => []),
     runtimeModels: vi.fn(async () => ({ availableModels: [] })),
-    skillsList: vi.fn(async () => []),
-    extensions: vi.fn(() => Promise.resolve({ hooks: [], plugins: [], skills: [] })),
-    workflowsList: vi.fn(() => Promise.resolve({ workflows: [] })),
+    providers: { grok: {
+                 skillsList: vi.fn(async () => []),
+                 extensions: vi.fn(() => Promise.resolve({ hooks: [], plugins: [], skills: [] })),
+                 workflowsList: vi.fn(() => Promise.resolve({ workflows: [] })),
+               } },
   },
 }))
 

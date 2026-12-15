@@ -30,7 +30,7 @@ const transportMock = vi.hoisted(() => ({
   upsertCustomModel: vi.fn(async (_cfg: CustomModelConfig) => ({ ok: true }) as unknown),
 }))
 
-vi.mock('../../../api/client', () => ({ transport: transportMock }))
+vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
 
 const hosts: HostInfo[] = [
   { hostId: 'mine', hostName: 'MacBook', online: true },

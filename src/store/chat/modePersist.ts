@@ -1,4 +1,4 @@
-import { setAlwaysApprove } from './modeWrite'
+import { currentExtension, feature } from './extensions'
 import {
   loadJSON,
   loadStr,
@@ -6,7 +6,6 @@ import {
   saveJSON,
   saveStr,
 } from '../../lib/storage'
-import { transport } from '../../api/client'
 import type { ToolCallDensity } from '../../api/transport'
 import {
   densityCollapsesCommands,
@@ -472,9 +471,13 @@ export async function maybeReseedPermissionMode(
   get: () => ChatState,
   opts: { saved: ModeFlags; snapshotMode: unknown },
 ): Promise<void> {
+  const state = get()
+  const modes = feature(state, 'mode')
+  if (!modes) return
   const gen = ++reseedGen
+  const current = currentExtension(get, modes.key)
   const defaults = await ensureDefaultModeFlags()
-  if (gen !== reseedGen) return
+  if (gen !== reseedGen || !current()) return
   const snap = permissionModeFromSnapshot(opts.snapshotMode)
   if (permissionOf(snap) !== 'ask') {
     markReseeded(currentAgentStamp())
@@ -485,9 +488,9 @@ export async function maybeReseedPermissionMode(
   if (!seed) return
   const stamp = currentAgentStamp()
   if (alreadyReseeded(stamp)) return
-  if (gen !== reseedGen) return
+  if (gen !== reseedGen || !current()) return
   const paint = (flags: ModeFlags) => {
-    if (gen !== reseedGen) return
+    if (gen !== reseedGen || !current()) return
     markReseeded(stamp)
     set({ ...flags })
     // historyLoading skips the store subscriber — persist here so the
@@ -495,15 +498,29 @@ export async function maybeReseedPermissionMode(
     persistConfirmedPermission(flags)
   }
   try {
-    if (seed.yoloMode) {
-      if (await setAlwaysApprove(get().sessionId, () => gen === reseedGen)) paint(YOLO_FLAGS)
-    } else {
-      await transport.setMode('auto', get().sessionId)
-      paint(AUTO_FLAGS)
-    }
+    await modes.set(seed.yoloMode ? 'always-approve' : 'auto', state.sessionId)
+    paint(seed.yoloMode ? YOLO_FLAGS : AUTO_FLAGS)
   } catch {
     /* leave the badge as the agent echo; do not paint a failed write */
   }
+}
+
+export async function applyLivePermission(set: SetState, get: () => ChatState, mode: PermissionModeLabel) {
+  bumpReseedGen()
+  const state = get()
+  const modes = feature(state, 'mode')
+  if (!state.sessionId || !modes) return
+  const current = currentExtension(get, modes.key)
+  try {
+    await modes.set(mode === 'ask' ? 'normal' : mode, state.sessionId)
+  } catch {
+    if (current()) throw new Error('默认已写入，但当前会话未能切到 ' + mode + '，请核对状态')
+    return
+  }
+  if (!current()) return
+  set({ permissionMode: mode === 'ask' ? undefined : mode })
+  persistConfirmedPermission({ permissionMode: mode })
+  markReseeded(currentAgentStamp())
 }
 
 export function bumpReseedGen(): number {

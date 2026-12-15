@@ -7,10 +7,7 @@ import type { ChatState, SetState } from '../types'
 vi.mock('../../../api/client', () => ({
   transport: {
     onEvent: () => () => {},
-    memoryDream: vi.fn(),
-    memoryList: vi.fn(),
-    memoryToggle: vi.fn(),
-    memoryForget: vi.fn(),
+    providers: { grok: { memoryDream: vi.fn(), memoryList: vi.fn(), memoryToggle: vi.fn(), memoryForget: vi.fn() } },
   },
 }))
 
@@ -38,14 +35,14 @@ describe('memoryActions.memoryDream', () => {
   })
 
   it('开始行先落，结果行取 RPC 响应（合并数量 + /memory 查看）', async () => {
-    ;(transport.memoryDream as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(transport.providers.grok.memoryDream as ReturnType<typeof vi.fn>).mockResolvedValue({
       disposition: 'completed',
       observation_count: 3,
       topics_affected: 2,
     })
     const store = makeStore()
     await memoryActions(store.set, store.get).memoryDream!()
-    expect(transport.memoryDream).toHaveBeenCalledWith('s1')
+    expect(transport.providers.grok.memoryDream).toHaveBeenCalledWith('s1')
     expect(texts(store.state())).toEqual([
       '正在整合记忆…',
       expect.stringMatching(
@@ -56,7 +53,7 @@ describe('memoryActions.memoryDream', () => {
   })
 
   it('busy → warning 结果行（不谎报整合完成）', async () => {
-    ;(transport.memoryDream as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(transport.providers.grok.memoryDream as ReturnType<typeof vi.fn>).mockResolvedValue({
       disposition: 'busy',
       observation_count: 0,
       topics_affected: 0,
@@ -71,7 +68,7 @@ describe('memoryActions.memoryDream', () => {
   })
 
   it('请求失败 → 错误行 + 命令文案不留在状态位', async () => {
-    ;(transport.memoryDream as ReturnType<typeof vi.fn>).mockRejectedValue(
+    ;(transport.providers.grok.memoryDream as ReturnType<typeof vi.fn>).mockRejectedValue(
       new Error('agent down'),
     )
     const store = makeStore({ statusText: '就绪' })
@@ -86,7 +83,7 @@ describe('memoryActions.memoryDream', () => {
   it('无活动会话 → 错误行，不发请求', async () => {
     const store = makeStore({ sessionId: undefined })
     await memoryActions(store.set, store.get).memoryDream!()
-    expect(transport.memoryDream).not.toHaveBeenCalled()
+    expect(transport.providers.grok.memoryDream).not.toHaveBeenCalled()
     expect(store.state().entries).toHaveLength(1)
     expect(store.state().entries[0]).toMatchObject({
       kind: 'error',
@@ -97,14 +94,14 @@ describe('memoryActions.memoryDream', () => {
   it('只能读取记忆时，直接调用整合命令也不应发送或进入等待态', async () => {
     const store = makeStore({ runtimes: [runtimeInfo('grok', { 'grok.memory': true, 'grok.memory.manage': false })] })
     await memoryActions(store.set, store.get).memoryDream()
-    expect(transport.memoryDream).not.toHaveBeenCalled()
+    expect(transport.providers.grok.memoryDream).not.toHaveBeenCalled()
     expect(store.state().memoryCommandPending).toBeUndefined()
     expect(store.state().entries).toEqual([])
   })
 
   it('命令在飞时置状态行项，落定后按会话清空', async () => {
     let resolveDream: ((v: unknown) => void) | undefined
-    ;(transport.memoryDream as ReturnType<typeof vi.fn>).mockImplementationOnce(
+    ;(transport.providers.grok.memoryDream as ReturnType<typeof vi.fn>).mockImplementationOnce(
       () => new Promise((res) => { resolveDream = res }),
     )
     const store = makeStore()

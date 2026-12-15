@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api/client', () => ({
   transport: {
-    settings: vi.fn(),
+    providers: { grok: { settings: vi.fn() } },
     apiUrl: vi.fn((p: string) => p),
     getConnectionMode: vi.fn(() => 'local'),
     getHost: vi.fn(() => null),
@@ -12,7 +12,7 @@ vi.mock('../api/client', () => ({
 
 import { transport } from '../api/client'
 
-const settingsMock = vi.mocked(transport.settings)
+const settingsMock = vi.mocked(transport.providers.grok.settings)
 const apiUrlMock = vi.mocked(transport.apiUrl)
 const modeMock = vi.mocked(transport.getConnectionMode)
 const hostMock = vi.mocked(transport.getHost)
@@ -37,7 +37,7 @@ let seq = 0
 async function freshSettings(): Promise<SettingsModule> {
   vi.resetModules()
   const settings = await import(`./settings?fresh${++seq}`)
-  settings.selectSettingsScope('device-1')
+  settings.selectSettingsScope('device-1', { path: '/settings', read: settingsMock })
   return settings
 }
 

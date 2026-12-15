@@ -4,7 +4,9 @@ import { connectedRuntime, runtimeInfo } from '../../../test/runtime'
 import { runtime } from '../globals'
 import { branchAccess, historyShortcut } from '../commandAccess'
 import { workspaceScope } from '../workspace'
-import { xaiActions } from './xai'
+import { branchActions } from './branches'
+import { sessionOperations } from './sessionOperations'
+import { grokActions } from './grok'
 import type { ChatState, SetState } from '../types'
 
 vi.mock('../../../api/client', () => ({
@@ -26,18 +28,20 @@ vi.mock('../../../api/client', () => ({
       .fn()
       .mockResolvedValue({ sessionId: 'wt-1', worktreePath: '/wt', effectiveCwd: '/wt/x' }),
     sessionDelete: vi.fn().mockResolvedValue({}),
-    mcpList: vi.fn().mockResolvedValue({ servers: [] }),
-    mcpToggle: vi.fn().mockResolvedValue({}),
-    mcpToggleTool: vi.fn().mockResolvedValue({}),
-    mcpAdd: vi.fn().mockResolvedValue({}),
-    mcpRemove: vi.fn().mockResolvedValue({}),
-    mcpAuthTrigger: vi.fn().mockResolvedValue({}),
-    btw: vi.fn().mockResolvedValue({ answer: '**答案**' }),
-    memoryFlush: vi.fn().mockResolvedValue({ flushed: true, disposition: 'flushed', through_turn: 12 }),
-    memoryRewrite: vi.fn().mockResolvedValue({
+    providers: { grok: {
+      mcpList: vi.fn().mockResolvedValue({ servers: [] }),
+      mcpToggle: vi.fn().mockResolvedValue({}),
+      mcpToggleTool: vi.fn().mockResolvedValue({}),
+      mcpAdd: vi.fn().mockResolvedValue({}),
+      mcpRemove: vi.fn().mockResolvedValue({}),
+      mcpAuthTrigger: vi.fn().mockResolvedValue({}),
+      btw: vi.fn().mockResolvedValue({ answer: '**答案**' }),
+      memoryFlush: vi.fn().mockResolvedValue({ flushed: true, disposition: 'flushed', through_turn: 12 }),
+      memoryRewrite: vi.fn().mockResolvedValue({
       ok: true,
       result: { rewritten: '## 部署\n\n- eu-west 集群' },
     }),
+    } },
   },
 }))
 
@@ -84,19 +88,11 @@ function bind(state: ChatState) {
   const set: SetState = (partial) => {
     Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
   }
-  return xaiActions(set, () => state) as Pick<
-    ChatState,
-    | 'forkSession'
-    | 'deleteSession'
-    | 'askBtw'
-    | 'rememberNote'
-    | 'rewindExecute'
-    | 'syncMcpServers'
-    | 'memoryFlush'
-  >
+  const get = () => state
+  return { ...branchActions(set, get), ...sessionOperations(set, get), ...grokActions(set, get) }
 }
 
-describe('xaiActions.forkSession', () => {
+describe('branchActions.forkSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(transport.sessionBranch).mockResolvedValue({ sessionId: 'fork-1', runtimeId: 'grok', cwd: '/w' })
@@ -357,16 +353,16 @@ describe('history writes on an opaque session', () => {
   })
 })
 
-describe('xaiActions.askBtw', () => {
+describe('grokActions.askBtw', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    ;(transport.btw as ReturnType<typeof vi.fn>).mockResolvedValue({ answer: '**答案**' })
+    ;(transport.providers.grok.btw as ReturnType<typeof vi.fn>).mockResolvedValue({ answer: '**答案**' })
   })
 
   it('带当前 sessionId 直发 transport.btw（busy 中也发，不进队列）', async () => {
     const state = makeState({ conn: 'busy' })
     await bind(state).askBtw('还剩几步？')
-    expect(transport.btw).toHaveBeenCalledWith({
+    expect(transport.providers.grok.btw).toHaveBeenCalledWith({
       question: '还剩几步？',
       sessionId: 's1',
     })
@@ -396,7 +392,7 @@ describe('xaiActions.askBtw', () => {
   })
 
   it('失败 → 错误写进同一区块（open 展开直接可见），不静默', async () => {
-    ;(transport.btw as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('session not found'))
+    ;(transport.providers.grok.btw as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('session not found'))
     const state = makeState()
     await bind(state).askBtw('q')
     expect(state.entries).toHaveLength(1)
@@ -412,14 +408,14 @@ describe('xaiActions.askBtw', () => {
   it('无活动会话 → 错误行，不发请求', async () => {
     const state = makeState({ sessionId: undefined })
     await bind(state).askBtw('q')
-    expect(transport.btw).not.toHaveBeenCalled()
+    expect(transport.providers.grok.btw).not.toHaveBeenCalled()
     expect(state.entries).toHaveLength(1)
     expect(state.entries[0]).toMatchObject({ kind: 'error', text: expect.stringContaining('无活动会话') })
   })
 
   it('应答晚于切走会话 → 按 id 找不到条目，不污染当前会话滚动区', async () => {
     let resolveBtw: (v: unknown) => void = () => {}
-    ;(transport.btw as ReturnType<typeof vi.fn>).mockImplementation(
+    ;(transport.providers.grok.btw as ReturnType<typeof vi.fn>).mockImplementation(
       () => new Promise((res) => { resolveBtw = res }),
     )
     const state = makeState()
@@ -433,7 +429,7 @@ describe('xaiActions.askBtw', () => {
   })
 })
 
-describe('xaiActions.memoryFlush', () => {
+describe('grokActions.memoryFlush', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -441,7 +437,7 @@ describe('xaiActions.memoryFlush', () => {
   it('开始行先落，结果行取 RPC 响应（回合号 + 耗时 + /memory 查看）', async () => {
     const state = makeState()
     await bind(state).memoryFlush()
-    expect(transport.memoryFlush).toHaveBeenCalledWith('s1')
+    expect(transport.providers.grok.memoryFlush).toHaveBeenCalledWith('s1')
     expect(state.entries.map((e) => (e as { text?: string }).text)).toEqual([
       '正在刷新记忆…',
       expect.stringMatching(/^记忆已刷新至第 12 回合。\uff08\d+\.\d+s\uff09· \/memory 查看$/),
@@ -451,7 +447,7 @@ describe('xaiActions.memoryFlush', () => {
   })
 
   it('disposition=busy → 结果行是 warning，不宣称刷新成功', async () => {
-    ;(transport.memoryFlush as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(transport.providers.grok.memoryFlush as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       flushed: false,
       disposition: 'busy',
     })
@@ -465,7 +461,7 @@ describe('xaiActions.memoryFlush', () => {
   })
 
   it('请求失败 → 错误行（开始行保留，用户看得到命令确实跑过）', async () => {
-    ;(transport.memoryFlush as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+    ;(transport.providers.grok.memoryFlush as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       new Error('boom'),
     )
     const state = makeState()
@@ -480,7 +476,7 @@ describe('xaiActions.memoryFlush', () => {
   it('无活动会话 → 错误行，不发请求', async () => {
     const state = makeState({ sessionId: undefined })
     await bind(state).memoryFlush()
-    expect(transport.memoryFlush).not.toHaveBeenCalled()
+    expect(transport.providers.grok.memoryFlush).not.toHaveBeenCalled()
     expect(state.entries).toHaveLength(1)
     expect(state.entries[0]).toMatchObject({
       kind: 'error',
@@ -490,7 +486,7 @@ describe('xaiActions.memoryFlush', () => {
 
   it('命令在飞时置状态行项（label + 计时），落定后清空', async () => {
     let resolveFlush: ((v: unknown) => void) | undefined
-    ;(transport.memoryFlush as ReturnType<typeof vi.fn>).mockImplementationOnce(
+    ;(transport.providers.grok.memoryFlush as ReturnType<typeof vi.fn>).mockImplementationOnce(
       () => new Promise((res) => { resolveFlush = res }),
     )
     const state = makeState()
@@ -508,7 +504,7 @@ describe('xaiActions.memoryFlush', () => {
 
   it('命令期间用户切走会话 → 结果行不落到新视图', async () => {
     let resolveFlush: ((v: unknown) => void) | undefined
-    ;(transport.memoryFlush as ReturnType<typeof vi.fn>).mockImplementationOnce(
+    ;(transport.providers.grok.memoryFlush as ReturnType<typeof vi.fn>).mockImplementationOnce(
       () => new Promise((res) => { resolveFlush = res }),
     )
     const state = makeState()
@@ -522,10 +518,10 @@ describe('xaiActions.memoryFlush', () => {
   })
 })
 
-describe('xaiActions.rememberNote', () => {
+describe('grokActions.rememberNote', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    ;(transport.memoryRewrite as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(transport.providers.grok.memoryRewrite as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,
       result: { rewritten: '## 部署\n\n- eu-west 集群' },
     })
@@ -540,12 +536,12 @@ describe('xaiActions.rememberNote', () => {
       ],
     })
     await bind(state).rememberNote('部署用 eu-west')
-    expect(transport.memoryRewrite).toHaveBeenCalledWith(
+    expect(transport.providers.grok.memoryRewrite).toHaveBeenCalledWith(
       's1',
       '部署用 eu-west',
       expect.stringContaining('CWD: /w'),
     )
-    const ctx = (transport.memoryRewrite as ReturnType<typeof vi.fn>).mock
+    const ctx = (transport.providers.grok.memoryRewrite as ReturnType<typeof vi.fn>).mock
       .calls[0][2] as string
     expect(ctx).toContain('- 第一段对话')
     expect(ctx).toContain('- 第二段对话')
@@ -558,13 +554,13 @@ describe('xaiActions.rememberNote', () => {
   })
 
   it('rewritten 缺失 → 展示原文（不回退到提示词路径）', async () => {
-    ;(transport.memoryRewrite as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(transport.providers.grok.memoryRewrite as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,
       result: {},
     })
     const state = makeState()
     await bind(state).rememberNote('原文笔记')
-    expect(transport.memoryRewrite).toHaveBeenCalled()
+    expect(transport.providers.grok.memoryRewrite).toHaveBeenCalled()
     expect(state.entries).toHaveLength(1)
     expect(state.entries[0]).toMatchObject({
       kind: 'session_event',
@@ -575,7 +571,7 @@ describe('xaiActions.rememberNote', () => {
   it('无活动会话 → 错误行，不发请求', async () => {
     const state = makeState({ sessionId: undefined })
     await bind(state).rememberNote('x')
-    expect(transport.memoryRewrite).not.toHaveBeenCalled()
+    expect(transport.providers.grok.memoryRewrite).not.toHaveBeenCalled()
     expect(state.entries).toHaveLength(1)
     expect(state.entries[0]).toMatchObject({
       kind: 'error',
@@ -584,7 +580,7 @@ describe('xaiActions.rememberNote', () => {
   })
 
   it('请求失败 → 错误行可见', async () => {
-    ;(transport.memoryRewrite as ReturnType<typeof vi.fn>).mockRejectedValue(
+    ;(transport.providers.grok.memoryRewrite as ReturnType<typeof vi.fn>).mockRejectedValue(
       new Error('rewrite failed'),
     )
     const state = makeState()
@@ -598,7 +594,7 @@ describe('xaiActions.rememberNote', () => {
 
   it('改写期间占状态行（无截止的模型调用不能让等待无反馈），落定后清空', async () => {
     let resolveRewrite: ((v: unknown) => void) | undefined
-    ;(transport.memoryRewrite as ReturnType<typeof vi.fn>).mockImplementationOnce(
+    ;(transport.providers.grok.memoryRewrite as ReturnType<typeof vi.fn>).mockImplementationOnce(
       () => new Promise((res) => { resolveRewrite = res }),
     )
     const state = makeState()
@@ -615,7 +611,7 @@ describe('xaiActions.rememberNote', () => {
 
   it('改写期间用户切走会话 → 结果行不落到新视图，状态位也清掉', async () => {
     let resolveRewrite: ((v: unknown) => void) | undefined
-    ;(transport.memoryRewrite as ReturnType<typeof vi.fn>).mockImplementationOnce(
+    ;(transport.providers.grok.memoryRewrite as ReturnType<typeof vi.fn>).mockImplementationOnce(
       () => new Promise((res) => { resolveRewrite = res }),
     )
     const state = makeState()
@@ -629,7 +625,7 @@ describe('xaiActions.rememberNote', () => {
   })
 })
 
-describe('xaiActions.rewindExecute', () => {
+describe('branchActions.rewindExecute', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     ;(transport.sessionRewind as ReturnType<typeof vi.fn>).mockResolvedValue({
@@ -747,7 +743,7 @@ describe('xaiActions.rewindExecute', () => {
     const set: SetState = (partial) => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
-    const api = xaiActions(set, () => current) as Pick<ChatState, 'rewindExecute'>
+    const api = branchActions(set, () => current)
     const p = api.rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')
     // RPC 返回前用户切走：状态对象换成新会话。
     current = {
@@ -770,7 +766,7 @@ describe('xaiActions.rewindExecute', () => {
     const set: SetState = (partial) => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
-    const api = xaiActions(set, () => current) as Pick<ChatState, 'rewindExecute'>
+    const api = branchActions(set, () => current)
     const p = api.rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')
     current = { ...current, sessionId: 'other', statusText: '就绪', branchDraft: { scope: 'new', text: '新会话草稿' } }
     await p
@@ -786,7 +782,7 @@ describe('xaiActions.rewindExecute', () => {
     const set: SetState = (partial) => {
       Object.assign(current, typeof partial === 'function' ? partial(current) : partial)
     }
-    const api = xaiActions(set, () => current) as Pick<ChatState, 'rewindExecute'>
+    const api = branchActions(set, () => current)
     const p = api.rewindExecute({ index: 1, entryId: 'entry-1' }, 'conversation_only')
     current = { ...current, sessionId: 'other', entries: [{ id: 'nx', kind: 'user', text: '新会话' }] }
     await expect(p).rejects.toThrow('rewind failed')
@@ -796,11 +792,11 @@ describe('xaiActions.rewindExecute', () => {
 
 describe('syncMcpServers', () => {
   beforeEach(() => {
-    vi.mocked(transport.mcpList).mockReset()
+    vi.mocked(transport.providers.grok.mcpList).mockReset()
   })
 
   it('拉取 /api/mcp/list 并沉淀为规范的 mcpServers 结构，保留已有的诊断信息', async () => {
-    ;(transport.mcpList as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    ;(transport.providers.grok.mcpList as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       servers: [
         {
           name: 'linear',
@@ -827,7 +823,7 @@ describe('syncMcpServers', () => {
     const actions = bind(state) as Pick<ChatState, 'syncMcpServers'>
 
     await actions.syncMcpServers()
-    expect(transport.mcpList).toHaveBeenCalled()
+    expect(transport.providers.grok.mcpList).toHaveBeenCalled()
     expect(state.mcpServers.length).toBe(2)
     const linear = state.mcpServers.find((s) => s.name === 'linear')
     expect(linear?.displayName).toBe('Linear Issue Tracker')
@@ -844,13 +840,13 @@ describe('syncMcpServers', () => {
     await actions.syncMcpServers([
       { name: 'direct-server', status: 'ready', enabled: true },
     ])
-    expect(transport.mcpList).not.toHaveBeenCalled()
+    expect(transport.providers.grok.mcpList).not.toHaveBeenCalled()
     expect(state.mcpServers.length).toBe(1)
     expect(state.mcpServers[0].name).toBe('direct-server')
   })
 
   it('网络异常时不崩溃，吞下错误并保持原有 mcpServers 不变', async () => {
-    ;(transport.mcpList as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('network error'))
+    ;(transport.providers.grok.mcpList as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('network error'))
     const state = makeState({
       mcpServers: [{ name: 'existing', status: 'ready' }],
       mcpVersion: 1,

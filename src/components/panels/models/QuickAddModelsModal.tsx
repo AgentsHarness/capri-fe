@@ -312,7 +312,7 @@ export function QuickAddModelsModal({
               }
             : {}),
         }
-        await transport.upsertCustomModel(cfg)
+        await transport.providers.grok.upsertCustomModel(cfg)
         if (generation.current !== request) return
         count++
       }

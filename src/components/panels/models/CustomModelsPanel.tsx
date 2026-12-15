@@ -97,9 +97,9 @@ export function CustomModelsPanel() {
       // 过滤名单与 [model.*] 同属一个 host 的配置：一次刷新同时读，
       // 读不到（键写坏）只降级那一块，不影响模型列表。
       const [list, hostFilters] = await Promise.all([
-        transport.listCustomModels(),
+        transport.providers.grok.listCustomModels(),
         Promise.resolve()
-          .then(() => transport.listModelFilters())
+          .then(() => transport.providers.grok.listModelFilters())
           .catch((e: unknown) => (e instanceof Error ? e.message : String(e))),
       ])
       setModels([...list].sort(compareCustomModels))
@@ -136,14 +136,14 @@ export function CustomModelsPanel() {
     try {
       const isRename = Boolean(oldId && oldId !== cfg.id)
       if (!current() || !extension(useChatStore.getState(), 'grok.models', true)) return
-      await transport.upsertCustomModel(cfg)
+      await transport.providers.grok.upsertCustomModel(cfg)
       if (!current()) return
       invalidate()
-      const defaultCleared = isRename && oldId && (await transport.deleteCustomModel(oldId))?.defaultCleared
+      const defaultCleared = isRename && oldId && (await transport.providers.grok.deleteCustomModel(oldId))?.defaultCleared
       if (!current()) return
       if (defaultCleared) {
         try {
-          await transport.setDefaultModel(cfg.id, cfg.reasoning_effort)
+          await transport.providers.grok.setDefaultModel(cfg.id, cfg.reasoning_effort)
         } catch {
           if (current()) pushToast('模型已保存，请重新设置原生默认模型')
         }
@@ -184,7 +184,7 @@ export function CustomModelsPanel() {
   const saveFilters = async () => {
     setFiltersSaving(true)
     try {
-      await transport.setModelFilters(filters)
+      await transport.providers.grok.setModelFilters(filters)
       if (!current()) return
       invalidate()
       setSavedFilters(filters)
@@ -205,7 +205,7 @@ export function CustomModelsPanel() {
     deletingRef.current = id
     setDeleting(id)
     try {
-      const r = await transport.deleteCustomModel(id)
+      const r = await transport.providers.grok.deleteCustomModel(id)
       if (!current()) return
       invalidate()
       pushToast(

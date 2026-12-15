@@ -16,7 +16,7 @@ const transportMock = vi.hoisted(() => ({
   listCustomModels: vi.fn(async () => []),
 }))
 
-vi.mock('../../../api/client', () => ({ transport: transportMock }))
+vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
 
 import { transport } from '../../../api/client'
 
@@ -139,7 +139,7 @@ describe('QuickAddModelsModal component', () => {
 
   beforeEach(() => {
     useToastStore.setState({ toasts: [] })
-    vi.mocked(transport.upsertCustomModel).mockReset()
+    vi.mocked(transport.providers.grok.upsertCustomModel).mockReset()
     resetModelsDevCacheForTest()
   })
 
@@ -218,8 +218,8 @@ describe('QuickAddModelsModal component', () => {
     fireEvent.click(addBtn)
 
     await waitFor(() => {
-      expect(transport.upsertCustomModel).toHaveBeenCalledTimes(1)
-      const callArg = vi.mocked(transport.upsertCustomModel).mock.calls[0][0]
+      expect(transport.providers.grok.upsertCustomModel).toHaveBeenCalledTimes(1)
+      const callArg = vi.mocked(transport.providers.grok.upsertCustomModel).mock.calls[0][0]
       expect(callArg).not.toHaveProperty('description')
       expect(callArg).toEqual(
         expect.objectContaining({
@@ -321,8 +321,8 @@ describe('QuickAddModelsModal component', () => {
     fireEvent.click(screen.getByRole('button', { name: /添加所选模型 \(1\)/ }))
 
     await waitFor(() => {
-      expect(transport.upsertCustomModel).toHaveBeenCalledTimes(1)
-      const callArg = vi.mocked(transport.upsertCustomModel).mock.calls[0][0]
+      expect(transport.providers.grok.upsertCustomModel).toHaveBeenCalledTimes(1)
+      const callArg = vi.mocked(transport.providers.grok.upsertCustomModel).mock.calls[0][0]
       expect(callArg.reasoning_efforts).toEqual(
         ['none', 'low', 'medium', 'high', 'max'].map((v) => ({ value: v })),
       )
@@ -408,8 +408,8 @@ describe('QuickAddModelsModal component', () => {
     fireEvent.click(screen.getByRole('button', { name: /添加所选模型 \(1\)/ }))
 
     await waitFor(() => {
-      expect(transport.upsertCustomModel).toHaveBeenCalledTimes(1)
-      const callArg = vi.mocked(transport.upsertCustomModel).mock.calls[0][0]
+      expect(transport.providers.grok.upsertCustomModel).toHaveBeenCalledTimes(1)
+      const callArg = vi.mocked(transport.providers.grok.upsertCustomModel).mock.calls[0][0]
       expect(callArg.context_window).toBe(256000)
       expect(callArg.max_completion_tokens).toBe(16384)
     })

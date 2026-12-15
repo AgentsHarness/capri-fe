@@ -17,7 +17,7 @@ vi.mock('../../../api/client', () => ({
     cancel: vi.fn(),
     sessionBranch: vi.fn(),
     setHost: vi.fn(),
-    setMode: vi.fn(),
+    providers: { grok: { setMode: vi.fn() } },
     setModel: vi.fn(),
     syncMcpServers: vi.fn(),
     listSessions: vi.fn(async () => ({ sessions: [] })),
@@ -52,7 +52,7 @@ import { guestActions } from './guest'
 import { blockGuestWrite, isGuestActive } from '../guestMode'
 import { hostActions } from './hosts'
 import { sessionActions } from './session'
-import { xaiActions } from './xai'
+import { branchActions } from './branches'
 
 const identity: GuestIdentity = {
   role: 'guest',
@@ -110,7 +110,7 @@ describe('访客守卫', () => {
     // blockGuestWrite，未通过时直接返回。
     expect(blockGuestWrite(s)).toBe(true)
     await sessionActions(set, () => s).newSession?.('/w1')
-    await xaiActions(set, () => s).forkSession?.({})
+    await branchActions(set, () => s).forkSession?.({})
     expect(transport.newSession).not.toHaveBeenCalled()
     expect(transport.sessionBranch).not.toHaveBeenCalled()
   })

@@ -1,4 +1,4 @@
-import { extension } from './extensions'
+import { feature } from './extensions'
 import { queueCapabilities, runtimeFollowUp } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import { workspaceScope } from './workspace'
@@ -18,7 +18,7 @@ export function queueAccess(s: ChatState, steerAvailable = true) {
     ...caps, writable, steer, preference, useSteer,
     read: ready && !!s.sessionId && (caps.followUp || caps.steer || caps.interject),
     enqueue: writable && (caps.followUp || steer),
-    toggle: ready && !s.historyLoading && !s.newSessionPending && caps.toggle && (steer || caps.nativePreference && extension(s, 'grok.settings', true)),
+    toggle: ready && !s.historyLoading && !s.newSessionPending && caps.toggle && (caps.nativePreference ? !!feature(s, 'updateSettings') : steer),
     promote: caps.promote && (!caps.hosted || !turnIsLive(s) || steer),
   }
 }

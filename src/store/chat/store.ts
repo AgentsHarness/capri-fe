@@ -1,4 +1,4 @@
-import { extension, extensionScope } from './extensions'
+import { extension, extensionScope, feature } from './extensions'
 import { selectSettingsScope } from '../settings'
 import { ensureDefaultModeFlags, resetDefaultModeFlags } from './modePersist'
 import { turnIsLive } from './turnStatus'
@@ -36,7 +36,10 @@ import { noticeActions } from './actions/notices'
 import { livePollActions } from './actions/livePoll'
 import { cancelActions } from './actions/cancel'
 import { modeActions } from './actions/modes'
-import { xaiActions } from './actions/xai'
+import { replyActions } from './actions/replies'
+import { branchActions } from './actions/branches'
+import { sessionOperations } from './actions/sessionOperations'
+import { grokActions } from './actions/grok'
 import { liveTaskActions } from './actions/liveTasks'
 import { sessionActions } from './actions/session'
 import { viewerActions } from './actions/viewer'
@@ -270,8 +273,11 @@ export const useChatStore = create<ChatState>((setRaw, get, api) => {
    */
   ...cancelActions(set, get),
   ...modeActions(set, get),
+  ...replyActions(set, get),
 
-  ...xaiActions(set, get),
+  ...branchActions(set, get),
+  ...sessionOperations(set, get),
+  ...grokActions(set, get),
 
   ...liveTaskActions(set, get),
 
@@ -290,10 +296,10 @@ useChatStore.subscribe((state, prev) => {
     privateView = scope
     const ui = useUiStore.getState()
     if (ui.overlay && ['extensions', 'goal-panel', 'workflow-panel', 'memory', 'plan-viewer'].includes(ui.overlay.kind)) ui.closeOverlay()
-    const settings = extension(state, 'grok.settings') ? scope : undefined
+    const settings = feature(state, 'settings')
     resetDefaultModeFlags()
-    selectSettingsScope(settings)
-    if (settings && typeof transport.settings === 'function') void ensureDefaultModeFlags()
+    selectSettingsScope(settings && scope, settings)
+    if (settings) void ensureDefaultModeFlags()
     if (hadView) useChatStore.setState({ memoryListing: undefined, memoryError: undefined, memoryNotice: undefined,
       memoryCommandPending: undefined, memoryStatus: 'idle', mcpServers: [], mcpInit: undefined,
       ...(!extension(state, 'host.goal') && { goalState: undefined, goalReceivedAt: undefined }) })

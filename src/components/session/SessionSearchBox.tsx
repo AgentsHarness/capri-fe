@@ -1,22 +1,12 @@
-import { extension, extensionScope } from '../../store/chat/extensions'
+import { feature, extensionScope } from '../../store/chat/extensions'
 import { buildSessionRowIndex } from '../../store/chat/sessionRows'
 import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
-import { transport } from '../../api/client'
+import type { SessionSearchHit } from '../../store/chat/runtimeFeatures'
 
 // Search the loaded roster immediately, supplement it with native full-text
 // hits only for the selected provider, and keep the roster title on overlap.
-type SessionSearchHit = {
-  sessionId: string
-  cwd: string
-  summary: string
-  updatedAt: string
-  score?: number
-  matchedFields?: string[]
-  snippet?: string
-}
-
 const DEBOUNCE_MS = 350
 /** Hits per page (transport clamps to the agent's ≤100 window anyway). */
 const PAGE_LIMIT = 20
@@ -32,7 +22,7 @@ export function SessionSearchBox({
   const [query, setQuery] = useState('')
   const [remote, setHits] = useState<SessionSearchHit[]>([])
   const scope = useChatStore(extensionScope)
-  const fullText = useChatStore(s => extension(s, 'grok.historySearch'))
+  const fullText = useChatStore(s => feature(s, 'historySearch'))
   const sessions = useChatStore(s => s.sessions)
   const workspaces = useChatStore(s => s.workspaces)
   const [loading, setLoading] = useState(false)
@@ -81,31 +71,11 @@ export function SessionSearchBox({
     const t = window.setTimeout(() => {
       void (async () => {
         try {
-          const raw = await transport.sessionSearch({ query: trimmed, limit: PAGE_LIMIT })
           if (cancelled || scope !== extensionScope(useChatStore.getState())) return
-          const o = (raw ?? {}) as Record<string, unknown>
-          const list = Array.isArray(o.results) ? o.results : []
-          const parsed: SessionSearchHit[] = []
-          for (const h of list) {
-            if (h == null || typeof h !== 'object') continue
-            const ho = h as Record<string, unknown>
-            if (typeof ho.sessionId !== 'string' || !ho.sessionId) continue
-            parsed.push({
-              sessionId: ho.sessionId,
-              cwd: typeof ho.cwd === 'string' ? ho.cwd : '',
-              summary: typeof ho.title === 'string' ? ho.title : typeof ho.summary === 'string' ? ho.summary : '',
-              updatedAt: typeof ho.updatedAt === 'string' ? ho.updatedAt : '',
-              score: typeof ho.score === 'number' ? ho.score : undefined,
-              matchedFields: Array.isArray(ho.matchedFields)
-                ? (ho.matchedFields as unknown[]).filter(
-                    (x): x is string => typeof x === 'string',
-                  )
-                : undefined,
-              snippet: typeof ho.snippet === 'string' ? ho.snippet : undefined,
-            })
-          }
-          setHits(parsed)
-          setBootstrapping(o.bootstrapping === true)
+          const result = await fullText.search(trimmed, PAGE_LIMIT)
+          if (cancelled || scope !== extensionScope(useChatStore.getState())) return
+          setHits(result.hits)
+          setBootstrapping(result.bootstrapping)
           setLoading(false)
         } catch (e) {
           if (cancelled || scope !== extensionScope(useChatStore.getState())) return

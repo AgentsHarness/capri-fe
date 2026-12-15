@@ -6,7 +6,7 @@ import { activeContextWindow, contextWindowOptions, modelTitle, normalizeEffortO
 import { currentRuntime, runtimeDefault, setRuntimeDefault, viewRuntime } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import type { ChatState, SetState } from './types'
-import { extension } from './extensions'
+import { feature } from './extensions'
 import { workspaceScope } from './workspace'
 
 export function modelAccess(s: ChatState) {
@@ -19,8 +19,8 @@ export function modelAccess(s: ChatState) {
     read, write, preview,
     effort: write && caps?.reasoningEffort === true,
     preference: change && caps?.modelPreference === true,
-    config: extension(s, 'grok.models'),
-    manage: extension(s, 'grok.models', true),
+    config: !!feature(s, 'models'),
+    manage: !!feature(s, 'defaultModel'),
   }
 }
 

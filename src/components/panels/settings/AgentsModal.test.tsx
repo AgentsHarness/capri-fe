@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { AgentRow, PersonaRow } from '../../../api/rpc/agents'
+import type { AgentRow, PersonaRow } from '../../../api/rpc/grok/agents'
 
 const transportMock = vi.hoisted(() => ({
   agentsList: vi.fn(),
@@ -12,7 +12,7 @@ const transportMock = vi.hoisted(() => ({
   onEvent: vi.fn(),
 }))
 
-vi.mock('../../../api/client', () => ({ transport: transportMock }))
+vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
 
 vi.mock('../../../store/chat', async () => {
   const { connectedRuntime } = await import('../../../test/runtime')

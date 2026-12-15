@@ -9,7 +9,7 @@ const transportMock = vi.hoisted(() => ({
   settings: vi.fn(),
   onEvent: () => () => {},
 }))
-vi.mock('../../api/client', () => ({ transport: transportMock }))
+vi.mock('../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
 
 const respondXaiMock = vi.fn(async () => {})
 const dismissXaiMock = vi.fn(async () => {})

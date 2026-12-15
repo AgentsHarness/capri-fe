@@ -1,11 +1,9 @@
 {
-  "src/commands/registry.ts": 1327,
   "src/components/approvals/ApprovalStrip.tsx": 1136,
-  "src/components/panels/host/HostSettingsPage.tsx": 802,
   "src/components/panels/models/CustomModelsPanel.tsx": 1281,
   "src/components/panels/settings/MemoryModal.tsx": 802,
-  "src/components/panels/settings/SettingsModal.tsx": 1120,
-  "src/components/panels/tools/ExtensionsModal.tsx": 905,
+  "src/components/panels/settings/SettingsModal.tsx": 1099,
+  "src/components/panels/tools/ExtensionsModal.tsx": 867,
   "src/components/scrollback/StatusChips.tsx": 1061,
   "src/components/scrollback/ToolDetail.tsx": 903,
   "src/scrollback/toolDetail.ts": 1669,

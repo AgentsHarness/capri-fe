@@ -1,9 +1,9 @@
-import { SESSION_PATH } from '../types/session.generated'
-import type { TransportCore } from '../transport'
-import { assertRpcOk, findField, readRpcJson, unwrapExtResult, postResult } from './core'
-import { newIdempotencyKey } from '../idempotency'
-import type { MemoryListing } from '../../lib/memory'
-import { normalizeMemoryListing } from '../../lib/memory'
+import { SESSION_PATH } from '../../types/session.generated'
+import type { TransportCore } from '../../transport'
+import { assertRpcOk, findField, readRpcJson, unwrapExtResult, postResult } from '../core'
+import { newIdempotencyKey } from '../../idempotency'
+import type { MemoryListing } from '../../../lib/memory'
+import { normalizeMemoryListing } from '../../../lib/memory'
 
 /**
  * Memory modal rails (TUI /memory). The host owns one typed endpoint per

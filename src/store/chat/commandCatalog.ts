@@ -1,20 +1,14 @@
-import { extension, extensionScope } from './extensions'
+import { feature, extensionScope } from './extensions'
 import { transport } from '../../api/client'
 import { publicCommands, type RuntimeCommand } from '../../api/rpc/runtimes'
-import type { AcpEvent, AgentSkill, WorkflowInfo } from '../../api/types'
-import type { ExtensionsPayload } from '../../api/transport'
+import type { AcpEvent } from '../../api/types'
+import type { CatalogData } from './runtimeFeatures'
 import { canManageExtensions, commandAccess } from './commandAccess'
 import { historyReplayActive } from './globals'
 import { viewRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
 
-type Lists = {
-  commands: RuntimeCommand[]
-  workflows: WorkflowInfo[]
-  plugins: ExtensionsPayload
-  skills: AgentSkill[]
-  hooks: Awaited<ReturnType<typeof transport.hooksList>>
-}
+type Lists = CatalogData & { commands: RuntimeCommand[] }
 type Kind = keyof Lists
 type Entry<T> = {
   key: string
@@ -50,17 +44,10 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-type Loader<K extends Kind> = (s: ChatState, sessionId: string) => Promise<Lists[K]>
-const loaders: { [K in Kind]: Loader<K> } = {
-  commands: (s, id) => transport.runtimeCommands(id, viewRuntime(s), s.cwd),
-  plugins: () => transport.extensions(),
-  hooks: (_, sessionId) => transport.hooksList({ sessionId }),
-  skills: (s, sessionId) => transport.skillsList({ sessionId, cwd: s.cwd }),
-  workflows: async (_, sessionId) => {
-    const { workflows } = await transport.workflowsList({ sessionId })
-    if (!Array.isArray(workflows)) throw new Error('工作流列表格式错误')
-    return workflows
-  },
+function loadCatalog(s: ChatState, kind: Kind) {
+  const id = s.sessionId ?? ''
+  if (kind === 'commands') return transport.runtimeCommands(id, viewRuntime(s), s.cwd)
+  return feature(s, kind)?.load(id, s.cwd)
 }
 
 // The registry may already have a toggle that the session actor hasn't
@@ -87,7 +74,7 @@ export function applyCommandUpdate(s: ChatState, set: SetState, ev: Extract<AcpE
   if (!key) return
   const current = catalog(s, 'commands')
   const active = publicCommands(rows)
-  const extensions = extension(s, 'grok.skills')
+  const extensions = !!feature(s, 'skills')
   const data = extensions ? withDisabled(active, current?.data ?? [], 'push') : active
   const commands = { ...current, key, data, live: true, loaded: current?.loaded || !extensions, error: undefined }
   const catalogs = { ...s.catalogs, commands }
@@ -110,13 +97,15 @@ export function readCatalog(get: () => ChatState, set: SetState, kind: Kind, ref
   if (entry?.pending) return entry.pending
   if (!refresh && entry?.loaded) return Promise.resolve()
   const advertised = !refresh && entry?.live ? catalog(s, 'commands')?.data : undefined
-  const pending: Promise<void> = loaders[kind](s, s.sessionId ?? '').then((result) => {
+  const read = loadCatalog(s, kind)
+  if (!read) return Promise.resolve()
+  const pending: Promise<void> = read.then((result) => {
     const current = catalog(get(), kind)
     if (current?.pending !== pending) return
     let data = result
     if (kind === 'commands' && current.live) {
       const latest = catalog(get(), 'commands')?.data ?? []
-      data = extension(get(), 'grok.skills') ? withDisabled(latest, result as RuntimeCommand[], 'read') : latest
+      data = feature(get(), 'skills') ? withDisabled(latest, result as RuntimeCommand[], 'read') : latest
     }
     set((state) => ({ catalogs: { ...state.catalogs, [kind]: { key, data, loaded: true } } }))
   }).catch((error) => {

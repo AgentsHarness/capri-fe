@@ -37,7 +37,7 @@ vi.mock('../../api/client', () => ({
     getRouteChoice: (hostId: string) => routeChoices.get(hostId) ?? 'auto',
     setRouteChoice: vi.fn(),
     getAccessToken: () => accessToken,
-    sessionSearch: vi.fn(async () => ({ results: [] })),
+    providers: { grok: { sessionSearch: vi.fn(async () => ({ results: [] })) } },
     hubStats: vi.fn(async () => ({})),
     hostPerformance: vi.fn(async (id: string) => ({
       hostId: id, logicalCpus: 12, cpuPercent: 17.3, memoryUsed: 4 * 1024 ** 3, memoryTotal: 16 * 1024 ** 3,

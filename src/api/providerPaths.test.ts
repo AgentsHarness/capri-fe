@@ -10,7 +10,7 @@ it('chooses the provider path before dispatch and keeps session, directory and d
   const api = new LocalTransport('https://device.test')
   api.setConnectionMode('hub', 'https://hub.test')
   await api.setHost('new host')
-  await api.agentsList('/a & b', 's?&')
+  await api.providers.grok.agentsList('/a & b', 's?&')
   const url = new URL(http.mock.calls[0][0])
   expect(url.pathname).toBe('/api/extensions/grok/agents')
   expect(Object.fromEntries(url.searchParams)).toEqual({ host: 'new host', sessionId: 's?&', cwd: '/a & b' })
@@ -25,10 +25,23 @@ it('sends one mutation with its key, even if the reply is lost', async () => {
   vi.stubGlobal('fetch', http)
   const api = new LocalTransport('https://device.test')
   expect(api.apiUrl(SESSION_PATH.HostGoalSet)).toBe('https://device.test/api/host/goal/set')
-  await expect(api.memoryToggle('s1', false, 'one')).rejects.toThrow('lost')
+  await expect(api.providers.grok.memoryToggle('s1', false, 'one')).rejects.toThrow('lost')
   expect(http).toHaveBeenCalledOnce()
   const [url, init] = http.mock.calls[0]
   expect(url).toBe('https://device.test/api/extensions/grok/memory/toggle')
   expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('one')
   expect(JSON.parse(String(init?.body))).toEqual({ sessionId: 's1', enabled: false })
+})
+
+it('isolates provider methods from the shared API and binds them to one connection', async () => {
+  const http = vi.fn(async (_url: string) => Response.json({ ok: true, agents: [] }))
+  vi.stubGlobal('fetch', http)
+  const first = new LocalTransport('https://one.test')
+  const second = new LocalTransport('https://two.test')
+  expect(first).not.toHaveProperty('agentsList')
+  expect(first.providers.grok).not.toHaveProperty('setModel')
+  const { agentsList } = first.providers.grok
+  await second.providers.grok.agentsList('/two', 's2')
+  await agentsList('/one', 's1')
+  expect(http.mock.calls.map(([url]) => new URL(url).origin)).toEqual(['https://two.test', 'https://one.test'])
 })

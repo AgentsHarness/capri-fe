@@ -27,7 +27,7 @@ vi.mock('../../api/client', () => ({
     isLocalDirect: vi.fn(() => false),
     lastLiveEventAt: vi.fn(() => undefined),
     listHosts: vi.fn(async () => ({ hosts: [] })),
-    extensions: vi.fn(async () => ({ skills: [] })),
+    providers: { grok: { extensions: vi.fn(async () => ({ skills: [] })) } },
     queueInterject: vi.fn(async () => {}),
     interject: vi.fn(async () => {}),
   },
@@ -565,7 +565,7 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
 
   it('当前是 queue → 点击发送 steer，并用应答回写 ui 设置', async () => {
     const updateSettings = vi.fn(async () => ({ ui: { follow_up_behavior: 'steer' } }))
-    ;(transport as unknown as Record<string, unknown>).updateSettings = updateSettings
+    Object.assign(transport.providers.grok, { updateSettings })
 
     render(<Composer />)
     fireEvent.click(screen.getByRole('button', { name: '队列' }))
@@ -577,7 +577,7 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
 
   it('当前是 steer → 点击切回 queue', async () => {
     const updateSettings = vi.fn(async () => ({ ui: { follow_up_behavior: 'queue' } }))
-    ;(transport as unknown as Record<string, unknown>).updateSettings = updateSettings
+    Object.assign(transport.providers.grok, { updateSettings })
     applyUiSettings({ follow_up_behavior: 'steer' })
 
     render(<Composer />)
@@ -592,7 +592,7 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
     const updateSettings = vi.fn(async () => {
       throw new Error('settings rpc failed')
     })
-    ;(transport as unknown as Record<string, unknown>).updateSettings = updateSettings
+    Object.assign(transport.providers.grok, { updateSettings })
 
     render(<Composer />)
     fireEvent.click(screen.getByRole('button', { name: '队列' }))
@@ -604,7 +604,7 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
     const updateSettings = vi.fn(async () => {
       throw 'plain boom'
     })
-    ;(transport as unknown as Record<string, unknown>).updateSettings = updateSettings
+    Object.assign(transport.providers.grok, { updateSettings })
 
     render(<Composer />)
     fireEvent.click(screen.getByRole('button', { name: '队列' }))
@@ -614,7 +614,7 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
 
   it('应答缺 ui 字段时不抛错', async () => {
     const updateSettings = vi.fn(async () => ({}))
-    ;(transport as unknown as Record<string, unknown>).updateSettings = updateSettings
+    Object.assign(transport.providers.grok, { updateSettings })
 
     render(<Composer />)
     fireEvent.click(screen.getByRole('button', { name: '队列' }))

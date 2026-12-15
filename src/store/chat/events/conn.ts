@@ -2,8 +2,8 @@ import { reconcileQueue } from '../../promptQueue'
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
-import { extension } from '../extensions'
-import { runtimeCatalog } from '../runtimes'
+import { feature } from '../extensions'
+import { runtimeCatalog, viewRuntime } from '../runtimes'
 import { acceptHost } from '../hostProtocol'
 import { resetSessionState } from '../reset'
 import {
@@ -167,10 +167,10 @@ export function handleConnEvent(
           }
           break
         }
-        const foreign =
-          get().sessionId != null &&
-          ev.sessionId != null &&
-          ev.sessionId !== get().sessionId
+        // The host's process snapshot describes its default runtime. An empty
+        // workspace can already have a different choice saved in the browser.
+        const otherDefault = !target && ev.defaultRuntimeId && selected.runtimeChoice !== ev.defaultRuntimeId
+        const foreign = otherDefault || (localSession != null && ev.sessionId != null && ev.sessionId !== localSession)
         if (foreign) {
           // 本地真相守卫：本端回合仍在活跃时，外来会话的 hello 也不能把
           // conn 翻回 ready（状态行熄灭）——保持 busy 与本端文案。
@@ -245,7 +245,7 @@ export function handleConnEvent(
             ? { level: 'error', message: ev.error, at: Date.now() }
             : undefined,
         )
-        if (extension(get(), 'grok.mode')) void maybeReseedPermissionMode(set, get, {
+        if (feature(get(), 'mode')) void maybeReseedPermissionMode(set, get, {
           saved: permSaved,
           snapshotMode: ev.permissionMode,
         })
@@ -327,6 +327,8 @@ export function handleConnEvent(
         break
       }
       case 'ready': {
+        // A background driver may finish warming up while a different runtime is selected.
+        if (ev.runtimeId && ev.runtimeId !== viewRuntime(get())) break
         // 多会话广播（host withSid 约定）：非当前会话的 ready 直接忽略。
         // 别的客户端新建/加载会话会广播 ready(sessionId)，若无守卫会把
         // 本页强制切到那个会话（conn/sessionId 无条件覆盖），当前会话的

@@ -17,8 +17,7 @@ const h = vi.hoisted(() => {
     listeners,
     setStateSpy: vi.fn(),
     transport: {
-      mcpCall: vi.fn(),
-      mcpReadResource: vi.fn(),
+      mcpCall: vi.fn(), mcpReadResource: vi.fn(),
     },
   }
 })
@@ -42,7 +41,7 @@ vi.mock('../../../store/chat', async () => {
 })
 
 vi.mock('../../../api/client', () => ({
-  transport: h.transport,
+  transport: { ...h.transport, providers: { grok: h.transport } },
 }))
 
 import { McpPanel } from './McpPanel'

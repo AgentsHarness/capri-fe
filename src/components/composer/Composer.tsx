@@ -13,7 +13,7 @@ import {
   onUiSettingsChange,
   onUiSettingsReady,
 } from '../../store/settings'
-import { transport } from '../../api/client'
+import { extensionScope, feature } from '../../store/chat/extensions'
 import type { ContentBlock } from '../../api/types'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { literalSlashPadding, inputOption } from '../../store/chat/extensions'
@@ -171,12 +171,15 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       forceQueueBadgeRender()
       return
     }
+    const settings = feature(st, 'updateSettings')
+    if (!settings) return
+    const target = extensionScope(st)
     setTogglingFollowUp(true)
     try {
-      const res = await transport.updateSettings({ follow_up_behavior: next })
-      if (workspaceScope(st) === workspaceScope(useChatStore.getState())) applyUiSettings(res.ui ?? {})
+      const res = await settings.write({ follow_up_behavior: next })
+      if (target === extensionScope(useChatStore.getState())) applyUiSettings(res.ui ?? {})
     } catch (e) {
-      pushToast(e instanceof Error ? e.message : String(e))
+      if (target === extensionScope(useChatStore.getState())) pushToast(e instanceof Error ? e.message : String(e))
     } finally {
       setTogglingFollowUp(false)
     }

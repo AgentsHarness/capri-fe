@@ -14,16 +14,12 @@ import { transport, type SettingsPatch, type SettingsPayload } from '../../../ap
 import { TOOL_CALL_DENSITY_CHOICES, TOOL_CALL_DENSITY_DEFAULT } from '../../../api/transport'
 import {
   applyToolDensityFromCache,
-  bumpReseedGen,
-  currentAgentStamp,
+  applyLivePermission,
   effectivePermissionLabelFromUi,
-  markReseeded,
-  persistConfirmedPermission,
   syncDefaultModeFlagsFromUi,
   type PermissionModeLabel,
 } from '../../../store/chat/modePersist'
-import { extension, extensionScope, hasAdvancedActions, currentExtension } from '../../../store/chat/extensions'
-import { setAlwaysApprove } from '../../../store/chat/modeWrite'
+import { feature, extensionScope, hasAdvancedActions } from '../../../store/chat/extensions'
 import { AdvancedActions } from './AdvancedActions'
 import { queueAccess } from '../../../store/chat/queueAccess'
 import { usePromptQueue } from '../../../store/promptQueue'
@@ -157,10 +153,10 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
   { id: 'full', label: '全路径' },
 ]
 
-/** Grok owns config.toml. Other runtimes share browser preferences and host management. */
+/** Browser and host preferences are available independently of native settings. */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
-  const grok = useChatStore((s) => extension(s, 'grok.settings'))
-  const writable = useChatStore(s => extension(s, 'grok.settings', true))
+  const nativeSettings = useChatStore((s) => !!feature(s, 'settings'))
+  const writable = useChatStore(s => !!feature(s, 'updateSettings'))
   const advanced = useChatStore(hasAdvancedActions)
   const modelConfig = useChatStore((s) => modelAccess(s).config)
   const scope = useChatStore(extensionScope)
@@ -199,7 +195,9 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     setLoading(true)
     setError(undefined)
     try {
-      const s = await transport.settings()
+      const source = feature(useChatStore.getState(), 'settings')
+      if (!source) return
+      const s = await source.read()
       // A newer open superseded this one (or the modal closed mid-flight).
       if (seq === reqSeq.current) setData(s)
     } catch (e) {
@@ -233,7 +231,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
 
   useEffect(() => {
     if (!open) return
-    if (grok) void fetchSettings()
+    if (nativeSettings) void fetchSettings()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
@@ -244,7 +242,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, grok, fetchSettings, close])
+  }, [open, nativeSettings, fetchSettings, close])
 
   // 只读分组：host 返回的每张 config.toml 表各成一节。已由「会话与权限 /
   // 外观与显示」编辑的 [ui] 标量和提问超时 pair 不重复列出。
@@ -341,11 +339,13 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   if (!open) return null
 
   const onPatch = async (p: SettingsPatch) => {
-    if (!writable || scope !== extensionScope(useChatStore.getState()) || (p.permission_mode && !extension(useChatStore.getState(), 'grok.mode'))) return
+    const state = useChatStore.getState()
+    const target = feature(state, 'updateSettings')
+    if (!target || scope !== extensionScope(state) || (p.permission_mode && !feature(state, 'mode'))) return
     const key = Object.keys(p)[0] ?? 'settings'
     setSavingKey(key)
     try {
-      const next = await transport.updateSettings(p)
+      const next = await target.write(p)
       if (scope !== extensionScope(useChatStore.getState())) return
       setData(next)
       const ui = next.ui ?? {}
@@ -353,7 +353,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
       applyToolDensityFromCache(useChatStore.setState)
       syncDefaultModeFlagsFromUi(ui)
       if (p.permission_mode) {
-        await applyLivePermission(p.permission_mode)
+        await applyLivePermission(useChatStore.setState, useChatStore.getState, p.permission_mode)
       }
     } catch (e) {
       if (scope !== extensionScope(useChatStore.getState())) return
@@ -365,7 +365,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   }
 
   const needsHostSettings =
-    grok && (current.key === 'session' || current.key === 'display')
+    nativeSettings && (current.key === 'session' || current.key === 'display')
 
   const pane = () => {
     switch (current.key) {
@@ -400,7 +400,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
           </div>
         )
       case 'advanced':
-        return <><AdvancedActions />{grok && <AdvancedSettings dumpSections={dumpSections} />}</>
+        return <><AdvancedActions />{nativeSettings && <AdvancedSettings dumpSections={dumpSections} />}</>
     }
   }
 
@@ -647,26 +647,6 @@ function readUiBool(
   return typeof v === 'boolean' ? v : dflt
 }
 
-async function applyLivePermission(mode: PermissionModeLabel): Promise<void> {
-  bumpReseedGen()
-  const sid = useChatStore.getState().sessionId
-  if (!sid) return
-  const current = currentExtension(useChatStore.getState, 'grok.mode')
-  try {
-    if (mode === 'always-approve') {
-      if (!await setAlwaysApprove(sid, current)) throw new Error('unsupported')
-    } else {
-      await transport.setMode(mode === 'auto' ? 'auto' : 'normal', sid)
-    }
-  } catch {
-    throw new Error(`默认已写入，但当前会话未能切到 ${mode}，请核对状态`)
-  }
-  if (!current()) return
-  useChatStore.setState({ permissionMode: mode === 'ask' ? undefined : mode })
-  persistConfirmedPermission({ permissionMode: mode })
-  markReseeded(currentAgentStamp())
-}
-
 /** 「会话与权限」分类：权限/审批、会话行为与提问卡片。 */
 function SessionSettings({
   ui,
@@ -682,8 +662,8 @@ function SessionSettings({
   onPatch: (patch: SettingsPatch) => Promise<void>
 }) {
   const perm = effectivePermissionLabelFromUi(ui)
-  const grok = useChatStore((s) => extension(s, 'grok.settings'))
-  const mode = useChatStore(s => extension(s, 'grok.mode'))
+  const nativeSettings = useChatStore((s) => !!feature(s, 'settings'))
+  const mode = useChatStore(s => !!feature(s, 'mode'))
   const available = usePromptQueue(s => s.steerAvailable)
   const canSteer = useChatStore(s => queueAccess(s, available).toggle)
   const native = useChatStore(s => queueAccess(s, available).nativePreference)
@@ -694,7 +674,7 @@ function SessionSettings({
   const [defaultSelectedPermission, setDefaultSelectedPermission] = useState<DefaultSelectedPermission>(() => loadDefaultSelectedPermission())
   return (
     <section>
-      {grok && mode && <SettingsGroup title="权限与审批">
+      {nativeSettings && mode && <SettingsGroup title="权限与审批">
         <SettingRow
           label="权限默认"
           code="permission_mode"
@@ -777,7 +757,7 @@ function SessionSettings({
           />
         </SettingRow>
       </SettingsGroup>
-      {grok && <SettingsGroup title="提问卡片">
+      {nativeSettings && <SettingsGroup title="提问卡片">
         <AskTimeoutRows
           toolset={toolset}
           savingKey={savingKey}
@@ -881,7 +861,7 @@ function DisplaySettings({
   disabled: boolean
   onPatch: (patch: SettingsPatch) => Promise<void>
 }) {
-  const grok = useChatStore((s) => extension(s, 'grok.settings'))
+  const nativeSettings = useChatStore((s) => !!feature(s, 'settings'))
   const workspaceFullPath = useFePrefs((s) => s.fePrefs.workspaceFullPath)
   const entryFadeIn = useFePrefs((s) => s.fePrefs.entryFadeIn)
   const streamTextSmooth = useFePrefs((s) => s.fePrefs.streamTextSmooth)
@@ -914,7 +894,7 @@ function DisplaySettings({
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup title="滚动区与动画">
-        {grok && <SettingRow
+        {nativeSettings && <SettingRow
           label="工具调用密度"
           code="tool_call_density"
           hint={`滚动区里每条工具调用显示多少、怎么分组。${densityDesc}`}
@@ -1006,7 +986,7 @@ function DisplaySettings({
             )}
           </select>
         </SettingRow>
-        {grok && <SettingRow
+        {nativeSettings && <SettingRow
           label={PAGE_FLIP_ROW.label}
           code={PAGE_FLIP_ROW.key}
           hint={PAGE_FLIP_ROW.hint}

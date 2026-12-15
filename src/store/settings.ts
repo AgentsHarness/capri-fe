@@ -1,4 +1,4 @@
-import { SESSION_PATH } from '../api/types/session.generated'
+import type { SettingsSource } from './chat/runtimeFeatures'
 import { transport } from '../api/client'
 import {
   TOOL_CALL_DENSITY_CHOICES,
@@ -8,26 +8,17 @@ import {
 } from '../api/transport'
 import { toolDefaultDisplay } from '../scrollback/toolDefault'
 
-/**
- * `[ui]` section of GET /api/extensions/grok/settings — cached module-wide and shared by
- * every FE-side replica of TUI behavior (page_flip_on_send,
- * collapsed_edit_blocks, remember_tool_approvals, [ui.notifications] …).
- *
- * config.toml stays the source of truth. GET carries every config.toml
- * table except custom-model definitions; POST /api/extensions/grok/settings patches the
- * four FE-consumed [ui] scalars. A FAILED
- * fetch is not cached — the abort window during host-switch / reconnect
- * must not permanently lose the config, so the next caller retries.
- *
- * 缓存按设备和请求地址隔离。
- */
+// Settings are shared by views of the same provider on the same device.
+// Failed or superseded reads must not populate another view's cache.
 type UiSection = Record<string, unknown>
 
 let settingsScope: string | undefined
+let source: SettingsSource | undefined
 
-export function selectSettingsScope(scope?: string) {
-  if (scope === settingsScope) return
+export function selectSettingsScope(scope?: string, next?: SettingsSource) {
+  if (scope === settingsScope && next === source) return
   settingsScope = scope
+  source = next
   pending = null
   cachedUi = undefined
   changeListeners.forEach(cb => cb())
@@ -39,12 +30,8 @@ let cachedUiUrl = ''
 const readyCallbacks = new Set<() => void>()
 const changeListeners = new Set<() => void>()
 
-/**
- * 本模块的 GET /api/extensions/grok/settings 归属的端点：hub 模式下 `apiUrl` 随选中 host
- * （?host= 或本机近路）变化，正是缓存该作废的信号。
- */
 function settingsUrl(): string {
-  return JSON.stringify([settingsScope, transport.apiUrl?.(SESSION_PATH.GrokSettings)])
+  return JSON.stringify([settingsScope, source && transport.apiUrl?.(source.path)])
 }
 
 /** hub 模式还没选中 host：host 级请求不带 ?host= 会打到 hub 根路径（404），
@@ -60,9 +47,9 @@ let pendingUrl = ''
  *  null（不留缓存，下次调用重试）。 */
 function loadSettings(): Promise<SettingsPayload | null> {
   const url = settingsUrl()
-  if (!settingsScope || hostlessInHub()) return Promise.resolve(null)
+  if (!settingsScope || !source || hostlessInHub()) return Promise.resolve(null)
   if (pending && pendingUrl === url) return pending
-  const p = transport.settings().then(
+  const p = source.read().then(
     (payload) => {
       if (pending === p) pending = null
       return payload
@@ -176,7 +163,7 @@ export function densityCollapsesCommands(d: ToolCallDensity = toolCallDensity())
   return toolDefaultDisplay('execute', d) === 'collapsed'
 }
 
-/** Replace the cached `[ui]` section (after GET/POST /api/extensions/grok/settings). */
+/** Replace the cached `[ui]` section (after a successful settings read or write). */
 export function applyUiSettings(ui: UiSection): void {
   cachedUi = ui
   cachedUiUrl = settingsUrl()

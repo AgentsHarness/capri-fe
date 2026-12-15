@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { workspaceCan } from '../../store/chat/workspace'
-import { extension } from '../../store/chat/extensions'
+import { feature } from '../../store/chat/extensions'
 import { canManageExtensions } from '../../store/chat/commandAccess'
 import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
@@ -60,7 +60,7 @@ export function TopBar({
   onEnterGuest?: () => void
 }) {
   const canViewGit = useChatStore((s) => workspaceCan(s, 'gitRead'))
-  const mcp = useChatStore(s => extension(s, 'grok.mcp'))
+  const mcp = useChatStore(s => !!feature(s, 'mcp'))
   const extensions = useChatStore(s => (['hooks', 'plugins', 'skills', 'workflows'] as const).find(tab => canManageExtensions(s, tab)))
   const gitTitle = useChatStore((s) => workspaceCan(s, 'gitWrite'))
     ? 'Git 面板 — 工作区状态 / diff / 提交'

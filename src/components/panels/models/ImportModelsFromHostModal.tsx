@@ -87,8 +87,8 @@ export function ImportModelsFromHostModal({
     setLoadError(null)
     try {
       const [src, tgt] = await Promise.all([
-        transport.listCustomModelsFromHost(sourceHostId),
-        transport.listCustomModels(),
+        transport.providers.grok.listCustomModelsFromHost(sourceHostId),
+        transport.providers.grok.listCustomModels(),
       ])
       if (generation.current !== request) return
       const sortedSrc = [...src].sort(compareCustomModels)
@@ -162,7 +162,7 @@ export function ImportModelsFromHostModal({
       const targetRow = targetRows.find((t) => t.id === row.id)
       try {
         const values = buildImportValues(row, targetRow, includeSecrets)
-        await transport.upsertCustomModel({ id: row.id, ...values } as CustomModelConfig)
+        await transport.providers.grok.upsertCustomModel({ id: row.id, ...values } as CustomModelConfig)
         ok++
       } catch (e) {
         failures[row.id] = e instanceof Error ? e.message : String(e)

@@ -8,7 +8,7 @@ import { handleExtMiscEvent } from './events/extMisc'
 import { workspaceScope } from './workspace'
 
 vi.mock('../../api/client', () => ({ transport: {
-  onEvent: vi.fn(), runtimeModels: vi.fn(), setModel: vi.fn(), setDefaultModel: vi.fn(), newSession: vi.fn(), prompt: vi.fn(),
+  onEvent: vi.fn(), runtimeModels: vi.fn(), setModel: vi.fn(), providers: { grok: { setDefaultModel: vi.fn() } }, newSession: vi.fn(), prompt: vi.fn(),
 } }))
 const get = useChatStore.getState
 const set = useChatStore.setState
@@ -158,7 +158,7 @@ it('waits for the live directory before sending and stores only confirmed prefer
   expect(transport.runtimeModels).toHaveBeenLastCalledWith('third', 'created')
   expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'first' }], expect.objectContaining({ sessionId: 'created' }))
   expect(runtimeDefault('one', 'third')).toMatchObject({ modelId: 'p/a', reasoningEffort: 'low' })
-  expect(transport.setDefaultModel).not.toHaveBeenCalled()
+  expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
 })
 
 it('reconciles a lost write reply once without resending or persisting it', async () => {

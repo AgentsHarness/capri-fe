@@ -5,6 +5,7 @@ import { loadGuestToken, loadHostTokens, loadHubToken, loadRouteChoices } from '
 import type { RouteChoice } from './credentials'
 import type { TransportHandler, TransportMode } from './transport'
 import { EventSequencer } from './liveSequencing'
+import { providerClients } from './rpc/providers'
 import { rpcMixins } from './rpc/mixins'
 import type { LocalProbe, LocalRoute } from './local/types'
 import type { TransportApi, TransportCtx } from './local/ctx'
@@ -28,6 +29,7 @@ function resolveAccessToken(): string {
 }
 
 class LocalTransportImpl {
+  readonly providers = providerClients(this as unknown as TransportCtx)
   es: EventSource | null = null
   /** 当前本机 SSE 绑定的 hostId 与 base；hub 近路切换时用来判断是否要换绑。 */
   sseHostId: string | null = null

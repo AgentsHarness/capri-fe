@@ -272,7 +272,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
     const enabled = skill.enabled === false
     let failure: string | undefined
     try {
-      await transport.skillsToggle({ name: skill.name, enabled, sessionId, cwd })
+      await transport.providers.grok.skillsToggle({ name: skill.name, enabled, sessionId, cwd })
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e)
     }
@@ -301,7 +301,7 @@ function ExtensionPanel({ tab, workspace }: { tab: ExtensionsTab; workspace: str
     setReloadError(undefined)
     let failure: string | undefined
     try {
-      await transport.hooksAction({ sessionId, action })
+      await transport.providers.grok.hooksAction({ sessionId, action })
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e)
     }

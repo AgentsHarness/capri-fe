@@ -8,11 +8,8 @@ import { tasksRpc } from './tasks'
 import { queueRpc } from './queue'
 import { searchRpc } from './search'
 import { goalRpc } from './goal'
-import { modesRpc } from './modes'
 import { assistRpc } from './assist'
-import { memoryRpc } from './memory'
 import { usageRpc } from './usage'
-import { agentsRpc } from './agents'
 import { guestTokensRpc } from './guestTokens'
 import { usersRpc } from './users'
 
@@ -27,11 +24,8 @@ export const rpcMixins = {
   ...queueRpc,
   ...searchRpc,
   ...goalRpc,
-  ...modesRpc,
   ...assistRpc,
-  ...memoryRpc,
   ...usageRpc,
-  ...agentsRpc,
   ...guestTokensRpc,
   ...usersRpc,
 }

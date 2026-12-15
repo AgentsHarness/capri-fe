@@ -16,8 +16,14 @@ import { Composer } from './Composer'
 
 vi.mock('../../api/client', () => ({ transport: {
   onEvent: vi.fn(), prompt: vi.fn(async () => {}), cancel: vi.fn(), interject: vi.fn(),
-  runtimeCommands: vi.fn(), extensions: vi.fn(), skillsList: vi.fn(),
-  hooksList: vi.fn(), workflowsList: vi.fn(), skillsToggle: vi.fn(), hooksAction: vi.fn(),
+  runtimeCommands: vi.fn(), providers: { grok: {
+    extensions: vi.fn(),
+    skillsList: vi.fn(),
+    hooksList: vi.fn(),
+    workflowsList: vi.fn(),
+    skillsToggle: vi.fn(),
+    hooksAction: vi.fn(),
+  } },
   getConnectionMode: () => 'local', isLocalDirect: () => false, lastLiveEventAt: () => undefined,
 } }))
 
@@ -53,7 +59,7 @@ function deferred() {
   return { promise, resolve }
 }
 function counts() {
-  return [remote, transport.extensions, transport.hooksList, transport.skillsList, transport.workflowsList]
+  return [remote, transport.providers.grok.extensions, transport.providers.grok.hooksList, transport.providers.grok.skillsList, transport.providers.grok.workflowsList]
     .map((method) => vi.mocked(method).mock.calls.length)
 }
 function read() { return readCatalog(get, set, 'commands') }
@@ -63,10 +69,10 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   window.localStorage.clear()
   remote.mockReset().mockResolvedValue([])
-  vi.mocked(transport.workflowsList).mockResolvedValue({ workflows: [] })
-  vi.mocked(transport.hooksList).mockResolvedValue({ hooks: [] })
-  vi.mocked(transport.skillsList).mockResolvedValue([])
-  vi.mocked(transport.extensions).mockResolvedValue({ plugins: [], hooks: [], skills: [] })
+  vi.mocked(transport.providers.grok.workflowsList).mockResolvedValue({ workflows: [] })
+  vi.mocked(transport.providers.grok.hooksList).mockResolvedValue({ hooks: [] })
+  vi.mocked(transport.providers.grok.skillsList).mockResolvedValue([])
+  vi.mocked(transport.providers.grok.extensions).mockResolvedValue({ plugins: [], hooks: [], skills: [] })
   useUiStore.setState({ overlay: null })
   usePromptQueue.setState({ sessionId: sid, queue: [], sending: false })
   select()
@@ -78,7 +84,7 @@ describe('command discovery through the composer', () => {
   it('opens the host plugin inventory before a session exists without reading session lists', async () => {
     select(extension)
     set({ sessionId: undefined, runtimeChoice: extension.id })
-    vi.mocked(transport.extensions).mockResolvedValueOnce({ plugins: [{ name: 'installed' }], skills: [], hooks: [] })
+    vi.mocked(transport.providers.grok.extensions).mockResolvedValueOnce({ plugins: [{ name: 'installed' }], skills: [], hooks: [] })
     render(<><Composer /><ExtensionsModal /></>)
     expect(matchSlash('/skills')).toBeNull()
     expect(matchSlash('/mcps')).toBeTruthy()
@@ -268,6 +274,31 @@ describe('command discovery through the composer', () => {
     expect(transport.prompt).not.toHaveBeenCalled()
   })
 
+  it('keeps native commands visible when an unrelated provider uses the same names', () => {
+    select(native)
+    update([{ name: 'memory', aliases: ['mem'] }, { name: 'plan' }, { name: 'agents' }])
+    const names = filterSlashCommands('/').map(({ cmd }) => cmd.name)
+    expect(names).toEqual(expect.arrayContaining(['memory', 'plan', 'agents']))
+    expect(matchSlash('/mem')?.cmd.source).toBe('agent')
+    expect(matchSlash('/plan')?.cmd.source).toBe('agent')
+    matchSlash('/agents')!.cmd.run('list')
+    expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text: '/agents list' }], expect.anything())
+    expect(transport.providers.grok.extensions).not.toHaveBeenCalled()
+  })
+
+  it('drops a selected provider command after a switch or permission change', () => {
+    select(extension)
+    const held = matchSlash('/workflow runs')!.cmd
+    select(native)
+    held.run('runs')
+    expect(useUiStore.getState().overlay).toBeNull()
+    select(extension)
+    const launch = matchSlash('/workflow daily')!.cmd
+    set({ runtimes: [runtimeInfo('grok', { commands: true, 'grok.workflows': true })] })
+    launch.run('daily')
+    expect(transport.prompt).not.toHaveBeenCalled()
+  })
+
   it('keeps declared extension names reserved independently of the blanket flag', () => {
     const rows = [
       { name: 'workflow', aliases: ['wf'] }, { name: 'loop' }, { name: 'imagine' }, { name: 'imagine-video' },
@@ -454,9 +485,9 @@ describe('catalog lifecycle', () => {
   it('keeps failed discovery and private reads independent from the plugin inventory', async () => {
     select(extension)
     remote.mockRejectedValueOnce(new Error('commands failed'))
-    vi.mocked(transport.skillsList).mockRejectedValueOnce(new Error('skills failed'))
-    vi.mocked(transport.hooksList).mockRejectedValueOnce(new Error('hooks failed'))
-    vi.mocked(transport.extensions).mockResolvedValue({ hooks: [], plugins: [], skills: [{ name: 'user-skill' }] })
+    vi.mocked(transport.providers.grok.skillsList).mockRejectedValueOnce(new Error('skills failed'))
+    vi.mocked(transport.providers.grok.hooksList).mockRejectedValueOnce(new Error('hooks failed'))
+    vi.mocked(transport.providers.grok.extensions).mockResolvedValue({ hooks: [], plugins: [], skills: [{ name: 'user-skill' }] })
     await Promise.all([read(), readCatalog(get, set, 'skills'), readCatalog(get, set, 'hooks')])
     expect(counts()).toEqual([1, 0, 1, 1, 0])
     expect(catalog(get(), 'skills')?.error).toBe('skills failed')

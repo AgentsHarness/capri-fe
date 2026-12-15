@@ -1,7 +1,5 @@
-import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { assertHubOk, readRpcJson, requireRpcObject, responseError } from './core'
-import { newIdempotencyKey } from '../idempotency'
 import type { HostInfo, HubPrefsDoc, HubStats } from '../types'
 
 /**
@@ -190,28 +188,6 @@ export const hostsRpc = {
     assertHubOk(res, await readRpcJson(res), 'unpair failed')
     // 注册表刚被写：同 renameHost，作废交接快照。
     clearHostRegistryHandoff()
-  },
-
-  /**
-   * POST /api/extensions/grok/restart — 用户显式重启当前选中 host 的 agent
-   * 进程：杀旧进程、清 host 状态、重新 boot、恢复上次会话。host 从不
-   * 自动重启 agent（假设 agent 可靠，传输/扫描失败只报错）——这是
-   * 唯一的重启通道。mode-aware：local 模式同源本机；hub 模式经
-   * ?host= 中继到选中 host。
-   * 杀进程 + boot（host 侧 2min 上限）+ 恢复会话可能超过默认 30s
-   * fetch 超时，这里给足 120s。在飞回合会被中断且不重试。
-   */
-  async restartAgent(this: TransportCore, idempotencyKey?: string): Promise<void> {
-    const res = await this.fetch(
-      this.url(SESSION_PATH.GrokRestart),
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{}',
-      },
-      { timeoutMs: 120_000, idempotencyKey: idempotencyKey ?? newIdempotencyKey() },
-    )
-    assertHubOk(res, await readRpcJson(res), 'agent restart failed')
   },
 
   /**

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { toolsRpc } from './tools'
+import { toolsRpc } from './grok/tools'
 import { runtimesRpc } from './runtimes'
 import type { TransportCore } from '../transport'
 

@@ -1,4 +1,4 @@
-import { extension, sessionExtension } from './extensions'
+import { feature } from './extensions'
 import { queueAccess } from './queueAccess'
 import { currentRuntime } from './runtimes'
 import { canResumeWorktree, workspaceCan, workspaceScope } from './workspace'
@@ -23,12 +23,15 @@ export function commandAccess(s: ChatState) {
 }
 
 export function canManageExtensions(s: ChatState, tab: ExtensionsTab) {
-  const access = commandAccess(s)
-  return tab === 'plugins' ? extension(s, 'grok.plugins') : access.session && extension(s, `grok.${tab}`)
+  return !!feature(s, tab)
+}
+
+export function modeControl(s: ChatState) {
+  if (commandAccess(s).session && !s.compaction) return feature(s, 'mode')
 }
 
 export function canCycleMode(s: ChatState) {
-  return sessionExtension(s, 'grok.mode') && !s.compaction
+  return !!modeControl(s)
 }
 
 export function branchAccess(s: ChatState) {

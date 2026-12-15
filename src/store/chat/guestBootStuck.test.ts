@@ -35,7 +35,7 @@ vi.mock('../../api/client', () => ({
     sendPrompt: vi.fn(),
     cancel: vi.fn(),
     setHost: vi.fn(),
-    setMode: vi.fn(),
+    providers: { grok: { setMode: vi.fn() } },
     setModel: vi.fn(),
     syncMcpServers: vi.fn(),
     listSessions: vi.fn(async () => ({ sessions: [] })),

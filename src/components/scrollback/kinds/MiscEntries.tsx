@@ -1,4 +1,4 @@
-import { extension } from '../../../store/chat/extensions'
+import { feature } from '../../../store/chat/extensions'
 import { useState } from 'react'
 import { CornerDownLeft, TriangleAlert } from 'lucide-react'
 import type { ScrollEntry } from '../../../api/types'
@@ -62,7 +62,7 @@ export function ErrorEntry({
 }) {
   const { shell, openViewer, readonly = false } = chrome
   const showView = shell.selected
-  const restartAllowed = useChatStore(s => extension(s, 'grok.restart'))
+  const restartAllowed = useChatStore(s => !!feature(s, 'restart'))
   const restartAgent = useChatStore((s) => s.restartAgent)
   const resend = useChatStore((s) => s.resendUndeliveredPrompt)
   const [restarting, setRestarting] = useState(false)

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { memoryRpc } from './memory'
+import { memoryRpc } from './grok/memory'
 import type { TransportCore } from '../transport'
 
 /** Transport core whose fetch replies with a canned host body. */

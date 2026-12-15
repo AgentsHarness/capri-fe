@@ -1,4 +1,4 @@
-import { extension } from '../../store/chat/extensions'
+import { feature, extension } from '../../store/chat/extensions'
 import { activeModel } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, type Ref } from 'react'
 import { GitBranch } from 'lucide-react'
@@ -46,7 +46,7 @@ export function WorkspaceBar({
    *  无障碍树。 */
   fadeHidden?: boolean
 }) {
-  const mcp = useChatStore(s => extension(s, 'grok.mcp'))
+  const mcp = useChatStore(s => !!feature(s, 'mcp'))
   const controlGoal = useChatStore(s => extension(s, 'host.goal', true))
   const gitInfo = useChatStore((s) => s.gitInfo)
   const cwd = useChatStore((s) => s.cwd)

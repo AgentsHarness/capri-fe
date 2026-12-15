@@ -116,7 +116,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const rowCount = inArgsPhase ? slashArgMatches.length : slashMatches.length
   const slashOpen = eligible && (inArgsPhase ? slashArgMatches.length > 0 : !hasSeparator)
   const slashSelClamped = Math.min(slashSel, Math.max(0, rowCount - 1))
-  const workflowArgs = inArgsPhase && parts.cmd.name === 'workflow'
+  const workflowArgs = inArgsPhase && parts.cmd.argumentCatalog === 'workflows'
   useCatalogOnOpen('workflows', workflowArgs ? workspace : undefined, !workflows)
 
   const refresh = () => {
@@ -235,7 +235,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
     // Validate typed model IDs and levels verbatim. The first fuzzy match
     // may belong to another provider or be a different effort (high / xhigh).
     if (inArgsPhase && parts.args.trim() && picked == null && index === 0 &&
-        (modelArgs || parts.cmd.name === 'workflow' || (parts.cmd.name === 'loop' && !/^\d+$/.test(parts.args.trim())))) {
+        (modelArgs || parts.cmd.preferTypedArgs?.(parts.args))) {
       return executeLine(text)
     }
     if (slashOpen && rowCount > 0) {

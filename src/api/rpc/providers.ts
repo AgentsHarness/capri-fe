@@ -1,0 +1,30 @@
+import type { TransportCore } from '../transport'
+import { actionsRpc } from './grok/actions'
+import { agentsRpc } from './grok/agents'
+import { gitRpc } from './grok/git'
+import { memoryRpc } from './grok/memory'
+import { modesRpc } from './grok/modes'
+import { sessionsRpc } from './grok/sessions'
+import { toolsRpc } from './grok/tools'
+
+const grokRpc = {
+  ...actionsRpc,
+  ...agentsRpc,
+  ...gitRpc,
+  ...memoryRpc,
+  ...modesRpc,
+  ...sessionsRpc,
+  ...toolsRpc,
+}
+
+// Bind each extension to its own connection. A provider method can never
+// replace a shared RPC or a method with the same name on another provider.
+function bindRpc<T extends Record<string, (this: TransportCore, ...args: never[]) => unknown>>(core: TransportCore, methods: T) {
+  return Object.fromEntries(Object.entries(methods).map(([name, method]) => [name, method.bind(core)])) as {
+    [K in keyof T]: OmitThisParameter<T[K]>
+  }
+}
+
+export function providerClients(core: TransportCore) {
+  return { grok: bindRpc(core, grokRpc) }
+}

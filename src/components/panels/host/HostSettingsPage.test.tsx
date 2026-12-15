@@ -1,6 +1,6 @@
 import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
+import { fireEvent, render, waitFor } from '@testing-library/react'
 import {
   HostSettingsPage,
   credentialMatchesField,
@@ -61,6 +61,26 @@ describe('设置页固定目标 Host', () => {
     expect(await view.findByText(/请升级 Host/)).toBeInTheDocument()
     expect(view.queryByRole('button', { name: '保存' })).toBeNull()
     expect(view.queryByRole('button', { name: '探测 grok' })).toBeNull()
+  })
+
+  it('probes the selected runtime and only saves the edited path and default', async () => {
+    const fallback = transportMock.apiFetch.getMockImplementation()!
+    let patch: unknown
+    transportMock.apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/host/detect-runtime') {
+        expect(JSON.parse(String(init?.body))).toEqual({ target: 'dsh' })
+        return json({ ok: true, path: '/opt/dsh' })
+      }
+      if (path === '/api/host/config' && init?.method === 'POST') patch = JSON.parse(String(init.body))
+      return fallback(path, init)
+    })
+    const view = render(<HostSettingsPage />)
+    fireEvent.click(await view.findByRole('button', { name: '探测 dsh' }))
+    await waitFor(() => expect(view.getByLabelText(/dsh_bin/)).toHaveValue('/opt/dsh'))
+    expect(patch).toBeUndefined()
+    fireEvent.change(view.getByRole('combobox'), { target: { value: 'dsh' } })
+    fireEvent.click(view.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(patch).toEqual({ dsh_bin: '/opt/dsh', default_runtime: 'dsh' }))
   })
 
   it('挂载后先把目标 Host 钉住，再发第一个请求', async () => {

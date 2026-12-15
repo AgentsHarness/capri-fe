@@ -1,7 +1,8 @@
-import { setAlwaysApprove } from './modeWrite'
+import { currentExtension, feature } from './extensions'
 import type { ChatState, SetState } from './types'
 import { planOnWithinGrace } from './modePersist'
 import {
+  inPlan,
   isKnownPermissionMode,
   isPlanPermissionSignal,
   normalizePermissionMode,
@@ -207,7 +208,7 @@ export function sessionModesPatch(
 
 /**
  * Apply a yolo_mode_changed notification (or a cross-tab persisted flag
- * record). Booleans from old host builds are normalized into the single
+ * record). Native boolean flags are normalized into the single
  * permissionMode dimension; a payload without any permission signal leaves
  * the current permission untouched.
  */
@@ -237,11 +238,15 @@ export function applyModeFlags(set: SetState, p: Record<string, unknown>): void 
 /** Only mirror a confirmed permission change in the initiating session. */
 export async function turnOnAlwaysApprove(
   set: SetState,
-  planning: boolean,
-  sessionId?: string,
-  current = () => true,
+  get: () => ChatState,
 ): Promise<boolean> {
-  if (!await setAlwaysApprove(sessionId, current) || !current()) return false
+  const state = get()
+  const modes = feature(state, 'mode')
+  if (!modes || !state.sessionId) return false
+  const current = currentExtension(get, modes.key)
+  await modes.set('always-approve', state.sessionId)
+  if (!current()) return false
+  const planning = inPlan(state)
   set({
     permissionMode: 'always-approve',
     statusText: planning ? '已切换到 plan·always-approve 模式' : '已切换到 always-approve 模式',

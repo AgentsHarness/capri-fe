@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
+import { saveStr, removeKey } from '../../../lib/storage'
 import { handleChatEvent } from '../events'
 import { runtimeInfo } from '../../../test/runtime'
 import { describe, expect, it, vi } from 'vitest'
@@ -37,6 +38,17 @@ const runningTool = (): ScrollEntry => ({
 })
 
 describe('handleConnEvent — ready 的本地真相守卫', () => {
+  it('ignores background startup of another runtime in an empty workspace', () => {
+    const { set, get } = makeStore({
+      hostId: 'h', runtimeHost: 'h', runtimeChoice: 'pi', conn: 'error',
+      runtimes: [runtimeInfo('pi', {}), runtimeInfo('grok', {})], currentModelId: 'pi-model',
+    })
+    handleConnEvent(set, get, ready({ runtimeId: 'grok' }))
+    expect(get()).toMatchObject({ conn: 'error', currentModelId: 'pi-model' })
+    handleConnEvent(set, get, ready({ runtimeId: 'pi' }))
+    expect(get().conn).toBe('ready')
+  })
+
   it('live 中途（工具运行、无 open 指针、尾部无终止标记）拒绝翻 ready', () => {
     const { set, get, state } = makeStore({
       sessionId: 's1',
@@ -191,6 +203,24 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
     expect(get().conn).toBe('error')
     handleChatEvent(set, get, hostHello({ runtimes: [runtimeInfo('pi')] }))
     expect(get()).toMatchObject({ hostUpgradeRequired: false, conn: 'ready', runtimeHost: 'h1', runtimeChoice: 'pi' })
+  })
+
+  it('keeps the selected runtime when a default driver reports process state', () => {
+    const { set, get } = makeStore({ hostId: 'h1', currentModelId: 'pi-model' })
+    const key = 'capri.runtime.h1'
+    saveStr(key, 'pi')
+    try {
+      handleChatEvent(set, get, hostHello({
+        defaultRuntimeId: 'grok', runtimes: [runtimeInfo('grok'), runtimeInfo('pi')],
+        permissionMode: 'always-approve', busy: true,
+        models: { currentModelId: 'grok-model', availableModels: [] },
+      }))
+      expect(get()).toMatchObject({ conn: 'ready', runtimeChoice: 'pi', currentModelId: 'pi-model' })
+      handleChatEvent(set, get, { type: 'yolo_mode_changed', runtimeId: 'grok', params: { permission_mode: 'auto' } })
+      expect(get().permissionMode).toBeUndefined()
+    } finally {
+      removeKey(key)
+    }
   })
 
   it('同一直连地址换设备后只恢复新设备自己的目录和能力', () => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { registerModelMenuOpener } from '../../commands/registry'
-import { transport } from '../../api/client'
+import { extensionScope, feature } from '../../store/chat/extensions'
 import { useChatStore } from '../../store/chat'
 import { modelAccess, modelBusy, modelRows, readModels } from '../../store/chat/modelCatalog'
 import { currentRuntime, runtimeDefault, setRuntimeDefault, sessionCapability } from '../../store/chat/runtimes'
@@ -68,18 +68,20 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   }
   const saveNative = async () => {
     const s = useChatStore.getState()
-    if (workspaceScope(s) !== scope || !modelAccess(s).manage || !s.currentModelId || modelBusy(s)) return
+    const defaults = feature(s, 'defaultModel')
+    if (workspaceScope(s) !== scope || !defaults || !s.currentModelId || modelBusy(s)) return
+    const target = extensionScope(s)
     setModelOpen(false)
     try {
-      const result = await transport.setDefaultModel(s.currentModelId, s.reasoningEffort)
-      if (scope === workspaceScope(useChatStore.getState())) {
+      const result = await defaults.save(s.currentModelId, s.reasoningEffort)
+      if (target === extensionScope(useChatStore.getState())) {
         useChatStore.setState((cur) => ({ runtimeModelRevision: (cur.runtimeModelRevision ?? 0) + 1 }))
         if (result?.warning) pushToast(result.warning, { type: 'warning' })
         else if (result?.reloaded === false) pushToast('已保存原生默认模型，运行时重新加载失败', { type: 'warning' })
         else pushToast('已写入原生默认模型')
       }
     } catch (error) {
-      if (scope === workspaceScope(useChatStore.getState())) pushToast(error instanceof Error ? error.message : '保存失败')
+      if (target === extensionScope(useChatStore.getState())) pushToast(error instanceof Error ? error.message : '保存失败')
     }
   }
   const caption = inline?.caption || (loaded && menu.modelName) || (loading ? '读取模型…' : loaded ? '未找到可用模型 · 重试' : '选择模型')

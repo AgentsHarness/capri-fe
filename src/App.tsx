@@ -1,4 +1,6 @@
-import { extension, extensionScope } from './store/chat/extensions'
+import { extensionScope } from './store/chat/extensions'
+import { RuntimePanels } from './components/panels/RuntimePanels'
+import { useMcpPanel } from './components/panels/useMcpPanel'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChatStore } from './store/chat'
 import { canRespond } from './store/chat/pending'
@@ -20,10 +22,6 @@ import { QuestionModal } from './components/approvals/QuestionModal'
 import { McpElicitCard } from './components/approvals/McpElicitCard'
 import { FolderTrustCard } from './components/approvals/FolderTrustCard'
 import { DiffReviewModal } from './components/approvals/DiffReviewModal'
-import { MemoryModal } from './components/panels/settings/MemoryModal'
-import { AgentsModal } from './components/panels/settings/AgentsModal'
-import { McpPanel } from './components/panels/tools/McpPanel'
-import { ExtensionsModal } from './components/panels/tools/ExtensionsModal'
 import { SettingsModal } from './components/panels/settings/SettingsModal'
 import { GitPanel } from './components/panels/git/GitPanel'
 import { BlockViewer } from './components/shell/BlockViewer'
@@ -31,17 +29,14 @@ import { SessionBranches } from './components/session/SessionBranches'
 import { SessionInfoModal } from './components/session/SessionInfoModal'
 import { ContextModal } from './components/session/ContextModal'
 import { SessionUsageModal } from './components/session/SessionUsageModal'
-import { PlanViewerModal } from './components/approvals/PlanViewerModal'
 import { UsageModal } from './components/session/UsageModal'
 import { RewindPicker } from './components/session/RewindPicker'
 import { ContentSearchModal } from './components/session/ContentSearchModal'
-import { WorkflowPanel } from './components/panels/tools/WorkflowPanel'
 import { HostKeyModal } from './components/panels/host/HostKeyModal'
 import { ToastStack } from './components/ui/ToastStack'
 import { HostSettingsPage } from './components/panels/host/HostSettingsPage'
 import { GuestTopBar } from './components/shell/GuestTopBar'
 import { ShareGuestHost } from './components/panels/host/ShareGuestModal'
-import { registerMcpPanelOpener } from './commands/registry'
 import { useScrollbackKeys } from './hooks/useScrollbackKeys'
 
 type AccessPhase = 'checking' | 'gate' | 'unreachable' | 'ready'
@@ -508,13 +503,7 @@ function AppShell({
   const interactive = useChatStore(canRespond)
   const readOnlyDiff = useChatStore(s => !s.xaiRequests.some(r => r.interactionKind === 'diff_review'))
   const privateScope = useChatStore(extensionScope)
-  const [mcpScope, setMcpScope] = useState<string>()
-  const mcpOpen = useChatStore(s => extension(s, 'grok.mcp')) && mcpScope === privateScope
-  const openMcp = () => setMcpScope(privateScope)
-  const closeMcp = useCallback(() => setMcpScope(undefined), [])
-  const memory = useChatStore(s => extension(s, 'grok.memory'))
-  const plan = useChatStore(s => extension(s, 'grok.plan'))
-  const workflows = useChatStore(s => extension(s, 'grok.workflows'))
+  const { mcpOpen, openMcp, closeMcp } = useMcpPanel()
   const [gitOpen, setGitOpen] = useState(false)
   useScrollbackKeys()
 
@@ -523,11 +512,6 @@ function AppShell({
   // document.title composition (title.*, progress_bar).
   useEffect(() => {
     initUiNotifications()
-  }, [])
-  // /mcps opens the MCP panel — the opener lives in App (local state).
-  useEffect(() => {
-    registerMcpPanelOpener(() => setMcpScope(extensionScope(useChatStore.getState())))
-    return () => registerMcpPanelOpener(null)
   }, [])
 
   return (
@@ -564,21 +548,16 @@ function AppShell({
       {interactive && <QuestionModal />}
       {interactive && <FolderTrustCard />}
       {(interactive || readOnlyDiff) && <DiffReviewModal />}
-      {memory && <MemoryModal key={privateScope} />}
-      <AgentsModal key={privateScope} />
-      {mcpOpen && <McpPanel key={privateScope} open onClose={closeMcp} />}
-      <ExtensionsModal />
+      <RuntimePanels key={privateScope} mcpOpen={mcpOpen} closeMcp={closeMcp} />
       <SettingsModal key={privateScope} role={role} />
       <GitPanel open={gitOpen} onClose={() => setGitOpen(false)} />
       <SessionInfoModal />
       <SessionBranches />
       <ContextModal />
       <SessionUsageModal />
-      {plan && <PlanViewerModal key={privateScope} />}
       <UsageModal key={privateScope} />
       <RewindPicker />
       <ContentSearchModal />
-      {workflows && <WorkflowPanel key={privateScope} />}
       <ToastStack />
       {/* 本机近路的第二把钥匙：只在 hub 登录后、选中了本机 host 且那台确实
           要钥匙时弹出（见 components/HostKeyModal.tsx）。 */}

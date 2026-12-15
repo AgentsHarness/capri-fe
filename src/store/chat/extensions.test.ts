@@ -10,8 +10,7 @@ import { workspaceScope } from './workspace'
 import { chooseRuntime, sessionCapability } from './runtimes'
 
 vi.mock('../../api/client', () => ({ transport: {
-  onEvent: vi.fn(), settings: vi.fn(async () => ({})), goalSet: vi.fn(), goalStatus: vi.fn(),
-  mcpList: vi.fn(), memoryList: vi.fn(), prompt: vi.fn(),
+  onEvent: vi.fn(), providers: { grok: { settings: vi.fn(async () => ({})), mcpList: vi.fn(), memoryList: vi.fn() } }, goalSet: vi.fn(), goalStatus: vi.fn(), prompt: vi.fn(),
 } }))
 
 const { getState: get, setState: set } = useChatStore
@@ -42,8 +41,8 @@ it('gates every private read, management path and fallback on a matching handsha
     await get().goalStatus()
     await get().refreshMemory()
   }
-  expect(transport.settings).not.toHaveBeenCalled()
-  expect(transport.memoryList).not.toHaveBeenCalled()
+  expect(transport.providers.grok.settings).not.toHaveBeenCalled()
+  expect(transport.providers.grok.memoryList).not.toHaveBeenCalled()
   expect(transport.goalStatus).not.toHaveBeenCalled()
 })
 
@@ -88,7 +87,7 @@ it('hides another provider’s actions even if a driver advertises all their gra
   set({ catalogs: { commands: { key: catalogKey(get(), 'commands')!, data: [{ name: 'workflow' }] } } })
   expect(matchSlash('/workflow')?.cmd.source).toBe('agent')
   await get().refreshMemory()
-  expect(transport.memoryList).not.toHaveBeenCalled()
+  expect(transport.providers.grok.memoryList).not.toHaveBeenCalled()
 })
 
 it('rejects unregistered management actions even when a Host advertises them', () => {

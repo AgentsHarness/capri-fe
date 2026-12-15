@@ -72,6 +72,7 @@ export type AcpEvent =
     }
   | {
       type: 'ready'
+      runtimeId?: string
       sessionId?: string
       /** Active session workspace (session/new | session/load). */
       cwd?: string
@@ -383,7 +384,7 @@ export type AcpEvent =
     }
   | {
       type: 'yolo_mode_changed'
-      /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
+      runtimeId?: string
       sessionId?: string
       params?: {
         yoloMode?: boolean
@@ -423,7 +424,7 @@ export type AcpEvent =
         targetPromptIndex?: number
       }
     }
-  | { type: 'permissions_reset'; params?: Record<string, unknown> }
+  | { type: 'permissions_reset'; runtimeId?: string; params?: Record<string, unknown> }
   /** Hub-level: a host paired / came online / dropped off (capri-hub). */
   | { type: 'hosts_changed'; params?: Record<string, unknown> }
   /**
@@ -454,7 +455,7 @@ export type AcpEvent =
   | { type: 'live_gap'; hostId?: string; fromSeq: number; toSeq: number }
   /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
   | { type: 'models_update'; sessionId?: string; params?: Record<string, unknown> }
-  | { type: 'announcements_update'; params?: Record<string, unknown> }
+  | { type: 'announcements_update'; runtimeId?: string; params?: Record<string, unknown> }
   | {
       type: 'scheduled_task_created'
       sessionId?: string

@@ -79,6 +79,7 @@ interface TransportInternals {
  */
 export type TransportApi = RpcApi &
   MixinApi<Omit<LocalMixins, keyof TransportInternals>> & {
+    readonly providers: ReturnType<typeof import('../rpc/providers').providerClients>
     getAccessToken(): string
   }
 

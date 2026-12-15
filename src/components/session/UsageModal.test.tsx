@@ -8,13 +8,13 @@ import { UsageModal } from './UsageModal'
 
 vi.mock('../../api/client', () => ({
   transport: {
-    billing: vi.fn(),
+    providers: { grok: { billing: vi.fn() } },
     usageReport: vi.fn(),
     onEvent: vi.fn(),
   },
 }))
 
-const billingMock = vi.mocked(transport.billing)
+const billingMock = vi.mocked(transport.providers.grok.billing)
 const usageMock = vi.mocked(transport.usageReport)
 
 beforeEach(() => {

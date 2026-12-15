@@ -1,4 +1,4 @@
-import { extension, type Extension } from '../store/chat/extensions'
+import { extension, extensionScope } from '../store/chat/extensions'
 import { queueAccess } from '../store/chat/queueAccess'
 import type { ContentBlock } from '../api/types'
 import { useChatStore } from '../store/chat'
@@ -17,12 +17,24 @@ export function openBranches(tab: 'list' | 'tree' = 'list') {
   useUiStore.getState().openOverlay({ kind: 'branches', scope: workspaceScope(st), tab, sessionId: st.sessionId })
 }
 
-const promptExtensions = new Map<string, { key: Extension; manage?: boolean }>([
-  ['workflow', { key: 'grok.workflows', manage: true }],
-  ['loop', { key: 'grok.loop' }],
-  ['imagine', { key: 'grok.media' }],
-  ['imagine-video', { key: 'grok.media' }],
-])
+function available(rule: NonNullable<SlashCommand['extension']>, state = useChatStore.getState()) {
+  if (!extension(state, rule.key, rule.manage)) return false
+  return rule.when === 'mode' ? canCycleMode(state) : commandAccess(state)[rule.when]
+}
+
+// A picker can hold a command across an async read or a device switch.
+export function forInvocation(cmd: SlashCommand): SlashCommand {
+  const rule = cmd.extension
+  if (!rule) return cmd
+  const scope = extensionScope(useChatStore.getState())
+  return {
+    ...cmd,
+    run(args, images) {
+      const state = useChatStore.getState()
+      if (scope === extensionScope(state) && available(rule, state)) return cmd.run(args, images)
+    },
+  }
+}
 
 function localCommands(registered: SlashCommand[]) {
   const s = useChatStore.getState()
@@ -30,9 +42,8 @@ function localCommands(registered: SlashCommand[]) {
   const history = branchAccess(s)
   const models = modelAccess(s)
   const canSelectModel = access.ready && models.read && !modelBusy(s) && !s.modelWriting
-  const visible = registered.filter(({ name }) => {
-    const prompt = promptExtensions.get(name)
-    if (prompt) return access.prompt && extension(s, prompt.key, prompt.manage)
+  const visible = registered.filter(({ name, extension: rule }) => {
+    if (rule) return available(rule, s)
     switch (name) {
       case 'help': case 'theme': case 'timestamps': case 'multiline': case 'settings': return true
       case 'new': case 'resume': return access.ready && !s.newSessionPending
@@ -48,14 +59,6 @@ function localCommands(registered: SlashCommand[]) {
       case 'delete': return access.idle && !!s.cwd
       case 'rename': case 'copy': case 'export': return access.session
       case 'context': case 'usage': case 'session-info': return access.session && !!sessionCommand(s, `/${name}`)
-      case 'plan': case 'always': case 'auto': case 'permissions-reset': return canCycleMode(s)
-      case 'plugins': case 'agents': case 'personas': return extension(s, `grok.${name}`)
-      case 'mcps': return extension(s, 'grok.mcp')
-      case 'hooks': case 'skills': case 'workflows': case 'memory': case 'btw': case 'recap':
-        return access.session && extension(s, `grok.${name}`)
-      case 'view-plan': return access.session && extension(s, 'grok.plan')
-      case 'goal': return access.session && extension(s, 'host.goal')
-      case 'dream': case 'flush': case 'remember': return access.idle && extension(s, 'grok.memory', true)
       default: return false
     }
   }).map((cmd): SlashCommand => {
@@ -106,13 +109,15 @@ export function effectiveCommands(registered: SlashCommand[], send: (text: strin
   if (access.discovery === 'none' || !access.prompt) return out
   const scope = workspaceScope(state)
   const items = catalog(state, 'commands')?.data ?? []
-  const caps = currentRuntime(state)?.capabilities
-  const claimed = reservedTokens(registered.filter(({ name }) => {
-    const prompt = promptExtensions.get(name)
-    if (!prompt || caps?.reservedPromptCommands === true) return true
-    // Even a denied or read-only extension owns its name. Other drivers can
-    // independently advertise commands such as /workflow.
-    return caps?.[prompt.key] !== undefined || (prompt.manage && caps?.[`${prompt.key}.manage`] !== undefined)
+  const runtime = currentRuntime(state)
+  const caps = runtime?.capabilities
+  const claimed = reservedTokens(registered.filter(({ extension: rule }) => {
+    if (!rule || rule.key.startsWith('host.')) return true
+    if (rule.when === 'prompt' && caps?.reservedPromptCommands === true) return true
+    // Only the declaring provider can claim a name. Explicit denial and a
+    // read-only grant still reserve the action, including its aliases.
+    if (!runtime || !rule.key.startsWith(runtime.id + '.')) return false
+    return caps?.[rule.key] !== undefined || caps?.[rule.key + '.manage'] !== undefined
   }))
   const skills = items.filter((item) => item.source === 'skill')
   const counts = new Map<string, number>()

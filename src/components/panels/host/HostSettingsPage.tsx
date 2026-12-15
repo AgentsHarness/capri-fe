@@ -21,7 +21,9 @@ import { transport } from '../../../api/client'
 import { newIdempotencyKey } from '../../../api/idempotency'
 import { settingsHostTarget } from '../../../lib/settingsHost'
 import { pushToast } from '../../../store/toast'
-interface HostConfig {
+import { binaryKeys, detectBinary, runtimeBinaries, type RuntimeConfig, type RuntimeID } from '../../../api/runtimeBinaries'
+
+interface HostConfig extends RuntimeConfig {
   bind?: string
   port?: number
   host_id?: string
@@ -29,10 +31,9 @@ interface HostConfig {
   hub_url?: string
   hub_pair_code?: string
   fe_token?: string
-  grok_bin?: string
   proxy?: string
   no_proxy?: string
-  /** 代理的两个用途开关：本机 grok agent 与 Hub 中继。缺省为开启。 */
+  /** 代理的两个用途开关：本机 Agent 与 Hub 中继。缺省为开启。 */
   agent_proxy?: boolean
   hub_proxy?: boolean
   start_host_on_launch?: boolean
@@ -71,7 +72,8 @@ export function saveNeedsRestart(before: HostConfig, after: HostConfig): boolean
     (before.no_proxy ?? '') !== (after.no_proxy ?? '') ||
     (before.agent_proxy ?? true) !== (after.agent_proxy ?? true) ||
     (before.hub_proxy ?? true) !== (after.hub_proxy ?? true) ||
-    (before.grok_bin ?? '') !== (after.grok_bin ?? '')
+    (before.default_runtime ?? '') !== (after.default_runtime ?? '') ||
+    binaryKeys.some(key => (before[key] ?? '') !== (after[key] ?? ''))
   )
 }
 
@@ -83,7 +85,8 @@ export function configFingerprint(c: HostConfig): string {
     c.host_name ?? '',
     c.hub_url ?? '',
     c.fe_token ?? '',
-    c.grok_bin ?? '',
+    c.default_runtime ?? '',
+    ...binaryKeys.map(key => c[key] ?? ''),
     c.proxy ?? '',
     c.no_proxy ?? '',
     c.agent_proxy ?? true,
@@ -118,7 +121,7 @@ export function credentialMatchesField(typed: string, stored: string | undefined
 
 export function saveStatusText(needsRestart: boolean): string {
   if (!needsRestart) return '已保存。'
-  return '已保存。端口、绑定、本机钥匙、代理或 grok 路径要重启 Host 后才生效，请在托盘菜单里点「重启 Host」。'
+  return '已保存。端口、绑定、本机钥匙、代理或运行时设置要重启 Host 后才生效，请在托盘菜单里点「重启 Host」。'
 }
 
 function formatDuration(sec?: number): string {
@@ -147,7 +150,7 @@ export function HostSettingsPage() {
   const [pairCode, setPairCode] = useState('')
   const [rePairExpanded, setRePairExpanded] = useState(false)
   const [showToken, setShowToken] = useState(false)
-  const [detectBusy, setDetectBusy] = useState(false)
+  const [detecting, setDetecting] = useState<RuntimeID>()
 
   // 首次取数前固定设置页的目标设备，防止轮询和保存落到 Hub 的默认设备。
   const pinnedHostId = settingsHostTarget(window.location.search, transport.pageHostId())
@@ -240,7 +243,9 @@ export function HostSettingsPage() {
         .apiFetch(SESSION_PATH.HostConfig, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(config),
+          body: JSON.stringify(Object.fromEntries(Object.entries(config).filter(
+            ([key, value]) => value !== initialConfig[key as keyof HostConfig],
+          ))),
         }, { idempotencyKey: newIdempotencyKey() })
         .then((r) => r.json())
 
@@ -340,21 +345,15 @@ export function HostSettingsPage() {
     }
   }
 
-  const handleDetectGrok = async () => {
-    setDetectBusy(true)
+  const detect = async (id: RuntimeID) => {
+    setDetecting(id)
     try {
-      const response = await transport.apiFetch(SESSION_PATH.DetectRuntime, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target: 'grok' }),
-      })
-      const res = await response.json()
-      if (!response.ok || !res.ok || !res.path) throw new Error(res.error || '没有找到 grok')
-      setConfig((prev) => ({ ...prev, grok_bin: res.path }))
-      pushToast(`找到 grok：${res.path}`)
+      const path = await detectBinary(id)
+      setConfig(prev => ({ ...prev, [id + '_bin']: path }))
     } catch (e) {
-      pushToast('探测失败: ' + (e instanceof Error ? e.message : String(e)))
+      pushToast(e instanceof Error ? e.message : String(e))
     } finally {
-      setDetectBusy(false)
+      setDetecting(undefined)
     }
   }
 
@@ -648,7 +647,7 @@ export function HostSettingsPage() {
               <div className="space-y-0.5">
                 <span className="text-[13px] text-gn-fg">Agent 代理</span>
                 <p className="text-[11px] text-gn-muted">
-                  本机拉起的 Grok Agent 走上面的代理。关闭后 Agent 直连。
+                  本机启动的 Agent 使用上面的代理。关闭后 Agent 直连。
                 </p>
               </div>
               <input
@@ -678,40 +677,36 @@ export function HostSettingsPage() {
           </p>
         </section>
 
-        {/* 4. Agent 引擎环境 */}
-        <section className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <fieldset disabled={saving} className="min-w-0 rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
           <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
             <Cpu size={16} className="text-gn-magenta" />
-            <h2 className="text-[14px] font-medium text-gn-fg">Agent 引擎环境</h2>
+            <h2 className="text-[14px] font-medium text-gn-fg">Agent 运行时</h2>
           </div>
-
-          <div>
-            <label className="block text-[12px] text-gn-muted mb-1.5">
-              Grok 可执行文件路径 (grok_bin)
-            </label>
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={config.grok_bin ?? ''}
-                onChange={(e) => setConfig({ ...config, grok_bin: e.target.value })}
-                placeholder="留空自动探测 (~/.local/bin/grok 等)"
-                className="flex-1 rounded border border-gn-prompt-border bg-gn-bg-base px-3 py-1.5 text-[13px] font-mono text-gn-fg outline-none focus:border-gn-cyan"
-              />
-              <button
-                type="button"
-                disabled={detectBusy}
-                onClick={() => void handleDetectGrok()}
-                className="flex items-center gap-1 rounded border border-gn-prompt-border px-3 py-1.5 text-[12px] text-gn-fg hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {detectBusy ? <Spinner size={13} /> : <Search size={13} />}
-                <span>探测 grok</span>
-              </button>
+          <label className="flex items-center gap-3 text-xs text-gn-muted">
+            默认运行时
+            <select className="rounded bg-gn-bg-base px-3 py-1.5 text-gn-fg" value={config.default_runtime ?? ''}
+              onChange={e => setConfig({ ...config, default_runtime: e.target.value })}>
+              <option value="">自动选择</option>
+              {runtimeBinaries.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+          {runtimeBinaries.map(({ id, name, automatic }) => {
+            const key = `${id}_bin` as const
+            return <div key={id}>
+              <label className="mb-1.5 block text-xs text-gn-muted" htmlFor={key}>{name} 可执行文件 ({key})</label>
+              <div className="flex gap-2">
+                <input id={key} value={config[key] ?? ''} disabled={detecting === id}
+                  onChange={e => setConfig({ ...config, [key]: e.target.value })}
+                  placeholder={automatic ? `留空自动寻找 ${id}` : `填入 ${id} 或绝对路径启用`}
+                  className="min-w-0 flex-1 rounded border border-gn-prompt-border bg-gn-bg-base px-3 py-1.5 text-[13px] font-mono text-gn-fg" />
+                <button type="button" disabled={!!detecting} onClick={() => void detect(id)}
+                  className="flex items-center gap-1 rounded border border-gn-prompt-border px-3 py-1.5 text-xs hover:bg-gn-bg-highlight disabled:opacity-50">
+                  {detecting === id ? <Spinner size={13} /> : <Search size={13} />}探测 {id}
+                </button>
+              </div>
             </div>
-            <p className="mt-1 text-[11px] text-gn-muted">
-              指定 Grok CLI 二进制文件的绝对路径。留空则在启动时自动寻找。
-            </p>
-          </div>
-        </section>
+          })}
+        </fieldset>
 
         {/* 5. 系统偏好 */}
         <section className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
@@ -783,7 +778,7 @@ export function HostSettingsPage() {
           </p>
           <button
             type="button"
-            disabled={saving || !!bindPolicyError}
+            disabled={saving || !!detecting || !!bindPolicyError}
             onClick={() => void handleSave()}
             className="flex shrink-0 items-center gap-1.5 rounded bg-gn-bg-highlight px-3 py-1.5 text-[13px] font-medium text-gn-fg transition hover:bg-gn-bg-hover disabled:opacity-50"
           >

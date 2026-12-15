@@ -183,10 +183,10 @@ const KNOWN = new Set([...READ_ONLY, ...HUB_ONLY, ...NON_POST, ...MUTATIONS])
 
 /**
  * 源码按原文读入（Vite `?raw`）：本测试只做静态扫描，不执行被扫模块。
- * `./*.ts` 覆盖 rpc 目录，另加传输层的 localFs（目录创建入口）。
+ * 递归覆盖公共和驱动专属 RPC 目录，另加传输层的 localFs（目录创建入口）。
  */
 const SOURCES = Object.entries(
-  import.meta.glob(['./*.ts', '../localFs.ts'], {
+  import.meta.glob(['./**/*.ts', '../localFs.ts'], {
     query: '?raw',
     import: 'default',
     eager: true,

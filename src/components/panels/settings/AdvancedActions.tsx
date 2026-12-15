@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useChatStore } from '../../../store/chat'
-import { extension, sessionExtension } from '../../../store/chat/extensions'
+import { feature, sessionExtension } from '../../../store/chat/extensions'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { useUiStore } from '../../../store/ui'
 import { openAgentsModal } from './AgentsModal'
@@ -9,9 +9,9 @@ const button = 'rounded border border-gn-prompt-border px-3 py-1.5 text-xs text-
 const input = 'min-w-0 rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1.5 text-xs text-gn-fg'
 
 export function AdvancedActions() {
-  const agents = useChatStore(s => extension(s, 'grok.agents'))
-  const personas = useChatStore(s => extension(s, 'grok.personas'))
-  const memory = useChatStore(s => sessionExtension(s, 'grok.memory'))
+  const agents = useChatStore(s => !!feature(s, 'agents'))
+  const personas = useChatStore(s => !!feature(s, 'personas'))
+  const memory = useChatStore(s => !!feature(s, 'memory'))
   const goal = useChatStore(s => sessionExtension(s, 'host.goal'))
   const manage = useChatStore(s => sessionExtension(s, 'host.goal', true))
   const idle = useChatStore(s => commandAccess(s).idle)
@@ -21,7 +21,7 @@ export function AdvancedActions() {
   const [budget, setBudget] = useState('')
   if (!agents && !personas && !memory && !goal) return null
   return <section className="space-y-3 px-4 py-3">
-    <h3 className="text-sm font-semibold text-gn-fg">Grok 高级功能</h3>
+    <h3 className="text-sm font-semibold text-gn-fg">高级功能</h3>
     <div className="flex flex-wrap gap-2">
       {agents && <button className={button} onClick={() => { close(); openAgentsModal('agents') }}>Agents · 代理</button>}
       {personas && <button className={button} onClick={() => { close(); openAgentsModal('personas') }}>Personas · 人格</button>}

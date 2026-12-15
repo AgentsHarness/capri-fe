@@ -1,4 +1,4 @@
-import { currentExtension } from '../extensions'
+import { currentExtension, feature } from '../extensions'
 import { reconcileQueue, usePromptQueue } from '../../promptQueue'
 import { queueAccess } from '../queueAccess'
 import { loadStr, removeKey, saveStr } from '../../../lib/storage'
@@ -500,10 +500,11 @@ export function hostActions(set: SetState, get: () => ChatState) {
   // 重启期间在飞回合被中断且不重试；成功/失败都走 toast，状态变化
   // 由 host 的 live 事件（error / ready）自然驱动。
   restartAgent: async () => {
-    const current = currentExtension(get, 'grok.restart')
-    if (!current()) return false
+    const restart = feature(get(), 'restart')
+    if (!restart) return false
+    const current = currentExtension(get, restart.key)
     try {
-      await transport.restartAgent()
+      await restart.run()
       if (!current()) return false
       pushToast('Agent 已重启')
       return true

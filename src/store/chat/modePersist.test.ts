@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../api/client', () => ({
-  transport: { settings: vi.fn() },
+  transport: { providers: { grok: { settings: vi.fn() } } },
 }))
 vi.mock('../settings', () => ({
   ensureUiSettings: vi.fn(),

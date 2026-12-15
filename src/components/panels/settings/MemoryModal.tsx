@@ -122,7 +122,7 @@ export function MemoryModal() {
     setPreview({ path: activePath, loading: true })
     void (async () => {
       try {
-        const { content } = await transport.fsReadFile(activePath)
+        const { content } = await transport.providers.grok.fsReadFile(activePath)
         if (cancelled) return
         if (new TextEncoder().encode(content).length > MEMORY_PREVIEW_MAX_BYTES) {
           // Never saw the whole note, so no digest may be offered: deletion
@@ -775,7 +775,7 @@ function useSearchContents(
     void Promise.all(
       missing.map(async (f) => {
         try {
-          const { content } = await transport.fsReadFile(f.path)
+          const { content } = await transport.providers.grok.fsReadFile(f.path)
           searchCache.set(f.path, content.slice(0, SEARCH_BYTES_PER_NOTE))
         } catch {
           searchCache.set(f.path, '')

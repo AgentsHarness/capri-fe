@@ -37,7 +37,7 @@ vi.mock('../../api/client', () => ({
     getRouteChoice: (hostId: string) => routeChoices.get(hostId) ?? 'auto',
     setRouteChoice: vi.fn(),
     getAccessToken: () => accessToken,
-    sessionSearch: vi.fn(async () => ({ results: [] })),
+    providers: { grok: { sessionSearch: vi.fn(async () => ({ results: [] })) } },
     hubStats: vi.fn(async () => ({})),
     listSubscribers,
   },

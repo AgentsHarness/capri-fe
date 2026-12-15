@@ -11,18 +11,20 @@ vi.mock('../../../api/client', () => ({
   transport: {
     // The store registers an event subscriber at module load.
     onEvent: vi.fn(),
-    memoryList: vi.fn(),
-    memoryToggle: vi.fn(),
-    memoryForget: vi.fn(),
-    memoryDream: vi.fn(),
-    fsReadFile: vi.fn(),
+    providers: { grok: {
+      memoryList: vi.fn(),
+      memoryToggle: vi.fn(),
+      memoryForget: vi.fn(),
+      memoryDream: vi.fn(),
+      fsReadFile: vi.fn(),
+    } },
   },
 }))
 
-const listMock = vi.mocked(transport.memoryList)
-const toggleMock = vi.mocked(transport.memoryToggle)
-const forgetMock = vi.mocked(transport.memoryForget)
-const readMock = vi.mocked(transport.fsReadFile)
+const listMock = vi.mocked(transport.providers.grok.memoryList)
+const toggleMock = vi.mocked(transport.providers.grok.memoryToggle)
+const forgetMock = vi.mocked(transport.providers.grok.memoryForget)
+const readMock = vi.mocked(transport.providers.grok.fsReadFile)
 
 const TOPIC = '/ws/.grok/memory/topics/deploy-conventions.md'
 const INDEX = '/ws/.grok/memory/MEMORY.md'

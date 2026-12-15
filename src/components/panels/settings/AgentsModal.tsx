@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { transport } from '../../../api/client'
 import { useChatStore } from '../../../store/chat'
-import type { AgentRow, PersonaRow } from '../../../api/rpc/agents'
+import type { AgentRow, PersonaRow } from '../../../api/rpc/grok/agents'
 import { pushToast } from '../../../store/toast'
 import { Spinner } from '../../ui/Spinner'
 import { usePendingAction } from '../../../hooks/usePendingAction'
@@ -259,7 +259,7 @@ function AgentsPane({
   const { isPending, busy, run } = usePendingAction()
   const load = useCallback(async () => {
     try {
-      const res = await transport.agentsList(cwd, sessionId)
+      const res = await transport.providers.grok.agentsList(cwd, sessionId)
       setRows(res.agents)
       setError(undefined)
     } catch (e) {
@@ -290,7 +290,7 @@ function AgentsPane({
       const current = currentExtension(useChatStore.getState, 'grok.agents', true)
       if (!current()) return
       try {
-        await transport.agentsSetDefault(row.isDefault ? '' : row.name)
+        await transport.providers.grok.agentsSetDefault(row.isDefault ? '' : row.name)
         if (!current()) return
         pushToast(row.isDefault ? '已取消默认，新会话回到 grok-build' : `新会话将使用 ${row.name}`)
         await load()
@@ -306,7 +306,7 @@ function AgentsPane({
       const current = currentExtension(useChatStore.getState, 'grok.agents', true)
       if (!current()) return
       try {
-        await transport.agentsToggle(row.name, !row.enabled)
+        await transport.providers.grok.agentsToggle(row.name, !row.enabled)
         if (!current()) return
         pushToast(`${row.enabled ? '已停用' : '已启用'} ${row.name}，对新会话生效`)
         await load()
@@ -441,7 +441,7 @@ function PersonasPane({
   const { isPending, busy, run } = usePendingAction()
   const load = useCallback(async () => {
     try {
-      setRows(await transport.personasList(cwd, sessionId))
+      setRows(await transport.providers.grok.personasList(cwd, sessionId))
     } catch (e) {
       pushToast(e instanceof Error ? e.message : String(e))
     }
@@ -467,7 +467,7 @@ function PersonasPane({
       const current = currentExtension(useChatStore.getState, 'grok.personas', true)
       if (!current()) return
       try {
-        await transport.personasCreate({ name, description, instructions, scope, cwd, sessionId })
+        await transport.providers.grok.personasCreate({ name, description, instructions, scope, cwd, sessionId })
         if (!current()) return
         setCreating(false)
         setName('')
@@ -488,7 +488,7 @@ function PersonasPane({
       const current = currentExtension(useChatStore.getState, 'grok.personas', true)
       if (!current()) return
       try {
-        await transport.personasDelete(path, undefined, cwd, sessionId)
+        await transport.providers.grok.personasDelete(path, undefined, cwd, sessionId)
         if (!current()) return
         pushToast(`已删除 ${row.name}`)
         await load()

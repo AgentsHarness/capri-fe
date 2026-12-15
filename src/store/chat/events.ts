@@ -13,6 +13,7 @@ import {
 import { flushPendingRunningAdoption, TURN_TERMINAL_TYPES } from './turnLifecycle'
 import { pushToast } from '../toast'
 import { flushStreamBufBeforeEvent } from './stream'
+import { viewRuntime } from './runtimes'
 import { handleConnEvent } from './events/conn'
 import { handleUserStreamEvent } from './events/userStream'
 import { handleToolEvent } from './events/tools'
@@ -75,6 +76,11 @@ export function handleChatEvent(
   const source = (ev as { hostId?: string }).hostId
   const selected = get().selectedHostId
   if (source && selected && source !== selected) return
+  // Process events arrive without session IDs. Filter before normalization,
+  // which converts provider notifications into shared session updates.
+  if (ev.type !== 'hello' && ev.type !== 'sessions_changed' &&
+      'runtimeId' in ev && ev.runtimeId && !('sessionId' in ev && ev.sessionId) &&
+      ev.runtimeId !== viewRuntime(get())) return
   // Page refresh of a completed turn: hello → loadHistory paints the
   // snapshot, then hub gap-pull replays the same last-turn live events
   // after historyLoading drops. Those frames carry sessionId + the

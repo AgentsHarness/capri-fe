@@ -1,4 +1,4 @@
-import { extension } from '../extensions'
+import { feature } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, modelAccess, readModels, validChoice } from '../modelCatalog'
 import { confirmSelection } from '../runtimeModel'
@@ -471,7 +471,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           runtimeContextWindow: runtimeModel.contextWindow,
         } : {}),
         ...(startCwd ? { cwd: startCwd } : {}),
-        ...(inheritMeta && extension(target, 'grok.mode') && extension(cur, 'grok.mode') ? { meta: inheritMeta } : {}),
+        ...(inheritMeta && !!feature(target, 'mode') && !!feature(cur, 'mode') ? { meta: inheritMeta } : {}),
         ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       })
       if (newSessionGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, hostScope) || workspaceScope(get()) !== creationScope) return

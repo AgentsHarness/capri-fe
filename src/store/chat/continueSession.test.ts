@@ -13,7 +13,7 @@ vi.mock('../../api/client', () => ({
     queueStatus: vi.fn().mockResolvedValue({ queue: [] }),
     sessionResume: vi.fn(),
     loadSession: vi.fn(),
-    mcpList: vi.fn().mockResolvedValue({ servers: [] }),
+    providers: { grok: { mcpList: vi.fn().mockResolvedValue({ servers: [] }) } },
     sessionStats: vi.fn(),
     sessionActivity: vi.fn(),
     gitInfo: vi.fn(),
@@ -256,7 +256,7 @@ describe('continueSession 并行切会话', () => {
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
     vi.mocked(transport.status).mockResolvedValue({} as never)
-    vi.mocked(transport.mcpList).mockResolvedValue({
+    vi.mocked(transport.providers.grok.mcpList).mockResolvedValue({
       servers: [
         { name: 'server-a', status: 'ready', enabled: true },
         { name: 'server-b', status: 'unavailable', enabled: false },
@@ -264,10 +264,10 @@ describe('continueSession 并行切会话', () => {
     })
 
     await useChatStore.getState().continueSession(SID, CWD)
-    expect(transport.mcpList).not.toHaveBeenCalled()
+    expect(transport.providers.grok.mcpList).not.toHaveBeenCalled()
     useChatStore.setState({ hostId: 'device', runtimeHost: 'device', selectedHostId: 'device', conn: 'ready' })
     await Promise.all([useChatStore.getState().syncMcpServers(), useChatStore.getState().mcpList()])
-    expect(transport.mcpList).toHaveBeenCalledTimes(1)
+    expect(transport.providers.grok.mcpList).toHaveBeenCalledTimes(1)
     const servers = useChatStore.getState().mcpServers
     expect(servers.length).toBe(2)
     expect(servers[0].name).toBe('server-a')

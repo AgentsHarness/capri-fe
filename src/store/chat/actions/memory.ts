@@ -44,7 +44,7 @@ export function memoryActions(set: SetState, get: () => ChatState) {
       const current = currentExtension(get, 'grok.memory')
       set({ memoryStatus: get().memoryListing ? 'ready' : 'loading' })
       try {
-        const listing = await transport.memoryList(state.sessionId)
+        const listing = await transport.providers.grok.memoryList(state.sessionId)
         if (current()) applyListing(listing)
       } catch (e) {
         if (!current()) return
@@ -73,7 +73,7 @@ export function memoryActions(set: SetState, get: () => ChatState) {
       const previous = get().memoryListing
       if (previous) set({ memoryListing: { ...previous, enabled } })
       try {
-        const res = await transport.memoryToggle(sessionId, enabled)
+        const res = await transport.providers.grok.memoryToggle(sessionId, enabled)
         if (!current()) return
         const refused = res.enabled !== enabled
         if (res.listing) applyListing(res.listing)
@@ -125,7 +125,7 @@ export function memoryActions(set: SetState, get: () => ChatState) {
       const startedAt = Date.now()
       try {
         const { summary, succeeded } = memoryDreamOutcome(
-          await transport.memoryDream(sessionId),
+          await transport.providers.grok.memoryDream(sessionId),
         )
         // 会话在命令期间被切走：结果行属于发起它的那个视图，放弃追加。
         if (current()) {
@@ -164,7 +164,7 @@ export function memoryActions(set: SetState, get: () => ChatState) {
         return { ok: false, message: '无活动会话' }
       }
       try {
-        const res = await transport.memoryForget(sessionId, path, expectedContentHash)
+        const res = await transport.providers.grok.memoryForget(sessionId, path, expectedContentHash)
         if (!current()) return { ok: false, message: '会话已切换' }
         if (res.outcome === 'forgotten') {
           set({

@@ -7,6 +7,7 @@ import {
   turnOnAlwaysApprove,
 } from './modeApply'
 import { transport } from '../../api/client'
+import { connectedRuntime } from '../../test/runtime'
 import {
   markPlanExitApproved,
   resetPlanExitApprovedForTest,
@@ -14,7 +15,7 @@ import {
 import type { ChatState, SetState } from './types'
 
 vi.mock('../../api/client', () => ({
-  transport: { setMode: vi.fn() },
+  transport: { providers: { grok: { setMode: vi.fn() } } },
 }))
 
 function makeStore(initial: Partial<ChatState> = {}) {
@@ -223,44 +224,32 @@ describe('applyModeFlags — 权限广播缺键合并', () => {
   })
 })
 
-describe('turnOnAlwaysApprove — host 版本回退链', () => {
-  beforeEach(() => {
-    vi.mocked(transport.setMode).mockReset()
+describe('turnOnAlwaysApprove', () => {
+  const enabled = { ...connectedRuntime('grok', { permissions: true, 'grok.mode': true }), conn: 'ready' as const, sessionId: 's1' }
+  const write = vi.mocked(transport.providers.grok.setMode)
+  beforeEach(() => { write.mockReset() })
+
+  it('writes the canonical mode once and preserves planning', async () => {
+    const store = makeStore({ ...enabled, planMode: true, permissionMode: 'ask' })
+    await expect(turnOnAlwaysApprove(store.set, store.state)).resolves.toBe(true)
+    expect(write).toHaveBeenCalledExactlyOnceWith('always-approve', 's1')
+    expect(store.state()).toMatchObject({
+      planMode: true, permissionMode: 'always-approve', statusText: '已切换到 plan·always-approve 模式',
+    })
   })
 
-  it('always-approve 拼法被拒后继续尝试 always_approve，并保留 plan', async () => {
-    vi.mocked(transport.setMode)
-      .mockRejectedValueOnce(Object.assign(new Error('old host'), { httpStatus: 400 }))
-      .mockResolvedValueOnce(undefined)
-
-    const store = makeStore({ planMode: true, permissionMode: 'ask' })
-    await expect(turnOnAlwaysApprove(store.set, true, 's1')).resolves.toBe(true)
-    expect(vi.mocked(transport.setMode).mock.calls.map(([mode]) => mode)).toEqual([
-      'always-approve',
-      'always_approve',
-    ])
-    expect(store.state().planMode).toBe(true)
-    expect(store.state().permissionMode).toBe('always-approve')
-    expect(store.state().statusText).toBe('已切换到 plan·always-approve 模式')
+  it.each([400, 504])('leaves the previous permission intact after HTTP %i', async httpStatus => {
+    write.mockRejectedValue(Object.assign(new Error('failed'), { httpStatus }))
+    const store = makeStore({ ...enabled, permissionMode: 'ask' })
+    await expect(turnOnAlwaysApprove(store.set, store.state)).rejects.toThrow('failed')
+    expect(write).toHaveBeenCalledExactlyOnceWith('always-approve', 's1')
+    expect(store.state().permissionMode).toBe('ask')
   })
 
-  it('三个 mode id 全部失败 → false', async () => {
-    vi.mocked(transport.setMode).mockRejectedValue(Object.assign(new Error('unsupported'), { httpStatus: 400 }))
-
-    const store = makeStore()
-    await expect(turnOnAlwaysApprove(store.set, false, 's1')).resolves.toBe(false)
-    expect(vi.mocked(transport.setMode).mock.calls.map(([mode]) => mode)).toEqual([
-      'always-approve',
-      'always_approve',
-      'yolo',
-    ])
+  it('ignores confirmation after a runtime change', async () => {
+    const store = makeStore({ ...enabled, permissionMode: 'ask' })
+    write.mockImplementationOnce(async () => { store.set(connectedRuntime('other', { permissions: true })) })
+    await expect(turnOnAlwaysApprove(store.set, store.state)).resolves.toBe(false)
+    expect(store.state().permissionMode).toBe('ask')
   })
-})
-
-it('模式结果未知时保留原权限，不改请求体重试', async () => {
-  vi.mocked(transport.setMode).mockReset().mockRejectedValue(new Error('timeout'))
-  const store = makeStore({ permissionMode: 'ask' })
-  await expect(turnOnAlwaysApprove(store.set, false, 's1')).rejects.toThrow('timeout')
-  expect(transport.setMode).toHaveBeenCalledTimes(1)
-  expect(store.state().permissionMode).toBe('ask')
 })

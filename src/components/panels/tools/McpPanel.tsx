@@ -373,7 +373,7 @@ export function McpPanel({
     try {
       const url = rows.find((r) => r.name === server)?.url
       if (!sessionExtension(useChatStore.getState(), 'grok.mcp.call')) return
-      const result = await transport.mcpCall({
+      const result = await transport.providers.grok.mcpCall({
         server,
         tool,
         ...(sessionId ? { sessionId } : {}),
@@ -402,7 +402,7 @@ export function McpPanel({
     setReading(true)
     try {
       if (!sessionExtension(useChatStore.getState(), 'grok.mcp')) return
-      const result = await transport.mcpReadResource({
+      const result = await transport.providers.grok.mcpReadResource({
         server,
         uri,
         ...(sessionId ? { sessionId } : {}),
