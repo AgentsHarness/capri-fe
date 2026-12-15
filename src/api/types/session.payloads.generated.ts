@@ -7,6 +7,9 @@ export type ActivityState = typeof ActivityStateValues[number]
 export const BranchActionValues = ["list","tree","clone","fork"] as const
 export type BranchAction = typeof BranchActionValues[number]
 
+export const GuestInputKindValues = ["permission","select","question","questions","input","editor","plan","folder_trust","diff_review","mcp_elicit","other"] as const
+export type GuestInputKind = typeof GuestInputKindValues[number]
+
 export const HistoryDetailValues = ["full","meta","lite"] as const
 export type HistoryDetail = typeof HistoryDetailValues[number]
 
@@ -15,6 +18,9 @@ export type RewindAction = typeof RewindActionValues[number]
 
 export const RewindModeValues = ["conversation_only","files_only","all"] as const
 export type RewindMode = typeof RewindModeValues[number]
+
+export const SessionPhaseValues = ["idle","active","awaiting"] as const
+export type SessionPhase = typeof SessionPhaseValues[number]
 
 export const TaskKillOutcomeValues = ["killed","already_exited","not_found"] as const
 export type TaskKillOutcome = typeof TaskKillOutcomeValues[number]
@@ -82,6 +88,11 @@ export type ActivityTask = {
   failed?: boolean
 }
 
+export type AgentDisplay = {
+  version?: string
+  showResolvedModel?: boolean
+}
+
 export type BranchMessage = {
   index?: number
   entryId: string
@@ -137,6 +148,11 @@ export type CatalogModel = {
   contextWindow?: number
   supportsReasoning?: boolean
   reasoningEfforts?: string[]
+}
+
+export type ClientCaps = {
+  fs: FSCaps
+  terminal: boolean
 }
 
 export type ClientResponse = {
@@ -207,6 +223,13 @@ export type EffortOption = {
   "default"?: boolean
 }
 
+export type Event = Record<string, unknown>
+
+export type FSCaps = {
+  readTextFile: boolean
+  writeTextFile: boolean
+}
+
 export type GitLogEntry = {
   hash: string
   shortHash: string
@@ -220,13 +243,69 @@ export type GitLogEntry = {
   body?: string
 }
 
+export type GuestPendingInput = {
+  kind: GuestInputKind
+  count: number
+  receivedAt?: number
+}
+
+export type GuestRuntimeInfo = {
+  name: string
+  id: string
+  available: boolean
+  capabilityVersion: number
+  capabilities: Record<string, boolean> | null
+}
+
+export type GuestSessionState = {
+  sessionState: SessionPhase
+  busy: boolean
+  awaitingInput: boolean
+  pendingInput?: GuestPendingInput
+}
+
+export type GuestStatus = GuestSessionState & {
+  capabilityVersion: number
+  hostId: string
+  hostName: string
+  homeDir?: string
+  ready: boolean
+  booting: boolean
+  sessionId?: string
+  cwd?: string
+  runtimeId?: string
+  runtimes?: GuestRuntimeInfo[]
+  models?: unknown
+  modes?: unknown
+  configOptions?: unknown
+  agentStartedAt?: number
+  permissionMode?: string
+}
+
+export type HostHello = HostSnapshot & {
+  "type": string
+}
+
+export type HostSnapshot = RuntimeCatalog & ReadySnapshot & {
+  ready: boolean
+  busy: boolean
+  booting: boolean
+  bootError?: string
+  homeDir?: string
+  pendingRequests?: PendingReq[]
+  capabilities: ClientCaps
+  roster?: SessionSnapshot[]
+  agentStartedAt?: number
+  permissionMode: string
+}
+
 export type Info = {
   runtimeId?: string
   sessionId: string
   title?: string
   cwd?: string
   updatedAt?: string
-  state?: string
+  state?: SessionPhase
   busy: boolean
   model?: ModelInfo
   contextUsed?: number
@@ -316,6 +395,17 @@ export type QueueRequest = Target & {
   expectedVersion?: number
 }
 
+export type ReadySnapshot = {
+  hostId: string
+  hostName: string
+  sessionId?: string
+  cwd?: string
+  agentDisplay?: AgentDisplay
+  modes?: unknown
+  configOptions?: unknown
+  models?: unknown
+}
+
 export type RenameRequest = {
   sessionId: string
   title: string
@@ -363,6 +453,13 @@ export type RewindResult = {
   warning?: string
 }
 
+export type RuntimeCatalog = {
+  capabilityVersion: number
+  workspace?: WorkspaceCapabilities
+  runtimes?: RuntimeInfo[]
+  defaultRuntimeId?: string
+}
+
 export type RuntimeInfo = {
   id: string
   name: string
@@ -397,6 +494,30 @@ export type SessionConfig = {
   additionalDirectories: string[]
   mcpServers: Record<string, unknown>[]
   meta?: Record<string, unknown>
+}
+
+export type SessionSnapshot = SessionState & {
+  state: SessionPhase
+}
+
+export type SessionState = {
+  runtimeId?: string
+  sessionId: string
+  cwd?: string
+  title?: string
+  updatedAt?: string
+  busy: boolean
+  compacting?: boolean
+  awaitingInput: boolean
+  lastActiveAt?: number
+  createdAt?: number
+  context?: ContextUsage
+  reasoningEffort?: string
+}
+
+export type SessionStateResponse = {
+  ok: boolean
+  session: SessionSnapshot
 }
 
 export type SessionUpdatesOpts = {
@@ -436,6 +557,13 @@ export type Stats = {
   costUsd?: number
   costEstimated?: boolean
   context?: ContextUsage
+}
+
+export type Status = HostSnapshot & {
+  mode?: string
+  hubUrl?: string
+  authMeta?: unknown
+  sessionMeta?: unknown
 }
 
 export type SubagentMessagePayload = {
@@ -519,6 +647,18 @@ export type UsageReport = {
   byModel?: Record<string, Tokens>
   coverageFrom?: number
   coverageTo?: number
+}
+
+export type WorkspaceCapabilities = {
+  version: number
+  dirs: boolean
+  mkdir: boolean
+  pathSearch: boolean
+  contentSearch: boolean
+  gitRead: boolean
+  gitWrite: boolean
+  gitSync: boolean
+  worktree: boolean
 }
 
 export type WorktreeResumeRequest = {

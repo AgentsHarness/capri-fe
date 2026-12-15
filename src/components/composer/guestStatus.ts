@@ -13,6 +13,7 @@ const WAITING_SUBJECT: Record<
   string
 > = {
   permission: '权限',
+  select: '选择',
   question: '提问',
   questions: '多题',
   input: '输入',

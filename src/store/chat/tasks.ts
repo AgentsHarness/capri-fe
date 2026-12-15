@@ -1,6 +1,9 @@
 import type { ScheduledTask, TopTask } from '../../api/types'
+import type { ActivityTask } from '../../api/types/session.payloads.generated'
 import type { ChatState, SetState } from './types'
 import { nid } from './ids'
+import { withCamelAliases } from './events/normalize'
+import { isJsonObject } from '../../api/rpc/core'
 import { nonBlankStr, wireTaskId } from './util'
 
 // ── scheduled tasks (/loop) ───────────────────────────────────────
@@ -113,28 +116,66 @@ export function scheduledTaskDeletedText(reason: string): string {
   }
 }
 
+/** Normalize the runtime event and native task_snapshot once for live and replay. */
+export function taskEventFields(fields: Record<string, unknown>) {
+  const outer = withCamelAliases(fields)
+  if (outer.taskSnapshot !== undefined && !isJsonObject(outer.taskSnapshot)) return
+  const task = outer.taskSnapshot ? withCamelAliases(outer.taskSnapshot) : outer
+  const taskId = wireTaskId(task.taskId, outer.taskId)
+  const sessionId = task.ownerSessionId ?? task.sessionId ?? outer.ownerSessionId ?? outer.sessionId
+  if (!taskId.trim() || (sessionId !== undefined && typeof sessionId !== 'string')) return
+  for (const row of [outer, task]) {
+    const owners = [row.ownerSessionId, row.owner_session_id, row.sessionId, row.session_id]
+    if (owners.some(owner => owner && owner !== sessionId) ||
+        [row.taskId, row.task_id].some(id => id != null && wireTaskId(id) !== taskId)) return
+  }
+  return {
+    taskId,
+    sessionId,
+    command: nonBlankStr(task.displayCommand) ?? nonBlankStr(task.command),
+    description: nonBlankStr(task.description),
+    monitorDescription: nonBlankStr(task.monitorDescription),
+    outputFile: nonBlankStr(task.outputFile),
+    output: typeof task.output === 'string' ? task.output : undefined,
+    explicitlyKilled: task.explicitlyKilled === true,
+    failed: task.failed === true || task.explicitlyKilled === true ||
+      (typeof task.exitCode === 'number' && task.exitCode !== 0) || !!nonBlankStr(task.signal),
+  }
+}
+
+/** Terminals outlive the visible page and win over pending registry and log reads. */
+export function taskTerminalPatch(state: ChatState, finished: Set<string>, failed?: boolean): Partial<ChatState> {
+  const patch: Partial<ChatState> = { activityFinished: finished }
+  if (state.runningProbeTaskIds?.some(id => finished.has(id))) {
+    patch.runningProbeTaskIds = state.runningProbeTaskIds.filter(id => !finished.has(id))
+  }
+  if (state.detachedTasks?.some(task => finished.has(task.taskId))) {
+    patch.detachedTasks = state.detachedTasks.filter(task => !finished.has(task.taskId))
+  }
+  const viewer = state.viewerTask
+  if (viewer && finished.has(viewer.taskId) && !state.activityFinished?.has(viewer.taskId) && !viewer.completed &&
+      (!viewer.sessionId || viewer.sessionId === state.sessionId) && (!viewer.cwd || viewer.cwd === state.cwd)) {
+    patch.viewerTask = { ...viewer, running: false, completed: true, failed: failed ?? viewer.failed }
+  }
+  return patch
+}
+
 export function handleTaskBackgrounded(
   get: () => ChatState,
   set: SetState,
   fields: Record<string, unknown>,
 ): void {
-  const id = wireTaskId(fields.task_id, fields.taskId)
-  if (!id || get().activityFinished?.has(id)) return
+  const task = taskEventFields(fields)
+  if (!task || (task.sessionId && task.sessionId !== get().sessionId) || get().activityFinished?.has(task.taskId)) return
+  const { taskId: id, command, monitorDescription: monitor, description, outputFile } = task
   // A LIVE task_backgrounded for a task already in the top strip (it came
   // from the registry sync): it is now a genuine live scrollback row — drop
   // the strip row and create the entry below.
   if (get().topTasks.some((t) => t.taskId === id)) {
     set({ topTasks: get().topTasks.filter((t) => t.taskId !== id) })
   }
-  if (get().bgTaskIndex[id]) return // already tracked
+  if (Object.hasOwn(get().bgTaskIndex, id)) return // already tracked
 
-  const command = nonBlankStr(fields.command)
-  const monitor =
-    nonBlankStr(fields.monitor_description) ?? nonBlankStr(fields.monitorDescription)
-  // Wire field is `description` (tool description); notif_description was a
-  // mistaken name and never arrives on the wire.
-  const description = nonBlankStr(fields.description)
-  const outputFile = nonBlankStr(fields.output_file) ?? nonBlankStr(fields.outputFile)
   // Legacy / reparented monitors bake "[monitor] <desc>" into command.
   const monitorPrefix = command?.startsWith('[monitor] ')
     ? nonBlankStr(command.slice('[monitor] '.length))
@@ -173,15 +214,7 @@ export function handleTaskBackgrounded(
   }))
 }
 
-/**
- * Settle a task the agent could not kill (`x.ai/task/kill` → not_found /
- * already_exited, or it exited while we were not tracking it). No
- * task_completed will ever arrive for it, so finish the row here: the top
- * strip drops it and the scrollback row loses its running state. Mirrors
- * the TUI's NotFound branch (turn.rs handle_bg_task_killed), which likewise
- * removes the stale pane row instead of leaving a "running" accent that no
- * longer corresponds to anything this process can control.
- */
+/** An already_exited or not_found receipt ends local task control. */
 export function settleUntrackedTask(
   get: () => ChatState,
   set: SetState,
@@ -189,9 +222,9 @@ export function settleUntrackedTask(
 ): void {
   if (!taskId) return
   const s = get()
-  set({ activityFinished: new Set(s.activityFinished).add(taskId) })
   const entryId = s.bgTaskIndex[taskId]
   const patch: Partial<ChatState> = {
+    ...taskTerminalPatch(s, new Set(s.activityFinished).add(taskId)),
     topTasks: s.topTasks.filter((t) => t.taskId !== taskId),
   }
   if (entryId) {
@@ -208,7 +241,7 @@ export function settleUntrackedTask(
 }
 
 /**
- * kill 请求已发出、等待 task_completed 的瞬态文案。点亮在 actions/xai.ts
+ * kill 请求已发出、等待 task_completed 的瞬态文案。点亮在 actions/sessionOperations.ts
  * 的 killTask；熄灭在 handleTaskCompleted（任务结算即终态，不能再当成一个
  * 持续计时的阶段——状态行会在没有活动标签时按 phaseText 计时）。
  */
@@ -230,36 +263,21 @@ export function handleTaskCompleted(
   set: SetState,
   fields: Record<string, unknown>,
 ): void {
-  // Envelope: {task_snapshot: {task_id, …}} (possibly nested in update).
-  const snap = (fields.task_snapshot as Record<string, unknown> | undefined) ?? {}
-  const id = wireTaskId(snap.task_id, snap.taskId, fields.task_id, fields.taskId)
-  if (!id) return
-  const activityFinished = new Set(get().activityFinished).add(id)
-  // 用户点的 kill 走到了终点：熄灭那条「正在终止后台任务…」瞬态
-  // （见 actions/xai.ts killTask）。不清会把它当成一个新阶段持续计时。
-  if (snap.explicitly_killed === true || snap.explicitlyKilled === true) {
-    clearTaskKillStatus(get, set)
+  const state = get()
+  const snap = taskEventFields(fields)
+  if (!snap || (snap.sessionId && snap.sessionId !== state.sessionId)) return
+  const { taskId: id, output: snapOut, command: snapCmd, description: snapDesc } = snap
+  const finished = new Set(state.activityFinished).add(id)
+  const terminal = taskTerminalPatch(state, finished, snap.failed)
+  if (snap.explicitlyKilled) clearTaskKillStatus(get, set)
+  if (state.topTasks.some(task => task.taskId === id)) {
+    terminal.topTasks = state.topTasks.filter(task => task.taskId !== id)
   }
-  // A live completion for a top-strip task: it is over —
-  // remove it from the strip (the orphan row below records the event).
-  if (get().topTasks.some((t) => t.taskId === id)) {
-    set({ topTasks: get().topTasks.filter((t) => t.taskId !== id) })
+  let entryId = Object.hasOwn(state.bgTaskIndex, id) ? state.bgTaskIndex[id] : undefined
+  if (!entryId && state.activityFinished?.has(id)) {
+    entryId = state.entries.find(e => e.kind === 'bg_task' && e.taskId === id && e.status !== 'started')?.id
   }
-  const entryId = get().bgTaskIndex[id]
-  const snapOut = typeof snap.output === 'string' ? snap.output : undefined
-  const snapCmd =
-    nonBlankStr(snap.display_command) ??
-    nonBlankStr(snap.displayCommand) ??
-    nonBlankStr(snap.command)
-  const snapDesc = nonBlankStr(snap.description)
-  const failed =
-    snap.failed === true ||
-    snap.explicitly_killed === true ||
-    snap.explicitlyKilled === true ||
-    (typeof snap.exit_code === 'number' && snap.exit_code !== 0) ||
-    (typeof snap.exitCode === 'number' && snap.exitCode !== 0) ||
-    (typeof snap.signal === 'string' && snap.signal.length > 0)
-  const status = failed ? ('failed' as const) : ('completed' as const)
+  const status = snap.failed ? ('failed' as const) : ('completed' as const)
 
   // Page-boundary history: task_completed can land without the matching
   // task_backgrounded (it was in an older, not-yet-loaded page). TUI still
@@ -269,7 +287,7 @@ export function handleTaskCompleted(
       snapDesc || snapCmd || `Task ${id.slice(0, 8)}`
     const eid = nid()
     set((s) => ({
-      activityFinished, bgTaskIndex: { ...s.bgTaskIndex, [id]: eid },
+      ...terminal, bgTaskIndex: { ...s.bgTaskIndex, [id]: eid },
       entries: [
         ...s.entries,
         {
@@ -291,13 +309,13 @@ export function handleTaskCompleted(
   }
 
   set({
-    activityFinished, entries: get().entries.map((e) =>
+    ...terminal, entries: get().entries.map((e) =>
       e.id === entryId && e.kind === 'bg_task'
         ? {
             ...e,
-            status,
+            status: e.status === 'failed' ? 'failed' : status,
             running: false,
-            finishedAt: Date.now(),
+            finishedAt: e.finishedAt ?? Date.now(),
             output:
               snapOut != null && snapOut.length >= (e.output?.length ?? 0)
                 ? snapOut
@@ -309,146 +327,62 @@ export function handleTaskCompleted(
   })
 }
 
-export interface BackgroundTaskSnapshotRow {
-  task_id?: string
-  taskId?: string
-  command?: string
-  display_command?: string
-  displayCommand?: string
-  description?: string
-  cwd?: string
-  /** `bash` | `monitor`（xai-grok-tools TaskKind）。 */
-  kind?: string
-  status?: 'running' | 'completed' | 'failed'
-  started_at?: string
-  ended_at?: string
-  output_file?: string
-  outputFile?: string
-  exit_code?: number
-  exitCode?: number
-}
-
-/**
- * 顶栏任务行的统一字段推导。两个来源共用：`background_tasks` 全量快照
- * （sessionUpdate）与注册表轮询（x.ai/task/list，actions/liveTasks）——
- * 同一任务不能在两个写者之间换标题 / 丢 outputFile。
- */
-export function topTaskFrom(src: {
-  taskId?: string
-  task_id?: string
-  title?: string
-  description?: string
-  command?: string
-  displayCommand?: string
-  display_command?: string
-  outputFile?: string
-  output_file?: string
-  isMonitor?: boolean
-}): TopTask | null {
-  const taskId = wireTaskId(src.taskId, src.task_id)
+/** Derive a top-strip row from a registry task, a native snapshot or a live row. */
+export function topTaskFrom(src: Partial<TopTask & ActivityTask>): TopTask | null {
+  const { taskId } = src
   if (!taskId) return null
-  const command =
-    nonBlankStr(src.display_command) ??
-    nonBlankStr(src.displayCommand) ??
-    nonBlankStr(src.command)
-  const title =
-    nonBlankStr(src.description) ??
-    nonBlankStr(src.title) ??
-    command ??
-    `Task ${taskId.slice(0, 8)}`
-  const outputFile = nonBlankStr(src.output_file) ?? nonBlankStr(src.outputFile)
+  const command = nonBlankStr(src.command)
+  const title = nonBlankStr(src.description) ?? nonBlankStr(src.title) ?? command ?? `Task ${taskId.slice(0, 8)}`
   return {
     taskId,
     title,
     ...(command ? { command } : {}),
-    ...(outputFile ? { outputFile } : {}),
+    ...(src.outputFile ? { outputFile: src.outputFile } : {}),
     ...(src.isMonitor ? { isMonitor: true } : {}),
   }
 }
 
-/**
- * handleBackgroundTasks: SessionUpdate::BackgroundTasks 全量快照处理。
- *
- * 快照是当前会话后台任务集合的权威来源（membership = is_backgrounded 且
- * 归属本会话）：非截断快照整体替换 topTasks（`tasks: []` 即清空任务栏）；
- * `truncated`（32KiB 帧封顶）时只增/改，绝不据缺失删行。
- *
- * 与注册表轮询的分工：顶栏 running 集合由本快照权威替换，轮询只做增改
- * 纠偏（见 actions/liveTasks）；running 状态只存在于顶栏——快照不为
- * running 任务补滚动区条目（那会造出没有收口路径的僵尸行，running 行只
- * 由 task_backgrounded 产生），只为已存在的条目回填终态。
- */
+/** Only a complete native background_tasks event replaces strip membership. */
 export function handleBackgroundTasks(
   get: () => ChatState,
   set: SetState,
   fields: Record<string, unknown>,
 ): void {
   if (!Array.isArray(fields.tasks)) return
-  const rawTasks = fields.tasks
-  const tasks: BackgroundTaskSnapshotRow[] = rawTasks.filter((t): t is BackgroundTaskSnapshotRow => {
-    if (typeof t !== 'object' || !t) return false
-    const owner = t.owner_session_id ?? t.ownerSessionId ?? t.sessionId ?? t.session_id
-    return !owner || owner === get().sessionId
-  })
-  const truncated = fields.truncated === true || tasks.length !== rawTasks.length || tasks.some(t => !wireTaskId(t.task_id, t.taskId))
   const state = get()
   const finished = new Set(state.activityFinished)
-
-  // 1. running 集合 → 顶栏。
-  // 已有 bg_task 行（直播 task_backgrounded / 历史回放产生，索引在
-  // bgTaskIndex）的任务不进顶栏：同一任务只能由「滚动区行」或「顶栏」之一
-  // 承载（handleTaskBackgrounded 的既有不变式），否则 TopBar 的 running
-  // 计数（行数 + topTasks 数）会把它算两次，而重放跳过 started 行后又只剩
-  // 一份——直播与重放数量不一致。
-  const snapshotRunningIds = new Set<string>()
-  const snapshotTop: TopTask[] = []
-  for (const t of tasks) {
-    if ((t.status ?? 'running') !== 'running') continue
-    const row = topTaskFrom({
-      taskId: t.task_id ?? t.taskId,
-      description: t.description,
-      command: t.command,
-      display_command: t.display_command,
-      displayCommand: t.displayCommand,
-      output_file: t.output_file,
-      outputFile: t.outputFile,
-      // 快照行带 kind（bash/monitor）；旧行/遗留前缀兜底。
-      isMonitor: t.kind === 'monitor' || !!t.command?.startsWith('[monitor] '),
-    })
-    if (!row || finished.has(row.taskId)) continue
-    snapshotRunningIds.add(row.taskId)
-    if (state.bgTaskIndex[row.taskId]) continue
-    snapshotTop.push(row)
+  const snapshot = new Map<string, TopTask>()
+  const ended = new Map<string, boolean>()
+  let partial = fields.truncated === true
+  for (const raw of fields.tasks) {
+    const task = isJsonObject(raw) ? taskEventFields(raw) : undefined
+    if (!task || (task.sessionId && task.sessionId !== state.sessionId) ||
+        (raw.status == null && raw.running === undefined) ||
+        (raw.status != null && !['running', 'completed', 'failed'].includes(raw.status)) ||
+        (raw.running !== undefined && typeof raw.running !== 'boolean')) {
+      partial = true
+      continue
+    }
+    const { taskId } = task
+    const failed = task.failed || raw.status === 'failed'
+    if (failed || raw.status === 'completed' || raw.running === false) {
+      finished.add(taskId)
+      ended.set(taskId, failed)
+      continue
+    }
+    if (finished.has(taskId)) continue
+    const row = topTaskFrom({ ...task, isMonitor: raw.kind === 'monitor' || !!task.monitorDescription })
+    if (row) snapshot.set(taskId, row)
   }
-  const topTasks = truncated
-    ? [
-        ...state.topTasks.filter((t) => !snapshotRunningIds.has(t.taskId)),
-        ...snapshotTop,
-      ]
-    : snapshotTop
-
-  // 2. 终态回填：只落已存在的滚动区条目（started 行来自 task_backgrounded
-  //    或历史回放），并把索引收口。
-  let entries = state.entries
+  const retained = partial ? state.topTasks.filter(task => !snapshot.has(task.taskId)) : []
+  const incoming = [...snapshot.values()].filter(task => !Object.hasOwn(state.bgTaskIndex, task.taskId))
+  const topTasks = [...retained, ...incoming].filter(task => !finished.has(task.taskId))
   const bgTaskIndex = { ...state.bgTaskIndex }
-  for (const ft of tasks) {
-    if (ft.status !== 'completed' && ft.status !== 'failed') continue
-    const id = wireTaskId(ft.task_id, ft.taskId)
-    if (id) finished.add(id)
-    const eid = id ? bgTaskIndex[id] : undefined
-    if (!eid) continue
-    entries = entries.map((e) =>
-      e.id === eid && e.kind === 'bg_task' && e.running
-        ? {
-            ...e,
-            running: false,
-            status: ft.status === 'failed' ? ('failed' as const) : ('completed' as const),
-            finishedAt: Date.now(),
-          }
-        : e,
-    )
-    delete bgTaskIndex[id]
-  }
-
-  set({ topTasks: topTasks.filter(row => !finished.has(row.taskId)), entries, bgTaskIndex, activityFinished: finished })
+  const entries = state.entries.map(entry => {
+    if (entry.kind !== 'bg_task' || !entry.running || !entry.taskId || !ended.has(entry.taskId)) return entry
+    delete bgTaskIndex[entry.taskId]
+    return { ...entry, running: false, status: ended.get(entry.taskId) ? 'failed' as const : 'completed' as const, finishedAt: Date.now() }
+  })
+  set({ ...taskTerminalPatch(state, finished, state.viewerTask && ended.get(state.viewerTask.taskId)),
+    topTasks, entries, bgTaskIndex })
 }

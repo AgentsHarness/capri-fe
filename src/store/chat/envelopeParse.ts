@@ -1,47 +1,22 @@
 import type { AcpEvent, LiteProjectionMark, ScrollEntry, ToolCall } from '../../api/types'
+import { taskEventFields } from './tasks'
 
 export function historicalTaskEvent(
   up: Record<string, unknown>,
-): { kind: 'started' | 'completed'; title: string; taskId?: string; command?: string; isMonitor?: boolean; failed?: boolean; output?: string } | null {
-  const titleOf = (v: unknown): string => {
-    const s = typeof v === 'string' ? v.trim() : ''
-    return s ? s.slice(0, 80) : ''
+): Omit<Extract<AcpEvent, { type: 'task_lifecycle' }>, 'type'> | null {
+  if (up.sessionUpdate !== 'task_backgrounded' && up.sessionUpdate !== 'task_completed') return null
+  const task = taskEventFields(up)
+  if (!task) return null
+  const started = up.sessionUpdate === 'task_backgrounded'
+  const monitor = started ? task.monitorDescription : undefined
+  return {
+    kind: started ? 'started' : 'completed',
+    taskId: task.taskId,
+    sessionId: task.sessionId,
+    title: (monitor || task.description || task.command || 'Task').slice(0, 80),
+    command: task.command?.slice(0, 80),
+    ...(started ? { isMonitor: !!monitor } : { failed: task.failed, output: task.output }),
   }
-  if (up.sessionUpdate === 'task_backgrounded') {
-    const monitor = titleOf(up.monitor_description) || titleOf(up.monitorDescription)
-    const command = titleOf(up.command)
-    return {
-      kind: 'started',
-      taskId: titleOf(up.task_id) || undefined,
-      title:
-        monitor ||
-        titleOf(up.description) ||
-        command ||
-        'Task',
-      command: command || undefined,
-      isMonitor: !!monitor,
-    }
-  }
-  if (up.sessionUpdate === 'task_completed') {
-    const snap = (up.task_snapshot ?? {}) as Record<string, unknown>
-    const title =
-      titleOf(snap.description) ||
-      titleOf(snap.display_command) ||
-      titleOf(snap.displayCommand) ||
-      titleOf(snap.command) ||
-      'Task'
-    const code = typeof snap.exit_code === 'number' ? snap.exit_code : undefined
-    const sig = typeof snap.signal === 'string' && snap.signal ? snap.signal : undefined
-    return {
-      kind: 'completed',
-      taskId: titleOf(snap.task_id) || undefined,
-      title,
-      command: titleOf(snap.display_command) || titleOf(snap.command) || undefined,
-      failed: snap.failed === true || code != null && code !== 0 || !!sig,
-      output: typeof snap.output === 'string' ? snap.output : undefined,
-    }
-  }
-  return null
 }
 
 export type RawEnvelope = {
@@ -633,7 +608,7 @@ export function replayEventKeys(ev: AcpEvent): string[] {
 export function replayEnvelopeKeys(env: unknown): string[] {
   const e = env as RawEnvelope
   const up = e.params?.update
-  if (!up) return []
+  if (!up || up.sessionUpdate === 'available_commands_update') return []
   return replayUpdateKeys(up, envelopeMeta(e))
 }
 
@@ -710,7 +685,13 @@ function envelopeToEventsRaw(e: RawEnvelope): AcpEvent[] {
     return []
   }
   const up = e.params?.update
-  if (!up) return []
+  // Only the live session can advertise the current command catalog.
+  if (!up || up.sessionUpdate === 'available_commands_update') return []
+  // 只在原生历史入口识别旧记录的标签，实时通道使用标准事件名。
+  if (up.sessionUpdate === 'followups') {
+    const params = { ...e.params, update: { ...up, sessionUpdate: 'follow_ups' } }
+    return [{ type: 'session_notification', method: e.method, params }]
+  }
   // 行时间戳统一用 agent 的毫秒时间：写盘 timestamp 是秒级取整，同一条
   // prompt 在 live（Date.now / agentTimestampMs）与刷新后回放会差到 1 秒。
   // _meta.agentTimestampMs 与 live 的 agentTimestampMs 是同一个时钟，
@@ -808,11 +789,6 @@ function envelopeToEventsRaw(e: RawEnvelope): AcpEvent[] {
       const ms = up.modeState ?? (typeof up.currentModeId === 'string' ? { currentModeId: up.currentModeId } : undefined)
       return ms ? [{ type: 'modes_update', modes: ms }] : []
     }
-    case 'available_commands_update':
-      return [{
-        type: 'commands_update',
-        commands: up.availableCommands ?? up.available_commands ?? up.commands,
-      }]
     case 'config_option_update':
       return [{ type: 'config_options_update', configOptions: up.configOptions ?? up.options }]
     case 'session_info_update': {

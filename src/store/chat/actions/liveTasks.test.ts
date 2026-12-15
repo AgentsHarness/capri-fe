@@ -14,7 +14,7 @@ import { transport } from '../../../api/client'
 
 function makeState(patch: Partial<ChatState> = {}): ChatState {
   return {
-    sessionId: 's1', ...connectedRuntime('grok', { taskOutput: true }),
+    sessionId: 's1', ...connectedRuntime('worker', { taskOutput: true }),
     cwd: '/w',
     entries: [],
     bgTaskIndex: {},
@@ -90,6 +90,21 @@ describe('refreshTaskOutput', () => {
     h.patch({ sessionId: 'other' })
     await p
     expect((h.snapshot().entries[0] as { output?: string }).output).toBe('old')
+  })
+
+  it('日志终态同步摘除任务栏，迟到的运行日志及注册表不能重启已完成任务', async () => {
+    const h = bind(makeState({ topTasks: [{ taskId: 't1', title: 'test' }], viewerTask: { taskId: 't1', running: true } }))
+    const output = vi.mocked(transport.taskOutput)
+    let release!: (value: Awaited<ReturnType<typeof output>>) => void
+    output.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const stale = h.actions.refreshTaskOutput('t1')
+    output.mockResolvedValueOnce({ taskId: 't1', completed: true, failed: true, output: 'final output' })
+    await h.actions.refreshTaskOutput('t1')
+    release({ taskId: 't1', running: true, output: 'old' })
+    await stale
+    h.actions.syncLiveTasks('s1', [{ taskId: 't1', sessionId: 's1', running: true }])
+    expect(h.snapshot().viewerTask).toMatchObject({ running: false, completed: true, failed: true, output: 'final output' })
+    expect(h.snapshot().topTasks).toEqual([])
   })
 
   it('无 bg_task 行时仍回写打开中的任务查看器', async () => {

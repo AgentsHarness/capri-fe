@@ -1,4 +1,5 @@
-import { WORKSPACE_VERSION, type WorkspaceCapabilities } from '../../api/types/session.generated'
+import type { WorkspaceCapabilities } from '../../api/types/events'
+import { WORKSPACE_VERSION } from '../../api/types/session.generated'
 import { runtime } from './globals'
 import { activeRuntimeScope, currentRuntime } from './runtimes'
 import type { ChatState } from './types'

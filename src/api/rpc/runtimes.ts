@@ -22,37 +22,31 @@ function token(value: unknown): value is string {
   return typeof value === 'string' && !!value && !/[\s/\\\p{Cc}]/u.test(value)
 }
 
-// Legacy ACP announcements include private provider metadata. Copy only the
-// public fields, using the same token rules as the Host for both transports.
+// RPC reads and live announcements share the public Command contract.
 export function publicCommands(rows: unknown[]): RuntimeCommand[] {
   const out: RuntimeCommand[] = []
   for (const raw of rows) {
     if (!raw || typeof raw !== 'object') continue
     const row = raw as Record<string, unknown>
-    const name = typeof row.name === 'string' ? row.name.trim() : ''
+    const name = row.name
     if (!token(name)) continue
-    const invocation = row.invocation ?? `/${name}`
+    const invocation = row.invocation === undefined ? `/${name}` : row.invocation
     if (typeof invocation !== 'string' || !invocation.startsWith('/') || !token(invocation.slice(1))) continue
-    const meta = row._meta as Record<string, unknown> | undefined
-    const qualified = row.qualifiedName ?? meta?.qualifiedName
-    const scope = row.scope ?? meta?.scope
-    const input = row.input as { hint?: unknown } | string | undefined
-    const hint = row.argHint ?? (typeof input === 'string' ? input : input?.hint)
-    const skill = meta?.bareName || meta?.qualifiedName || (meta?.scope && meta?.path)
     out.push({
       name, invocation,
-      source: token(row.source) ? row.source : skill ? 'skill' : 'runtime',
+      source: token(row.source) ? row.source : 'runtime',
       id: token(row.id) ? row.id : undefined,
       aliases: Array.isArray(row.aliases) ? row.aliases.filter(token) : undefined,
-      qualifiedName: token(qualified) ? qualified : undefined,
-      scope: token(scope) ? scope : undefined,
+      qualifiedName: token(row.qualifiedName) ? row.qualifiedName : undefined,
+      scope: token(row.scope) ? row.scope : undefined,
       enabled: typeof row.enabled === 'boolean' ? row.enabled : undefined,
       description: typeof row.description === 'string' ? row.description : undefined,
-      argHint: typeof hint === 'string' ? hint.trim() : undefined,
+      argHint: typeof row.argHint === 'string' ? row.argHint.trim() : undefined,
     })
   }
   return out
 }
+
 export type { BranchMessage, BranchNode, BranchResult } from '../types/session.payloads.generated'
 export type HistoryTarget = Required<Pick<BranchRequest, 'runtimeId' | 'cwd'>>
 export type RewindRequest = WireRewindRequest & HistoryTarget

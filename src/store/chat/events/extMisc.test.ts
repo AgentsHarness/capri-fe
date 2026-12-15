@@ -18,18 +18,18 @@ function makeStore(initial: Partial<ChatState> = {}) {
 }
 
 describe('handleExtMiscEvent — ext_notification 渲染边界', () => {
-  it('未知 x.ai/* 通知落到灰色状态行', () => {
+  it.each(['x.ai/some_future_notification', 'x.ai/fs_notify'])('generic 方法 %s 不套用 typed 事件的静默策略', method => {
     const { set, get, state } = makeStore({ sessionId: 's1' })
     handleExtMiscEvent(set, get, {
       type: 'ext_notification',
-      method: 'x.ai/some_future_notification',
+      method,
       sessionId: 's1',
       params: {},
     } as AcpEvent)
     expect(state().entries).toHaveLength(1)
     expect(state().entries[0]).toMatchObject({
       kind: 'status',
-      text: '扩展通知: x.ai/some_future_notification',
+      text: `扩展通知: ${method}`,
     })
   })
 
@@ -233,16 +233,20 @@ describe('handleExtMiscEvent — modes_update 同步 composer plan', () => {
 })
 
 describe('handleExtMiscEvent — commands_update / config_options_update / model', () => {
-  it('availableCommands 写入当前会话 slash 菜单', () => {
+  it('只用当前会话的公开命令更新 slash 菜单', () => {
     const { set, get, state } = makeStore({ sessionId: 's1', ...connectedRuntime('demo', { commands: true }), conn: 'ready' })
+    const command = { name: 'deploy', description: 'deploy app', argHint: 'env', invocation: '/tool:Deploy', source: 'prompt' }
+    const advertised = { ...command, _meta: { qualifiedName: 'team:deploy', scope: 'team', path: '/private' } }
     handleExtMiscEvent(set, get, {
       type: 'commands_update',
       sessionId: 's1',
-      availableCommands: [{ name: 'deploy', description: 'deploy app', input: { hint: 'env' } }],
-    } as AcpEvent)
-    expect(state().catalogs?.commands?.data).toEqual([
-      { name: 'deploy', description: 'deploy app', argHint: 'env', invocation: '/deploy', source: 'runtime' },
-    ])
+      commands: [advertised, { name: 'bad', invocation: '/bad --args' }],
+    })
+    expect(state().catalogs?.commands?.data).toEqual([command])
+    for (const malformed of [{ availableCommands: [{ name: 'stale' }] }, { commands: {} }]) {
+      handleExtMiscEvent(set, get, { type: 'commands_update', sessionId: 's1', ...malformed } as unknown as AcpEvent)
+      expect(state().catalogs?.commands?.data).toEqual([command])
+    }
   })
 
   it('非当前会话的 commands_update 不改 slash 菜单', () => {

@@ -2,7 +2,7 @@ import { AccessTokenError, type TransportCore } from '../transport'
 
 type JsonObject = Record<string, unknown>
 
-function isJsonObject(value: unknown): value is JsonObject {
+export function isJsonObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 

@@ -50,7 +50,7 @@ function input(line: string) {
 function enter(ctrlKey = false) {
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey })
 }
-function update(commands: unknown[], extra = {}) {
+function update(commands: RuntimeCommand[], extra = {}) {
   get().handleEvent({ type: 'commands_update', hostId: 'h', sessionId: sid, commands, ...extra })
 }
 function deferred() {
@@ -405,9 +405,9 @@ describe('command discovery through the composer', () => {
 describe('catalog lifecycle', () => {
   it('retains live advertisements before and during reads and ignores replay or foreign targets', async () => {
     select(extension)
-    update([{ name: 'early', _meta: { path: '/private', qualifiedName: 'team:early' }, input: { hint: 'env' } }])
+    update([{ name: 'early', source: 'skill', qualifiedName: 'team:early', argHint: 'env' }])
     expect(matchSlash('/early')?.cmd.argHint).toBe('env')
-    expect(JSON.stringify(get().catalogs)).not.toContain('private')
+    expect(matchSlash('/team:early')?.cmd.source).toBe('skill')
     const first = deferred()
     remote.mockReturnValueOnce(first.promise)
     const result = read()

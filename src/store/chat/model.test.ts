@@ -5,11 +5,7 @@ import {
   BUILTIN_REASONING_EFFORTS,
   activeContextWindow,
   applySessionModelState,
-  asModelState,
   contextWindowOptions,
-  extractEffortFromAgentInfo,
-  extractModelFromAgentInfo,
-  extractModelsFromAgentInfo,
   formatContextWindow,
   modelDisplayName,
   modelLabel,
@@ -30,28 +26,7 @@ describe('modelDisplayName / modelLabel', () => {
   })
 })
 
-describe('asModelState', () => {
-  it('直接 SessionModelState / _meta.modelState / modelState 字段', () => {
-    expect(asModelState({ currentModelId: 'a', availableModels: ['x'] })).toEqual({
-      currentModelId: 'a',
-      availableModels: ['x'],
-      reasoningEffort: undefined,
-    })
-    expect(asModelState({ _meta: { modelState: { current_model_id: 'b', available_models: ['y'] } } })).toEqual({
-      currentModelId: 'b',
-      availableModels: ['y'],
-      reasoningEffort: undefined,
-    })
-    expect(asModelState({ modelState: { currentModelId: 'c' } })).toEqual({
-      currentModelId: 'c',
-      availableModels: undefined,
-      reasoningEffort: undefined,
-    })
-    expect(asModelState(undefined, null)).toBeUndefined()
-  })
-})
-
-describe('normalizeEffortOption / extractModelsFromAgentInfo', () => {
+describe('会话模型目录', () => {
   it('字符串 effort → id/label/value 同值；对象按 value/id/label 归一', () => {
     expect(normalizeEffortOption('high')).toEqual({ id: 'high', label: 'high', value: 'high' })
     expect(normalizeEffortOption({ id: 'h', value: 'high', label: 'High', default: true })).toEqual({
@@ -65,23 +40,19 @@ describe('normalizeEffortOption / extractModelsFromAgentInfo', () => {
   })
 
   it('目录解析：supports → 内置 effort；缺标记时用列表，显式 false 禁止档位；否则 undefined', () => {
-    const models = extractModelsFromAgentInfo({
-      _meta: {
-        modelState: {
-          availableModels: [
-            {
-              modelId: 'm1',
-              name: 'Model 1',
-              _meta: { supportsReasoningEffort: true, totalContextTokens: '128000' },
-            },
-            {
-              model_id: 'm2',
-              meta: { reasoningEfforts: ['low', { id: 'med', value: 'medium' }] },
-            },
-            { modelId: 'm3', _meta: { supportsReasoningEffort: false, reasoningEfforts: ['low'] } },
-          ],
+    const { models = [] } = applySessionModelState({
+      availableModels: [
+        {
+          modelId: 'm1',
+          name: 'Model 1',
+          _meta: { supportsReasoningEffort: true, totalContextTokens: '128000' },
         },
-      },
+        {
+          model_id: 'm2',
+          meta: { reasoningEfforts: ['low', { id: 'med', value: 'medium' }] },
+        },
+        { modelId: 'm3', _meta: { supportsReasoningEffort: false, reasoningEfforts: ['low'] } },
+      ],
     })
     expect(models).toHaveLength(3)
     expect(models[0].name).toBe('Model 1')
@@ -94,36 +65,27 @@ describe('normalizeEffortOption / extractModelsFromAgentInfo', () => {
     expect(models[2].reasoningEfforts).toBeUndefined()
   })
 
-  it('无目录 → []', () => {
-    expect(extractModelsFromAgentInfo(null)).toEqual([])
-    expect(extractModelsFromAgentInfo({})).toEqual([])
-  })
-
   it('窗口目录：解析 contextWindows 与 contextWindow，丢弃非法项', () => {
-    const models = extractModelsFromAgentInfo({
-      _meta: {
-        modelState: {
-          availableModels: [
-            {
-              modelId: 'w1',
-              _meta: {
-                totalContextTokens: 500000,
-                contextWindows: [256000, 500000],
-                contextWindow: 256000,
-              },
-            },
-            {
-              modelId: 'w2',
-              // 脏数据：非数值/0/负数都丢掉；有效项保留原始顺序。
-              _meta: { totalContextTokens: 200000, contextWindows: [0, '500000', -1, 'x', 256000] },
-            },
-            // 没有 contextWindows 键 → undefined（本地不得凭空造菜单）。
-            { modelId: 'w3', _meta: { totalContextTokens: 1000000 } },
-            // contextWindows 全是非法值 → undefined，同样不出菜单。
-            { modelId: 'w4', _meta: { contextWindows: ['', 0] } },
-          ],
+    const { models = [] } = applySessionModelState({
+      availableModels: [
+        {
+          modelId: 'w1',
+          _meta: {
+            totalContextTokens: 500000,
+            contextWindows: [256000, 500000],
+            contextWindow: 256000,
+          },
         },
-      },
+        {
+          modelId: 'w2',
+          // 脏数据：非数值/0/负数都丢掉；有效项保留原始顺序。
+          _meta: { totalContextTokens: 200000, contextWindows: [0, '500000', -1, 'x', 256000] },
+        },
+        // 没有 contextWindows 键 → undefined（本地不得凭空造菜单）。
+        { modelId: 'w3', _meta: { totalContextTokens: 1000000 } },
+        // contextWindows 全是非法值 → undefined，同样不出菜单。
+        { modelId: 'w4', _meta: { contextWindows: ['', 0] } },
+      ],
     })
 
     expect(models[0].contextWindows).toEqual([256000, 500000])
@@ -182,68 +144,52 @@ describe('上下文窗口菜单（目录驱动）', () => {
   })
 })
 
-describe('extractModelFromAgentInfo / extractEffortFromAgentInfo', () => {
-  it('模型名：顶层字段 / _meta.modelState current', () => {
-    expect(extractModelFromAgentInfo({ modelName: 'Grok X' })).toBe('Grok X')
-    expect(extractModelFromAgentInfo({ _meta: { modelState: { currentModelId: 'mx' } } })).toBe('mx')
-    expect(
-      extractModelFromAgentInfo({
-        _meta: {
-          modelState: { currentModelId: 'mx', availableModels: [{ modelId: 'mx', name: 'Grok X' }] },
-        },
-      }),
-    ).toBe('Grok X')
-    expect(extractModelFromAgentInfo({})).toBeUndefined()
-  })
-
-  it('effort：直接字段 → 当前模型 meta → 默认 effort 列表', () => {
-    expect(extractEffortFromAgentInfo({ _meta: { modelState: { reasoningEffort: 'high' } } })).toBe('high')
-    expect(
-      extractEffortFromAgentInfo({
-        _meta: {
-          modelState: {
-            currentModelId: 'm1',
-            availableModels: [{ modelId: 'm1', _meta: { reasoning_effort: 'low' } }],
-          },
-        },
-      }),
-    ).toBe('low')
-    expect(
-      extractEffortFromAgentInfo({
-        _meta: {
-          modelState: {
-            currentModelId: 'm1',
-            availableModels: [
-              { modelId: 'm1', _meta: { reasoningEfforts: [{ id: 'xhigh', value: 'xhigh', default: true }] } },
-            ],
-          },
-        },
-      }),
-    ).toBe('xhigh')
-    expect(extractEffortFromAgentInfo(null)).toBeUndefined()
-  })
-})
-
 describe('applySessionModelState', () => {
-  it('sessionModels 优先；无 name 时只出目录', () => {
-    const out = applySessionModelState(
-      { currentModelId: 'm1', availableModels: [{ modelId: 'm1', name: 'One' }] },
-      { modelName: 'Fallback' },
-    )
-    expect(out.modelName).toBe('One')
-    expect(out.reasoningEffort).toBeUndefined()
-    expect(out.models).toHaveLength(1)
-    expect(out.models![0]).toMatchObject({ modelId: 'm1', name: 'One' })
+  it('读取会话的模型与档位，重名时附带当前模型 ID', () => {
+    const out = applySessionModelState({
+      currentModelId: 'two', reasoningEffort: ' high ',
+      availableModels: [
+        { modelId: 'one', name: 'Shared' },
+        { modelId: 'two', name: 'Shared', _meta: { reasoningEffort: 'low' } },
+      ],
+    })
+    expect(out).toMatchObject({ currentModelId: 'two', modelName: 'Shared · two', reasoningEffort: 'high' })
+    expect(out.models).toHaveLength(2)
   })
 
-  it('fallback：agentInfo 提供模型名', () => {
-    const out = applySessionModelState(null, { _meta: { modelState: { currentModelId: 'ma', availableModels: [{ modelId: 'ma', name: 'A' }], reasoningEffort: 'low' } } })
-    expect(out.modelName).toBe('A')
-    expect(out.reasoningEffort).toBe('low')
+  it('保留原生模型行，在当前模型上按行内档位、标记默认项、首个档位对象的顺序取值', () => {
+    const defaults = [{ id: 'l', value: 'low' }, { id: 'h', value: 'high', default: true }]
+    const session = (meta: Record<string, unknown>) => applySessionModelState({
+      current_model_id: 'mx',
+      available_models: [
+        { modelId: 'other', _meta: { reasoningEffort: 'unrelated' } },
+        { model_id: 'mx', name: 'Model X', meta },
+      ],
+    })
+    expect(session({ reasoning_effort: 'medium', reasoning_efforts: defaults })).toMatchObject({
+      modelName: 'Model X', currentModelId: 'mx', reasoningEffort: 'medium',
+    })
+    expect(session({ reasoning_efforts: defaults }).reasoningEffort).toBe('high')
+    expect(session({ reasoningEfforts: [defaults[0]] }).reasoningEffort).toBe('low')
+    expect(session({ reasoningEfforts: ['low', 'high'] }).reasoningEffort).toBeUndefined()
+    expect(session({ supportsReasoningEffort: true }).reasoningEffort).toBeUndefined()
   })
 
-  it('都没有 → 空 partial', () => {
-    expect(applySessionModelState(null, {})).toEqual({})
+  it('显式空档位清除旧选择，未下发目录时保留原目录，显式空目录则清空', () => {
+    expect(applySessionModelState({ currentModelId: 'mx' })).toStrictEqual({
+      currentModelId: 'mx', modelName: 'mx', reasoningEffort: undefined,
+    })
+    expect(applySessionModelState({ availableModels: [] })).toStrictEqual({ models: [], reasoningEffort: undefined })
+    expect(applySessionModelState({
+      currentModelId: 'mx', reasoningEffort: '', availableModels: [{ modelId: 'mx', _meta: { reasoningEffort: 'high' } }],
+    }).reasoningEffort).toBeUndefined()
+  })
+
+  it('缺失模型快照和旧的嵌套元数据均不覆盖当前会话', () => {
+    const modelState = { currentModelId: 'stale', availableModels: [], reasoningEffort: 'low' }
+    for (const value of [null, undefined, {}, { name: 'Provider', _meta: { modelState } }, { modelState }]) {
+      expect(applySessionModelState(value)).toStrictEqual({})
+    }
   })
 })
 

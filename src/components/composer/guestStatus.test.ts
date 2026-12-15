@@ -28,6 +28,7 @@ describe('guestWaitingLabel', () => {
   it('permission / question / plan 各自点名', () => {
     expect(guestWaitingLabel(waiting('permission'))).toContain('权限')
     expect(guestWaitingLabel(waiting('question'))).toContain('提问')
+    expect(guestWaitingLabel(waiting('select'))).toContain('选择')
     expect(guestWaitingLabel(waiting('plan'))).toContain('计划')
   })
 

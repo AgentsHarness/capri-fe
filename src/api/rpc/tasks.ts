@@ -1,25 +1,113 @@
 import { SESSION_PATH } from '../types/session.generated'
 import {
-  TaskKillOutcomeValues,
-  type Activity, type ActivityRequest, type Target, type TaskKillResult, type TaskKillSource, type TaskLog,
+  ActivityStateValues, TaskKillOutcomeValues,
+  type Activity, type ActivityProcess, type ActivityRequest, type ActivitySource, type ActivitySubagent,
+  type ActivityTask, type Target, type TaskKillResult, type TaskKillSource, type TaskLog,
 } from '../types/session.payloads.generated'
 import type { TransportCore } from '../transport'
-import { assertRpcOk, postResult, readRpcJson, requireRpcObject } from './core'
+import { assertRpcOk, isJsonObject, postResult, readRpcJson, requireRpcObject } from './core'
 import { newIdempotencyKey } from '../idempotency'
-
-export type { Activity as ActivitySnapshot, ActivityTask, TaskKillSource } from '../types/session.payloads.generated'
 
 function requireSession(sessionId: string) {
   if (!sessionId?.trim()) throw new Error('需要 sessionId')
 }
 
+function validId(value: unknown): value is string {
+  return typeof value === 'string' && !!value.trim()
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
+
+function finite(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+// A malformed source cannot invalidate independent registry/probe reads. A
+// rejected row makes that source partial and invalidates negative evidence.
+function activitySource<T>(
+  raw: unknown,
+  decode: (row: Record<string, unknown>) => T | undefined,
+): ActivitySource<T> {
+  const source = isJsonObject(raw) ? raw : {}
+  const state = ActivityStateValues.find(value => value === source.state)
+  const stamp = finite(source.at)
+  const at = stamp && stamp > 0 && Number.isSafeInteger(stamp) ? stamp : 0
+  if (state === 'unsupported') return { state, at, complete: false, items: [] }
+  if (state !== 'ok' || !at ||
+      typeof source.complete !== 'boolean' || !Array.isArray(source.items)) {
+    return { state: 'failed', at, reason: source.reason === 'timeout' ? 'timeout' : 'unavailable', complete: false, items: [] }
+  }
+  const items: T[] = []
+  for (const item of source.items) {
+    const row = isJsonObject(item) ? decode(item) : undefined
+    if (row !== undefined) items.push(row)
+  }
+  return { state, at, complete: source.complete && items.length === source.items.length, items }
+}
+
+function activityTask(row: Record<string, unknown>, sessionId: string): ActivityTask | undefined {
+  if (row.sessionId !== sessionId || !validId(row.taskId) || typeof row.running !== 'boolean' ||
+      (row.failed !== undefined && typeof row.failed !== 'boolean') ||
+      (row.command !== undefined && typeof row.command !== 'string') ||
+      (row.description !== undefined && typeof row.description !== 'string')) return
+  return { taskId: row.taskId, sessionId, running: row.running, failed: row.failed,
+    command: row.command, description: row.description }
+}
+
+export function activitySubagent(row: Record<string, unknown>, sessionId: string): ActivitySubagent | undefined {
+  if (row.parentSessionId !== sessionId || !validId(row.subagentId) || row.childSessionId === sessionId ||
+      (row.childSessionId !== undefined && !validId(row.childSessionId))) return
+  return {
+    subagentId: row.subagentId,
+    parentSessionId: sessionId,
+    childSessionId: row.childSessionId,
+    subagentType: text(row.subagentType),
+    description: text(row.description),
+    startedAtEpochMs: finite(row.startedAtEpochMs),
+    durationMs: finite(row.durationMs),
+    turnCount: finite(row.turnCount),
+    toolCallCount: finite(row.toolCallCount),
+    tokensUsed: finite(row.tokensUsed),
+    contextWindowTokens: finite(row.contextWindowTokens),
+    contextUsagePct: finite(row.contextUsagePct),
+    toolsUsed: Array.isArray(row.toolsUsed) ? row.toolsUsed.filter(validId) : undefined,
+    errorCount: finite(row.errorCount),
+  }
+}
+
+function activityProcess(row: Record<string, unknown>): ActivityProcess | undefined {
+  if (!validId(row.taskId)) return
+  const pid = finite(row.pid)
+  return { taskId: row.taskId, command: text(row.command), description: text(row.description),
+    monitorDescription: text(row.monitorDescription), pid: pid && pid > 0 && Number.isSafeInteger(pid) ? pid : undefined }
+}
+
 export const tasksRpc = {
-  async sessionActivity(this: TransportCore, sessionId: string, runtimeId: string, cwd: string) {
+  async sessionActivity(this: TransportCore, sessionId: string, runtimeId: string, cwd: string): Promise<Activity> {
     requireSession(sessionId)
     const body: ActivityRequest = { sessionId, runtimeId, cwd }
-    const result = await postResult(this, SESSION_PATH.Activity, body, { timeoutMs: 8500 }) as Activity
-    if (result?.sessionId !== sessionId || result.runtimeId !== runtimeId) throw new Error('会话活动归属不匹配')
-    return result
+    const result = await postResult(this, SESSION_PATH.Activity, body, { timeoutMs: 8500 })
+    if (!isJsonObject(result) || result.sessionId !== sessionId || result.runtimeId !== runtimeId) {
+      throw new Error('会话活动归属不匹配')
+    }
+    const tasks = activitySource(result.tasks, row => activityTask(row, sessionId))
+    const subagents = activitySource(result.subagents, row => activitySubagent(row, sessionId))
+    const probe = activitySource(result.probe, activityProcess)
+    const snapshot: Activity = { sessionId, runtimeId, tasks, subagents, probe }
+    if (tasks.complete && probe.complete && Array.isArray(result.detached)) {
+      const owned = new Set(tasks.items.map(row => row.taskId))
+      const alive = new Set(probe.items.map(row => row.taskId))
+      const detached: ActivityProcess[] = []
+      for (const raw of result.detached) {
+        const row = isJsonObject(raw) ? activityProcess(raw) : undefined
+        if (!row || !alive.has(row.taskId) || owned.has(row.taskId)) return snapshot
+        detached.push(row)
+      }
+      snapshot.detached = detached
+    }
+    return snapshot
   },
 
   async terminalBackground(this: TransportCore, terminalId: string, sessionId: string, idempotencyKey?: string): Promise<void> {
@@ -38,6 +126,7 @@ export const tasksRpc = {
 
   async cancelSubagent(this: TransportCore, subagentId: string, sessionId: string, idempotencyKey?: string) {
     requireSession(sessionId)
+    if (!validId(subagentId)) throw new Error('需要 subagentId')
     return postResult(this, SESSION_PATH.SubagentCancel, { subagentId, sessionId } satisfies ActivityRequest, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
     })
@@ -51,19 +140,19 @@ export const tasksRpc = {
     idempotencyKey?: string,
   ): Promise<TaskKillResult['outcome']> {
     requireSession(sessionId)
-    if (!taskId) throw new Error('需要 taskId')
+    if (!validId(taskId)) throw new Error('需要 taskId')
     const result = await postResult(this, SESSION_PATH.TaskKill, { taskId, sessionId, source } satisfies ActivityRequest, {
       idempotencyKey: idempotencyKey ?? newIdempotencyKey(),
-    }) as TaskKillResult
-    if (result?.taskId !== taskId) throw new Error('任务归属不匹配')
-    const { outcome } = result
-    if (!TaskKillOutcomeValues.includes(outcome)) throw new Error('无效的任务终止结果')
+    })
+    if (!isJsonObject(result) || result.taskId !== taskId) throw new Error('任务归属不匹配')
+    const outcome = TaskKillOutcomeValues.find(value => value === result.outcome)
+    if (!outcome) throw new Error('无效的任务终止结果')
     return outcome
   },
 
   async taskOutput(this: TransportCore, taskId: string, session: Target): Promise<TaskLog> {
     requireSession(session.sessionId)
-    if (!taskId) throw new Error('需要 taskId')
+    if (!validId(taskId)) throw new Error('需要 taskId')
     const path = SESSION_PATH.TaskOutput
     const res = await this.fetch(this.url(path), {
       method: 'POST',
@@ -72,13 +161,17 @@ export const tasksRpc = {
     })
     const raw = await readRpcJson(res)
     assertRpcOk(res, raw, 'task output failed')
-    const task = requireRpcObject(requireRpcObject(raw, path, res.status).task, path, res.status)
-    if (task.taskId !== taskId || (task.sessionId !== undefined && task.sessionId !== session.sessionId)) {
+    const response = requireRpcObject(raw, path, res.status)
+    const task = requireRpcObject(response.task, path, res.status)
+    if (response.ok !== true || task.taskId !== taskId ||
+        (response.sessionId !== undefined && response.sessionId !== session.sessionId) ||
+        (task.sessionId !== undefined && task.sessionId !== session.sessionId)) {
       throw new Error('任务归属不匹配')
     }
     if (['command', 'description', 'output', 'outputFile'].some(k => task[k] !== undefined && typeof task[k] !== 'string') ||
         ['completed', 'running', 'failed', 'truncated'].some(k => task[k] !== undefined && typeof task[k] !== 'boolean') ||
-        (task.pid !== undefined && !Number.isInteger(task.pid))) throw new Error('无效的任务日志')
+        (task.running === true && task.completed === true) ||
+        (task.pid !== undefined && !Number.isSafeInteger(task.pid))) throw new Error('无效的任务日志')
     return task as TaskLog
   },
 }

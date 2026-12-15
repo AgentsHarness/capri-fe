@@ -7,6 +7,7 @@ import {
   syncPendingForSession,
 } from '../pending'
 import { appendEntry } from '../entries'
+import { taskTerminalPatch } from '../tasks'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
 import { markPlanExitApproved } from '../modePersist'
 import { isPlanPermissionSignal } from '../modeView'
@@ -23,7 +24,7 @@ export function handleSessionCtrlEvent(
         if (ev.kind === 'completed' && ev.taskId && get().historyLoading && !get().historyLoadingMore) {
           const state = get()
           set({ topTasks: state.topTasks.filter(task => task.taskId !== ev.taskId),
-            activityFinished: new Set(state.activityFinished).add(ev.taskId) })
+            ...taskTerminalPatch(state, new Set(state.activityFinished).add(ev.taskId), ev.failed) })
         }
         // History replay renders stored task lifecycle events with the
         // SAME look as live bg_task rows — but the entry is NOT captured

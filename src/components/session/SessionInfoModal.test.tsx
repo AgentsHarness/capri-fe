@@ -133,13 +133,12 @@ describe('SessionInfoModal', () => {
     expect(screen.queryByText(/grok-x/)).not.toBeInTheDocument()
   })
 
-  it('Model 行：无 name 且 show_resolved → "model (resolved)"；authMeta 关掉后只显示 model', async () => {
+  it('Model 行按设备公开的 showResolvedModel 展示解析结果', async () => {
     extMock.mockResolvedValue({ model: 'grok-x', resolvedModelId: 'r-1' })
     const { unmount } = render(<SessionInfoModal />)
     await screen.findByText('grok-x (r-1)')
     unmount()
-    // show_resolved_model=false（authMeta，TUI 同源）→ 不追加 resolved。
-    useChatStore.setState({ deviceAgent: { authMeta: { show_resolved_model: false } } })
+    useChatStore.setState({ deviceAgent: { showResolvedModel: false } })
     render(<SessionInfoModal />)
     await screen.findByText('grok-x')
     expect(screen.queryByText('grok-x (r-1)')).not.toBeInTheDocument()
@@ -156,8 +155,8 @@ describe('SessionInfoModal', () => {
     expect(screen.queryByText('fp-1')).not.toBeInTheDocument()
   })
 
-  it('Shell version 行复用 hello 的 agentInfo', async () => {
-    useChatStore.setState({ deviceAgent: { agentInfo: { _meta: { agentVersion: '0.3.1' } } } })
+  it('Shell version 行复用 hello 的 agentDisplay', async () => {
+    useChatStore.setState({ deviceAgent: { version: '0.3.1' } })
     render(<SessionInfoModal />)
     await screen.findByText('0.3.1')
     expect(screen.getByText('shell version')).toBeInTheDocument()

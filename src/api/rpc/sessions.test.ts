@@ -25,6 +25,25 @@ function rpcThis(respond: unknown) {
   } as unknown as TransportCore
 }
 
+describe('sessionState', () => {
+  const row = { sessionId: 'opaque', runtimeId: 'sample', busy: true, awaitingInput: false,
+    state: 'active', compacting: true, context: { used: 7, size: 100 }, reasoningEffort: 'high' }
+  const read = (value: unknown) => sessionsRpc.sessionState.call(rpcThis(value), 'opaque')
+
+  it('透传完整快照和运行时标识', async () => {
+    expect(await read({ ok: true, session: row })).toEqual(row)
+  })
+
+  it('拒绝缺少确认、跨会话和旧格式的状态', async () => {
+    await expect(read({ ok: false, error: 'offline' })).rejects.toThrow('offline')
+    await expect(read({ session: row })).rejects.toThrow()
+    for (const invalid of [{ sessionId: 'foreign' }, { sessionId: undefined }, { state: undefined },
+      { state: 'other' }, { busy: 1 }, { awaitingInput: undefined }]) {
+      await expect(read({ ok: true, session: { ...row, ...invalid } })).rejects.toThrow()
+    }
+  })
+})
+
 it('保留工作区摘要和恢复响应中的运行时标识', async () => {
   const row = { info: { id: 'opaque', cwd: '/repo' }, runtimeId: 'example' }
   const t = rpcThis({ ok: true, result: { all_sessions: { '/repo': [row] } } })

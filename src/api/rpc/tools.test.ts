@@ -30,8 +30,10 @@ describe('command catalog RPC', () => {
   it('binds the request to the exact session, runtime and workspace, and projects only public tokens', async () => {
     const core = coreWithBody({ ok: true, result: [
       { name: 'build', aliases: ['go', '/private/path'], source: 'prompt', invocation: '/tool:Build', path: '/private', script: 'private' },
-      { name: 'skill:review', source: 'skill', enabled: false, input: { hint: 'branch' } },
+      { name: 'skill:review', source: 'skill', enabled: false, argHint: 'branch' },
+      { name: 'inspect', input: { hint: 'private' }, _meta: { qualifiedName: 'team:inspect', scope: 'team', path: '/private' } },
       { name: 'bad', invocation: '/tool --other' },
+      { name: ' padded ' }, { name: 'no-target', invocation: null },
     ] })
     const commands = await runtimesRpc.runtimeCommands.call(core, 'opaque', 'demo', '/project')
     expect(core.fetch.mock.calls[0][0]).toBe('http://host.test/api/session/commands')
@@ -39,6 +41,7 @@ describe('command catalog RPC', () => {
     expect(JSON.parse(JSON.stringify(commands))).toEqual([
       { name: 'build', aliases: ['go'], source: 'prompt', invocation: '/tool:Build' },
       { name: 'skill:review', source: 'skill', enabled: false, argHint: 'branch', invocation: '/skill:review' },
+      { name: 'inspect', source: 'runtime', invocation: '/inspect' },
     ])
     await expect(runtimesRpc.runtimeCommands.call(coreWithBody({ ok: true }), 'opaque')).rejects.toThrow()
   })

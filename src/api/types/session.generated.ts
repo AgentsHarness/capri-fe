@@ -1,7 +1,7 @@
 // Generated from acp-hub/wire/session. Do not edit.
 // From that directory run go run ./gen to update or go run ./gen -check to verify.
 
-export const CAPABILITY_VERSION = 11
+export const CAPABILITY_VERSION = 12
 export const WORKSPACE_VERSION = 1
 
 export const SESSION_PATH = {
@@ -299,15 +299,3 @@ export const EXTENSION_REQUIRES = {
   "grok.workflows.manage": "grok.workflows",
   "host.goal.manage": "host.goal"
 } as const
-
-export type WorkspaceCapabilities = {
-  version: number
-  dirs?: boolean
-  mkdir?: boolean
-  pathSearch?: boolean
-  contentSearch?: boolean
-  gitRead?: boolean
-  gitWrite?: boolean
-  gitSync?: boolean
-  worktree?: boolean
-}

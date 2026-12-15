@@ -1,5 +1,5 @@
 import { transport } from '../../../api/client'
-import type { TaskKillSource } from '../../../api/rpc/tasks'
+import type { TaskKillSource } from '../../../api/types/session.payloads.generated'
 import { usePins } from '../../historyPins'
 import { pushToast } from '../../toast'
 import { activityAccess, activityScope } from '../activity'
@@ -34,8 +34,11 @@ export function sessionOperations(set: SetState, get: () => ChatState) {
       const scope = activityScope(get())
       try {
         await transport.cancelSubagent(subagentId, state.sessionId)
-        if (scope !== activityScope(get())) return
-        set({ phaseText: '正在取消子代理…' })
+        const current = get()
+        if (scope !== activityScope(current) || Object.hasOwn(current.pendingSubagentFinishes, subagentId)) return
+        if (current.entries.some(entry => entry.kind === 'subagent' && entry.subagentId === subagentId && entry.running)) {
+          set({ phaseText: '正在取消子代理…' })
+        }
       } catch (e) {
         if (scope !== activityScope(get())) return
         if (get().cwd) void get().refreshRunningTasks(get().sessionId!, get().cwd!)

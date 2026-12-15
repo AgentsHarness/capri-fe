@@ -1,16 +1,23 @@
 import { transport } from '../../../api/client'
 import { activityAccess, activityScope } from '../activity'
 import { viewRuntime } from '../runtimes'
-import { parseRunningSubagents, type RunningSubagentRow } from '../subagentRegistry'
+import type { ActivitySource, ActivitySubagent } from '../../../api/types/session.payloads.generated'
 import type { ChatState, SetState } from '../types'
 import { applyDetachedProbe, clearTopTaskTimer, hasLiveRunningWork, setTopTaskTimer, TOP_TASK_POLL_MS, topTaskTimer } from '../topTasks'
 
-type Read = { agents: RunningSubagentRow[]; retry?: boolean; forbidden?: boolean }
+type Read = { agents: ActivitySubagent[]; retry?: boolean; forbidden?: boolean }
+type SourceKey = 'tasks' | 'subagents' | 'probe'
+
+function shouldRetry(source: ActivitySource<unknown> | undefined): boolean {
+  return source?.state === 'failed' || (source?.state === 'ok' && !source.complete)
+}
 
 export function livePollActions(set: SetState, get: () => ChatState) {
-  let pending: { scope: string; result: Promise<Read> } | undefined
+  let pending: { scope: string; result: Promise<Read>; apply: boolean } | undefined
   let generation = 0
   let failures = 0
+  let lastScope: string | undefined
+  let lastAt: Partial<Record<SourceKey, number>> = {}
   let denied: string | undefined
   const scope = () => `${generation}:${activityScope(get())}`
 
@@ -20,35 +27,45 @@ export function livePollActions(set: SetState, get: () => ChatState) {
     try {
       const data = await transport.sessionActivity(sessionId, viewRuntime(get()), cwd)
       if (key !== scope()) return { agents: [] }
-      const { tasks, subagents, probe } = data
-      if (access.tasks && tasks?.state === 'ok' && Array.isArray(tasks.items)) {
-        get().syncLiveTasks(sessionId, tasks.items)
+      // Sources finish independently. An older probe cannot withdraw a newer
+      // hint, even if this response also contains fresh registry progress.
+      const current = activityAccess(get())
+      function fresh<T>(name: SourceKey, part: ActivitySource<T>): ActivitySource<T> | undefined {
+        if (!access[name] || !current[name]) return
+        if (part.at > 0 && part.at < (lastAt[name] ?? 0)) return
+        if (part.at > 0) lastAt[name] = part.at
+        return part
       }
+      const tasks = fresh('tasks', data.tasks)
+      const subagents = fresh('subagents', data.subagents)
+      const probe = fresh('probe', data.probe)
+      if (tasks?.state === 'ok') get().syncLiveTasks(sessionId, tasks.items)
       if (key !== scope()) return { agents: [] }
-      if (access.probe && probe?.state === 'ok' && Array.isArray(probe.items)) {
-        const ids = probe.items.flatMap(row => typeof row?.taskId === 'string' && !get().activityFinished?.has(row.taskId) ? [row.taskId] : [])
-        const alive = probe.complete ? ids : [...new Set([...get().runningProbeTaskIds, ...ids])]
-        if (access.tasks && tasks?.state === 'ok' && tasks.complete && probe.complete && Array.isArray(data.detached)) {
-          const detached = data.detached.filter(row => typeof row?.taskId === 'string' && ids.includes(row.taskId))
-          // A complete positive detached verdict removes the control affordance.
+      if (probe?.state === 'ok') {
+        const state = get()
+        const alive = new Set(probe.complete ? [] : state.runningProbeTaskIds)
+        for (const row of probe.items) alive.add(row.taskId)
+        for (const id of state.activityFinished ?? []) alive.delete(id)
+        if (tasks?.state === 'ok' && tasks.complete && probe.complete && data.detached) {
+          const owned = new Set(tasks.items.map(task => task.taskId))
+          const detached = data.detached.filter(row => alive.has(row.taskId) && !owned.has(row.taskId))
           const detachedIDs = new Set(detached.map(row => row.taskId))
-          if (detachedIDs.size) set({ topTasks: get().topTasks.filter(t => !detachedIDs.has(t.taskId)) })
-          applyDetachedProbe(get, set, alive, detached)
-        } else {
-          set({ runningProbeTaskIds: alive })
+          if (state.topTasks.some(task => detachedIDs.has(task.taskId))) {
+            set({ topTasks: state.topTasks.filter(task => !detachedIDs.has(task.taskId)) })
+          }
+          applyDetachedProbe(get, set, [...alive], detached)
+        } else if (alive.size !== state.runningProbeTaskIds.length || state.runningProbeTaskIds.some(id => !alive.has(id))) {
+          set({ runningProbeTaskIds: [...alive] })
+        }
+        if (alive.size) {
+          const entries = get().entries.filter(e => e.kind !== 'bg_task' || e.running || e.status !== 'started' || !e.taskId || !alive.has(e.taskId))
+          if (entries.length !== get().entries.length) set({ entries })
         }
       }
-      const liveIDs = new Set(get().runningProbeTaskIds)
-      if (liveIDs.size) {
-        const entries = get().entries.filter(e => e.kind !== 'bg_task' || e.running || e.status !== 'started' || !e.taskId || !liveIDs.has(e.taskId))
-        if (entries.length !== get().entries.length) set({ entries })
-      }
-      const agents = access.subagents && subagents?.state === 'ok'
-        ? parseRunningSubagents(subagents.items).filter(row => row.parentSessionId === sessionId)
+      const agents = subagents?.state === 'ok'
+        ? subagents.items.filter(row => row.parentSessionId === sessionId && row.childSessionId !== sessionId)
         : []
-      const retry = [access.tasks && tasks, access.subagents && subagents, access.probe && probe]
-        .some(part => part !== false && (!part || part.state === 'failed' || part.state === 'ok' && !part.complete))
-      return { agents, retry }
+      return { agents, retry: [tasks, subagents, probe].some(shouldRetry) }
     } catch (error) {
       const status = (error as { httpStatus?: number })?.httpStatus
       if (status === 403 || status === 422) {
@@ -62,7 +79,15 @@ export function livePollActions(set: SetState, get: () => ChatState) {
   function refresh(sessionId: string, cwd: string, defer: boolean): Promise<Read> {
     const key = scope()
     if (sessionId !== get().sessionId || cwd !== (get().cwd ?? '')) return Promise.resolve({ agents: [] })
-    if (pending?.scope === key) return pending.result
+    if (pending?.scope === key) {
+      if (!defer) pending.apply = true
+      return pending.result
+    }
+    if (lastScope !== key) {
+      lastScope = key
+      lastAt = {}
+      failures = 0
+    }
     const wasActive = hasLiveRunningWork(get())
     const result = read(sessionId, cwd, key).then(value => {
       if (scope() !== key) return { agents: [] }
@@ -70,15 +95,18 @@ export function livePollActions(set: SetState, get: () => ChatState) {
         clearTopTaskTimer()
         return value
       }
-      if (!defer && !get().historyLoading) get().applyRunningSubagents(value.agents)
+      const apply = pending?.apply && !get().historyLoading
+      if (apply) get().applyRunningSubagents(value.agents)
       failures = value.retry ? failures + 1 : 0
-      if ((!defer && hasLiveRunningWork(get()) || value.retry && failures <= 2) && topTaskTimer == null) get().startTopTaskPolling(sessionId, cwd)
-      if (!defer && (!value.retry || failures > 2) && !wasActive && !hasLiveRunningWork(get())) get().stopTopTaskPolling()
+      const retry = value.retry && failures <= 2
+      const active = hasLiveRunningWork(get())
+      if ((apply && active || retry) && topTaskTimer == null) get().startTopTaskPolling(sessionId, cwd)
+      if (apply && !retry && !wasActive && !active) get().stopTopTaskPolling()
       return value
     }).finally(() => {
       if (pending?.result === result) pending = undefined
     })
-    pending = { scope: key, result }
+    pending = { scope: key, result, apply: !defer }
     return result
   }
 
@@ -88,6 +116,7 @@ export function livePollActions(set: SetState, get: () => ChatState) {
       await refresh(sessionId, cwd, false)
     },
     startTopTaskPolling: (sessionId, cwd) => {
+      if (sessionId !== get().sessionId || cwd !== get().cwd) return
       clearTopTaskTimer()
       const key = scope()
       if (key === denied || !activityAccess(get()).available || typeof window === 'undefined') return

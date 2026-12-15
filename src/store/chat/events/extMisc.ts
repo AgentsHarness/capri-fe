@@ -20,7 +20,6 @@ import { parseConfigOptions } from '../model'
 import { appendEntry } from '../entries'
 import { flushLiveStream, sealThought } from '../stream'
 import { nid } from '../ids'
-import { SILENT_EXT_NOTIFICATIONS } from '../followUps'
 import { dismissUrlWait } from '../../../lib/mcpElicitWait'
 import { applyConversationRewind } from '../rewind'
 import { applyModelIdentity } from '../sessionIdentity'
@@ -134,23 +133,8 @@ export function handleExtMiscEvent(
         break
       }
       case 'ext_notification': {
-        // v2 host 只把「未知方法」放进 generic ext_notification：已 typed 化
-        // 的通知（mcp_init_progress / git_head_changed / queue_changed /
-        // follow_ups）走各自的 typed 分支，这里不再兜底。
-        //
-        // Status-type notifications with no scrollback UI value — drop
-        // silently. Aligned with the TUI: these are panel-local status
-        // feeds the TUI shows ONLY inside their dedicated surfaces
-        // (file-watch panel, /search panel, terminal pane, settings
-        // modal, MCP panel), never as scrollback rows — so a generic dim
-        // status line here would be pure noise:
-        // - x.ai/fs_notify / fs/index / fs/index/delta — file-watcher
-        //   state (TUI file-watch panel); fires on every file change.
-        // - x.ai/search/fuzzy/status / search/content/status — search
-        //   engine status (TUI /search panel).
-        // - x.ai/config_changed — config reload notice (TUI settings
-        //   modal; FE has no config editor).
-        // - x.ai/settings/update — pre-existing silence, same rationale.
+        // 新建会话的阶段进度只用于诊断，最终状态由创建响应提供。
+        if (ev.method === 'x.ai/session/setup') break
         // x.ai/mcp/elicit_complete 没有 typed 事件：URL 征询在接受之后还
         // 留着等待卡，服务器完成时用这条通知关掉。
         if (ev.method === 'x.ai/mcp/elicit_complete') {
@@ -160,7 +144,6 @@ export function handleExtMiscEvent(
           if (id) dismissUrlWait(id, server)
           break
         }
-        if (SILENT_EXT_NOTIFICATIONS.has(ev.method ?? '')) break
         // Unknown x.ai/* notification — render a dim status line so nothing
         // is silently dropped (matches the host's generic forwarding).
         appendEntry(set, {

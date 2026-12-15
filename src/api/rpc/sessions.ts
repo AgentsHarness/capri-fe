@@ -1,4 +1,7 @@
-import type { LoadRequest, RenameRequest, SessionConfig, Target, UpdatesRequest } from '../types/session.payloads.generated'
+import {
+  SessionPhaseValues, type LoadRequest, type RenameRequest, type SessionConfig,
+  type SessionStateResponse, type Target, type UpdatesRequest,
+} from '../types/session.payloads.generated'
 import { SESSION_PATH } from '../types/session.generated'
 import { parseSessionStats } from './sessionStats'
 import type { TransportCore } from '../transport'
@@ -365,34 +368,15 @@ export const sessionsRpc = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId } satisfies Target),
     })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `session state failed (${res.status})`)
+    const raw = await readRpcJson(res)
+    assertRpcOk(res, raw, 'session state failed')
+    const data = requireRpcObject(raw, SESSION_PATH.State, res.status) as Partial<SessionStateResponse>
+    const row = data.session
+    if (data.ok !== true || !row || row.sessionId !== sessionId || typeof row.busy !== 'boolean' ||
+      typeof row.awaitingInput !== 'boolean' || !SessionPhaseValues.includes(row.state)) {
+      throw new Error('会话状态与请求不匹配或格式无效')
     }
-    const s = (data.session ?? {}) as Record<string, unknown>
-    const busy = s.busy === true
-    const awaitingInput = s.awaitingInput === true
-    return {
-      sessionId: typeof s.sessionId === 'string' && s.sessionId ? s.sessionId : sessionId,
-      busy,
-      awaitingInput,
-      ...(typeof s.cwd === 'string' && s.cwd ? { cwd: s.cwd } : {}),
-      ...(typeof s.title === 'string' && s.title ? { title: s.title } : {}),
-      ...(typeof s.updatedAt === 'string' && s.updatedAt ? { updatedAt: s.updatedAt } : {}),
-      ...(typeof s.lastActiveAt === 'number' && Number.isFinite(s.lastActiveAt)
-        ? { lastActiveAt: s.lastActiveAt }
-        : {}),
-      ...(typeof s.createdAt === 'number' && Number.isFinite(s.createdAt)
-        ? { createdAt: s.createdAt }
-        : {}),
-      ...(typeof s.state === 'string' && s.state
-        ? { state: s.state as SessionState['state'] }
-        : busy
-          ? awaitingInput
-            ? { state: 'awaiting' as const }
-            : { state: 'active' as const }
-          : { state: 'idle' as const }),
-    }
+    return row
   },
 
   async sessionResume(this: TransportCore, opts: LoadRequest & {

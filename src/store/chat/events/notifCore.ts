@@ -11,8 +11,8 @@ import {
   handleTaskBackgrounded,
   handleTaskCompleted,
   handleBackgroundTasks,
+  taskEventFields,
 } from '../tasks'
-import { wireTaskId } from '../util'
 
 export function handleNotifCore(
   set: SetState,
@@ -23,6 +23,7 @@ export function handleNotifCore(
 ): boolean {
   switch (tag) {
           case 'subagent_spawned':
+          case 'subagent_progress':
           case 'subagent_finished':
             handleSubagentEvent(get, set, tag, fields)
             // 收口归轮询（finish 事件可能丢）；新行出现时确保它在跑。
@@ -73,8 +74,9 @@ export function handleNotifCore(
             // Stdout accumulation for BOTH live rows (bgTaskIndex) and
             // history-replay display rows (no index — match by taskId
             // over entries so replayed tasks keep their log inline).
-            const taskId = wireTaskId(fields.task_id, fields.taskId)
-            if (!taskId) break
+            const task = taskEventFields(fields)
+            if (!task || (task.sessionId && task.sessionId !== get().sessionId)) break
+            const { taskId } = task
             const text =
               (typeof fields.event_text === 'string' && fields.event_text) ||
               (typeof fields.eventText === 'string' && fields.eventText) ||

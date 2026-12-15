@@ -124,6 +124,7 @@ describe('resolveSubagentModelAndEffort', () => {
 describe('handleSubagentEvent — subagent_spawned 带 effort', () => {
   it('生成子代理条目保留 model 与 reasoningEffort', () => {
     const state: Partial<ChatState> = {
+      sessionId: 'parent',
       entries: [],
       subagentIndex: {},
       subagentChildIndex: {},
@@ -176,6 +177,7 @@ describe('handleSubagentEvent — subagent_spawned 带 effort', () => {
       turns: 3,
     } as Extract<ScrollEntry, { kind: 'subagent' }>
     const state: Partial<ChatState> = {
+      sessionId: 'parent',
       entries: [restored],
       subagentIndex: { 'sub-9': 'restored-1' },
       subagentChildIndex: {},

@@ -1,3 +1,4 @@
+import type { AgentDisplay } from '../../api/types/session.payloads.generated'
 import { transport } from '../../api/client'
 import type { AcpEvent, SessionStats } from '../../api/types'
 import { sessionCapability, viewRuntime } from './runtimes'
@@ -28,7 +29,7 @@ export type MetricsState = {
   lastUsageEvent?: number
   lastUsageSeq?: number
   metricsRevision?: number
-  deviceAgent?: { agentInfo?: unknown; authMeta?: unknown }
+  deviceAgent?: AgentDisplay
 }
 
 type UsageEvent = Extract<AcpEvent, { type: 'usage' }>

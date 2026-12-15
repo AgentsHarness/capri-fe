@@ -9,8 +9,6 @@ const request = vi.hoisted(() => vi.fn())
 vi.mock('../../api/client', () => ({ transport: { sessionActivity: request } }))
 import {
   foldRunningSubagents,
-  parseRunningSubagent,
-  parseRunningSubagents,
   subagentEntryFrom,
 } from './subagentRegistry'
 import { liveTaskActions } from './actions/liveTasks'
@@ -50,91 +48,10 @@ function bind(initial: ChatState) {
   }
 }
 
-describe('parseRunningSubagent', () => {
-  it('读 agent 的 camelCase 快照字段', () => {
-    const row = parseRunningSubagent({
-      subagentId: 'sa-1',
-      childSessionId: 'child-1',
-      parentSessionId: SID,
-      subagentType: 'code-reviewer',
-      description: 'Code Reviewer',
-      startedAtEpochMs: 1789586267000,
-      durationMs: 12000,
-      turnCount: 3,
-      toolCallCount: 7,
-      tokensUsed: 1234,
-      contextWindowTokens: 200000,
-      contextUsagePct: 42,
-      toolsUsed: ['read_file', 'grep'],
-      errorCount: 0,
-    })
-    expect(row).toMatchObject({
-      subagentId: 'sa-1',
-      childSessionId: 'child-1',
-      parentSessionId: SID,
-      subagentType: 'code-reviewer',
-      description: 'Code Reviewer',
-      startedAtMs: 1789586267000,
-      durationMs: 12000,
-      turns: 3,
-      toolCalls: 7,
-      tokensUsed: 1234,
-      contextWindowTokens: 200000,
-      contextUsagePct: 42,
-      toolsUsed: ['read_file', 'grep'],
-      errorCount: 0,
-    })
-  })
-
-  it('忽略旧字段名和缺少有效 subagentId 的行', () => {
-    expect(
-      parseRunningSubagent({ subagent_id: 'sa-2', child_session_id: 'c2' }),
-    ).toBeNull()
-    expect(parseRunningSubagent({ description: 'no id' })).toBeNull()
-    expect(parseRunningSubagent({ subagentId: '   ' })).toBeNull()
-  })
-
-  it('非有限数字当作缺失（NaN / Infinity 不落进 UI 数值）', () => {
-    const row = parseRunningSubagent({
-      subagentId: 'sa-1',
-      turnCount: Number.NaN,
-      toolCallCount: Number.POSITIVE_INFINITY,
-      durationMs: 12000,
-    })
-    expect(row).toMatchObject({ durationMs: 12000 })
-    expect(row!.turns).toBeUndefined()
-    expect(row!.toolCalls).toBeUndefined()
-  })
-
-  it('toolsUsed 滤掉非字符串与空串，不滤成 undefined 之外的形状', () => {
-    const row = parseRunningSubagent({
-      subagentId: 'sa-1',
-      toolsUsed: ['read_file', '', 7, null, 'grep'],
-    })
-    expect(row!.toolsUsed).toEqual(['read_file', 'grep'])
-  })
-
-  it('缺少 toolsUsed 时保持 undefined', () => {
-    expect(parseRunningSubagent({ subagentId: 'sa-1' })!.toolsUsed).toBeUndefined()
-  })
-})
-
-describe('parseRunningSubagents', () => {
-  it('从活动快照的 items 读取子代理，跳过无效项', () => {
-    const rows = parseRunningSubagents([{ subagentId: 'a' }, null, {}, { subagentId: 'b' }])
-    expect(rows.map((r) => r.subagentId)).toEqual(['a', 'b'])
-  })
-
-  it('形状不认识时返回空数组（不抛）', () => {
-    expect(parseRunningSubagents(undefined)).toEqual([])
-    expect(parseRunningSubagents({ result: { subagents: [{ subagentId: 'a' }] } })).toEqual([])
-  })
-})
-
 describe('subagentEntryFrom', () => {
   it('startedAt 取注册表的真实派发时刻，不是拉取时刻', () => {
     const e = subagentEntryFrom(
-      { subagentId: 'sa-1', startedAtMs: 1000, description: 'Reviewer' },
+      { subagentId: 'sa-1', parentSessionId: SID, startedAtEpochMs: 1000, description: 'Reviewer' },
       9999,
     )
     expect(e).toMatchObject({
@@ -148,7 +65,7 @@ describe('subagentEntryFrom', () => {
   })
 
   it('注册表没有派发时刻才回落到拉取时刻', () => {
-    const e = subagentEntryFrom({ subagentId: 'sa-1' }, 9999)
+    const e = subagentEntryFrom({ subagentId: 'sa-1', parentSessionId: SID }, 9999)
     expect(e).toMatchObject({ startedAt: 9999, title: 'sa-1' })
   })
 })
@@ -158,7 +75,7 @@ describe('foldRunningSubagents', () => {
     const state = makeState()
     const patch = foldRunningSubagents(
       () => state,
-      [{ subagentId: 'sa-1', childSessionId: 'c1', description: 'Reviewer' }],
+      [{ subagentId: 'sa-1', parentSessionId: SID, childSessionId: 'c1', description: 'Reviewer' }],
       5000,
     )
     expect(patch).not.toBeNull()
@@ -194,7 +111,7 @@ describe('foldRunningSubagents', () => {
     })
     const patch = foldRunningSubagents(
       () => state,
-      [{ subagentId: 'sa-1', turns: 4, toolCalls: 9, contextUsagePct: 33 }],
+      [{ subagentId: 'sa-1', parentSessionId: SID, turnCount: 4, toolCallCount: 9, contextUsagePct: 33 }],
       5000,
     )
     expect(patch!.entries).toHaveLength(1)
@@ -228,16 +145,33 @@ describe('foldRunningSubagents', () => {
     })
     const patch = foldRunningSubagents(
       () => state,
-      [{ subagentId: 'sa-1', turns: 4, toolCalls: 9, contextUsagePct: 33, errorCount: 1 }],
+      [{ subagentId: 'sa-1', parentSessionId: SID, turnCount: 4, toolCallCount: 9, contextUsagePct: 33, errorCount: 1 }],
       5000,
     )
-    // 数值字段照常合，但 detail 不许被 turns=/tools= 摘要顶掉
-    expect(patch!.entries[0]).toMatchObject({
-      detail: '用时 12.0s',
-      turns: 4,
-      toolCalls: 9,
-      errorCount: 1,
-    })
+    expect(patch).toBeNull()
+    expect(state.entries[0]).toMatchObject({ detail: '用时 12.0s', durationMs: 12000, running: false })
+  })
+
+  it('补上稍后获知的 childSessionId，重复页或冲突归属不改索引及进度', () => {
+    const h = bind(makeState())
+    const base = { parentSessionId: SID, subagentId: 'same', turnCount: 1 }
+    h.actions.applyRunningSubagents([base])
+    const id = h.get().subagentIndex.same
+    const row = { ...base, childSessionId: 'child', turnCount: 2, toolsUsed: ['ls'] }
+    h.actions.applyRunningSubagents([row])
+    const entries = h.get().entries
+    expect(entries).toMatchObject([{ id, childSessionId: 'child', turns: 2 }])
+    expect(h.get().subagentChildIndex).toEqual({ child: id })
+    expect(h.get().subagentViews.child).toEqual({ items: [], fetchState: 'idle' })
+    h.actions.applyRunningSubagents([
+      { ...row, toolsUsed: ['ls'] },
+      { ...row, parentSessionId: 'other', turnCount: 3 },
+      { ...row, childSessionId: 'other', turnCount: 4 },
+      { ...row, subagentId: 'other' },
+      { ...row, subagentId: 'self', childSessionId: SID },
+    ])
+    expect(h.get().entries).toBe(entries)
+    expect(h.get().subagentChildIndex).toEqual({ child: id })
   })
 
   it('注册表缺值的字段不覆盖已有值（null 守卫）', () => {
@@ -256,9 +190,9 @@ describe('foldRunningSubagents', () => {
       entries: [existing],
       subagentIndex: { 'sa-1': 'e1' },
     })
-    const patch = foldRunningSubagents(() => state, [{ subagentId: 'sa-1' }], 5000)
-    // row 什么都没有 → 已有值原样保留，不该被 undefined 抹掉
-    expect(patch!.entries[0]).toMatchObject({
+    const patch = foldRunningSubagents(() => state, [{ subagentId: 'sa-1', parentSessionId: SID }], 5000)
+    expect(patch).toBeNull()
+    expect(state.entries[0]).toMatchObject({
       turns: 7,
       toolCalls: 11,
       tokensUsed: 999,
@@ -283,7 +217,7 @@ describe('foldRunningSubagents', () => {
     })
     const patch = foldRunningSubagents(
       () => state,
-      [{ subagentId: 'sa-1', turns: 2 }],
+      [{ subagentId: 'sa-1', parentSessionId: SID, turnCount: 2 }],
       5000,
     )
     expect(patch!.entries[0]).toMatchObject({

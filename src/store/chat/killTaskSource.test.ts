@@ -7,6 +7,7 @@ import { useChatStore } from '../chat'
 vi.mock('../../api/client', () => ({
   transport: {
     killTask: vi.fn(async () => 'killed'),
+    cancelSubagent: vi.fn(),
     cancel: vi.fn(async () => ({})),
     onEvent: vi.fn(() => () => {}),
     getConnectionMode: vi.fn(() => 'local'),
@@ -70,4 +71,18 @@ describe('cancelTurn({stopTasks}) 走 teardown', () => {
     expect(killTaskRpc).toHaveBeenCalledWith('t-3', 's-1', 'teardown')
     expect(killTaskRpc.mock.calls.map((c) => c[0])).toEqual(['t-1', 't-3'])
   })
+})
+
+
+it('取消只提交操作 ID 和父会话 ID，终态先到时不再显示取消中', async () => {
+  const get = useChatStore.getState
+  const entry = { id: 'row', kind: 'subagent' as const, title: 'check', status: 'started' as const,
+    running: true, subagentId: 'op', childSessionId: 'history' }
+  useChatStore.setState({ ...connectedRuntime('worker', { subagentCancel: true }), sessionId: 'parent',
+    entries: [entry], pendingSubagentFinishes: {}, subagentIndex: { op: 'row' }, subagentChildIndex: { history: 'row' } })
+  const pending = get().cancelSubagent('op')
+  useChatStore.setState({ phaseText: 'ready', entries: [{ ...entry, running: false, status: 'cancelled' }] })
+  await pending
+  expect(transport.cancelSubagent).toHaveBeenCalledWith('op', 'parent')
+  expect(get().phaseText).toBe('ready')
 })

@@ -184,7 +184,7 @@ export type CustomModelFilters = {
   disabled: string[]
 }
 
-/** One entry of agentInfo._meta.modelState.availableModels. */
+/** One entry of models.availableModels. */
 export type ModelOption = {
   modelId: string
   available?: boolean

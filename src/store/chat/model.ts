@@ -69,108 +69,31 @@ export const BUILTIN_REASONING_EFFORTS: ModelOption['reasoningEfforts'] = [
   { id: 'low', label: 'low', value: 'low' },
 ]
 
-/**
- * Resolve a SessionModelState from either:
- *   - the top-level `models` field on session/new|load (preferred), or
- *   - agentInfo / agentInfo._meta.modelState (initialize snapshot).
- *
- * Direct SessionModelState shape: { currentModelId, availableModels }.
- */
-export function asModelState(...sources: unknown[]): Record<string, unknown> | undefined {
-  for (const src of sources) {
-    if (!src || typeof src !== 'object') continue
-    const o = src as Record<string, unknown>
-    // Direct SessionModelState
-    if (
-      o.currentModelId != null ||
-      o.current_model_id != null ||
-      Array.isArray(o.availableModels) ||
-      Array.isArray(o.available_models)
-    ) {
-      return {
-        currentModelId: o.currentModelId ?? o.current_model_id,
-        availableModels: o.availableModels ?? o.available_models,
-        reasoningEffort: o.reasoningEffort ?? o.reasoning_effort,
-      }
-    }
-    const meta = o._meta as Record<string, unknown> | undefined
-    const nested = (meta?.modelState ?? o.modelState) as
-      | Record<string, unknown>
-      | undefined
-    if (nested && typeof nested === 'object') {
-      return {
-        currentModelId: nested.currentModelId ?? nested.current_model_id,
-        availableModels: nested.availableModels ?? nested.available_models,
-        reasoningEffort: nested.reasoningEffort ?? nested.reasoning_effort,
-      }
-    }
+type SessionModelPatch = Partial<Pick<ChatState, 'models' | 'modelName' | 'currentModelId' | 'reasoningEffort'>>
+
+/** The Host publishes the same session model snapshot on hello, ready and resume. */
+export function applySessionModelState(models: unknown): SessionModelPatch {
+  if (!models || typeof models !== 'object') return {}
+  const state = models as Record<string, unknown>
+  const current = state.currentModelId ?? state.current_model_id
+  const list = state.availableModels ?? state.available_models
+  const effort = state.reasoningEffort ?? state.reasoning_effort
+  if (typeof current !== 'string' && !Array.isArray(list) && typeof effort !== 'string') return {}
+
+  const currentModelId = typeof current === 'string' ? current : undefined
+  const catalog = Array.isArray(list) ? sessionCatalog(list, currentModelId) : undefined
+  // A selection without an effort clears the previous session's suffix.
+  const patch: SessionModelPatch = {
+    reasoningEffort: typeof effort === 'string' ? effort.trim() || undefined : catalog?.currentEffort,
   }
-  return undefined
-}
-
-/**
- * Build a store partial for models + current caption fields.
- * `sessionModels` (from session/new|load) wins over `agentInfo`.
- * When neither yields a model name, returns only the catalog if present.
- */
-export function applySessionModelState(
-  sessionModels: unknown,
-  agentInfo: unknown,
-): Partial<Pick<ChatState, 'models' | 'modelName' | 'currentModelId' | 'reasoningEffort'>> {
-  // Prefer session models for both catalog and current selection.
-  const primary = asModelState(sessionModels)
-  const fallback = asModelState(agentInfo)
-  const ms = primary ?? fallback
-  const catalogSrc = sessionModels ?? agentInfo
-  const list = extractModelsFromModelState(ms) 
-  // Also try agentInfo path for catalog if ms was empty
-  const models =
-    list.length > 0
-      ? list
-      : extractModelsFromAgentInfo(catalogSrc)
-
-  const name =
-    extractModelNameFromState(ms) ??
-    extractModelFromAgentInfo(agentInfo)
-  const effort =
-    extractEffortFromState(ms) ??
-    extractEffortFromAgentInfo(agentInfo)
-
-  const out: Partial<Pick<ChatState, 'models' | 'modelName' | 'currentModelId' | 'reasoningEffort'>> =
-    {}
-  if (models.length > 0 || Array.isArray(ms?.availableModels)) out.models = models
-  if (typeof ms?.currentModelId === 'string') out.currentModelId = ms.currentModelId
-  const row = models.find((m) => m.modelId === out.currentModelId)
-  if (name) out.modelName = row ? modelTitle(models, row) : name
-  // Always write effort when we have a session models payload so a restored
-  // session without effort does not keep the previous session's suffix.
-  if (sessionModels != null) {
-    out.reasoningEffort = effort
-  } else if (effort) {
-    out.reasoningEffort = effort
+  if (catalog) patch.models = catalog.models
+  if (currentModelId != null) {
+    patch.currentModelId = currentModelId
+    const rows = catalog?.models ?? []
+    const row = rows.find((item) => item.modelId === currentModelId)
+    if (currentModelId.trim()) patch.modelName = row ? modelTitle(rows, row) : currentModelId.trim()
   }
-  return out
-}
-
-export function extractModelsFromModelState(
-  ms: Record<string, unknown> | undefined,
-): ModelOption[] {
-  if (!ms) return []
-  return extractModelsFromAgentInfo({ modelState: ms })
-}
-
-export function extractModelNameFromState(
-  ms: Record<string, unknown> | undefined,
-): string | undefined {
-  if (!ms) return undefined
-  return extractModelFromAgentInfo({ modelState: ms })
-}
-
-export function extractEffortFromState(
-  ms: Record<string, unknown> | undefined,
-): string | undefined {
-  if (!ms) return undefined
-  return extractEffortFromAgentInfo({ modelState: ms })
+  return patch
 }
 
 /** Normalize one effort entry from model meta (id/value/label variants). */
@@ -228,21 +151,9 @@ function normalizeContextWindows(raw: unknown): number[] | undefined {
   return windows.length > 0 ? windows : undefined
 }
 
-/** Model catalog from agentInfo._meta.modelState.availableModels. */
-export function extractModelsFromAgentInfo(info: unknown): ModelOption[] {
-  if (!info || typeof info !== 'object') return []
-  const o = info as Record<string, unknown>
-  const meta = o._meta as Record<string, unknown> | undefined
-  const modelState = (meta?.modelState ?? o.modelState) as
-    | Record<string, unknown>
-    | undefined
-  // Direct SessionModelState passed as `info` itself.
-  const list =
-    modelState?.availableModels ??
-    modelState?.available_models ??
-    (Array.isArray(o.availableModels) ? o.availableModels : undefined) ??
-    (Array.isArray(o.available_models) ? o.available_models : undefined)
-  if (!Array.isArray(list)) return []
+/** Native model rows carry context and effort options in their own metadata. */
+function sessionCatalog(list: unknown[], currentModelId?: string) {
+  let currentEffort: string | undefined
   const out: ModelOption[] = []
   for (const raw of list) {
     if (!raw || typeof raw !== 'object') continue
@@ -259,15 +170,16 @@ export function extractModelsFromAgentInfo(info: unknown): ModelOption[] {
         (r.meta as Record<string, unknown> | undefined) ??
         {}) as Record<string, unknown>
     const supports = rm.supportsReasoningEffort ?? rm.supports_reasoning_effort
-    const parsed = Array.isArray(rm.reasoningEfforts)
-      ? (rm.reasoningEfforts as unknown[])
-          .map(normalizeEffortOption)
-          .filter((x): x is NonNullable<typeof x> => x != null)
-      : Array.isArray(rm.reasoning_efforts)
-        ? (rm.reasoning_efforts as unknown[])
-            .map(normalizeEffortOption)
-            .filter((x): x is NonNullable<typeof x> => x != null)
-        : []
+    const options = Array.isArray(rm.reasoningEfforts) ? rm.reasoningEfforts : rm.reasoning_efforts
+    const normalized = Array.isArray(options) ? options.map(normalizeEffortOption) : []
+    const parsed = normalized.filter((opt) => opt != null)
+    const effort = typeof rm.reasoningEffort === 'string' ? rm.reasoningEffort : rm.reasoning_effort
+    const reasoningEffort = typeof effort === 'string' ? effort : undefined
+    if (id === currentModelId) {
+      // A plain list of strings or the built-in menu only advertises choices.
+      const first = Array.isArray(options) && typeof options[0] === 'object' ? normalized[0] : undefined
+      currentEffort = reasoningEffort?.trim() || (parsed.find((opt) => opt.default) ?? first)?.value
+    }
     // TUI: supported + empty/unusable list → built-in low..xhigh menu.
     // Unsupported → no effort row (even if a list was present).
     let efforts: ModelOption['reasoningEfforts']
@@ -292,19 +204,14 @@ export function extractModelsFromAgentInfo(info: unknown): ModelOption[] {
       // an undeclared window and fails the whole model switch.
       contextWindows: normalizeContextWindows(rm.contextWindows),
       contextWindowSelection: tokenCount(rm.contextWindow),
-      reasoningEffort:
-        typeof rm.reasoningEffort === 'string'
-          ? rm.reasoningEffort
-          : typeof rm.reasoning_effort === 'string'
-            ? rm.reasoning_effort
-            : undefined,
+      reasoningEffort,
       supportsReasoningEffort: supports === true || !!efforts?.length,
       available: r.available === false || rm.userSelectable === false || rm.disabled === true || rm.hidden === true ? false : undefined,
       supportsImages: typeof rm.supportsImages === 'boolean' ? rm.supportsImages : undefined,
       reasoningEfforts: efforts,
     })
   }
-  return out
+  return { models: out, currentEffort }
 }
 
 /**
@@ -362,100 +269,4 @@ export function parseConfigOptions(opts: unknown): {
     if (cv) out.reasoningEffort = cv
   }
   return out
-}
-
-/** Current reasoning effort from agentInfo._meta.modelState (if any). */
-export function extractEffortFromAgentInfo(info: unknown): string | undefined {
-  if (!info || typeof info !== 'object') return undefined
-  const o = info as Record<string, unknown>
-  const meta = o._meta as Record<string, unknown> | undefined
-  const ms = (meta?.modelState ?? o.modelState) as
-    | Record<string, unknown>
-    | undefined
-  if (!ms) return undefined
-  for (const k of ['reasoningEffort', 'reasoning_effort', 'currentReasoningEffort']) {
-    const v = ms[k]
-    if (typeof v === 'string' && v.trim()) return v.trim()
-  }
-  // Fall back to the current model's own default effort meta.
-  const cur = ms.currentModelId ?? ms.current
-  const avail = ms.availableModels
-  if (typeof cur === 'string' && Array.isArray(avail)) {
-    const m = avail.find((x) => {
-      if (x == null || typeof x !== 'object') return false
-      const r = x as Record<string, unknown>
-      return r.modelId === cur || r.model_id === cur
-    }) as Record<string, unknown> | undefined
-    const rm =
-      ((m?._meta as Record<string, unknown> | undefined) ??
-        (m?.meta as Record<string, unknown> | undefined) ??
-        {}) as Record<string, unknown>
-    for (const k of ['reasoningEffort', 'reasoning_effort']) {
-      const v = rm[k]
-      if (typeof v === 'string' && v.trim()) return v.trim()
-    }
-    const list = Array.isArray(rm.reasoningEfforts)
-      ? rm.reasoningEfforts
-      : Array.isArray(rm.reasoning_efforts)
-        ? rm.reasoning_efforts
-        : null
-    if (list) {
-      const def = list.find(
-        (x) =>
-          x != null &&
-          typeof x === 'object' &&
-          (x as Record<string, unknown>).default === true,
-      ) as Record<string, unknown> | undefined
-      const pick = def ?? (list[0] as Record<string, unknown> | undefined)
-      if (pick) {
-        const v = pick.value ?? pick.id
-        if (typeof v === 'string' && v.trim()) return v.trim()
-      }
-    }
-  }
-  return undefined
-}
-
-/** Pull a display model name from ACP agentInfo when present. */
-export function extractModelFromAgentInfo(info: unknown): string | undefined {
-  if (!info || typeof info !== 'object') return undefined
-  const o = info as Record<string, unknown>
-  for (const k of ['modelName', 'model', 'modelId', 'name']) {
-    const v = o[k]
-    if (typeof v === 'string' && v.trim()) return v.trim()
-  }
-  // grok nests the model state under _meta.modelState: currentModelId +
-  // availableModels (the same place extractModelsFromAgentInfo reads).
-  const meta = o._meta as Record<string, unknown> | undefined
-  const ms = (meta?.modelState ?? o.modelState) as
-    | Record<string, unknown>
-    | undefined
-  const cur = ms?.currentModelId ?? ms?.current ?? ms?.current_model_id
-  if (typeof cur === 'string' && cur.trim()) {
-    const list = ms?.availableModels ?? ms?.available_models
-    if (Array.isArray(list)) {
-      const m = list.find((x) => {
-        if (x == null || typeof x !== 'object') return false
-        const r = x as Record<string, unknown>
-        return r.modelId === cur || r.model_id === cur
-      })
-      const name = (m as Record<string, unknown> | undefined)?.name
-      if (typeof name === 'string' && name.trim()) return name.trim()
-    }
-    return cur.trim()
-  }
-  const models = o.models
-  if (models && typeof models === 'object') {
-    const m = models as Record<string, unknown>
-    const cur2 = m.current ?? m.currentModel ?? m.selected
-    if (typeof cur2 === 'string' && cur2.trim()) return cur2.trim()
-    if (cur2 && typeof cur2 === 'object') {
-      const c = cur2 as Record<string, unknown>
-      for (const k of ['name', 'modelName', 'id', 'modelId']) {
-        const v = c[k]
-        if (typeof v === 'string' && v.trim()) return v.trim()
-      }
-    }
-  }
-  return undefined
 }

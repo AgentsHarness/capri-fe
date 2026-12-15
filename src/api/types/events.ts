@@ -1,94 +1,35 @@
-import type { PendingReq } from './session.payloads.generated'
-import type { WorkspaceCapabilities } from './session.generated'
-export type { WorkspaceCapabilities } from './session.generated'
-
-import type { GuestSessionState, HostInfo } from './sessions'
+import type {
+  Command, GuestStatus, HostHello, PendingReq, ReadySnapshot, Status, WorkspaceCapabilities as WireWorkspace,
+} from './session.payloads.generated'
+import type { HostInfo } from './sessions'
 import type { HubPrefsDoc } from './core'
 import type { ToolCall } from './tools'
 
-export type AcpEvent =
-  | {
+// A capability missing from a partial handshake is opt-in and stays disabled.
+export type WorkspaceCapabilities = Pick<WireWorkspace, 'version'> & Partial<Omit<WireWorkspace, 'version'>>
+
+type SnapshotFields<T> = Partial<Omit<T, 'runtimes' | 'workspace'>> & {
+  runtimes?: import('../rpc/runtimes').RuntimeInfo[]
+  workspace?: WorkspaceCapabilities
+}
+
+export type AcpEvent = ExplicitEvent | Exclude<
+  import('./events.generated').ForwardedSessionUpdate,
+  { type: ExplicitEvent['type'] }
+>
+
+type ExplicitEvent =
+  | (SnapshotFields<HostHello> & {
       type: 'hello'
-      capabilityVersion?: number
-      authMeta?: unknown
-      workspace?: WorkspaceCapabilities
-      runtimes?: import('../rpc/runtimes').RuntimeInfo[]
-      defaultRuntimeId?: string
-      ready?: boolean
-      busy?: boolean
-      sessionId?: string
-      /** Active session workspace (host snapshot; empty pre-session). */
-      cwd?: string
-      error?: string
-      hostId?: string
-      hostName?: string
-      /** Hub-level hello (capri-hub): carries the registry instead of a host snapshot. */
+      /** Hub hello carries the device registry and this subscriber's identity. */
       service?: 'hub'
       hosts?: HostInfo[]
       defaultHostId?: string
-      /**
-       * Hub-level hello: live browser /ws/fe clients (this page included) —
-       * the top bar renders it beside the host block. Changes arrive as
-       * hub-level `subscribers_changed` frames; older hubs omit the field.
-       */
       feSubscribers?: number
-      /**
-       * Hub-level hello: this socket's row id in the admin subscriber
-       * panel (`GET /api/subscribers`). Lets the panel mark "this page"
-       * without guessing by address — two tabs on one machine look alike.
-       */
       subscriberId?: number
-      /** 访客凭 token 登录时 hub 报的角色（admin 省略）。 */
       role?: 'admin' | 'guest'
-      /** User home dir — for "~/…" path shortening (TUI status bar). */
-      homeDir?: string
-      agentInfo?: unknown
-      modes?: unknown
-      /** SessionModelState from the active session (currentModelId + catalog). */
-      models?: unknown
-      configOptions?: unknown
-      pendingRequests?: PendingReq[]
-      capabilities?: unknown
-      /** Agent's initialize-declared capabilities (host Status passthrough). */
-      agentCapabilities?: unknown
-      /**
-       * Host live per-session states (SessionState[] — sessionId/cwd/
-       * title/busy/awaitingInput/…; dashboard classification derives from
-       * busy + awaitingInput).
-       */
-      roster?: unknown
-      /**
-       * Unix ms stamp of the current agent process spawn. The agent's
-       * permission mode is in-memory only and resets on restart, so the
-       * client compares this across hello events to detect a restart and
-       * re-seed its known flags.
-       */
-      agentStartedAt?: number
-      /**
-       * Host-recorded canonical permission mode (ask / auto /
-       * always-approve) — the agent's real state at snapshot time, used
-       * to restore the permission badge on connect.
-       */
-      permissionMode?: string
-    }
-  | {
-      type: 'ready'
-      runtimeId?: string
-      sessionId?: string
-      /** Active session workspace (session/new | session/load). */
-      cwd?: string
-      hostId?: string
-      hostName?: string
-      agentInfo?: unknown
-      modes?: unknown
-      /** SessionModelState from session/new or session/load. */
-      models?: unknown
-      configOptions?: unknown
-      /** session/new|load `_meta` passthrough (host only sends when non-nil). */
-      sessionMeta?: unknown
-      /** authenticate `_meta` passthrough (host only sends when non-nil). */
-      authMeta?: unknown
-    }
+    })
+  | (Partial<ReadySnapshot> & { type: 'ready'; runtimeId?: string })
   | {
       type: 'chunk'
       text: string
@@ -338,8 +279,7 @@ export type AcpEvent =
       hostId?: string
       runtimeId?: string
       cwd?: string
-      commands?: unknown
-      availableCommands?: unknown
+      commands: Command[]
       sessionId?: string
     }
   | {
@@ -562,56 +502,9 @@ export type AcpEvent =
    */
   | { type: 'trimmed'; sessionId?: string; seq?: number }
 
-/**
- * GET /api/status 响应（capri-host Status struct 镜像）。字段全 optional：
- * ready/busy/booting/sessionId/cwd/hostId/hostName/homeDir/agentInfo/
- * agentCapabilities/authMeta/modes/configOptions/sessionMeta/models/
- * bootError/pendingRequests/capabilities/roster/agentStartedAt。
- * pendingRequests 复用 PendingReq[]，其余以 unknown 兜底（host 结构随
- * 版本演进，前端按需收紧）。
- */
-export type HostStatus = {
-  capabilityVersion?: number
-  runtimeId?: string
-  workspace?: WorkspaceCapabilities
-  runtimes?: import('../rpc/runtimes').RuntimeInfo[]
-  defaultRuntimeId?: string
-  ready?: boolean
-  busy?: boolean
-  booting?: boolean
-  sessionId?: string
-  /** 活动会话工作区。 */
-  cwd?: string
-  hostId?: string
-  hostName?: string
-  /** 用户主目录。 */
-  homeDir?: string
-  agentInfo?: unknown
-  agentCapabilities?: unknown
-  authMeta?: unknown
-  modes?: unknown
-  configOptions?: unknown
-  sessionMeta?: unknown
-  models?: unknown
-  /** 启动失败错误信息。 */
-  bootError?: string
-  /** 挂起的客户端请求（x.ai/* 与权限请求）。 */
-  pendingRequests?: PendingReq[]
-  capabilities?: unknown
-  /** 各会话实时状态（SessionState[]）。 */
-  roster?: unknown
-  /**
-   * 访客 /api/status 的当前会话摘要：hub 对访客身份把 pendingRequests /
-   * roster 换成这几个字段（v2 hub 固定下发）。
-   */
-  sessionState?: GuestSessionState['sessionState']
-  awaitingInput?: boolean
-  pendingInput?: GuestSessionState['pendingInput']
-  /** 当前 agent 进程启动时间戳（Unix ms）。 */
-  agentStartedAt?: number
-  /** host 记录的 agent 权威权限模式（ask / auto / always-approve）。 */
-  permissionMode?: string
-}
+// Status reads can arrive before the runtime handshake or through the guest projection.
+export type HostStatus = SnapshotFields<Status> &
+  Partial<Pick<GuestStatus, 'sessionState' | 'runtimeId' | 'awaitingInput' | 'pendingInput'>>
 
 export type { PendingReq } from './session.payloads.generated'
 

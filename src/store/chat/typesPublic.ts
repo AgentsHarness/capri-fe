@@ -1,3 +1,4 @@
+import type { TaskLog } from '../../api/types/session.payloads.generated'
 import type { McpToolInfo } from '../../api/transport'
 
 export type ConnState = 'connecting' | 'ready' | 'busy' | 'error' | 'offline'
@@ -79,15 +80,8 @@ export type TodoItem = {
  * bgTaskIndex). The log is fetched session-scoped from the host
  * (persisted timeline + on-disk log) — history pagination never applies.
  */
-export type ViewerTask = {
-  taskId: string
+export type ViewerTask = TaskLog & {
   title?: string
-  command?: string
-  outputFile?: string
-  output?: string
-  running?: boolean
-  completed?: boolean
-  failed?: boolean
   /** Session whose timeline backs this view (history replay / resume). */
   sessionId?: string
   cwd?: string

@@ -1,6 +1,8 @@
 import type { ScrollEntry, SubagentStatus } from '../../api/types'
 import type { ChatState, SetState } from './types'
-import { nid } from './ids'
+import { withCamelAliases } from './events/normalize'
+import { activitySubagent } from '../../api/rpc/tasks'
+import { mergeSubagentProgress, subagentEntryFrom } from './subagentRegistry'
 import { nonBlankStr } from './util'
 import { sealSubagentStreaming } from './subagentView'
 
@@ -127,11 +129,11 @@ function extractSpawnMeta(
   title?: string
   meta: Partial<Extract<ScrollEntry, { kind: 'subagent' }>>
 } {
-  const title = nonBlankStr(fields.description) ?? nonBlankStr(fields.subagent_type ?? fields.subagentType)
+  const title = nonBlankStr(fields.description) ?? nonBlankStr(fields.subagentType)
   const { model, reasoningEffort } = resolveSubagentModelAndEffort(fields, state)
   const persona = nonBlankStr(fields.persona)
   const role = nonBlankStr(fields.role)
-  const subagentType = nonBlankStr(fields.subagent_type ?? fields.subagentType)
+  const subagentType = nonBlankStr(fields.subagentType)
   return {
     ...(title ? { title } : {}),
     meta: {
@@ -144,27 +146,47 @@ function extractSpawnMeta(
   }
 }
 
-/** subagent_spawned / subagent_finished (session_notification carrier). */
+/** Subagent lifecycle updates from live delivery and native history. */
 export function handleSubagentEvent(
   get: () => ChatState,
   set: SetState,
   tag: string,
   fields: Record<string, unknown>,
 ): void {
-  const parent = fields.parentSessionId ?? fields.parent_session_id
-  if (parent && parent !== get().sessionId) return
-  const id = String(fields.subagent_id ?? fields.subagentId ?? fields.child_session_id ?? fields.childSessionId ?? '')
-  if (!id) return
-  const entryId = get().subagentIndex[id]
+  const state = get()
+  if (!state.sessionId) return
+  fields = withCamelAliases(fields)
+  if ((fields.parent_session_id && fields.parent_session_id !== state.sessionId) ||
+      (fields.subagent_id && fields.subagent_id !== fields.subagentId) ||
+      (fields.child_session_id && fields.child_session_id !== fields.childSessionId)) return
+  // Native updates can inherit the parent from the scoped envelope. A child
+  // history ID never supplies the operation ID used to cancel an agent.
+  const row = activitySubagent({
+    ...fields,
+    parentSessionId: fields.parentSessionId ?? state.sessionId,
+    childSessionId: fields.childSessionId || undefined,
+  }, state.sessionId)
+  if (!row) return
+  const { subagentId: id, childSessionId: childSid } = row
+  const entryId = Object.hasOwn(state.subagentIndex, id) ? state.subagentIndex[id] : undefined
+  if (childSid && Object.hasOwn(state.subagentChildIndex, childSid) && state.subagentChildIndex[childSid] !== entryId) return
+  const current = entryId ? state.entries.find(entry => entry.id === entryId) : undefined
+  if (current?.kind === 'subagent' && current.childSessionId && childSid && current.childSessionId !== childSid) return
+
+  if (tag === 'subagent_progress') {
+    if (current?.kind !== 'subagent' || !current.running) return
+    const next = mergeSubagentProgress(current, row, row.description)
+    if (next !== current) set({ entries: state.entries.map(entry => entry === current ? next : entry) })
+    return
+  }
 
   if (tag === 'subagent_spawned') {
     // 已有行可能是两种来源：(1) 本会话 live/回放已建过（幂等，直接返回），
-    // (2) 注册表（x.ai/subagent/list_running）先补出来的行——它只有注册表
+    // (2) 活动注册表先补出来的行——它只有注册表
     // 字段，回放到这里的 spawn 才是 persona / role / 模型元信息的来源，
     // 必须补进去而不是丢弃（否则注册表补出的行永远缺 meta）。
     if (entryId) {
       const spawned = extractSpawnMeta(fields, get())
-      const childSid = nonBlankStr(fields.child_session_id ?? fields.childSessionId)
       set((s) => {
         const cur = s.entries.find((e) => e.id === entryId)
         if (!cur || cur.kind !== 'subagent') return {}
@@ -191,20 +213,9 @@ export function handleSubagentEvent(
       })
       return
     }
-    const title =
-      (typeof fields.description === 'string' && fields.description) ||
-      (typeof fields.subagent_type === 'string' && fields.subagent_type) ||
-      id
-    const eid = nid()
-    // Child session id (wire `child_session_id`, always present alongside
-    // subagent_id per the host tests): the subagent session's own event
-    // stream is broadcast with this id — the block viewer's mini
-    // scrollback is keyed by it (TUI subagent_views 同款).
-    const childSid = nonBlankStr(fields.child_session_id ?? fields.childSessionId)
-    const { model, reasoningEffort } = resolveSubagentModelAndEffort(fields, get())
-    // Spawn metadata (SubagentSpawned wire fields): the model the child
-    // runs, its persona / role and agent type. Stored so the scrollback
-    // row and the block viewer can show them (TUI SubagentBlock meta).
+    const { meta } = extractSpawnMeta(fields, state)
+    const entry = subagentEntryFrom(row, Date.now())
+    const eid = entry.id
     set((s) => ({
       subagentIndex: { ...s.subagentIndex, [id]: eid },
       ...(childSid
@@ -216,34 +227,14 @@ export function handleSubagentEvent(
             },
           }
         : {}),
-      entries: [
-        ...s.entries,
-        {
-          id: eid,
-          kind: 'subagent',
-          title,
-          status: 'started',
-          running: true,
-          // FE-local spawn stamp: live elapsed while running (TUI
-          // SubagentInfo.started_at — the wire only carries duration_ms
-          // on progress ticks, which trail by up to 2s).
-          startedAt: Date.now(),
-          subagentId: id,
-          ...(childSid ? { childSessionId: childSid } : {}),
-          model,
-          reasoningEffort,
-          persona: nonBlankStr(fields.persona),
-          role: nonBlankStr(fields.role),
-          subagentType: nonBlankStr(fields.subagent_type ?? fields.subagentType),
-        },
-      ],
+      entries: [...s.entries, { ...entry, ...meta }],
     }))
     // A finish may have replayed BEFORE its spawn: history loads the
     // newest page first, so a subagent_finished in a newer page is
     // orphaned until the older page's subagent_spawned arrives. Apply
     // the buffered finish now — the row carries the REAL status/duration
     // instead of staying "running" on a page boundary.
-    const pending = get().pendingSubagentFinishes[id]
+    const pending = Object.hasOwn(state.pendingSubagentFinishes, id) ? state.pendingSubagentFinishes[id] : undefined
     if (pending) {
       applySubagentFinish(
         get,
@@ -273,17 +264,16 @@ export function handleSubagentEvent(
   // orphaned finish replay still lands them on the row.
   const output = typeof fields.output === 'string' ? fields.output : undefined
   const error = typeof fields.error === 'string' ? fields.error : undefined
-  const toolCalls = typeof fields.tool_calls === 'number' ? fields.tool_calls : undefined
-  const turns = typeof fields.turns === 'number' ? fields.turns : undefined
-  const tokensUsed =
-    typeof fields.tokens_used === 'number' ? fields.tokens_used : undefined
+  const calls = row.toolCallCount ?? fields.toolCalls
+  const count = row.turnCount ?? fields.turns
+  const toolCalls = typeof calls === 'number' ? calls : undefined
+  const turns = typeof count === 'number' ? count : undefined
+  const { tokensUsed, durationMs } = row
   if (!entryId) {
     // History replay can deliver the finish before its spawn (page
     // boundary, newest page first) — buffer it until the spawn replays.
     // Live finishes never orphan (spawn always precedes finish in real
     // time). Cleared by every loadHistory / session reset.
-    const durationMs =
-      typeof fields.duration_ms === 'number' ? fields.duration_ms : undefined
     set((s) => ({
       pendingSubagentFinishes: {
         ...s.pendingSubagentFinishes,
@@ -300,13 +290,12 @@ export function handleSubagentEvent(
     }))
     return
   }
-  const durMs = typeof fields.duration_ms === 'number' ? fields.duration_ms : undefined
   applySubagentFinish(
     get,
     set,
     entryId,
     status,
-    durMs,
+    durationMs,
     output,
     error,
     toolCalls,
@@ -315,17 +304,17 @@ export function handleSubagentEvent(
   )
   // 子代理结束兜底：迷你视图里还挂着的流式条目（streaming 思考/回答）
   // 立即收口——回放分页截断或终态事件缺失时，表头不再停留 "Thinking…"。
-  const childSid = nonBlankStr(fields.child_session_id ?? fields.childSessionId)
-  if (childSid) {
+  const finishedChild = childSid ?? (current?.kind === 'subagent' ? current.childSessionId : undefined)
+  if (finishedChild) {
     set((s) => {
-      const view = s.subagentViews[childSid]
+      const view = s.subagentViews[finishedChild]
       if (!view) return {}
       const items = sealSubagentStreaming(view.items)
       if (items === view.items) return {}
       return {
         subagentViews: {
           ...s.subagentViews,
-          [childSid]: { ...view, items },
+          [finishedChild]: { ...view, items },
         },
       }
     })

@@ -1,4 +1,5 @@
 import type { AcpEvent } from '../../api/types'
+import { hostEventTrait } from '../../api/types/events.generated'
 import type { ChatState, SetState } from './types'
 import {
   claimLiveGapToast,
@@ -22,7 +23,6 @@ import { handleSessionCtrlEvent } from './events/sessionCtrl'
 import { handleSessionNotification } from './events/sessionNotif'
 import { handleExtEvent } from './events/ext'
 import { normalizeSessionEvent } from './events/normalize'
-import { SILENT_HOST_EVENT_TYPES, TYPED_CARRIER_TAGS } from './events/kinds'
 
 /**
  * 切进进行中的会话后，第一条 live 正文决定快照是否缺了它的前半段。
@@ -89,24 +89,15 @@ export function handleChatEvent(
   // sessionId and is unaffected.
   if (dropLiveCoveredBySnapshot(ev)) return
   maybeToastLiveStreamHistoryGap(get, ev)
-  const raw = ev as { update?: unknown; sessionId?: unknown; msgSeq?: unknown }
-  if (raw.update && typeof raw.update === 'object') {
-    const u = raw.update as { sessionUpdate?: unknown }
-    if (typeof u.sessionUpdate === 'string' && ev.type !== 'turn_completed') {
-      ev = normalizeSessionEvent(ev)
-    }
-  }
-  // x.ai 独立通道 / 宿主归一形状的 kind 事件：同样收敛到唯一入口（见
-  // events/normalize.ts）。其余 typed 事件在下方各自更早的链路上处理。
-  if (TYPED_CARRIER_TAGS.has(String(ev.type))) {
-    ev = normalizeSessionEvent(ev)
-  }
+  ev = normalizeSessionEvent(ev)
   // 归一化之后再判：流式缓冲的「同类不 flush」必须按**真正会被派发的**
   // 事件形状决定。若在改写之前判，一个 type:'chunk' 但带 envelope
   // update 的事件会被当成同类流跳过 flush，随后却走 session_notification
   // 分支落一行非流式内容——缓冲文本的顺序就错到它后面去了。
   flushStreamBufBeforeEvent(set, get, ev)
   try {
+    // 静默事件也要保持流缓冲和队列的时序。只有 trimmed 在归一前直接跳过。
+    if (hostEventTrait(ev.type).render === 'ignored') return
     if (handleConnEvent(set, get, ev)) return
     if (handleUserStreamEvent(set, get, ev)) return
     if (handleToolEvent(set, get, ev)) return
@@ -126,20 +117,15 @@ export function handleChatEvent(
   }
 }
 
-/**
- * 没有任何 handler 认领的 typed 事件：DEV 下每类型提示一次，已登记进
- * SILENT_HOST_EVENT_TYPES 的跳过（见 kinds.ts 的逐条理由）。宿主新增
- * 一个 `x.ai/*` 转发分支时，这里会替我们发出信号，而不是无声丢弃。
- */
+/** 已知静默事件由共享契约标注。未识别的新增事件在开发模式下按类型提示一次。 */
 const warnedTyped = new Set<string>()
 function maybeWarnUnhandledTyped(type: string): void {
   if (!import.meta.env.DEV || warnedTyped.has(type)) return
-  if (SILENT_HOST_EVENT_TYPES.has(type)) return
   warnedTyped.add(type)
   // eslint-disable-next-line no-console
   console.warn(
     `[chatEvent] 未处理的 typed 事件: ${type} —— 若为宿主新增的转发，` +
-      '请在 store/chat/events/ 补消费点，或登记进 events/kinds.ts 的 SILENT_HOST_EVENT_TYPES',
+      '请在 store/chat/events/ 补消费点，或在 wire/events 标注为 ignored',
   )
 }
 

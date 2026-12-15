@@ -81,7 +81,88 @@ it('所有会话活动操作均须显式指定 sessionId', async () => {
   await expect(tasksRpc.terminalBackground.call(t, '', 's-1')).rejects.toThrow('terminalId')
   await expect(tasksRpc.killTask.call(t, 't-1', '')).rejects.toThrow('sessionId')
   await expect(tasksRpc.taskOutput.call(t, 't-1', { sessionId: '' })).rejects.toThrow('sessionId')
+  await expect(tasksRpc.cancelSubagent.call(t, ' ', 's-1')).rejects.toThrow('subagentId')
   await expect(tasksRpc.cancelSubagent.call(t, 'a-1', '')).rejects.toThrow('sessionId')
   await expect(tasksRpc.sessionActivity.call(t, '', 'worker', '/w')).rejects.toThrow('sessionId')
   expect(t.fetch).not.toHaveBeenCalled()
+})
+
+
+describe('tasksRpc.sessionActivity', () => {
+  const target = { sessionId: 's1', runtimeId: 'worker' }
+  const source = (items: unknown[] = []) => ({ state: 'ok', at: 500, complete: true, items })
+  const body = { ...target, tasks: source(), probe: source(), subagents: source(), detached: [] }
+  const read = (result: unknown) => tasksRpc.sessionActivity.call(rpcThis({ ok: true, result }), 's1', 'worker', '/w')
+
+  it('同名任务与子代理独立归属，非法项降为 partial，数字与工具按公开协议解码', async () => {
+    const task = { sessionId: 's1', taskId: 'a', running: true }
+    const agent = { parentSessionId: 's1', subagentId: 'a', childSessionId: 'child',
+      subagentType: 'reviewer', description: 'Review', startedAtEpochMs: 100, durationMs: 200,
+      turnCount: 3, toolCallCount: 4, contextWindowTokens: 1024, contextUsagePct: 25, errorCount: 0 }
+    const t = rpcThis({ ok: true, result: {
+      ...body,
+      tasks: source([task, null, { ...task, sessionId: 'other' }, { ...task, running: 'false' },
+        { ...task, taskId: ' ' }, { task_id: 'x', owner_session_id: 's1', running: true }]),
+      subagents: source([{ ...agent, toolsUsed: ['a', '', null, 'b'], tokensUsed: Infinity },
+        { ...agent, parentSessionId: 'other' }, { ...agent, childSessionId: 's1' }, { subagentId: 'a' },
+        { ...agent, subagentId: '' }, { parentSessionId: 's1', subagent_id: 'not-public' }]),
+    } })
+    const result = await tasksRpc.sessionActivity.call(t, 's1', 'worker', '/w')
+    expect(t.fetch).toHaveBeenCalledWith('/api/session/activity', expect.objectContaining({
+      body: JSON.stringify({ ...target, cwd: '/w' }),
+    }), { timeoutMs: 8500 })
+    expect(result.tasks).toEqual({ ...source([task]), complete: false })
+    expect(result.subagents).toMatchObject({ complete: false, items: [{ ...agent, toolsUsed: ['a', 'b'] }] })
+    expect(result.subagents.items[0].tokensUsed).toBeUndefined()
+    expect(result.detached).toBeUndefined()
+  })
+
+  it('失败、未支持、无效来源各自隔离，完整空页保留空数组', async () => {
+    const snapshot = await read({ ...body,
+      tasks: { ...source([{ sessionId: 's1', taskId: 'stale', running: true }]), state: 'failed', reason: 'timeout' },
+      subagents: { ...source([{ parentSessionId: 's1', subagentId: 'a' }]), state: 'unsupported' },
+    })
+    expect(snapshot.tasks).toEqual({ state: 'failed', at: 500, reason: 'timeout', complete: false, items: [] })
+    expect(snapshot.subagents).toEqual({ state: 'unsupported', at: 500, complete: false, items: [] })
+    expect(snapshot.probe).toEqual(source())
+    expect(snapshot.detached).toBeUndefined()
+    expect(await read(body)).toEqual(body)
+    for (const probe of [undefined, { ...source(), complete: 'true' }, { ...source(), items: null },
+      { ...source(), state: 'ready' }, { ...source(), at: NaN }]) {
+      const invalid = await read({ ...body, probe })
+      expect(invalid.probe).toMatchObject({ state: 'failed', complete: false, items: [] })
+      expect(invalid.detached).toBeUndefined()
+      expect(invalid.tasks).toEqual(source())
+    }
+  })
+
+  it('仅两份完整结果允许归属明确的游离进程，缺字段和无效差集保持未知', async () => {
+    const row = { taskId: 'd', command: 'test', monitorDescription: 'm', pid: 4 }
+    const probe = source([row])
+    const result = await read({ ...body, probe, detached: [{ ...row, outputFile: 'private', pid: -1 }] })
+    expect(result.probe.items).toEqual([row])
+    expect(result.detached).toEqual([{ taskId: 'd', command: 'test', monitorDescription: 'm' }])
+    for (const patch of [
+      { detached: undefined }, { detached: [null] }, { detached: [{ taskId: 'other' }] },
+      { probe: source([row, { command: 'missing id' }]) }, { probe: { ...probe, complete: false } },
+      { tasks: source([{ taskId: 'd', sessionId: 's1', running: false }]) },
+    ]) {
+      expect((await read({ ...body, probe, detached: [row], ...patch })).detached).toBeUndefined()
+    }
+  })
+
+  it('拒绝跨会话、跨运行时，以及旧式嵌套信封', async () => {
+    for (const result of [{ ...body, sessionId: 'other' }, { ...body, runtimeId: 'other' }, { result: body }]) {
+      await expect(read(result)).rejects.toThrow('归属')
+    }
+  })
+})
+
+it('日志校验 Hub 信封归属及互斥终态', async () => {
+  for (const data of [
+    { ok: true, sessionId: 'other', task: { taskId: 'a' } },
+    { ok: true, task: { taskId: 'a', completed: true, running: true } },
+  ]) {
+    await expect(tasksRpc.taskOutput.call(rpcThis(data), 'a', { sessionId: 's1' })).rejects.toThrow()
+  }
 })

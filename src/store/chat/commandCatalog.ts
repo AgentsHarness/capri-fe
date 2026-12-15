@@ -67,13 +67,12 @@ function withDisabled(active: RuntimeCommand[], full: RuntimeCommand[], latest: 
 }
 
 export function applyCommandUpdate(s: ChatState, set: SetState, ev: Extract<AcpEvent, { type: 'commands_update' }>) {
-  const rows = ev.commands ?? ev.availableCommands
-  if (historyReplayActive() || !ev.sessionId || ev.sessionId !== s.sessionId || !Array.isArray(rows)) return
+  if (historyReplayActive() || !ev.sessionId || ev.sessionId !== s.sessionId || !Array.isArray(ev.commands)) return
   if ((ev.hostId && ev.hostId !== s.hostId) || (ev.runtimeId && ev.runtimeId !== viewRuntime(s)) || (ev.cwd && ev.cwd !== s.cwd)) return
   const key = catalogKey(s, 'commands')
   if (!key) return
   const current = catalog(s, 'commands')
-  const active = publicCommands(rows)
+  const active = publicCommands(ev.commands)
   const extensions = !!feature(s, 'skills')
   const data = extensions ? withDisabled(active, current?.data ?? [], 'push') : active
   const commands = { ...current, key, data, live: true, loaded: current?.loaded || !extensions, error: undefined }

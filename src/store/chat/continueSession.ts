@@ -14,7 +14,7 @@ import { syncPendingForSession } from './pending'
 import { replayHistoryWindowBuffer } from './loadHistory'
 import { permissionSeedMeta, restorePlanMode } from './modePersist'
 import { sessionModesPatch } from './modeApply'
-import { applySessionModelState, asModelState, parseConfigOptions } from './model'
+import { applySessionModelState, parseConfigOptions } from './model'
 import { currentRuntime } from './runtimes'
 import { buildSessionRowIndex } from './sessionRows'
 import { hasLiveRunningWork } from './topTasks'
@@ -24,7 +24,7 @@ export type PreparedSession = {
 }
 
 export async function resumeTarget(get: () => ChatState, sessionId: string, cwd: string) {
-  const meta = !!feature({ ...get(), sessionId }, 'mode') ? permissionSeedMeta({ permissionMode: get().permissionMode }) : undefined
+  const meta = feature({ ...get(), sessionId }, 'mode') ? permissionSeedMeta({ permissionMode: get().permissionMode }) : undefined
   return transport.sessionResume({ sessionId, cwd, ...(meta ? { meta } : {}) })
 }
 
@@ -113,13 +113,9 @@ export async function continueSession(
     // resume 已将会话归属写入名册。只有归属运行时明确允许时，持久化的
     // 档位才能跨模型 ID 映射，覆盖新目录中的默认档。显式空串表示清空。
     const applyLoadedModels = (models: unknown, runtimeId?: string) => {
-      const snap = applySessionModelState(models, undefined)
+      const snap = applySessionModelState(models)
       const raw = models as Record<string, unknown> | undefined
-      const wireEffort = raw?.reasoningEffort ?? raw?.reasoning_effort ?? asModelState(models)?.reasoningEffort
-      if (typeof wireEffort === 'string') {
-        snap.reasoningEffort = wireEffort.trim() || undefined
-        return snap
-      }
+      if (typeof (raw?.reasoningEffort ?? raw?.reasoning_effort) === 'string') return snap
       const owner = currentRuntime(get())
       const ownerId = runtimeId || owner?.id
       const sameOwner = !ownerId || !saved?.runtimeId || ownerId === saved.runtimeId

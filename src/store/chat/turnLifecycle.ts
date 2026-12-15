@@ -211,13 +211,8 @@ export function flushPendingRunningAdoption(
 
 export const SUBAGENT_SETTLE_GRACE_MS = 15_000
 
-/** 回合收口事件类型（FE 侧 turn 终态）。 */
-export const TURN_TERMINAL_TYPES = new Set([
-  'done',
-  'turn_completed',
-  'cancelled',
-  'prompt_complete',
-])
+/** 只有回合自身的终态才触发收口，工具和后台活动的结束由各自的处理器消费。 */
+export { TURN_TERMINAL_TYPES } from '../../api/types/events.generated'
 
 /**
  * 父会话自身推进事件：任一到达即视为父回合仍在活动（子代理收口兜底

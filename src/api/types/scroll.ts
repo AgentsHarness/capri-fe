@@ -365,16 +365,6 @@ export type SubagentViewState = {
   totalCount?: number
 }
 
-/**
- * Host-side live state of one session — POST /api/session-state
- * (host's acp.SessionState, camelCase serialization). The host tracks
- * Busy (in-flight turn) + AwaitingInput (permission / x.ai question
- * pending) and derives the dashboard classification; `state` is not
- * serialized by the host — the transport derives it from busy +
- * awaitingInput (kept optional for hosts that do ship it).
- */
-
-
 export type SubagentStatus = 'started' | 'completed' | 'failed' | 'cancelled'
 
 /**

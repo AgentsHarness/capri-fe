@@ -1,4 +1,4 @@
-import type { ActivityProcess, Info, Usage } from './session.payloads.generated'
+import type { ActivityProcess, Info, SessionPhase, Usage } from './session.payloads.generated'
 
 export type HostInfo = {
   upgradeRequired?: boolean
@@ -48,7 +48,7 @@ export type SessionInfo = {
    * from in-flight turns (active) + pending client requests (awaiting).
    */
   status?: {
-    state: 'active' | 'awaiting' | 'idle'
+    state: SessionPhase
     busy?: boolean
     awaitingInput?: boolean
     lastActiveAt?: number
@@ -149,7 +149,7 @@ export type {
   RewindPoint, RewindConflict, RewindResult as RewindExecuteResult, RewindMode, Stats as SessionStats,
 } from './session.payloads.generated'
 
-export type SessionInfoDetail = Omit<Info, 'state'> & { state?: SessionState['state'] }
+export type SessionInfoDetail = Info
 
 /** One itemized context-usage row (skills listing, MCP server listing). */
 export type ContextUsageCategory = {
@@ -213,60 +213,7 @@ export type SessionInfoExt = {
   context?: ContextInfoDetail
 }
 
-/** One effort row from model `_meta.reasoningEfforts` (or built-in fallback). */
-
-
-/**
- * Host-side live state of one session — POST /api/session-state
- * (host's acp.SessionState, camelCase serialization). The host tracks
- * Busy (in-flight turn) + AwaitingInput (permission / x.ai question
- * pending) and derives the dashboard classification; `state` is not
- * serialized by the host — the transport derives it from busy +
- * awaitingInput (kept optional for hosts that do ship it).
- */
-export type SessionState = {
-  sessionId: string
-  cwd?: string
-  title?: string
-  updatedAt?: string
-  busy: boolean
-  awaitingInput: boolean
-  lastActiveAt?: number
-  createdAt?: number
-  /** Dashboard classification: active / awaiting / idle. */
-  state?: 'active' | 'awaiting' | 'idle'
-}
-
-/**
- * 访客只读视图的会话状态（hub 的 /api/status 附加字段）。
- *
- * 访客看不到 pendingRequests / roster——hub 会把它们整段删掉。它只告诉
- * 访客「你正在看的这个会话」在忙还是在等输入，等的是什么类别（不含
- * requestId / method / params）；真正的内容仍只在管理员那边。
- */
-export type GuestSessionState = {
-  /** 当前会话的分类（由 hub 按 roster 行 + pending 推导）。 */
-  sessionState: 'active' | 'awaiting' | 'idle'
-  /** 该会话是否有回合在跑（host 全局 busy 不算数）。 */
-  busy: boolean
-  /** 该会话是否卡在某个客户端请求上。 */
-  awaitingInput: boolean
-  /** 待处理请求的摘要；无请求时缺省。 */
-  pendingInput?: {
-    /**
-     * 最老的那条请求的类别。访客永远拿不到 method 原文，只拿这个粗分类；
-     * other = 前端/Hub 都不认识的类别（照样算「在等」，只是说不出是什么）。
-     */
-    kind: 'permission' | 'question' | 'questions' | 'input' | 'editor' | 'plan' | 'folder_trust' | 'diff_review' | 'mcp_elicit' | 'other'
-    /** 该会话待处理请求条数。 */
-    count: number
-    /** 最早那条请求的到达时刻（unix ms，倒计时起点）。 */
-    receivedAt?: number
-  }
-}
-
-/** One branch row of x.ai/git/branches (rpc/git.rs GitBranch, camelCase). */
-
+export type { SessionSnapshot as SessionState, GuestSessionState } from './session.payloads.generated'
 
 // Per-model native rows may omit counters. The UI normalizes the aggregate
 // turn count separately from model totals.

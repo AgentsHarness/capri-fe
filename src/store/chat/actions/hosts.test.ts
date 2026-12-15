@@ -466,6 +466,28 @@ describe('switchHost 请求发起时机', () => {
     return hostActions(set, () => state)
   }
 
+  it.each([
+    { sessionId: 'visible', busy: false },
+    { sessionId: 'background', busy: true },
+    { sessionId: 'absent', busy: false },
+    { sessionId: undefined, busy: false },
+  ])('从设备快照恢复 $sessionId 时只采用该会话的忙态', async ({ sessionId, busy }) => {
+    const state = makeState({ hosts: [host('a'), host('b')], selectedHostId: 'a', refreshSessionLists: vi.fn() })
+    const agentDisplay = { version: '2.3', showResolvedModel: false }
+    vi.mocked(transport.status).mockResolvedValueOnce({
+      hostId: 'b', busy: true, sessionId, bootError: 'driver offline', agentDisplay,
+      authMeta: { email: 'private' }, sessionMeta: { secret: true }, mode: 'hub', hubUrl: 'private',
+      roster: [
+        { sessionId: 'visible', busy: false, awaitingInput: false, state: 'idle' },
+        { sessionId: 'background', busy: true, awaitingInput: false, state: 'active' },
+      ],
+    })
+    await bindSwitch(state).switchHost('b')
+    const frame = vi.mocked(transport.emitLocal).mock.calls[0]?.[0]
+    expect(frame).toMatchObject({ type: 'hello', busy, sessionId, agentDisplay, bootError: 'driver offline' })
+    for (const key of ['authMeta', 'sessionMeta', 'mode', 'hubUrl', 'error']) expect(frame).not.toHaveProperty(key)
+  })
+
   it('status 还没回，host 级数据（会话列表 / 工作区）已经发出', async () => {
     let resolveStatus!: (v: unknown) => void
     ;(transport.status as ReturnType<typeof vi.fn>).mockImplementation(

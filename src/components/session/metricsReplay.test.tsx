@@ -71,7 +71,8 @@ it('replays the same 100 ms reads, live calls, terminal, compact, switch, reconn
   phase = 'reconnect'
   act(() => {
     set({ conn: 'connecting' })
-    get().handleEvent({ type: 'hello', capabilityVersion: CAPABILITY_VERSION, hostId: 'h', ready: true, runtimes, roster: rows } as AcpEvent)
+    get().handleEvent({ type: 'hello', capabilityVersion: CAPABILITY_VERSION, hostId: 'h', ready: true, runtimes,
+      roster: rows.map(row => ({ ...row, busy: false, awaitingInput: false, state: 'idle' })) })
     for (let i = 0; i < 4; i++) void get().refreshSessions()
   })
   await advance(1000)

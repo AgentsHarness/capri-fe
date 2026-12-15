@@ -19,7 +19,7 @@ import { clearStreamBuf, flushLiveStream, sealThought } from './stream'
 import { settleTurnEntries } from './turnLifecycle'
 import { hasLiveRunningWork } from './topTasks'
 import { topTaskFrom } from './tasks'
-import type { RunningSubagentRow } from './subagentRegistry'
+import type { ActivitySubagent } from '../../api/types/session.payloads.generated'
 import { spliceBtwEntries } from './btwReplay'
 import {
   INITIAL_TURN_LIMIT,
@@ -137,7 +137,7 @@ export async function loadHistory(
     // A same-session gap rebuild can replace a page that contained the only
     // live evidence of a task. Preserve its ID until a positive terminal.
     const knownTasks = [...get().topTasks]
-    const knownAgents: RunningSubagentRow[] = []
+    const knownAgents: ActivitySubagent[] = []
     if (opts.awaitBeforeReplay && get().historySessionId === sessionId && get().historyCwd === cwd) {
       for (const entry of get().entries) {
         if (entry.kind === 'bg_task' && entry.running && entry.taskId && !get().activityFinished?.has(entry.taskId)) {
@@ -145,7 +145,7 @@ export async function loadHistory(
           if (row && !knownTasks.some(item => item.taskId === row.taskId)) knownTasks.push(row)
         } else if (entry.kind === 'subagent' && entry.running && entry.subagentId) {
           knownAgents.push({ ...entry, subagentId: entry.subagentId, parentSessionId: sessionId,
-            description: entry.title, startedAtMs: entry.startedAt })
+            description: entry.title, startedAtEpochMs: entry.startedAt, turnCount: entry.turns, toolCallCount: entry.toolCalls })
         }
       }
     }

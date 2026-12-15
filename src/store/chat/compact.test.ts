@@ -137,7 +137,8 @@ describe('compact session', () => {
   it('restores manual work on reconnect without inventing a prompt turn', async () => {
     set({ cwd: undefined, conn: 'connecting' })
     const hello = (compacting: boolean) => get().handleEvent({ type: 'hello', capabilityVersion: CAPABILITY_VERSION, hostId: 'device', ready: true,
-      runtimes: get().runtimes, roster: [{ sessionId: 'opaque', busy: compacting, compacting }] })
+      runtimes: get().runtimes, roster: [{ sessionId: 'opaque', busy: compacting, compacting,
+        awaitingInput: false, state: compacting ? 'active' : 'idle' }] })
     hello(true)
     expect(get().compaction?.sessionId).toBe('opaque')
     expect(get().turnStartedAt).toBeUndefined()

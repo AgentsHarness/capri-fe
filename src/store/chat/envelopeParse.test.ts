@@ -393,17 +393,15 @@ describe('envelopeToEvents', () => {
       type: 'modes_update',
       modes: { currentModeId: 'plan' },
     })
+  })
 
-    const cmds = envelopeToEvents(
-      env('session/update', {
-        sessionUpdate: 'available_commands_update',
-        availableCommands: [{ name: 'deploy', description: 'd' }],
-      }),
-    )
-    expect(cmds[0]).toMatchObject({
-      type: 'commands_update',
-      commands: [{ name: 'deploy', description: 'd' }],
+  it.each(['session/update', '_x.ai/session/update'])('历史 %s 中的命令公告不产生事件或去重键', (method) => {
+    const announcement = env(method, {
+      sessionUpdate: 'available_commands_update',
+      availableCommands: [{ name: 'stale', _meta: { path: '/private' } }],
     })
+    expect(envelopeToEvents(announcement)).toEqual([])
+    expect(replayEnvelopeKeys(announcement)).toEqual([])
   })
 
   it('turn_completed → turn_completed 事件', () => {

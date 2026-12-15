@@ -32,11 +32,8 @@ export type SlashCommand = {
   description: string
   argHint?: string
   /**
-   * Command origin. Local commands omit it; agent-advertised commands
-   * (ACP `available_commands_update`) set `'agent'` so the menu can tag
-   * them and their `run` sends the raw `/name args` line to the agent.
-   * Skills (source=skill) set `'skill'` — the menu sinks them
-   * below the commands (TUI 1.0.9 grouping).
+   * Local commands omit the origin. The menu groups runtime skills below
+   * other advertised commands. Both send the native invocation via prompt.
    */
   source?: 'local' | 'agent' | 'skill'
   /**

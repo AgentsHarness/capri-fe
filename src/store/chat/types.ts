@@ -24,7 +24,7 @@ import type {
 import type { McpListServer } from '../../api/client'
 import type { MemoryListing } from '../../lib/memory'
 import type { QueueAdoption } from '../promptQueue'
-import type { RunningSubagentRow } from './subagentRegistry'
+import type { ActivitySubagent, ActivityTask } from '../../api/types/session.payloads.generated'
 
 import type {
   ConnState,
@@ -530,16 +530,13 @@ export interface ChatAgentExtState {
   /** task_id → entry id (task_backgrounded / task_completed). */
   bgTaskIndex: Record<string, string>
   /**
-   * Running tasks of THIS session's agent (x.ai/task/list) — rendered ONLY
-   * in the top task strip; deliberately NOT scrollback entries. Kept fresh
-   * by live events (completion / new backgrounded) and by the periodic
-   * syncLiveTasks poll. Every row here is killable, which is exactly why the
-   * registry — not the host's liveness probe — is the only source.
+   * Registered, running tasks without a live scrollback entry. Task control
+   * is separately negotiated with the owning runtime.
    */
   topTasks: TopTask[]
   /**
    * Still-running background commands the agent's registry does NOT know
-   * (previous grok process, or another client such as an open TUI). Shown
+   * (previous runtime process or another client). Shown
    * as a one-off status-bar hint with their pid — never as a task row,
    * since this UI cannot kill them.
    */
@@ -619,7 +616,7 @@ export interface ChatAgentExtState {
   followUpsResponseId?: string
   /** Git head from x.ai/git_head_changed (TUI status-bar branch). */
   gitInfo?: { branch?: string | null; isWorktree?: boolean; mainRepo?: string | null }
-  // ── model catalog (agentInfo._meta.modelState.availableModels) ─────
+  // ── model catalog (models.availableModels) ─────
   models: ModelOption[]
   /** Current model label for prompt info line (TUI model_name). */
   modelName?: string
@@ -935,9 +932,9 @@ export interface ChatActions {
   deleteScheduledTask: (taskId: string) => Promise<void>
   /** Refresh the current session’s task log in the scrollback and open viewer. */
   refreshTaskOutput: (taskId: string, sessionId?: string, cwd?: string) => Promise<void>
-  syncLiveTasks: (sessionId: string, rows: import('../../api/rpc/tasks').ActivityTask[]) => void
+  syncLiveTasks: (sessionId: string, rows: ActivityTask[]) => void
   /** Fold an already-fetched registry result into the view (defer path). */
-  applyRunningSubagents: (rows: RunningSubagentRow[]) => void
+  applyRunningSubagents: (rows: ActivitySubagent[]) => void
   /**
    * x.ai/sessions/changed — refresh the history list.
    *
@@ -1042,7 +1039,7 @@ export interface ChatActions {
    * "Task started" row of any task the strip already shows, so the registry
    * must land first.
    */
-  prefetchRunningTasks: (sessionId: string, cwd: string) => Promise<RunningSubagentRow[]>
+  prefetchRunningTasks: (sessionId: string, cwd: string) => Promise<ActivitySubagent[]>
   /** Periodic refresh of the strip (registry) and the detached hint. */
   refreshRunningTasks: (sessionId: string, cwd: string) => Promise<void>
   /** Start the periodic running-task poll (one per active session). */

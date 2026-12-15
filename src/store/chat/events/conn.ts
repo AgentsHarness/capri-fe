@@ -114,11 +114,14 @@ export function handleConnEvent(
         }
         get().stopTopTaskPolling?.()
         const selected = runtimeCatalog(ev.hostId, ev.runtimes, ev.defaultRuntimeId)
-        set({ ...selected, deviceAgent: { agentInfo: ev.agentInfo, authMeta: ev.authMeta },
+        set({ ...selected, deviceAgent: ev.agentDisplay,
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, catalogs: undefined, modelCatalogScope: undefined, modelWriting: undefined,
           ...(selected.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: ev.workspace,
           workspaceEpoch: (get().workspaceEpoch ?? 0) + 1, emptyWorktreeBusy: false })
+        get().setLayerError('host', ev.bootError
+          ? { level: 'error', message: ev.bootError, at: Date.now() }
+          : undefined)
         const localSession = get().sessionId
         // 迟到的旧会话 hello：resetSessionState 清锚之后、newSession 响应
         // 回填之前（runtime.newSessionInFlight = 建会话 POST 在飞；或空状态发消息
@@ -137,7 +140,7 @@ export function handleConnEvent(
             (runtime.newSessionInFlight &&
               runtime.newSessionInFlightGeneration === runtime.sessionSwitchGen))
         const target = suppressAnchor ? undefined : localSession ?? ev.sessionId
-        const row = Array.isArray(ev.roster) && ev.roster.find((item) => item?.sessionId === target)
+        const row = Array.isArray(ev.roster) ? ev.roster.find(item => item?.sessionId === target) : undefined
         if (target && typeof row?.runtimeId === 'string' && row.runtimeId) {
           const sessions = get().sessions ?? []
           const existing = sessions.find((item) => item.sessionId === target)
@@ -157,8 +160,8 @@ export function handleConnEvent(
           set({
             ...pending,
             hostId: ev.hostId, hostName: ev.hostName, homeDir: ev.homeDir,
-            conn: busy ? 'busy' : 'ready',
-            phaseText: compacting ? 'Compacting…' : busy ? get().phaseText : '就绪',
+            conn: ev.bootError ? 'error' : busy ? 'busy' : 'ready',
+            phaseText: ev.bootError ? '' : compacting ? 'Compacting…' : busy ? get().phaseText : '就绪',
           })
           const cwd = get().cwd
           if (cwd) void get().refreshGitInfo()
@@ -178,26 +181,20 @@ export function handleConnEvent(
           set({
             ...pendingSnapshot(get(), ev.pendingRequests, localSession, ev.hostId),
             conn:
-              ev.error ? 'error' : ev.ready && liveTurn ? 'busy' : ev.ready ? 'ready' : 'connecting',
+              ev.bootError ? 'error' : ev.ready && liveTurn ? 'busy' : ev.ready ? 'ready' : 'connecting',
             // boot 错误只进顶栏提示（下方 setLayerError），statusText 不写
             // 错误文本（stat/composer 不参与）——清空防残留旧文案。
             phaseText:
-              ev.error ? '' : ev.ready ? (liveTurn ? get().phaseText : '就绪') : '启动中…',
+              ev.bootError ? '' : ev.ready ? (liveTurn ? get().phaseText : '就绪') : '启动中…',
             homeDir: ev.homeDir,
             hostId: ev.hostId,
             hostName: ev.hostName,
           })
-          get().setLayerError(
-            'host',
-            ev.error
-              ? { level: 'error', message: ev.error, at: Date.now() }
-              : undefined,
-          )
           void reconcileQueue()
           if (localSession && get().cwd && !get().historyLoading) void get().refreshRunningTasks?.(localSession, get().cwd!)
           break
         }
-        const modelSnap = applySessionModelState(ev.models, ev.agentInfo)
+        const modelSnap = applySessionModelState(ev.models)
         const reqs = ev.pendingRequests || []
         // Pending is host-global (all sessions' clientReqs). Scope to the
         // session this hello is announcing so another conversation's
@@ -216,11 +213,11 @@ export function handleConnEvent(
         const liveTurn = turnLiveLocally(get())
         set({
           conn:
-            ev.error ? 'error' : ev.ready && liveTurn ? 'busy' : ev.ready ? 'ready' : 'connecting',
+            ev.bootError ? 'error' : ev.ready && liveTurn ? 'busy' : ev.ready ? 'ready' : 'connecting',
           // boot 错误只进顶栏提示（下方 setLayerError），statusText 不写
           // 错误文本（stat/composer 不参与）——清空防残留旧文案。
           phaseText:
-            ev.error ? '' : ev.ready ? (liveTurn ? get().phaseText : '就绪') : '启动中…',
+            ev.bootError ? '' : ev.ready ? (liveTurn ? get().phaseText : '就绪') : '启动中…',
           ...(suppressAnchor
             ? {}
             : { sessionId: ev.sessionId, cwd: ev.cwd }),
@@ -239,12 +236,6 @@ export function handleConnEvent(
           ...restorePlanMode(ev.sessionId),
           ...(sessionModesPatch(get, ev.modes) ?? {}),
         })
-        get().setLayerError(
-          'host',
-          ev.error
-            ? { level: 'error', message: ev.error, at: Date.now() }
-            : undefined,
-        )
         if (feature(get(), 'mode')) void maybeReseedPermissionMode(set, get, {
           saved: permSaved,
           snapshotMode: ev.permissionMode,
@@ -252,43 +243,36 @@ export function handleConnEvent(
         // 抑制窗口内的 busy 快照：旧会话的忙态绝不能灌进刚创建的新会话
         // （turnIsLive 误判 → 第一条消息错误排队）。窗口外照常应用
         // （reconnect mid-turn 保留本端流式状态等语义不变）。
+        if (ev.bootError) break
         if (compacting && !suppressAnchor) {
           set({ phaseText: 'Compacting…' })
-        } else if (ev.busy && !suppressAnchor) {
-          // 已锚定视图的 hello busy 走与 busy 事件相同的 plausibility 门
-          // （busyPlausibleForView）：断线重连时 host 宣告的 busy 可能属于
-          // 别的会话（sessionIdFrom active 回退错标）——已完成/空闲的当前
-          // 会话不能因此亮起别的会话的 turn status。空状态（无会话锚）的
-          // hello 是唯一信息源，照常套用。
-          const helloNow = get()
-          const plausibleBusy =
-            helloNow.sessionId == null || busyPlausibleForView(helloNow)
-          if (plausibleBusy) {
-            // Preserve an existing turn timer across mid-turn re-busy/reconnect;
-            // otherwise anchor it now (same rule as the `busy` event handler).
-            const busyTurn = get().turnStartedAt ?? Date.now()
-            const newTurn = get().turnStartedAt == null
-            // The busy flag alone is not "waiting for host": a reconnect
-            // mid-turn keeps this frontend's own streaming state, and its
-            // live status text (Thinking… / Responding…) must stand. Only a
-            // busy flag WITHOUT a local streaming turn (fresh page, or a
-            // turn started by another client) is a genuine wait for the
-            // host to sync the in-flight turn.
-            const hasLocalStreaming =
-              get().openThoughtId != null || get().openAssistantId != null
-            set({
-              conn: 'busy',
-              phaseText: hasLocalStreaming ? get().phaseText : 'Waiting for host…',
-              awaitingNext: false,
-              turnStartedAt: busyTurn,
-              // 新回合由 busy 锚定（非本端发送/收养）——本端不知道 pid，
-              // 回合身份校验放行；reconnect mid-turn（newTurn=false）
-              // 保留原 pid。
-              ...(newTurn ? { genRate: undefined, currentPromptId: undefined } : {}),
-              // 系统恢复（busy/ready/新回合）：清空分层错误栈。
-              layerErrors: {},
-            })
-          }
+        } else if (target && row?.busy === true) {
+          // This snapshot owns the selected session. The separate session list
+          // can still be loading, or describe an earlier turn on another tab.
+          // Preserve an existing turn timer across mid-turn re-busy/reconnect;
+          // otherwise anchor it now (same rule as the `busy` event handler).
+          const busyTurn = get().turnStartedAt ?? Date.now()
+          const newTurn = get().turnStartedAt == null
+          // The busy flag alone is not "waiting for host": a reconnect
+          // mid-turn keeps this frontend's own streaming state, and its
+          // live status text (Thinking… / Responding…) must stand. Only a
+          // busy flag WITHOUT a local streaming turn (fresh page, or a
+          // turn started by another client) is a genuine wait for the
+          // host to sync the in-flight turn.
+          const hasLocalStreaming =
+            get().openThoughtId != null || get().openAssistantId != null
+          set({
+            conn: 'busy',
+            phaseText: hasLocalStreaming ? get().phaseText : 'Waiting for host…',
+            awaitingNext: false,
+            turnStartedAt: busyTurn,
+            // 新回合由 busy 锚定（非本端发送/收养）——本端不知道 pid，
+            // 回合身份校验放行；reconnect mid-turn（newTurn=false）
+            // 保留原 pid。
+            ...(newTurn ? { genRate: undefined, currentPromptId: undefined } : {}),
+            // 系统恢复（busy/ready/新回合）：清空分层错误栈。
+            layerErrors: {},
+          })
         }
         // Agent hello announces the active session — fetch git state now
         // (git_head_changed is fire-and-forget; a fresh page would miss it).
@@ -337,13 +321,9 @@ export function handleConnEvent(
         // （POST /api/session 响应 / loadSession 返回），ready 到达时守卫
         // 通过，幂等覆盖 models 等字段，不受影响。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
-        // 缺 sid 的 ready 在已锚定视图上不能照单全收：ready 会把
-        // sessionId/cwd 无条件写成事件字段（缺省 = undefined）——错标/
-        // 缺省事件会清空视图锚，之后所有带 sid 的事件都被路由丢弃
-        // （视图冻结），还顺带误清 turnStartedAt。老单会话 host 从不
-        // 建立锚（hello 也无 sid），不受影响；多会话 host 的 ready 恒带
-        // sid。此分支只应用连接级/空闲状态，绝不覆盖锚、不套 models/
-        // modes（无法归属，宁可保持现状）。
+        set({ deviceAgent: ev.agentDisplay })
+        // A process can become ready before opening a session. Keep a local
+        // conversation and its model selection anchored through that event.
         if (!ev.sessionId && get().sessionId != null) {
           const s = get()
           if (turnLiveLocally(s)) {
@@ -371,11 +351,8 @@ export function handleConnEvent(
           void get().refreshGitInfo()
           break
         }
-        // Prefer `ev.models` (session/new|load SessionModelState) — agentInfo
-        // alone is the process-global initialize snapshot and is stale after
-        // session/load restores a different session model.
         const s = get()
-        const modelSnap = applySessionModelState(ev.models, ev.agentInfo)
+        const modelSnap = applySessionModelState(ev.models)
         // Same as hello: configOptions carry the session's actual selection,
         // which the modelState fallback can only approximate with defaults.
         const configSnap = configOptionsPatch(ev.configOptions)

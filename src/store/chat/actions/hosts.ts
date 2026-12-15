@@ -1,3 +1,4 @@
+import { hostHello } from '../../../api/hostProtocol'
 import { currentExtension, feature } from '../extensions'
 import { reconcileQueue, usePromptQueue } from '../../promptQueue'
 import { queueAccess } from '../queueAccess'
@@ -251,13 +252,13 @@ export function hostActions(set: SetState, get: () => ChatState) {
         const upgrading = get().hostUpgradeRequired
         if (!acceptHost(set, get(), status)) return
         if (upgrading) {
-          transport.emitLocal({ type: 'hello', ...status, error: status.bootError })
+          transport.emitLocal(hostHello(status))
           return
         }
         const catalog = runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId)
         set({ ...catalog,
           ...(generation === runtime.sessionSwitchGen ? merge(status.pendingRequests) : {}),
-          deviceAgent: { agentInfo: status.agentInfo, authMeta: status.authMeta },
+          deviceAgent: status.agentDisplay,
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined,
           ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
@@ -396,18 +397,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     try {
       const st = await transport.status()
       if (myGen !== runtime.sessionSwitchGen || get().selectedHostId !== hostId) return
-      // GET /api/status serializes the host Status struct verbatim, so a
-      // boot failure arrives as `bootError` — while the SSE hello event
-      // (http.go handleSSE) maps the same field to `error`. Normalize so
-      // a failed boot surfaces the error instead of hanging on "启动中…"
-      // (the hello handler reads ev.error).
-      const snapError: string | undefined =
-        typeof st.bootError === 'string' && st.bootError ? st.bootError : undefined
-      transport.emitLocal({
-        type: 'hello',
-        ...st,
-        ...(snapError ? { error: snapError } : {}),
-      })
+      transport.emitLocal(hostHello(st))
     } catch {
       if (myGen !== runtime.sessionSwitchGen || get().selectedHostId !== hostId) return
       // Host 不可达：丢弃未落库的流式缓冲并取消 rAF，避免残留 flush

@@ -48,9 +48,9 @@ export function SessionInfoModal() {
     setError(undefined)
     setLoading(false)
     if (!sid) return
-    const device = !!feature(state, 'deviceAgent') ? state.deviceAgent : undefined
-    setShellVersion(parseAgentVersion(device))
-    setShowResolved(parseShowResolved(device))
+    const device = feature(state, 'deviceAgent') ? state.deviceAgent : undefined
+    setShellVersion(device?.version)
+    setShowResolved(device?.showResolvedModel ?? true)
     if (row && state.hostId) {
       setData({ sessionId: sid, runtimeId: row.runtimeId, cwd: state.cwd ?? row.cwd, title: row.title,
         hostId: state.hostId, hostName: state.hostName ?? '', homeDir: state.homeDir,
@@ -332,22 +332,4 @@ function parseAgentExt(raw: unknown): AgentExt {
     usagePending: ctx?.used === null,
     contextTotal: num(ctx?.total),
   }
-}
-
-/**
- * Shell version 行数据源：hello 快照的
- * agentInfo._meta.agentVersion —— agent initialize 里宣告的
- * xai_grok_version::VERSION，即 TUI "Shell version" 对应的版本。
- */
-function parseAgentVersion(status: unknown): string | undefined {
-  const info = obj(obj(status)?.agentInfo)
-  return str(obj(info?._meta)?.agentVersion)
-}
-
-/** authMeta.show_resolved_model（agent authenticate 的 _meta，snake_case
- * 直通）；缺省按 TUI 的默认值 true。 */
-function parseShowResolved(status: unknown): boolean {
-  const meta = obj(obj(status)?.authMeta)
-  const v = meta?.show_resolved_model ?? meta?.showResolvedModel
-  return typeof v === 'boolean' ? v : true
 }

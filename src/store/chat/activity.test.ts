@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
-import type { ActivitySnapshot } from '../../api/rpc/tasks'
+import type { Activity } from '../../api/types/session.payloads.generated'
 import { useChatStore } from '../chat'
 import { activityAccess } from './activity'
 import { runtime } from './globals'
 import { handleTaskCompleted, handleTaskBackgrounded } from './tasks'
 import { handleSubagentEvent } from './subagentEvent'
+import { envelopeToEvents } from './envelopeParse'
 
 vi.mock('../../api/client', () => ({
   transport: {
@@ -21,7 +22,7 @@ const set = useChatStore.setState
 const refresh = () => get().refreshRunningTasks('opaque', '/w')
 const request = vi.mocked(transport.sessionActivity)
 const source = <T = never>(items: T[] = []) => ({ state: 'ok' as const, at: 100, complete: true, items })
-const snapshot = (patch: Partial<ActivitySnapshot> = {}): ActivitySnapshot => ({
+const snapshot = (patch: Partial<Activity> = {}): Activity => ({
   sessionId: 'opaque', runtimeId: 'worker', tasks: source(), subagents: source(), probe: source(), detached: [], ...patch,
 })
 const running = { taskId: 'same', sessionId: 'opaque', running: true }
@@ -35,7 +36,7 @@ beforeEach(() => {
   request.mockResolvedValue(snapshot())
   set({ sessionId: 'opaque', cwd: '/w', hostId: 'h', runtimeHost: 'h', selectedHostId: 'h',
     sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId: 'worker' }], runtimes: [catalog],
-    guestIdentity: undefined, historyLoading: false, workspaceEpoch: 1,
+    guestIdentity: undefined, historyLoading: false, workspaceEpoch: 1, viewerTask: undefined,
     topTasks: [], runningProbeTaskIds: [], detachedTasks: [], detachedHintKey: null,
     entries: [], subagentIndex: {}, subagentChildIndex: {}, subagentViews: {},
     pendingSubagentFinishes: {}, bgTaskIndex: {}, activityFinished: undefined })
@@ -68,7 +69,7 @@ describe('session activity', () => {
   })
 
   it('honors task and child terminals over a delayed running response', async () => {
-    let release!: (data: ActivitySnapshot) => void
+    let release!: (data: Activity) => void
     request.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
     const inFlight = refresh()
     handleTaskCompleted(get, set, { task_snapshot: { task_id: 'same', failed: true } })
@@ -128,5 +129,103 @@ describe('session activity', () => {
     expect(get().topTasks).toHaveLength(1)
     expect(get().entries).toHaveLength(0)
     expect(activityAccess(get()).kill).toBe(false)
+  })
+})
+
+
+describe('activity freshness and replay', () => {
+  it('shares one in-flight read between prefetch and a live refresh and keeps the newest sample per source', async () => {
+    request.mockResolvedValueOnce(snapshot({ tasks: source([running]), subagents: source([agent]),
+      probe: source([{ taskId: 'd' }]), detached: [{ taskId: 'd' }] }))
+    await Promise.all([get().prefetchRunningTasks('opaque', '/w'), refresh()])
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(get().entries).toMatchObject([{ subagentId: 'same', turns: 3 }])
+    const entries = get().entries
+    request.mockResolvedValueOnce(snapshot({
+      tasks: { ...source([{ ...running, taskId: 'fresh' }]), at: 102 },
+      subagents: { ...source([{ ...agent, turnCount: 1 }]), at: 90 },
+      probe: { ...source(), at: 96 },
+    }))
+    await refresh()
+    expect(get().topTasks.map(task => task.taskId)).toEqual(['same', 'fresh'])
+    expect(get().entries[0]).toBe(entries[0])
+    expect(get().runningProbeTaskIds).toEqual(['d'])
+    expect(get().detachedTasks).toEqual([{ taskId: 'd' }])
+    request.mockResolvedValueOnce(snapshot({ tasks: { ...source(), at: 104 },
+      probe: { ...source([{ taskId: 'p' }, { taskId: 'p' }]), at: 104, complete: false } }))
+    await refresh()
+    expect(get().runningProbeTaskIds).toEqual(['d', 'p'])
+    expect(get().detachedTasks).toEqual([{ taskId: 'd' }])
+    request.mockResolvedValueOnce(snapshot({ tasks: { ...source(), at: 105 }, probe: { ...source(), at: 105 } }))
+    await refresh()
+    expect(get().runningProbeTaskIds).toEqual([])
+    expect(get().detachedTasks).toEqual([])
+    expect(get().topTasks.map(task => task.taskId)).toEqual(['same', 'fresh'])
+  })
+
+  it('does not resurrect a terminal registry item through repeated rows, live starts, partial probes or a later poll', async () => {
+    const done = { ...running, running: false, failed: true }
+    set({ viewerTask: { taskId: 'same', running: true }, runningProbeTaskIds: ['same'], detachedTasks: [{ taskId: 'same' }] })
+    request.mockResolvedValueOnce(snapshot({ tasks: { ...source([running, done, running]), complete: false },
+      probe: { ...source([running]), complete: false }, subagents: source([agent]) }))
+    await refresh()
+    handleTaskBackgrounded(get, set, { taskId: 'same', sessionId: 'opaque' })
+    request.mockResolvedValueOnce(snapshot({ tasks: source([running]), probe: source([running]) }))
+    await refresh()
+    expect(get().topTasks).toEqual([])
+    expect(get().runningProbeTaskIds).toEqual([])
+    expect(get().detachedTasks).toEqual([])
+    expect(get().viewerTask).toMatchObject({ completed: true, running: false, failed: true })
+    expect(get().entries).toMatchObject([{ kind: 'subagent', subagentId: 'same', running: true }])
+  })
+
+  it('bounds retries for an idle partial or failed source and stops immediately for unsupported sources', async () => {
+    const failed = { ...source(), state: 'failed' as const, complete: false }
+    const unsupported = { ...source(), state: 'unsupported' as const, complete: false }
+    request.mockResolvedValue(snapshot({ tasks: failed, probe: unsupported }))
+    await refresh()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(request).toHaveBeenCalledTimes(3)
+    request.mockResolvedValue(snapshot({ tasks: unsupported, probe: unsupported }))
+    await refresh()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(request).toHaveBeenCalledTimes(4)
+    request.mockResolvedValue(snapshot({ subagents: { ...source(), complete: false } }))
+    await refresh()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(request).toHaveBeenCalledTimes(7)
+  })
+
+  it('does not use the child history ID as a cancellation ID or accept ambiguous parent bindings', () => {
+    for (const fields of [
+      { childSessionId: 'child' },
+      { ...agent, childSessionId: 'opaque' },
+      { ...agent, parent_session_id: 'other' },
+      { ...agent, child_session_id: 'other' },
+    ]) handleSubagentEvent(get, set, 'subagent_spawned', fields)
+    expect(get().entries).toEqual([])
+    expect(get().subagentChildIndex).toEqual({})
+    handleSubagentEvent(get, set, 'subagent_spawned', agent)
+    expect(get().entries).toMatchObject([{ kind: 'subagent', turns: 3, toolCalls: 9, startedAt: 50 }])
+    handleSubagentEvent(get, set, 'subagent_progress', { ...agent, turnCount: 5 })
+    get().applyRunningSubagents([agent])
+    handleSubagentEvent(get, set, 'subagent_finished', { ...agent, childSessionId: 'other', status: 'failed' })
+    expect(get().entries).toMatchObject([{ kind: 'subagent', turns: 5, running: true }])
+    handleSubagentEvent(get, set, 'subagent_finished', { ...agent, status: 'cancelled', turnCount: 6, durationMs: 5000 })
+    handleSubagentEvent(get, set, 'subagent_progress', { subagent_id: 'same', turn_count: 8, duration_ms: 9000 })
+    expect(get().entries).toMatchObject([{ kind: 'subagent', turns: 6, status: 'cancelled', durationMs: 5000, running: false }])
+  })
+
+  it.each(['driver', 'native'])('keeps opaque IDs and failures consistent across live and replay for %s updates', carrier => {
+    const taskId = 'id-'.repeat(40)
+    const task = carrier === 'driver' ? { taskId, sessionId: 'opaque', command: 'check', failed: true, running: false }
+      : { task_snapshot: { task_id: taskId, command: 'check', explicitly_killed: true } }
+    const update = { sessionUpdate: 'task_completed', ...task }
+    const [replayed] = envelopeToEvents({ method: 'session/update', params: { sessionId: 'opaque', update } })
+    expect(replayed).toMatchObject({ type: 'task_lifecycle', taskId, failed: true, command: 'check' })
+    get().handleEvent({ type: 'task_completed', sessionId: 'opaque', update } as never)
+    expect(get().entries).toMatchObject([{ kind: 'bg_task', taskId, status: 'failed', running: false }])
+    handleTaskCompleted(get, set, { task_snapshot: { task_id: 'foreign', owner_session_id: 'other' } })
+    expect(get().activityFinished).toEqual(new Set([taskId]))
   })
 })

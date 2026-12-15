@@ -15,7 +15,8 @@ import {
   UNCONSUMED_KINDS,
   WEAK_KINDS,
 } from './kinds'
-import { handleChatEvent } from '../events'
+import { handleChatEvent, resetUnhandledTypedWarningsForTest } from '../events'
+import { envelopeToEvents } from '../envelopeParse'
 
 function makeStore(initial: Partial<ChatState> = {}) {
   let state = {
@@ -48,6 +49,7 @@ const generic = (tag: string, extra: Record<string, unknown> = {}, sid?: string)
 
 beforeEach(() => {
   resetUnconsumedWarningsForTest()
+  resetUnhandledTypedWarningsForTest()
 })
 
 describe('归属守卫（分发层统一）', () => {
@@ -217,6 +219,48 @@ describe('显式空操作与未消费清单', () => {
 })
 
 describe('归一入口（handleChatEvent 全链路）', () => {
+  it('已登记的静默事件不告警，未知类型仍按类型提示一次', () => {
+    const { get, set } = makeStore()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      handleChatEvent(set, get, { type: 'fs_index' })
+      handleChatEvent(set, get, { type: 'trimmed' })
+      expect(warn).not.toHaveBeenCalled()
+      for (const type of ['future_type', 'future_type', 'constructor']) {
+        handleChatEvent(set, get, { type } as AcpEvent)
+      }
+      expect(warn).toHaveBeenCalledTimes(2)
+      expect(get().entries).toEqual([])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('旧标签只在历史记录入口归一，实时使用标准的 follow_ups', () => {
+    const update = { sessionUpdate: 'followups', response_id: 'r1', suggestions: ['继续'] }
+    const { get, set } = makeStore({ conn: 'busy' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      handleChatEvent(set, get, { type: 'followups', params: update } as unknown as AcpEvent)
+      expect(get().followUps).toBeUndefined()
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
+    for (const method of ['session/update', '_x.ai/session/update']) {
+      const [ev] = envelopeToEvents({ method, msgSeq: 3, params: { sessionId: 's1', update } })
+      expect(ev).toMatchObject({
+        type: 'session_notification', msgSeq: 3,
+        params: { sessionId: 's1', update: { ...update, sessionUpdate: 'follow_ups' } },
+      })
+      handleChatEvent(set, get, ev)
+    }
+    expect(update.sessionUpdate).toBe('followups')
+    expect(get().followUps).toEqual([{ label: '继续' }])
+    handleChatEvent(set, get, { type: 'follow_ups', params: { response_id: 'r2', suggestions: ['查看'] } })
+    expect(get().followUps).toEqual([{ label: '查看' }])
+  })
+
   it('params 形状的 typed 事件（x.ai 独立通道）走同一消费点', () => {
     const { get, set } = makeStore({ sessionId: 's1' })
     handleChatEvent(set, get, {
@@ -288,7 +332,7 @@ describe('归一入口（handleChatEvent 全链路）', () => {
       type: 'last_turn_summary',
       sessionId: 'other',
       update: { sessionUpdate: 'last_turn_summary', summary: '宿主 typed 摘要', prompt_id: 'p9' },
-    } as unknown as AcpEvent)
+    })
     expect(get().sessions[1].lastTurnSummary).toBe('宿主 typed 摘要')
     expect(get().sessions[0].lastTurnSummary).toBeUndefined()
   })

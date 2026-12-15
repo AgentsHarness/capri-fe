@@ -138,7 +138,10 @@ describe('host 离线时发出的消息可重试', () => {
     useChatStore.setState({ loadHistory })
     vi.mocked(transport.prompt).mockResolvedValueOnce('replayed')
     vi.mocked(transport.status).mockResolvedValueOnce({
-      roster: [{ sessionId: 'other', busy: !busy }, { sessionId: 's1', busy }],
+      roster: [
+        { sessionId: 'other', busy: !busy, awaitingInput: false, state: busy ? 'idle' : 'active' },
+        { sessionId: 's1', busy, awaitingInput: false, state: busy ? 'active' : 'idle' },
+      ],
     })
     await useChatStore.getState().send('重试')
     expect(useChatStore.getState().conn).toBe(busy ? 'busy' : 'ready')

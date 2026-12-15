@@ -294,69 +294,6 @@ export function handleNotifApps(
             }
             break
           }
-          // ── subagent progress ticks: state only, never scrollback ────
-          // Wire fields mirror TUI SubagentProgress (xai-grok-shell
-          // extensions/notification.rs): duration_ms / turn_count /
-          // tool_call_count / tokens_used / context_window_tokens /
-          // context_usage_pct / tools_used / error_count. Every tick
-          // merges into the entry so the block viewer shows live
-          // progress (TUI tasks-pane row + dashboard mini gauge); the
-          // `detail` summary keeps the collapsed scrollback row glanceable.
-          case 'subagent_progress': {
-            const f = fields as Record<string, unknown>
-            const id = String(f.subagent_id ?? '')
-            const entryId = id ? get().subagentIndex[id] : undefined
-            if (!entryId) break
-            const num = (v: unknown): number | undefined =>
-              typeof v === 'number' && Number.isFinite(v) ? v : undefined
-            const str = (v: unknown): string | undefined =>
-              typeof v === 'string' && v.trim() ? v : undefined
-            const tools = Array.isArray(f.tools_used)
-              ? (f.tools_used as unknown[])
-                  .map((t) => (typeof t === 'string' ? t : ''))
-                  .filter(Boolean)
-              : undefined
-            const turnCount = num(f.turn_count)
-            const toolCount = num(f.tool_call_count)
-            const pct = num(f.context_usage_pct)
-            const tokens = num(f.tokens_used)
-            const windowTokens = num(f.context_window_tokens)
-            const errors = num(f.error_count)
-            const durMs = num(f.duration_ms)
-            const desc = str(f.description)
-            set({
-              entries: get().entries.map((e) =>
-                e.id === entryId && e.kind === 'subagent'
-                  ? {
-                      ...e,
-                      ...(durMs != null ? { durationMs: durMs } : {}),
-                      ...(turnCount != null ? { turns: turnCount } : {}),
-                      ...(toolCount != null ? { toolCalls: toolCount } : {}),
-                      ...(tokens != null ? { tokensUsed: tokens } : {}),
-                      ...(windowTokens != null ? { contextWindowTokens: windowTokens } : {}),
-                      ...(pct != null ? { contextUsagePct: pct } : {}),
-                      ...(errors != null ? { errorCount: errors } : {}),
-                      ...(tools != null ? { toolsUsed: tools } : {}),
-                      // TUI SubagentBlock activity suffix: the wire has
-                      // no activity label, so keep a compact numeric
-                      // summary ("turns=3 tools=7 42%") as the row detail.
-                      // Running only — a late tick must not clobber the
-                      // finish detail ("42s") once the subagent is done.
-                      ...(e.running
-                        ? {
-                            detail:
-                              desc ||
-                              `turns=${String(turnCount ?? '?')} tools=${String(toolCount ?? '?')}${
-                                pct != null ? ` ${String(pct)}%` : ''
-                              }${durMs != null ? ` · ${(durMs / 1000).toFixed(0)}s` : ''}`,
-                          }
-                        : {}),
-                    }
-                  : e,
-              ),
-            })
-            break
-          }
           // ── scheduled tasks (TUI tasks pane only — not scrollback) ───
           // TUI updates agent.session.scheduled_tasks; the fire itself is
           // rendered later as UserPromptBlock::cron from the inject's
@@ -421,12 +358,8 @@ export function handleNotifApps(
             break
           }
           // ── misc ─────────────────────────────────────────────────────
-          // follow-ups (turn-end suggestion chips; TUI follow_ups.rs):
-          // live 走 typed `follow_ups` 事件 / ext_notification 兜底，回放
-          // 走 x.ai carrier 的 session_notification 通道——切走期间回合
-          // 结束的广播被丢弃，切回时若不重放，chips 永远不出现。
-          case 'follow_ups':
-          case 'followups': {
+          // 实时和历史建议已在各自的入口归一。
+          case 'follow_ups': {
             // 同 busy 防线：follow_ups 由 host 在回合结束时广播，sid 可能错标
             // 或缺省（见 host sessionIdFrom 注释）——别的会话的回合结束建议
             // 不能出现在本会话输入框上方（点选还会把跟进消息发进本会话）。

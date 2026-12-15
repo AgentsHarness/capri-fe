@@ -1,5 +1,6 @@
+import type { WorkspaceCapabilities } from '../../api/types/events'
 import type { RuntimeInfo } from '../../api/rpc/runtimes'
-import { EXTENSION_REQUIRES, type Capability, type ExtensionKey, type WorkspaceCapabilities } from '../../api/types/session.generated'
+import { EXTENSION_REQUIRES, type Capability, type ExtensionKey } from '../../api/types/session.generated'
 import { KEY } from '../../lib/keys'
 import { loadJSON, loadStr, removeKey, saveJSON, saveStr } from '../../lib/storage'
 import type { ChatState } from './types'

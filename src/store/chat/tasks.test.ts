@@ -12,6 +12,7 @@ import {
   scheduledTaskDeleteReason,
   scheduledTaskDeletedText,
   TASK_KILL_STATUS_TEXT,
+  taskEventFields,
   topTaskFrom,
   updateScheduledTaskFire,
   upsertScheduledTask,
@@ -443,13 +444,13 @@ describe('直播序列 task_backgrounded → background_tasks 快照', () => {
 describe('topTaskFrom — 两个写者共用的字段推导', () => {
   it('display_command 优先于 command，description 当标题', () => {
     expect(
-      topTaskFrom({
+      topTaskFrom(taskEventFields({
         task_id: 't',
         command: 'bash -lc ls',
         display_command: 'ls',
         description: 'list files',
         output_file: '/tmp/o',
-      }),
+      })!),
     ).toEqual({ taskId: 't', title: 'list files', command: 'ls', outputFile: '/tmp/o' })
   })
 
@@ -464,4 +465,19 @@ describe('topTaskFrom — 两个写者共用的字段推导', () => {
     })
     expect(topTaskFrom({})).toBeNull()
   })
+})
+
+it('部分后台快照合并有效行并按 ID 去重，已结算任务不会因重复通知再出现', () => {
+  let state = { sessionId: 's', topTasks: [{ taskId: 'kept', title: 'kept' }], entries: [], bgTaskIndex: {} } as unknown as ChatState
+  const get = () => state
+  const set: SetState = change => { state = { ...state, ...(typeof change === 'function' ? change(state) : change) } }
+  const running = { taskId: 'job', sessionId: 's', running: true }
+  handleBackgroundTasks(get, set, { tasks: [running, running, { taskId: 'bad', status: 'unknown' },
+    { ...running, taskId: 'other', owner_session_id: 'foreign' }] })
+  expect(state.topTasks.map(task => task.taskId)).toEqual(['kept', 'job'])
+  handleTaskBackgrounded(get, set, running)
+  handleBackgroundTasks(get, set, { tasks: [{ ...running, running: false, failed: true }, running], truncated: true })
+  handleTaskCompleted(get, set, { ...running, running: false, output: 'final' })
+  expect(state.topTasks.map(task => task.taskId)).toEqual(['kept'])
+  expect(state.entries).toMatchObject([{ taskId: 'job', status: 'failed', running: false, output: 'final' }])
 })

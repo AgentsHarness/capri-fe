@@ -223,6 +223,31 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
     }
   })
 
+  it.each([true, false])('会话列表尚未返回时按本次快照恢复选中会话 busy=%s', busy => {
+    const { set, get } = makeStore({ sessions: [], historyLoading: true })
+    handleConnEvent(set, get, hostHello({ sessionId: 'current', busy, roster: [
+      { sessionId: 'other', busy: true, awaitingInput: false, state: 'active' },
+      { sessionId: 'current', busy, awaitingInput: false, state: busy ? 'active' : 'idle' },
+    ] }))
+    expect(get().conn).toBe(busy ? 'busy' : 'ready')
+    expect(get().turnStartedAt != null).toBe(busy)
+  })
+
+  it('展示设备启动错误，重新握手后移除旧错误并采用新的显示偏好', () => {
+    const setLayerError = vi.fn()
+    const { set, get } = makeStore({ hostId: 'h1', setLayerError })
+    handleConnEvent(set, get, hostHello({ ready: false, bootError: 'driver offline' }))
+    expect(get().conn).toBe('error')
+    expect(setLayerError).toHaveBeenCalledWith('host', expect.objectContaining({ message: 'driver offline' }))
+    handleConnEvent(set, get, hostHello({ agentDisplay: { showResolvedModel: false } }))
+    expect(get().conn).toBe('ready')
+    expect(get().deviceAgent).toEqual({ showResolvedModel: false })
+    expect(setLayerError).toHaveBeenCalledWith('host', undefined)
+    handleConnEvent(set, get, ready({ agentDisplay: { version: '1.2' },
+      models: { currentModelId: 'chosen', availableModels: [] } }))
+    expect(get()).toMatchObject({ deviceAgent: { version: '1.2' }, currentModelId: 'chosen' })
+  })
+
   it('同一直连地址换设备后只恢复新设备自己的目录和能力', () => {
     const { set, get } = makeStore({ hostId: 'old', runtimeHost: 'old', emptyCwd: '/private',
       emptyCwdByHost: { old: '/private', h1: '/project' }, workspace: { version: 1, gitWrite: true } })
