@@ -37,11 +37,21 @@ function persist(prefs: HistoryViewPrefs): void {
 export const useHistoryView = create<
   HistoryViewPrefs & {
     setMode: (mode: HistoryListMode) => void
+    // 设备 + 工作目录范围的临时筛选，搜索时列表卸载后仍可恢复。
+    agentFilters: ReadonlyMap<string, string>
+    setAgentFilter: (key: string, runtimeId: string | null) => void
   }
->(() => {
+>((set) => {
   const initial = load()
   return {
     ...initial,
+    agentFilters: new Map(),
+    setAgentFilter: (key, runtimeId) => set((state) => {
+      const agentFilters = new Map(state.agentFilters)
+      if (runtimeId == null) agentFilters.delete(key)
+      else agentFilters.set(key, runtimeId)
+      return { agentFilters }
+    }),
     setMode: (mode) => {
       const next = { ...load(), mode }
       persist(next)

@@ -152,6 +152,14 @@ describe('ContextModal', () => {
     await screen.findByText(/10 \/ 100 tokens \(10\.00%\)/)
   })
 
+  it('明细仍在加载时点击关闭按钮也能退出', () => {
+    extMock.mockImplementation(() => new Promise(() => {}))
+    render(<ContextModal />)
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(useUiStore.getState().overlay).toBeNull()
+  })
+
   it('Esc / 背景点击关闭', async () => {
     extMock.mockResolvedValue({})
     render(<ContextModal />)

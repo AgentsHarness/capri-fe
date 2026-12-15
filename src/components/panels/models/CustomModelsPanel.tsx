@@ -39,11 +39,8 @@ const isSet = (v: unknown): boolean => {
 }
 
 export function CustomModelsPanel() {
-  const { read, write, defaults } = useModelAccess()
+  const { read, write, defaults, invalidate } = useModelAccess()
   const writable = !!write()
-  const invalidate = () => {
-    if (write()) useChatStore.setState((s) => ({ runtimeModelRevision: (s.runtimeModelRevision ?? 0) + 1 }))
-  }
 
   const [models, setModels] = useState<CustomModelConfig[]>([])
   const [loading, setLoading] = useState(true)

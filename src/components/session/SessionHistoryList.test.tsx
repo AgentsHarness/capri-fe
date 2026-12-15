@@ -4,6 +4,8 @@ import { useChatStore } from '../../store/chat'
 import { usePins } from '../../store/historyPins'
 import { useHistoryView } from '../../store/historyView'
 import { useHistoryOrder } from '../../store/historyOrder'
+import { useUiStore } from '../../store/ui'
+import { HistorySidebar } from './HistorySidebar'
 import { SessionHistoryList } from './SessionHistoryList'
 
 /**
@@ -87,7 +89,7 @@ function leading(rowEl: HTMLElement): Element | null {
 
 beforeEach(() => {
   localStorage.clear()
-  useHistoryView.setState({ mode: 'workspace' })
+  useHistoryView.setState({ mode: 'workspace', agentFilters: new Map() })
   seed()
 })
 
@@ -662,10 +664,27 @@ describe('标记类操作不挪滚动位置', () => {
   })
 })
 
+it('Esc 取消删除确认，不传给滚动区或调用删除操作', () => {
+  render(<SessionHistoryList />)
+  fireEvent.contextMenu(row('空闲会话'))
+  fireEvent.click(screen.getByRole('button', { name: '删除' }))
+  const dialog = screen.getByRole('dialog', { name: '删除会话' })
+  const onKey = vi.fn()
+  window.addEventListener('keydown', onKey)
+  try {
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(dialog).not.toBeInTheDocument()
+    expect(useChatStore.getState().deleteSession).not.toHaveBeenCalled()
+    expect(onKey).not.toHaveBeenCalled()
+  } finally {
+    window.removeEventListener('keydown', onKey)
+  }
+})
+
 describe('文件夹组内的 agent 分类', () => {
   const PI_ID = 'pi_0123456789abcdef0123456789abcdef'
 
-  function seedMixed(runtimes: { id: string; name: string }[]) {
+  function seedMixed(runtimes = [{ id: 'grok', name: 'Grok' }, { id: 'pi', name: 'Pi' }]) {
     useChatStore.setState({
       sessionId: undefined,
       cwd: '/multi',
@@ -700,55 +719,121 @@ describe('文件夹组内的 agent 分类', () => {
     } as never)
   }
 
-  it('同一目录 ≥2 种 agent：出现「全部 / 各 agent」横向按钮，默认全部', () => {
-    seedMixed([
-      { id: 'grok', name: 'Grok' },
-      { id: 'pi', name: 'Pi' },
-    ])
+  function filter() {
+    return screen.getByRole('button', { name: /^按 Agent 筛选/ })
+  }
+
+  function option(name: RegExp) {
+    return screen.getByRole('menuitemradio', { name })
+  }
+
+  it('默认显示全部，按 Agent 切换后可恢复，计数始终来自整个目录', () => {
+    seedMixed()
     render(<SessionHistoryList />)
-    const chips = [...document.querySelectorAll<HTMLElement>('[data-agent]')]
-    expect(chips.map((c) => c.getAttribute('data-agent'))).toEqual(['all', 'grok', 'pi'])
-    expect(chips.map((c) => c.textContent)).toEqual(['全部2', 'Grok1', 'Pi1'])
-    expect(chips[0].getAttribute('aria-pressed')).toBe('true')
-    // 默认「全部」：两个 agent 的会话都列出来
+    expect(filter()).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('menu')).toBeNull()
     expect(row('Grok 会话')).toBeInTheDocument()
     expect(row('Pi 会话')).toBeInTheDocument()
-  })
-
-  it('多运行时设备上归属待确认的旧摘要可单独筛选，恢复后归入所属 Agent', () => {
-    seedMixed([{ id: 'custom', name: 'Custom' }, { id: 'pi', name: 'Pi' }])
-    useChatStore.setState(state => ({
-      sessions: state.sessions.filter(item => item.runtimeId === 'pi'),
-    }))
-    render(<SessionHistoryList />)
-    expect(document.querySelector('[data-agent="grok"]')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /^待确认/ }))
-    expect(row('Grok 会话')).toBeInTheDocument()
-    expect(screen.queryByText('Pi 会话')).toBeNull()
-    act(() => useChatStore.setState(state => ({
-      sessions: [...state.sessions, { sessionId: 'grok-live', cwd: '/multi', runtimeId: 'custom' }],
-    })))
-    expect(screen.queryByRole('button', { name: /^待确认/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /^Custom/ })).toBeInTheDocument()
-  })
-
-  it('点某个 agent 按钮只列它的会话，再点「全部」恢复', () => {
-    seedMixed([
-      { id: 'grok', name: 'Grok' },
-      { id: 'pi', name: 'Pi' },
-    ])
-    render(<SessionHistoryList />)
-    fireEvent.click(screen.getByRole('button', { name: /^Pi/ }))
+    fireEvent.click(filter())
+    expect(filter()).toHaveAttribute('aria-expanded', 'true')
+    expect(option(/^全部\s*2$/)).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(option(/^Pi\s*1$/))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(filter()).toHaveFocus()
     expect(row('Pi 会话')).toBeInTheDocument()
     expect(screen.queryByText('Grok 会话')).toBeNull()
-    expect(screen.getByRole('button', { name: /^Pi/ }).getAttribute('aria-pressed')).toBe('true')
-
-    fireEvent.click(screen.getByRole('button', { name: /^全部/ }))
-    expect(screen.getByText('Grok 会话')).toBeInTheDocument()
-    expect(screen.getByText('Pi 会话')).toBeInTheDocument()
+    fireEvent.click(filter())
+    expect(option(/^Pi/)).toHaveFocus()
+    expect(option(/^Grok\s*1$/)).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(option(/^全部\s*2$/))
+    expect(row('Grok 会话')).toBeInTheDocument()
+    expect(row('Pi 会话')).toBeInTheDocument()
   })
 
-  it('组内只有一种 agent：不画切换条', () => {
+  it('方向键循环浏览选项，Esc 只关闭菜单并还焦，不触发滚动区快捷键', () => {
+    seedMixed()
+    render(<SessionHistoryList />)
+    const onKey = vi.fn()
+    window.addEventListener('keydown', onKey)
+    try {
+      fireEvent.keyDown(filter(), { key: 'ArrowDown' })
+      expect(option(/^全部/)).toHaveFocus()
+      fireEvent.keyDown(option(/^全部/), { key: 'ArrowUp' })
+      expect(option(/^Pi/)).toHaveFocus()
+      fireEvent.keyDown(option(/^Pi/), { key: 'Home' })
+      expect(option(/^全部/)).toHaveFocus()
+      fireEvent.keyDown(option(/^全部/), { key: 'End' })
+      expect(option(/^Pi/)).toHaveFocus()
+      fireEvent.keyDown(option(/^Pi/), { key: 'Escape' })
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(filter()).toHaveFocus()
+      expect(onKey).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', onKey)
+    }
+  })
+
+  it('列表滚动或点菜单外关闭，滚动消息和菜单自身不打断选择', () => {
+    seedMixed()
+    const { container } = render(<><div data-testid="conversation" /><SessionHistoryList /></>)
+    fireEvent.click(filter())
+    fireEvent.scroll(screen.getByTestId('conversation'))
+    fireEvent.scroll(screen.getByRole('menu').firstElementChild!)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    fireEvent.scroll(container)
+    expect(screen.queryByRole('menu')).toBeNull()
+    fireEvent.click(filter())
+    fireEvent.pointerDown(document.body, { pointerType: 'touch' })
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('全局搜索与标记视图不受目录筛选限制，返回目录恢复原筛选，切换设备互不影响', () => {
+    seedMixed()
+    usePins.setState({ pinnedSessions: new Set(['grok-live', PI_ID]) })
+    useChatStore.setState({ selectedHostId: 'host-a', refreshSessionLists: vi.fn() })
+    useUiStore.setState({ sidebarCollapsed: false })
+    render(<HistorySidebar />)
+    fireEvent.click(filter())
+    fireEvent.click(option(/^Pi/))
+    fireEvent.click(screen.getByRole('button', { name: '搜索历史会话' }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Grok' } })
+    expect(screen.getByText('Grok 会话')).toBeInTheDocument()
+    fireEvent.click(screen.getByTitle('清空搜索'))
+    expect(screen.queryByText('Grok 会话')).toBeNull()
+    expect(row('Pi 会话')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '标记视图' }))
+    expect(screen.queryByRole('button', { name: /^按 Agent 筛选/ })).toBeNull()
+    expect(row('Grok 会话')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '目录视图' }))
+    expect(screen.queryByText('Grok 会话')).toBeNull()
+    act(() => useChatStore.setState({ selectedHostId: 'host-b' }))
+    expect(row('Grok 会话')).toBeInTheDocument()
+    act(() => useChatStore.setState({ selectedHostId: 'host-a' }))
+    expect(screen.queryByText('Grok 会话')).toBeNull()
+  })
+
+  it('待确认的旧摘要可单独筛选，恢复归属后自动回到全部，再有未知摘要也不恢复旧筛选', () => {
+    seedMixed([{ id: 'custom', name: 'Custom' }, { id: 'pi', name: 'Pi' }])
+    const onlyPi = useChatStore.getState().sessions.filter(item => item.runtimeId === 'pi')
+    useChatStore.setState({ sessions: onlyPi })
+    render(<SessionHistoryList />)
+    fireEvent.click(filter())
+    expect(screen.queryByRole('menuitemradio', { name: /^Grok/ })).toBeNull()
+    fireEvent.click(option(/^待确认/))
+    expect(row('Grok 会话')).toBeInTheDocument()
+    expect(screen.queryByText('Pi 会话')).toBeNull()
+    act(() => useChatStore.setState({
+      sessions: [...onlyPi, { sessionId: 'grok-live', cwd: '/multi', runtimeId: 'custom' }],
+    }))
+    fireEvent.click(filter())
+    expect(option(/^全部/)).toHaveAttribute('aria-checked', 'true')
+    expect(option(/^Custom/)).toBeInTheDocument()
+    expect(screen.queryByRole('menuitemradio', { name: /^待确认/ })).toBeNull()
+    act(() => useChatStore.setState({ sessions: onlyPi }))
+    expect(row('Pi 会话')).toBeInTheDocument()
+  })
+
+  it('组内只有一种 agent 时省略筛选入口', () => {
     seedMixed([{ id: 'grok', name: 'Grok' }])
     useChatStore.setState({
       sessions: [
@@ -765,7 +850,7 @@ describe('文件夹组内的 agent 分类', () => {
       ],
     } as never)
     render(<SessionHistoryList />)
-    expect(document.querySelectorAll('[data-agent]')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: /^按 Agent 筛选/ })).toBeNull()
   })
 
   it('runtime 目录里没有名字时按 id 首字母大写兜底', () => {
@@ -774,11 +859,9 @@ describe('文件夹组内的 agent 分类', () => {
       { id: 'pi', name: 'Pi' },
     ])
     render(<SessionHistoryList />)
-    const chips = [...document.querySelectorAll<HTMLElement>('[data-agent]')]
-    expect(chips.map((c) => c.textContent?.replace(/\d+$/, ''))).toEqual([
-      '全部',
-      'Grok',
-      'Pi',
-    ])
+    fireEvent.click(filter())
+    fireEvent.click(option(/^Grok/))
+    expect(row('Grok 会话')).toBeInTheDocument()
+    expect(screen.queryByText('Pi 会话')).toBeNull()
   })
 })

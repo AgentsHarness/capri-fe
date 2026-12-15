@@ -1,4 +1,5 @@
 import type { TransportCore } from '../transport'
+import { dshRpc } from './dsh'
 import { actionsRpc } from './grok/actions'
 import { agentsRpc } from './grok/agents'
 import { gitRpc } from './grok/git'
@@ -26,5 +27,5 @@ function bindRpc<T extends Record<string, (this: TransportCore, ...args: never[]
 }
 
 export function providerClients(core: TransportCore) {
-  return { grok: bindRpc(core, grokRpc) }
+  return { grok: bindRpc(core, grokRpc), dsh: bindRpc(core, dshRpc) }
 }

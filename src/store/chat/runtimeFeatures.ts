@@ -1,4 +1,5 @@
 import type { AgentSkill, BillingConfigResponse } from '../../api/types'
+import type { DSHTeamChange, DSHTeamState, Target } from '../../api/types/session.payloads.generated'
 import type {
   AgentRow, CustomModelConfig, CustomModelFilters, ExtensionHook, MemoryForgetResult,
   MemoryToggleResult, PersonaRow, WorkflowInfo,
@@ -6,6 +7,7 @@ import type {
 import type { ExtensionsPayload, McpListServer, SettingsPatch, SettingsPayload } from '../../api/transport'
 import type { MemoryCommandOutcome, MemoryListing } from '../../lib/memory'
 import type { Extension } from './extensions'
+import { dshFeatures } from './providers/dsh'
 import { grokFeatures } from './providers/grok'
 import type { ChatState } from './types'
 
@@ -102,6 +104,8 @@ export type RuntimeFeatures = {
     rewrite: (sessionId: string, note: string, context: string) => Promise<string>
   }
   plan?: Slot & { read: (sessionId: string, cwd: string) => Promise<string> }
+  team?: Slot & { read: (target: Target) => Promise<DSHTeamState> }
+  manageTeam?: Slot & { update: (target: Target, change: DSHTeamChange, key?: string) => Promise<DSHTeamState> }
   manageHooks?: Slot & { change: (sessionId: string, hook?: ExtensionHook) => Promise<unknown> }
   manageSkills?: Slot & {
     toggle: (params: { sessionId: string; name: string; enabled: boolean; cwd?: string }) => Promise<unknown>
@@ -112,6 +116,7 @@ export type RuntimeFeatures = {
 }
 
 const providers = new Map<string, RuntimeFeatures>([
+  ['dsh', dshFeatures],
   ['grok', grokFeatures],
 ])
 

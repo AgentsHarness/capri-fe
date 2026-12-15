@@ -1,12 +1,11 @@
 {
-  "src/components/approvals/ApprovalStrip.tsx": 1136,
-  "src/components/panels/models/CustomModelsPanel.tsx": 1281,
-  "src/components/panels/settings/SettingsModal.tsx": 1099,
-  "src/components/panels/tools/ExtensionsModal.tsx": 863,
+  "src/components/approvals/ApprovalStrip.tsx": 1134,
+  "src/components/panels/models/CustomModelsPanel.tsx": 1278,
+  "src/components/panels/tools/ExtensionsModal.tsx": 862,
   "src/components/scrollback/StatusChips.tsx": 1061,
   "src/components/scrollback/ToolDetail.tsx": 903,
   "src/scrollback/toolDetail.ts": 1669,
   "src/store/chat/envelopeParse.ts": 871,
-  "src/store/chat/historyFill.ts": 972,
+  "src/store/chat/historyFill.ts": 932,
   "src/store/chat/types.ts": 1104
 }

@@ -1,0 +1,42 @@
+import { useEffect, useState } from 'react'
+import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.generated'
+import { useChatStore } from '../../store/chat'
+import { changeRuntimeMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
+import { workspaceScope } from '../../store/chat/workspace'
+import { turnIsLive } from '../../store/chat/turnStatus'
+import { pushToast } from '../../store/toast'
+
+export function useRuntimeModes() {
+  const scope = useChatStore(workspaceScope)
+  const enabled = useChatStore(s => modeAccess(s).enabled)
+  const read = useChatStore(s => modeAccess(s).read && !s.modeWriting)
+  const write = useChatStore(s => modeAccess(s).write)
+  const pending = useChatStore(s => !s.sessionId && s.pendingMode?.scope === scope ? s.pendingMode.patch : undefined)
+  const revision = useChatStore(s => s.runtimeModeRevision)
+  const live = useChatStore(turnIsLive)
+  const [retry, setRetry] = useState(0)
+  const [snapshot, setSnapshot] = useState<{ scope: string; state?: RuntimeModes; error?: string }>()
+  useEffect(() => {
+    if (!read) return
+    let active = true
+    const current = () => active && workspaceScope(useChatStore.getState()) === scope
+    void readRuntimeModes(useChatStore.getState()).then(state => {
+      if (current()) setSnapshot({ scope, state })
+    }, (error: unknown) => {
+      if (current()) setSnapshot({ scope, error: error instanceof Error ? error.message : '读取权限失败' })
+    })
+    return () => { active = false }
+  }, [scope, read, live, revision, retry])
+
+  const current = snapshot?.scope === scope ? snapshot : undefined
+  const state = current?.state && { ...current.state, ...pending }
+  const apply = async (patch: ModePatch) => {
+    try {
+      const result = await changeRuntimeMode(useChatStore.getState, useChatStore.setState, scope, patch)
+      if (result) setSnapshot({ scope, state: result })
+    } catch (error) {
+      if (workspaceScope(useChatStore.getState()) === scope) pushToast(error instanceof Error ? error.message : '切换权限失败')
+    }
+  }
+  return { enabled, write, state, apply, error: current?.error, retry: () => setRetry(n => n + 1) }
+}

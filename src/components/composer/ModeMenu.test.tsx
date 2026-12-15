@@ -45,6 +45,21 @@ describe('ModeMenu', () => {
     expect(container.querySelectorAll('img')).toHaveLength(0)
   })
 
+  it('无计划模式的运行时只显示其预设，不受限的权限需要再次确认', () => {
+    const change = vi.fn()
+    const menu = {
+      ...mockMenu, hasPlan: false, switchPerm: change,
+      options: [{ id: 'unrestricted', label: 'Full Access', desc: '无需审批', unrestricted: true }],
+    }
+    render(<ModeMenu pos={mockMenu.modeMenuPos!} menu={menu} />)
+    expect(screen.queryByText('Plan')).toBeNull()
+    expect(screen.queryByText('Normal')).toBeNull()
+    fireEvent.click(screen.getByText('Full Access'))
+    expect(change).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(/再次点击确认/))
+    expect(change).toHaveBeenCalledWith('unrestricted')
+  })
+
   it('点击 Plan 开关行触发 togglePlan', () => {
     render(
       <ModeMenu

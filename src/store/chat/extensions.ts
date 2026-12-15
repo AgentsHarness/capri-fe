@@ -70,6 +70,7 @@ export function inputOption(s: ChatState, key: 'literalSlashBlock' | 'queueShell
   return currentRuntime(s)?.capabilities[key] === true
 }
 
-export function hasAdvancedActions(s: ChatState) {
-  return !!(feature(s, 'agents') || feature(s, 'personas') || feature(s, 'memory') || sessionExtension(s, 'host.goal'))
+/** Resolve device settings for an explicit runtime without selecting it or borrowing a session's grants. */
+export function settingsView(s: ChatState, runtimeId: string): ChatState {
+  return { ...s, sessionId: undefined, runtimeChoice: runtimeId }
 }

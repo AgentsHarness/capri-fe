@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { PERMISSION_OPTIONS, type useModeMenu } from './useModeMenu'
 
 type ModeMenuProps = {
@@ -10,6 +11,7 @@ type ModeMenuProps = {
  * 分为 MODE（Plan 独立开关）与 PERMISSION（权限单选）两组，行样式与交互完全统一。
  */
 export function ModeMenu({ pos, menu }: ModeMenuProps) {
+  const [confirm, setConfirm] = useState<string>()
   const { currentPermId, inPlan, switchPerm, togglePlan } = menu
 
   return (
@@ -22,6 +24,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
         width: pos.width,
       }}
     >
+      {menu.hasPlan !== false && <>
       {/* MODE 分组标题 */}
       <div className="shrink-0 border-b border-gn-prompt-border px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gn-muted">
         MODE
@@ -31,7 +34,8 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
       <div>
         <button
           type="button"
-          onClick={() => togglePlan()}
+          disabled={menu.disabled}
+          onClick={() => { setConfirm(undefined); togglePlan() }}
           className={`block w-full cursor-pointer px-3 py-2 text-left transition-colors hover:bg-gn-bg-highlight/80 ${
             inPlan ? 'bg-gn-bg-highlight/60' : ''
           }`}
@@ -56,6 +60,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
         </button>
       </div>
 
+      </>}
       {/* PERMISSION 分组标题 */}
       <div className="shrink-0 border-t border-b border-gn-prompt-border/40 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gn-muted">
         PERMISSION
@@ -63,13 +68,17 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
 
       {/* 权限单选列表 */}
       <div className="min-h-0 flex-1 overflow-y-auto touch-pan-y overscroll-contain">
-        {PERMISSION_OPTIONS.map((item) => {
+        {(menu.options ?? PERMISSION_OPTIONS).map((item) => {
           const active = currentPermId === item.id
           return (
             <button
               key={item.id}
               type="button"
-              onClick={() => switchPerm(item.id)}
+              disabled={menu.disabled}
+              onClick={() => {
+                if (item.unrestricted && !active && confirm !== item.id) setConfirm(item.id)
+                else switchPerm(item.id)
+              }}
               className={`block w-full cursor-pointer border-b border-gn-prompt-border/30 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-gn-bg-highlight/80 ${
                 active ? 'bg-gn-bg-highlight/60' : ''
               }`}
@@ -80,7 +89,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
                     active ? 'font-semibold text-gn-fg' : 'font-medium text-gn-fg2'
                   }`}
                 >
-                  {item.label}
+                  {confirm === item.id ? '再次点击确认 · ' : ''}{item.label}
                 </span>
                 {active && (
                   <span className="font-mono text-[10px] text-gn-cyan">

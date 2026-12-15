@@ -260,7 +260,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
           ...(generation === runtime.sessionSwitchGen ? merge(status.pendingRequests) : {}),
           deviceAgent: status.agentDisplay,
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined,
-          ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingModel: undefined } : {}),
+          ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingMode: undefined, modeWriting: undefined, pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         void get().refreshGitInfo()
         if (get().sessionId && get().cwd && !get().historyLoading) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
@@ -368,7 +368,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       emptyCwdByHost,
       // 模型 id 只对产生它的那台 host 有意义：空状态下选的模型（等新会话
       // 下发）不能带到另一台 host 的目录里。
-      pendingModel: undefined,
+      pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
       homeDir: undefined,
       sessions: [],
       workspaces: [],

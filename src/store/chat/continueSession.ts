@@ -74,7 +74,7 @@ export async function continueSession(
     set({
       historyOpen: false,
       compaction: undefined,
-      modelCatalogScope: undefined, modelWriting: undefined, pendingModel: undefined,
+      modelCatalogScope: undefined, modelWriting: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
       currentModelId: undefined, modelName: undefined, reasoningEffort: undefined, models: [],
       statusText: '',
       historyLoading: true,

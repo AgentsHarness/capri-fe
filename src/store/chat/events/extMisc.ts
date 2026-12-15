@@ -1,4 +1,4 @@
-import { viewRuntime } from '../runtimes'
+import { currentRuntime, viewRuntime } from '../runtimes'
 import { modelAccess } from '../modelCatalog'
 import { applyCommandUpdate } from '../commandCatalog'
 import type { AcpEvent } from '../../../api/types'
@@ -155,6 +155,10 @@ export function handleExtMiscEvent(
       case 'search_fuzzy_status': break
       case 'modes_update': {
         const sid = ev.sessionId
+        if (currentRuntime(get())?.capabilities.sessionModes) {
+          if (sid && sid === get().sessionId) set(s => ({ runtimeModeRevision: (s.runtimeModeRevision ?? 0) + 1 }))
+          break
+        }
         // 多会话广播守卫（同 ready/model）：非当前会话的 modes 快照
         // 不得覆盖本会话的模式标志。其它会话只更新 planModes 缓存。
         if (sid && sid !== get().sessionId) {

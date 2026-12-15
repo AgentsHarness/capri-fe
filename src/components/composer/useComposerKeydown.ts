@@ -21,6 +21,7 @@ import {
 } from './promptStash'
 
 type ComposerKeydownOptions = {
+  onRuntimeMode?: () => void
   guest: boolean
   taRef: RefObject<HTMLTextAreaElement | null>
   text: string
@@ -225,10 +226,11 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                   // TUI Shift+Tab (prompt focused): cycle mode
                   // Normal → Plan → Auto → Always → Normal (store.cycleMode).
                   if (e.key === 'Tab' && e.shiftKey) {
-                    if (!canCycleMode(useChatStore.getState())) return
+                    if (!options.onRuntimeMode && !canCycleMode(useChatStore.getState())) return
                     e.preventDefault()
                     e.stopPropagation()
-                    void useChatStore.getState().cycleMode()
+                    if (options.onRuntimeMode) options.onRuntimeMode()
+                    else void useChatStore.getState().cycleMode()
                     return
                   }
                   const el = taRef.current

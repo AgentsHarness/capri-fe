@@ -3,7 +3,7 @@ import { cancelBeforeSend, queueAccess } from '../../store/chat/queueAccess'
 import { turnIsLive } from '../../store/chat/turnStatus'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
-import { sessionCapability, setRuntimeFollowUp } from '../../store/chat/runtimes'
+import { onRuntimeFollowUpChange, sessionCapability, setRuntimeFollowUp } from '../../store/chat/runtimes'
 import { workspaceScope } from '../../store/chat/workspace'
 import { pushToast } from '../../store/toast'
 import { blockSessionSend } from '../../store/chat/send'
@@ -151,6 +151,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const followUps = useChatStore((s) => s.followUps)
   // ── 队首去向徽标（follow_up_behavior 对齐）──
   const [, forceQueueBadgeRender] = useReducer((x: number) => x + 1, 0)
+  useEffect(() => onRuntimeFollowUpChange(forceQueueBadgeRender), [])
   useEffect(() => {
     onUiSettingsReady(() => forceQueueBadgeRender())
     return onUiSettingsChange(() => forceQueueBadgeRender())
@@ -168,7 +169,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     const next = current.preference === 'steer' ? 'queue' : 'steer'
     if (!current.nativePreference) {
       setRuntimeFollowUp(st, next)
-      forceQueueBadgeRender()
       return
     }
     const settings = feature(st, 'updateSettings')
@@ -335,6 +335,10 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     // chips），等创建收口后按序补发（见 pendingSendsRef 的 effect）。
     // 直接放行会让 send 的无会话分支再触发一次建会话，丢失右键 cwd。
     if (newSessionPending) {
+      if (st.pendingMode || st.modeWriting) {
+        pushToast('正在确认新会话权限，请稍候再发送')
+        return
+      }
       if (st.pendingModel || st.modelWriting) {
         pushToast('正在确认新会话模型，请稍候再发送')
         return
@@ -589,6 +593,11 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   const onKeyDown = useComposerKeydown({
     guest,
+    onRuntimeMode: modeMenu.native && !modeMenu.disabled ? () => {
+      if (modeMenu.error) modeMenu.retry()
+      else if (modeMenu.hasPlan) modeMenu.togglePlan()
+      else setModeOpen(open => !open)
+    } : undefined,
     taRef,
     text,
     chips,

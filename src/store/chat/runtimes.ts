@@ -1,4 +1,5 @@
 import type { WorkspaceCapabilities } from '../../api/types/events'
+import type { ModePatch } from '../../api/types/session.payloads.generated'
 import type { RuntimeInfo } from '../../api/rpc/runtimes'
 import { EXTENSION_REQUIRES, type Capability, type ExtensionKey } from '../../api/types/session.generated'
 import { KEY } from '../../lib/keys'
@@ -15,6 +16,9 @@ export type RuntimeSelection = {
   modelCatalogScope?: string
   currentModelId?: string
   modelImages?: boolean
+  pendingMode?: { scope: string; patch: ModePatch }
+  modeWriting?: string
+  runtimeModeRevision?: number
   modelWriting?: string
   runtimeModelRevision?: number
   modelLoadedRevision?: number
@@ -57,6 +61,7 @@ export function chooseRuntime(state: RuntimeState, id: string): Partial<ChatStat
   if (state.hostId) saveStr(`capri.runtime.${state.hostId}`, id)
   return {
     runtimeChoice: id, workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
+    pendingMode: undefined, modeWriting: undefined,
     pendingModel: undefined, models: [], modelName: undefined, currentModelId: undefined, reasoningEffort: undefined,
     modelImages: undefined, modelCatalogScope: undefined, modelWriting: undefined, emptyWorktreeBusy: false,
     ...(state.workspace?.worktree ? {} : { emptyWorktree: false, emptyWorktreeLabel: undefined }),
@@ -152,6 +157,14 @@ export function runtimeFollowUp(state: RuntimeView, fallback?: string): 'steer' 
   return (value ?? fallback) === 'steer' ? 'steer' : 'queue'
 }
 
+const followUpListeners = new Set<() => void>()
+
+export function onRuntimeFollowUpChange(listener: () => void) {
+  followUpListeners.add(listener)
+  return () => { followUpListeners.delete(listener) }
+}
+
 export function setRuntimeFollowUp(state: RuntimeView, next: 'steer' | 'queue') {
   saveStr(KEY.runtimeFollowUp + runtimeScope(state.hostId, viewRuntime(state)), next)
+  followUpListeners.forEach(listener => listener())
 }

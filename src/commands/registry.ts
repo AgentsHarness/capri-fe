@@ -12,6 +12,7 @@ import type { ContentBlock } from '../api/types'
 import type { Extension } from '../store/chat/extensions'
 import { currentModel, effortItems, err, note, parseBudgetTokens, sendPrompt } from './shared'
 import { grokCommands } from './grok/commands'
+import { dshCommands } from './dsh'
 import { slashRecencyScore } from './recency'
 import { fmtBytes } from '../format'
 import { renderTranscript, safeExportFilename } from '../lib/exportTranscript'
@@ -565,6 +566,7 @@ export const slashCommands: SlashCommand[] = [
     run: () => useUiStore.getState().openOverlay({ kind: 'settings' }),
   },
   ...grokCommands,
+  ...dshCommands,
 ]
 
 export function mergedSlashCommands(): SlashCommand[] {

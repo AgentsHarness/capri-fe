@@ -112,6 +112,8 @@ export function effectiveCommands(registered: SlashCommand[], send: (text: strin
   const runtime = currentRuntime(state)
   const caps = runtime?.capabilities
   const claimed = reservedTokens(registered.filter(({ extension: rule }) => {
+    if (rule?.key === 'host.goal' && caps?.nativeGoalCommand && !caps['host.goal'] &&
+      items.some(item => item.source === 'runtime' && item.name === 'goal' && item.invocation === '/goal')) return false
     if (!rule || rule.key.startsWith('host.')) return true
     if (rule.when === 'prompt' && caps?.reservedPromptCommands === true) return true
     // Only the declaring provider can claim a name. Explicit denial and a

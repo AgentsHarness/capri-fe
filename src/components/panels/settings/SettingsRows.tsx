@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Spinner } from '../../ui/Spinner'
 
 /** 分类内的小节标题 + 行组。 */
 export function SettingsGroup({
@@ -76,5 +77,128 @@ export function SettingRow({
         {children}
       </div>
     </div>
+  )
+}
+
+/** 互斥的设置选项。 */
+export function ChoiceTabs<T extends string>({
+  choices,
+  value,
+  disabled,
+  busyId,
+  ariaLabel,
+  onPick,
+}: {
+  choices: readonly { id: T; label: string }[]
+  value: T
+  disabled?: boolean
+  /** 正在提交的那一档：给它转圈，其余档位一起禁用。 */
+  busyId?: T
+  ariaLabel?: string
+  onPick: (id: T) => void
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      className="flex max-w-full flex-wrap items-center justify-end gap-x-1.5 gap-y-2 sm:inline-flex sm:gap-x-1 sm:gap-y-1.5"
+    >
+      {choices.map((c) => {
+        const on = value === c.id
+        const busy = busyId === c.id
+        return (
+          <button
+            key={c.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled}
+            title={on ? `当前：${c.label}` : `切到 ${c.label}`}
+            onClick={() => {
+              if (on) return
+              onPick(c.id)
+            }}
+            className={`inline-flex min-h-8 shrink-0 items-center justify-center gap-1 rounded-md border px-2.5 py-1 text-[11.5px] leading-none transition-colors disabled:cursor-not-allowed sm:min-h-0 sm:px-3 sm:py-1 sm:text-[11px] ${
+              on
+                ? 'border-gn-green/50 bg-gn-bg-highlight font-medium text-gn-green cursor-default'
+                : 'border-gn-prompt-border/60 text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg'
+            } disabled:opacity-50`}
+          >
+            {busy ? <Spinner size={10} /> : null}
+            {c.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+const ON_OFF_CHOICES: readonly { id: 'on' | 'off'; label: string }[] = [
+  { id: 'on', label: 'on' },
+  { id: 'off', label: 'off' },
+]
+
+export function ToggleTabs({
+  on,
+  busy,
+  disabled,
+  title,
+  onClick,
+}: {
+  on: boolean
+  busy?: boolean
+  disabled?: boolean
+  title: string
+  onClick: () => void
+}) {
+  return (
+    <ChoiceTabs
+      choices={ON_OFF_CHOICES}
+      value={on ? 'on' : 'off'}
+      ariaLabel={title}
+      disabled={disabled}
+      busyId={busy ? (on ? 'on' : 'off') : undefined}
+      onPick={(id) => {
+        if ((id === 'on') !== on) onClick()
+      }}
+    />
+  )
+}
+
+export const settingSelectClass = 'min-h-8 max-w-full rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1 text-[12px] text-gn-fg outline-none sm:min-h-0'
+
+const FOLLOW_UP_CHOICES: { id: 'queue' | 'steer'; label: string }[] = [
+  { id: 'queue', label: '排队' },
+  { id: 'steer', label: '引导' },
+]
+
+export function FollowUpRow({
+  value,
+  disabled,
+  busy,
+  onPick,
+}: {
+  value: 'queue' | 'steer'
+  disabled?: boolean
+  busy?: boolean
+  onPick: (value: 'queue' | 'steer') => void
+}) {
+  return (
+    <SettingsGroup title="会话行为">
+      <SettingRow
+        label="忙时处理"
+        code="follow_up_behavior"
+        hint="排队会等当前回合结束后发送，引导会在当前回合中补充指令。"
+        stackOnMobile
+      >
+        <ChoiceTabs
+          choices={FOLLOW_UP_CHOICES}
+          value={value}
+          disabled={disabled}
+          busyId={busy ? value : undefined}
+          onPick={onPick}
+        />
+      </SettingRow>
+    </SettingsGroup>
   )
 }

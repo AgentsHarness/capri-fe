@@ -22,6 +22,7 @@ import { queueAccess } from './queueAccess'
 
 export function blockSessionSend(state: ChatState): boolean {
   if (state.hostUpgradeRequired) return true
+  if (state.modeWriting) { pushToast('正在确认权限，请稍候'); return true }
   if (state.modelWriting) { pushToast('正在确认模型，请稍候'); return true }
   if (!state.compaction && !(state.sessionId && state.historyLoading)) return false
   pushToast(state.compaction ? '正在压缩上下文，请稍候再发送' : '正在切换会话，请稍候再发送')

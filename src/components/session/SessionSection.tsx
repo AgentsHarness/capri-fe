@@ -1,14 +1,15 @@
-import { type RefObject, useState } from 'react'
+import { type RefObject, useEffect } from 'react'
 import { ChevronDown, ChevronRight, MoreVertical, Pin } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { sessionGroupKey, sessionRuntimeId } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
+import { useHistoryView } from '../../store/historyView'
+import { SessionAgentFilter } from './SessionAgentFilter'
 import type { SessionRow } from '../../store/chat/sessionRows'
 import { SessionStateIcon } from './SessionStateIcon'
 import { SessionRowView } from './SessionRowView'
 import { LOAD_MORE_STEP, MENU_W, type ListSection } from './sessionListShared'
-
-type MenuAnchor = { x: number; y: number; flipY: number }
+import type { MenuAnchor } from './useSessionListMenu'
 
 type SessionSectionProps = {
   g: ListSection
@@ -49,49 +50,36 @@ export function SessionSection({
 }: SessionSectionProps) {
   const sessionId = useChatStore((st) => st.sessionId)
   const pinnedWorkspaces = usePins((st) => st.pinnedWorkspaces)
-  // agent 目录（id → 展示名）：二级分类的标题优先用它，未列出的 runtime
-  // 按 id 首字母大写显示，尚未确认归属的会话单列。
+  const isWorkspace = g.kind === 'workspace'
   const runtimes = useChatStore((st) => st.runtimes)
-  /** 本组当前选中的 agent（'all' = 全部）；随组件挂载存续。 */
-  const [agentPicked, setAgentPicked] = useState<string>('all')
-        const isWorkspace = g.kind === 'workspace'
-        /**
-         * 文件夹组内的 agent 切换（横向按钮，不做成列表）。
-         *
-         * 同一个 cwd 下可能有多个 runtime（grok / pi / codex…）的会话。
-         * 组内只有一种 agent 时不画切换条（纯噪音）；两种以上才出现
-         * 「全部 / 各 agent」按钮，点哪个就只列哪个的会话——顺序（置顶 ›
-         * 待处理 › 排序锚）在过滤后的子集里保持原样。
-         * 只有 workspace 形态有这个条；标记视角（思考中/置顶/待办）本就
-         * 跨目录，不拆。
-         */
-        const agentTotals = new Map<string, number>()
-        const agentOrder: string[] = []
-        for (const s of g.sessions) {
-          const id = sessionRuntimeId(s, runtimes)
-          if (!agentTotals.has(id)) agentOrder.push(id)
-          agentTotals.set(id, (agentTotals.get(id) ?? 0) + 1)
-        }
-        const showAgentSwitch = isWorkspace && agentOrder.length > 1
-        const agentLabel = (id: string): string => {
-          const name = runtimes?.find((r) => r.id === id)?.name?.trim()
-          if (name) return name
-          return id ? id.charAt(0).toUpperCase() + id.slice(1) : '待确认'
-        }
-        const agents = agentOrder.map((id) => ({
-          id,
-          label: agentLabel(id),
-          total: agentTotals.get(id) ?? 0,
-        }))
-        // 过滤目标按当前组内成员校验：分组数据刷新后某 agent 消失时回落到
-        // 「全部」，不会显示一个空列表。
-        const agentFilter =
-          agentPicked !== 'all' && agentTotals.has(agentPicked) ? agentPicked : 'all'
-        const filteredSessions =
-          agentFilter === 'all'
-            ? g.sessions
-            : g.sessions.filter((s) => sessionRuntimeId(s, runtimes) === agentFilter)
-        const rows = filteredSessions.slice(0, shown)
+  const hostId = useChatStore(st => st.selectedHostId ?? st.hostId)
+  const filterKey = JSON.stringify([hostId, g.key])
+  const picked = useHistoryView(st => st.agentFilters.get(filterKey))
+  const setAgentFilter = useHistoryView(st => st.setAgentFilter)
+
+  // 计数来自完整目录，筛选只影响可见行。Map 保持原有的会话排序。
+  const totals = new Map<string, number>()
+  if (isWorkspace) {
+    for (const session of g.sessions) {
+      const id = sessionRuntimeId(session, runtimes)
+      totals.set(id, (totals.get(id) ?? 0) + 1)
+    }
+  }
+  const all = { id: null, label: '全部', total: g.sessions.length }
+  const agents = Array.from(totals, ([id, total]) => {
+    const name = runtimes?.find(r => r.id === id)?.name?.trim()
+    const label = name || (id ? id.charAt(0).toUpperCase() + id.slice(1) : '待确认')
+    return { id, label, total }
+  })
+  const selected = agents.find(item => item.id === picked) ?? all
+  useEffect(() => {
+    // 刷新后原 Agent 已消失，清除旧选择，避免它稍后又隐藏其他会话。
+    if (isWorkspace && picked != null && selected.id === null) setAgentFilter(filterKey, null)
+  }, [filterKey, isWorkspace, picked, selected.id, setAgentFilter])
+  const filteredSessions = selected.id === null
+    ? g.sessions
+    : g.sessions.filter(session => sessionRuntimeId(session, runtimes) === selected.id)
+  const rows = filteredSessions.slice(0, shown)
         // 钉住形态下在跑的会话不会自己浮上来，组头带一个在跑数量：既保住
         // 「哪个目录在干活」一眼可见，也不因状态翻转挪动任何一行。
         const busyCount = isWorkspace
@@ -114,6 +102,7 @@ export function SessionSection({
             >
               <button
                 type="button"
+                aria-expanded={!isCollapsed}
                 onClick={() => onToggleGroup(g.key)}
                 onContextMenu={(e) => {
                   // Right-click a workspace group → "新建会话在此目录".
@@ -167,6 +156,14 @@ export function SessionSection({
                   {g.sessions.length}
                 </span>
               </button>
+              {!isCollapsed && agents.length > 1 && (
+                <SessionAgentFilter
+                  key={filterKey}
+                  options={[all, ...agents]}
+                  selected={selected}
+                  onSelect={id => setAgentFilter(filterKey, id)}
+                />
+              )}
               {/* Mobile/touch group actions — only for workspace groups. */}
               {isWorkspace && g.cwd && (
                 <button
@@ -189,44 +186,6 @@ export function SessionSection({
             </div>
             {!isCollapsed && (
               <>
-                {/* agent 切换条：同一目录下 ≥2 种 runtime 才出现。横向一排
-                    按钮（可横向滚动），点哪个只列哪个 agent 的会话。 */}
-                {showAgentSwitch && (
-                  <div
-                    role="group"
-                    aria-label="按 agent 筛选"
-                    className="gn-no-scrollbar flex items-center gap-1 overflow-x-auto px-2 py-1"
-                  >
-                    {[
-                      { id: 'all', label: '全部', total: g.sessions.length },
-                      ...agents,
-                    ].map((item) => {
-                      const on = agentFilter === item.id
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          aria-pressed={on}
-                          data-agent={item.id}
-                          onClick={() => setAgentPicked(item.id)}
-                          className={`shrink-0 rounded border px-1.5 py-[2px] text-[10px] leading-none transition-colors ${
-                            on
-                              ? 'border-gn-cyan bg-gn-bg-highlight font-medium text-gn-cyan'
-                              : 'border-gn-prompt-border/60 text-gn-muted hover:border-gn-prompt-border-active hover:text-gn-fg'
-                          }`}
-                          title={
-                            item.id === 'all'
-                              ? `全部 agent 的会话（${item.total} 个）`
-                              : `只看 ${item.label} 的会话（${item.total} 个）`
-                          }
-                        >
-                          {item.label}
-                          <span className="ml-1 tabular-nums opacity-70">{item.total}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
                 {rows.map((s) => (
                   <SessionRowView
                     key={s.sessionId}

@@ -115,6 +115,15 @@ describe('SessionInfoModal', () => {
     await screen.findByText('My session')
   })
 
+  it('点击标题栏关闭图标后卸载弹窗并清空 overlay', async () => {
+    render(<SessionInfoModal />)
+    await screen.findByText('My session')
+    const close = screen.getByRole('button', { name: '关闭' })
+    fireEvent.click(close.querySelector('svg')!)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(useUiStore.getState().overlay).toBeNull()
+  })
+
   it('header tab → 打开 context 弹窗并关掉自己', async () => {
     render(<SessionInfoModal />)
     await screen.findByText('My session')

@@ -32,7 +32,7 @@ export function resetSessionState(
     // arrives, session-scoped events are dropped (no cross-session leak).
     sessionId: undefined,
     compaction: undefined,
-    modelCatalogScope: undefined, modelWriting: undefined, pendingModel: undefined,
+    modelCatalogScope: undefined, modelWriting: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
     currentModelId: undefined, modelName: undefined, reasoningEffort: undefined, models: [],
     cwd: undefined,
     emptyCwd: undefined,

@@ -25,7 +25,7 @@ export function modelAccess(s: ChatState) {
 }
 
 export function modelBusy(s: ChatState) {
-  return !!(turnIsLive(s) || s.compaction || s.newSessionPending || s.historyLoading || s.emptyWorktreeBusy ||
+  return !!(s.modeWriting || turnIsLive(s) || s.compaction || s.newSessionPending || s.historyLoading || s.emptyWorktreeBusy ||
     s.conn === 'offline' || s.conn === 'connecting' || s.conn === 'error' ||
     s.sessions?.some((row) => row.sessionId === s.sessionId && row.status?.busy))
 }
@@ -59,11 +59,11 @@ export function canUseImages(s: ChatState) {
   const caps = currentRuntime(s)?.capabilities
   if (caps?.images !== true) return false
   const negotiated = s.modelCatalogScope === workspaceScope(s) ? s.modelImages : undefined
-  if (caps.imageHandshake && (!s.sessionId || negotiated !== true)) return false
+  if (caps.imageHandshake && (negotiated !== true || (!s.sessionId && !caps.modelPreview))) return false
   return negotiated !== false && activeModel(s)?.supportsImages !== false
 }
 
-function options(data: RuntimeModels): ModelOption[] {
+export function catalogOptions(data: RuntimeModels): ModelOption[] {
   return data.availableModels.filter((m) => typeof m?.modelId === 'string' && m.modelId).map((m) => {
     const levels = m.supportsReasoning === false || !Array.isArray(m.reasoningEfforts) ? [] : m.reasoningEfforts
     const reasoningEfforts = levels.map((level) => {
@@ -83,7 +83,7 @@ export function validChoice(rows: ModelOption[], choice: Choice) {
 }
 
 export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
-  const models = options(data)
+  const models = catalogOptions(data)
   const access = modelAccess(s)
   const runtime = viewRuntime(s)
   const saved = !s.sessionId && access.preference ? runtimeDefault(s.hostId, runtime) : undefined

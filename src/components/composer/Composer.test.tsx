@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { Composer } from './Composer'
 import { useChatStore } from '../../store/chat'
 import { workspaceScope } from '../../store/chat/workspace'
+import { runtimeFollowUp, setRuntimeFollowUp } from '../../store/chat/runtimes'
 import { useUiStore } from '../../store/ui'
 import { usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
@@ -561,6 +562,19 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
       queue: [promptRow],
       sending: false, snapshotReady: true, sessionId: 'test-sess-1',
     } as never)
+  })
+
+  it('浏览器跟进偏好变化时立即更新当前 Agent 的队首模式，保持已排队消息', () => {
+    useChatStore.setState(connectedRuntime('pi', { followUp: true, steer: true, hostQueue: true }))
+    usePromptQueue.setState({ queue: [{ ...promptRow, behavior: 'followUp' as const }], steerAvailable: true })
+    render(<Composer />)
+    const state = useChatStore.getState()
+    act(() => setRuntimeFollowUp({ ...state, sessionId: undefined, runtimeChoice: 'other' }, 'steer'))
+    expect(screen.getByRole('button', { name: '下条：队列' })).toBeEnabled()
+    act(() => setRuntimeFollowUp(state, 'steer'))
+    fireEvent.click(screen.getByRole('button', { name: '下条：引导' }))
+    expect(runtimeFollowUp(state)).toBe('queue')
+    expect(usePromptQueue.getState().queue).toMatchObject([{ id: 'q1', behavior: 'followUp' }])
   })
 
   it('当前是 queue → 点击发送 steer，并用应答回写 ui 设置', async () => {

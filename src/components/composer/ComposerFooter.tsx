@@ -41,7 +41,7 @@ export function ComposerFooter({
 }: ComposerFooterProps) {
   const conn = useChatStore((s) => s.conn)
   const runtimeId = useChatStore(viewRuntime)
-  const showModes = useChatStore(canCycleMode)
+  const showModes = useChatStore(canCycleMode) || modeMenu.native
   const sessionId = useChatStore((state) => state.sessionId)
   const scope = useChatStore(workspaceScope)
   const modelName = useChatStore((s) => s.modelName)
@@ -76,9 +76,9 @@ export function ComposerFooter({
     if (conn === 'offline' || conn === 'error')
       return { base: 'disconnected', effort: '' }
     if (conn === 'connecting') return { base: 'connecting…', effort: '' }
-    const base = (modelName && modelName.trim()) || runtimeId
+    const base = modelName?.trim() || (modeMenu.native ? '' : runtimeId)
     return { base, effort: reasoningEffort || '' }
-  }, [conn, modelName, reasoningEffort, runtimeId])
+  }, [conn, modelName, reasoningEffort, runtimeId, modeMenu.native])
   const modelLabel = modelCaption.effort
     ? `${modelCaption.base} (${modelCaption.effort})`
     : modelCaption.base
@@ -157,7 +157,7 @@ export function ComposerFooter({
                 放不下时才由 flex 收缩、名字 span 才截断。effort 后缀保持
                 shrink-0，永远完整显示。 */}
             <RuntimeControls key={scope} runtimeId={runtimeId} sessionId={sessionId} guest={guest}
-              inline={{ nameRef: modelNameRef, color: captionColor, caption: modelCaption.base, closeMode: () => setModeOpen(false) }} />
+              inline={{ nameRef: modelNameRef, color: captionColor, caption: modeMenu.native ? '' : modelCaption.base, closeMode: () => setModeOpen(false) }} />
 
             {/* 上下文用量读数（used/size）已移除：TUI 只在顶栏 context_bar 显示，
                 composer 这行只留模型名与模式名，避免与顶栏芯片重复。 */}
@@ -171,22 +171,24 @@ export function ComposerFooter({
               <button
                 ref={modeBtnRef}
                 type="button"
-                disabled={guest}
+                disabled={guest || modeMenu.disabled}
+                aria-expanded={modeOpen}
                 onClick={() => {
                   if (guest) return
+                  if (modeMenu.error) return modeMenu.retry()
                   setModeOpen((v) => !v)
                 }}
                 className="pointer-events-auto max-w-[160px] cursor-pointer truncate rounded px-0.5 transition-colors hover:bg-gn-bg-highlight disabled:cursor-default disabled:hover:bg-transparent"
                 style={{ color: modeColor }}
-                title={
+                title={modeMenu.error || (
                   guest
                     ? `当前模式: ${currentModeLabel} · 访客只读`
                     : `当前模式: ${currentModeLabel} · 点击切换模式`
-                }
+                )}
               >
                 {modeLabel}
               </button>
-              {!guest && modeOpen && modeMenuPos && (
+              {!guest && !modeMenu.error && modeOpen && modeMenuPos && (
                 <ModeMenu pos={modeMenuPos} menu={modeMenu} />
               )}
             </span>

@@ -27,7 +27,7 @@ import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
 import { createRefreshGate } from '../refreshGate'
 import { pushToast } from '../../toast'
-import { newRuntime, runtimeDefault, sessionCapability } from '../runtimes'
+import { currentRuntime, newRuntime, runtimeDefault, sessionCapability } from '../runtimes'
 
 /** workspace-list-recent 每页条数（初始 limit，「加载更多」每次 +50）。 */
 const WORKSPACE_RECENT_PAGE = 50
@@ -440,6 +440,11 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       pushToast('当前设备或运行时尚未确认所选模型')
       return
     }
+    const runtimeMode = !cur.sessionId && cur.pendingMode?.scope === workspaceScope(cur) ? cur.pendingMode.patch : undefined
+    if (runtimeMode && currentRuntime(target)?.capabilities.sessionModes !== true) {
+      pushToast('当前运行时无法确认所选权限')
+      return
+    }
     const runtimeModel = choice
     resetSessionState(set, { pendingModel: choice, emptyCwd: cwd ?? cur.emptyCwd })
     const newSessionGen = runtime.sessionSwitchGen
@@ -456,7 +461,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     runtime.newSessionInFlight = true
     runtime.newSessionInFlightGeneration = newSessionGen
     // composer 锁定：就绪（POST 响应回填 sessionId）之前禁止输入。
-    set({ newSessionPending: true })
+    set({ newSessionPending: true, pendingMode: runtimeMode && { scope: creationScope, patch: runtimeMode } })
     try {
       if (runtimeModel && access.preview) {
         const preview = await readModels(get, set)
@@ -465,6 +470,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       }
       const res = await transport.newSession({
         runtimeId,
+        ...(runtimeMode ? { runtimeMode } : {}),
         ...(runtimeModel ? {
           runtimeModel: runtimeModel.modelId,
           runtimeEffort: runtimeModel.reasoningEffort,
@@ -549,7 +555,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         runtime.newSessionInFlightGeneration = undefined
         // 收口即解锁（成功/失败/超时都到这里；被更新的复位作废时
         // generation 不匹配，复位自己已把标志清掉）。
-        set({ newSessionPending: false, ...(get().sessionId ? { pendingModel: undefined } : {}) })
+        set({ newSessionPending: false, ...(get().sessionId ? { pendingMode: undefined, pendingModel: undefined } : {}) })
       }
     }
   },

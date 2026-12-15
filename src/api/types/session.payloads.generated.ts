@@ -204,6 +204,34 @@ export type ContextUsage = {
   size: number
 }
 
+export type DSHTeamChange = {
+  action: string
+  taskId?: string
+  expectedRevision?: number
+  subject?: string
+  description?: string
+  blockedBy?: string[]
+  writeScopes?: string[]
+}
+
+export type DSHTeamState = {
+  enabled: boolean
+  tasks: DSHTeamTask[]
+}
+
+export type DSHTeamTask = {
+  id: string
+  revision: number
+  subject: string
+  description: string
+  status: string
+  blockedBy: string[]
+  ownerName?: string
+  ready: boolean
+  writeScopes?: string[]
+  writeScopeWarnings?: string[]
+}
+
 export type Details = {
   sessionId: string
   runtimeId: string
@@ -330,6 +358,18 @@ export type ListSessionsOpts = {
 
 export type LoadRequest = Target & {
   meta?: Record<string, unknown>
+}
+
+export type ModeOption = {
+  value: string
+  name: string
+  description?: string
+  unrestricted?: boolean
+}
+
+export type ModePatch = {
+  permission?: string
+  plan?: boolean
 }
 
 export type ModelCatalog = {
@@ -474,6 +514,17 @@ export type RuntimeModelsRequest = {
   sessionId?: string
 }
 
+export type RuntimeModes = {
+  permission: string
+  options: ModeOption[]
+  plan?: boolean
+}
+
+export type RuntimeModesRequest = {
+  runtimeId: string
+  sessionId?: string
+}
+
 export type SessionBtw = {
   btwSessionId: string
   askedAt: number
@@ -486,6 +537,7 @@ export type SessionBtw = {
 }
 
 export type SessionConfig = {
+  runtimeMode?: ModePatch
   runtimeId?: string
   runtimeContextWindow?: number
   runtimeModel?: string
@@ -534,6 +586,11 @@ export type SetModelRequest = {
   modelId: string
   reasoningEffort?: string
   contextWindow?: number
+  sessionId: string
+}
+
+export type SetRuntimeModeRequest = ModePatch & {
+  runtimeId: string
   sessionId: string
 }
 

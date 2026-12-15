@@ -35,6 +35,10 @@ describe('会话模型目录', () => {
       value: 'high',
       default: true,
     })
+    expect(normalizeEffortOption(' high ')).toEqual({ id: ' high ', label: 'high', value: ' high ' })
+    expect(normalizeEffortOption({ id: ' h ', value: ' hi ', label: ' High ' })).toEqual({
+      id: ' h ', label: 'High', value: ' hi ',
+    })
     expect(normalizeEffortOption(42)).toBeNull()
     expect(normalizeEffortOption({})).toBeNull()
   })

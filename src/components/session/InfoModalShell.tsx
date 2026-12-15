@@ -47,7 +47,7 @@ export function InfoModalFrame({
           <span className="font-mono text-[13px] font-bold text-gn-fg">{title}</span>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => onClose()}
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
             aria-label="关闭"
             title="关闭 (Esc)"

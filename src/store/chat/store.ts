@@ -295,7 +295,7 @@ useChatStore.subscribe((state, prev) => {
     const hadView = privateView !== undefined
     privateView = scope
     const ui = useUiStore.getState()
-    if (ui.overlay && ['extensions', 'goal-panel', 'workflow-panel', 'memory', 'plan-viewer'].includes(ui.overlay.kind)) ui.closeOverlay()
+    if (ui.overlay && ['extensions', 'goal-panel', 'workflow-panel', 'memory', 'plan-viewer', 'dsh-team'].includes(ui.overlay.kind)) ui.closeOverlay()
     const settings = feature(state, 'settings')
     resetDefaultModeFlags()
     selectSettingsScope(settings && scope, settings)

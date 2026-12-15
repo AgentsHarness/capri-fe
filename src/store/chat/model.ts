@@ -104,23 +104,19 @@ export function normalizeEffortOption(raw: unknown): {
   default?: boolean
 } | null {
   if (typeof raw === 'string' && raw.trim()) {
-    const v = raw.trim()
-    return { id: v, label: v, value: v }
+    // Labels are display text, while selector values must round-trip exactly.
+    return { id: raw, label: raw.trim(), value: raw }
   }
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
-  const value =
-    (typeof o.value === 'string' && o.value.trim()) ||
-    (typeof o.id === 'string' && o.id.trim()) ||
-    ''
+  const rawId = typeof o.id === 'string' && o.id.trim() ? o.id : undefined
+  const value = typeof o.value === 'string' && o.value.trim() ? o.value : rawId
   if (!value) return null
-  const id =
-    (typeof o.id === 'string' && o.id.trim()) ||
-    value
+  const id = rawId ?? value
   const label =
     (typeof o.label === 'string' && o.label.trim()) ||
     (typeof o.name === 'string' && o.name.trim()) ||
-    id
+    id.trim()
   return {
     id,
     label,

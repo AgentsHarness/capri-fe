@@ -1,5 +1,6 @@
 import { SESSION_PATH, type Capability } from '../types/session.generated'
 import type {
+  ModePatch, RuntimeModes, RuntimeModesRequest, SetRuntimeModeRequest,
   BranchRequest, BranchResult, Command, CommandsRequest, CompactRequest, ModelCatalog,
   RewindRequest as WireRewindRequest, RewindResult, RuntimeInfo as WireRuntimeInfo, RuntimeModelsRequest,
 } from '../types/session.payloads.generated'
@@ -51,7 +52,30 @@ export type { BranchMessage, BranchNode, BranchResult } from '../types/session.p
 export type HistoryTarget = Required<Pick<BranchRequest, 'runtimeId' | 'cwd'>>
 export type RewindRequest = WireRewindRequest & HistoryTarget
 
+function confirmedModes(raw: unknown, patch: ModePatch = {}): RuntimeModes {
+  const modes = raw as RuntimeModes
+  if (!token(modes?.permission) || !Array.isArray(modes.options) || !modes.options.length ||
+      modes.options.some(o => !token(o?.value) || typeof o.name !== 'string' || !o.name.trim() ||
+        (o.description !== undefined && typeof o.description !== 'string') ||
+        (o.unrestricted !== undefined && typeof o.unrestricted !== 'boolean')) ||
+      new Set(modes.options.map(o => o.value)).size !== modes.options.length ||
+      (modes.plan !== undefined && typeof modes.plan !== 'boolean') ||
+      (patch.permission !== undefined && modes.permission !== patch.permission) ||
+      (patch.plan !== undefined && modes.plan !== patch.plan)) throw new Error('运行时未确认权限或计划模式')
+  return modes
+}
+
 export const runtimesRpc = {
+  async runtimeModes(this: TransportCore, runtimeId: string, sessionId?: string) {
+    const body = { runtimeId, sessionId } satisfies RuntimeModesRequest
+    return confirmedModes(await postResult(this, SESSION_PATH.RuntimeModes, body))
+  },
+
+  async setRuntimeMode(this: TransportCore, runtimeId: string, sessionId: string, patch: ModePatch) {
+    const body = { runtimeId, sessionId, permission: patch.permission, plan: patch.plan } satisfies SetRuntimeModeRequest
+    return confirmedModes(await postResult(this, SESSION_PATH.SetRuntimeMode, body, { idempotencyKey: newIdempotencyKey() }), patch)
+  },
+
   async runtimeCommands(this: TransportCore, sessionId: string, runtimeId?: string, cwd?: string): Promise<RuntimeCommand[]> {
     const commands = await postResult(this, SESSION_PATH.Commands, { sessionId, runtimeId, cwd } satisfies CommandsRequest)
     if (!Array.isArray(commands)) throw new Error('命令列表格式错误')

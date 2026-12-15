@@ -68,17 +68,13 @@ export function useSessionListMenu(
   const renameSession = useChatStore((s) => s.renameSession)
   const deleteSession = useChatStore((s) => s.deleteSession)
   const [menu, setMenu] = useState<MenuState | null>(null)
-  // 实测尺寸后的落位；null = 还没量到（先前按锚点渲染，布局副作用在绘制前
-  // 纠正，不会闪）。
-  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
   const [deleteTarget, setDeleteTarget] = useState<SessionRow | null>(null)
   /** 删除请求在飞：确认按钮转圈并锁住重复点击。 */
   const [deleting, setDeleting] = useState(false)
   const closeMenu = useCallback(() => {
     setMenu(null)
-    setMenuPos(null)
   }, [])
+  const { menuPos, menuRef } = useSessionMenuPosition(menu, closeMenu, listRootRef)
   /**
    * 「标记」类操作统一入口（待办三态 / 置顶会话 / 置顶目录）：这些都是
    * 排序主键，改完该行或该组在列表里换位，整张列表重排，组的默认展示
@@ -95,18 +91,75 @@ export function useSessionListMenu(
     m: { kind: 'row'; row: SessionRow } | { kind: 'group'; cwd: string },
     anchor: MenuAnchor,
   ) => {
-    setMenuPos(null)
     setMenu(
       m.kind === 'row'
         ? { kind: 'row', row: m.row, ...anchor }
         : { kind: 'group', cwd: m.cwd, ...anchor },
     )
   }
+  // Esc also closes the delete-confirm dialog.
+  useEffect(() => {
+    if (!deleteTarget) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing) return
+      e.preventDefault()
+      e.stopPropagation()
+      setDeleteTarget(null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [deleteTarget])
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return
+    const { sessionId, cwd } = deleteTarget
+    setDeleting(true)
+    try {
+      await deleteSession(sessionId, cwd || '')
+      setDeleteTarget(null)
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  return {
+    renamingId,
+    renameText,
+    setRenameText,
+    renameInputRef,
+    startRename,
+    commitRename,
+    cancelRename,
+    menu,
+    menuPos,
+    menuRef,
+    openMenu,
+    closeMenu,
+    applyMark,
+    deleteTarget,
+    setDeleteTarget,
+    deleting,
+    confirmDelete,
+  }
+}
+
+/** 行、目录和 Agent 菜单复用视口定位、列表滚动和 Esc 关闭策略。 */
+export function useSessionMenuPosition(
+  menu: MenuAnchor | null,
+  closeMenu: () => void,
+  listRootRef: React.RefObject<HTMLElement | null>,
+) {
+  // 实测尺寸后的落位；null = 还没量到（先前按锚点渲染，布局副作用在绘制前
+  // 纠正，不会闪）。
+  const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   // 落位按实测尺寸算：菜单高度随条目数在 ~64px（分组两项）到 ~190px（行菜单
   // 六项 + 两条分隔线）之间变，"按行菜单起草"的固定估值夹取会把分组菜单顶到
   // 离光标一百多像素的地方（右键视口底部的分组头时最明显）。
   useLayoutEffect(() => {
-    if (!menu) return
+    if (!menu) {
+      setMenuPos(null)
+      return
+    }
     const place = () => {
       const el = menuRef.current
       if (!el) return
@@ -134,7 +187,10 @@ export function useSessionListMenu(
   useEffect(() => {
     if (!menu) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeMenu()
+      if (e.key !== 'Escape' || e.isComposing) return
+      e.preventDefault()
+      e.stopPropagation()
+      closeMenu()
     }
     const onScroll = (e: Event) => {
       const list = listRootRef.current
@@ -145,53 +201,12 @@ export function useSessionListMenu(
       }
       closeMenu()
     }
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('scroll', onScroll, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onScroll, true)
     }
   }, [menu, closeMenu, listRootRef])
-  // Esc also closes the delete-confirm dialog.
-  useEffect(() => {
-    if (!deleteTarget) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDeleteTarget(null)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [deleteTarget])
-  const confirmDelete = async () => {
-    if (!deleteTarget || deleting) return
-    const { sessionId, cwd } = deleteTarget
-    setDeleting(true)
-    try {
-      await deleteSession(sessionId, cwd || '')
-      setDeleteTarget(null)
-    } finally {
-      setDeleting(false)
-    }
-  }
-
-  // 空列表且正在拉取：中央显示与 scrollback 一致的加载态（唯一加载
-  // 指示；旧数据仍在时列表直接保留，刷新无提示）。标记形态下 sections
-  return {
-    renamingId,
-    renameText,
-    setRenameText,
-    renameInputRef,
-    startRename,
-    commitRename,
-    cancelRename,
-    menu,
-    menuPos,
-    menuRef,
-    openMenu,
-    closeMenu,
-    applyMark,
-    deleteTarget,
-    setDeleteTarget,
-    deleting,
-    confirmDelete,
-  }
+  return { menuPos, menuRef }
 }

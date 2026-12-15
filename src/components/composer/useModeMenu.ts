@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { workspaceScope } from '../../store/chat/workspace'
+import { useRuntimeModes } from './useRuntimeModes'
 import { useChatStore } from '../../store/chat'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
 import {
@@ -33,7 +35,8 @@ function modeLabel(
 }
 
 export type PermOption = {
-  id: PermId
+  id: string
+  unrestricted?: boolean
   label: string
   desc: string
 }
@@ -61,6 +64,8 @@ export const PERMISSION_OPTIONS: PermOption[] = [
  * Plan 模式作为独立开关（可与任意权限叠加），权限模式为单选项。
  */
 export function useModeMenu() {
+  const runtime = useRuntimeModes()
+  const scope = useChatStore(workspaceScope)
   const planMode = useChatStore((s) => s.planMode)
   const permissionMode = useChatStore((s) => s.permissionMode)
   const selectMode = useChatStore((s) => s.selectMode)
@@ -70,6 +75,7 @@ export function useModeMenu() {
   const modeRef = useRef<HTMLSpanElement>(null)
   const modeBtnRef = useRef<HTMLButtonElement>(null)
 
+  useEffect(() => { setModeOpen(false) }, [scope])
   const mode = { planMode, permissionMode }
   const planOn = inPlan(mode)
   const currentPermId = permissionModeId(permissionOf(mode))
@@ -92,26 +98,37 @@ export function useModeMenu() {
     pad: 8,
   })
 
-  const switchPerm = (target: PermId) => {
+  const switchPerm = (target: string) => {
     setModeOpen(false)
-    void selectMode(target)
+    if (runtime.enabled) void runtime.apply({ permission: target })
+    else if (target === 'normal' || target === 'auto' || target === 'always-approve') void selectMode(target)
   }
 
   const togglePlan = () => {
-    void togglePlanMode()
+    if (runtime.enabled) void runtime.apply({ plan: !runtime.state?.plan })
+    else void togglePlanMode()
   }
 
+  const selected = runtime.state?.permission
+  const caption = selected ? (runtime.state?.plan ? 'plan·' + selected : selected) : runtime.error ? '权限 · 重试' : '读取权限…'
+  const options = runtime.state?.options.map(o => ({ id: o.value, label: o.name, desc: o.description || '', unrestricted: o.unrestricted }))
   return {
     modeOpen,
     setModeOpen,
     modeRef,
     modeBtnRef,
     modeMenuPos,
-    inPlan: planOn,
-    currentModeLabel,
-    currentModeShortLabel,
-    currentPermId,
-    currentPermLabel,
+    native: runtime.enabled,
+    error: runtime.error,
+    retry: runtime.retry,
+    disabled: runtime.enabled && (!runtime.write || !runtime.state && !runtime.error),
+    hasPlan: !runtime.enabled || runtime.state?.plan !== undefined,
+    options: runtime.enabled ? options ?? [] : PERMISSION_OPTIONS,
+    inPlan: runtime.enabled ? !!runtime.state?.plan : planOn,
+    currentModeLabel: runtime.enabled ? caption : currentModeLabel,
+    currentModeShortLabel: runtime.enabled ? caption : currentModeShortLabel,
+    currentPermId: runtime.enabled ? selected : currentPermId,
+    currentPermLabel: runtime.enabled ? selected : currentPermLabel,
     switchPerm,
     togglePlan,
   }

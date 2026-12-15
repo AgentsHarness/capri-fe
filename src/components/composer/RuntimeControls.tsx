@@ -36,7 +36,8 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const saved = preference && runtimeDefault(state.hostId, runtimeId)
   const models = modelRows(state)
   const canRead = !guest && access
-  const auto = !!sessionId || !!saved || modelOpen || retry > 0 || !!state.pendingModel || loaded
+  const nativeModes = runtime?.capabilities.sessionModes === true
+  const auto = nativeModes || !!sessionId || !!saved || modelOpen || retry > 0 || !!state.pendingModel || loaded
   useEffect(() => {
     if (!canRead || !auto || loadingSession || writing) {
       setLoading(false)
@@ -110,7 +111,16 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       )}
     </span>
   )
-  if (inline) return picker
+  if (inline) return <>
+    {sessionId && runtime && nativeModes && canOpenInfo && !guest && (
+      <button type="button" className="pointer-events-auto mr-1.5 shrink-0 text-gn-cyan hover:underline" title="查看会话信息"
+        onClick={() => useUiStore.getState().openOverlay({ kind: 'session-info' })}>
+        <span className="hidden sm:inline">{runtime.name}</span>
+        <span className="sm:hidden">{runtime.name.length > 8 ? runtime.id.toUpperCase() : runtime.name}</span>
+      </button>
+    )}
+    {picker}
+  </>
   return (
     <div className="absolute -bottom-[6px] right-2 left-8 flex justify-end text-[11px] leading-none text-gn-muted">
       <div className="flex min-w-0 max-w-full items-center gap-1.5 bg-gn-bg-base px-1">

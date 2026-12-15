@@ -27,6 +27,7 @@ export type Overlay =
   | { kind: 'settings' }
   | { kind: 'content-search'; prefill: string }
   | { kind: 'goal-panel' }
+  | { kind: 'dsh-team' }
   | { kind: 'workflow-panel' }
 
 export type OverlayKind = Overlay['kind']

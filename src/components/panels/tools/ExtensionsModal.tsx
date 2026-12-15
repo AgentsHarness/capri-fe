@@ -669,9 +669,7 @@ function SkillItem({
 }) {
   const manageSkills = useChatStore(state => !!feature(state, 'manageSkills'))
   return (
-    <div
-      className="flex items-start gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2"
-    >
+    <div className="flex items-start gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <span className="truncate font-mono text-[12.5px] text-gn-fg">{s.qualifiedName ?? s.name}</span>
@@ -698,11 +696,12 @@ function SkillItem({
             </span>
           )}
         </div>
+        {s.description && <p className="mt-1 break-words text-[11px] text-gn-muted">{s.description}</p>}
       </div>
-      {onToggle && (
+      {manageSkills && onToggle && (
         <button
           type="button"
-          disabled={!manageSkills || busy != null}
+          disabled={busy != null}
           onClick={() => onToggle(s)}
           className={`shrink-0 rounded px-2 py-0.5 text-[11px] disabled:opacity-50 ${
  s.enabled === false
