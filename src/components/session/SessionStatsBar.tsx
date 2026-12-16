@@ -4,6 +4,7 @@ import { Database, Timer } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { formatTurnDuration } from '../../store/chat'
 import { statsScope } from '../../store/chat/metrics'
+import { sessionInUse } from '../../store/chat/workspace'
 import { useStatsRefresh } from './useStatsRefresh'
 import { fmtTok } from '../../format'
 import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS } from '../../theme/layout'
@@ -117,9 +118,16 @@ export function SessionStatsSpacer() {
  * （会话统计 / Token 用量），点开后用 ChipDropdown 在 chip 上方展示
  * 完整明细，避免统计条横向溢出。
  *
+ * 会话被其他客户端占用时（Composer 换成占用提示）整条不挂。
  * 读取带序号的调用增量，并在终态或数据过期时校正。
  */
 export function SessionStatsBar() {
+  const occupied = useChatStore(sessionInUse)
+  if (occupied) return null
+  return <SessionStatsBarBody />
+}
+
+function SessionStatsBarBody() {
   const stats = useChatStore(s => s.statsScopeKey && s.statsScopeKey !== statsScope(s) ? undefined : s.sessionStats)
   useStatsRefresh()
   /** 移动端当前展开的明细面板（同一时刻只开一个）。 */

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, act, fireEvent, screen } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
+import { workspaceScope } from '../../store/chat/workspace'
 import { connectedRuntime } from '../../test/runtime'
 import { SessionStatsBar } from './SessionStatsBar'
 
@@ -10,6 +11,7 @@ beforeEach(() => {
     sessions: [{ sessionId: 's1', runtimeId: 'grok' }],
     sessionStats: undefined,
     sessionId: undefined,
+    sessionInUseScope: undefined,
     cwd: undefined,
     conn: 'ready',
     turnStartedAt: undefined,
@@ -167,6 +169,15 @@ describe('SessionStatsBar', () => {
     act(() => useChatStore.setState({ cwd: '/b' }))
     expect(refresh).toHaveBeenLastCalledWith('ensure')
     expect(refresh).toHaveBeenCalledTimes(3) // 读取、回收旧范围、读取
+  })
+
+  it('会话被其他客户端占用时整条隐藏（不留底距占位）', () => {
+    setStats({ turns: 3, steps: 5 })
+    useChatStore.setState({ sessionId: 's1', cwd: '/a' })
+    const { container } = render(<SessionStatsBar />)
+    expect(container.textContent).toContain('3 轮 5 步')
+    act(() => useChatStore.setState({ sessionInUseScope: workspaceScope(useChatStore.getState()) }))
+    expect(container.firstChild).toBeNull()
   })
 })
 

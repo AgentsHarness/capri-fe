@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { currentRuntime, viewRuntime } from '../../store/chat/runtimes'
-import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS } from '../../theme/layout'
+import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS, COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
 import { canCycleMode } from '../../store/chat/commandAccess'
 import { RuntimeControls } from './RuntimeControls'
 import { isMultilineEnabled } from '../../commands/registry'
@@ -17,7 +17,10 @@ export function SessionInUseNotice() {
   const name = useChatStore(s => currentRuntime(s)?.name)
   return (
     <div role="status" className={`safe-pb pt-2 ${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
-      <div className="flex items-baseline gap-2 border-t border-gn-prompt-border pt-3 text-[13px] text-gn-muted">
+      <div
+        className="flex items-start gap-2 border-t border-gn-prompt-border pt-3 text-[13px] text-gn-muted"
+        style={{ paddingLeft: COMPOSER_BODY_PAD_LEFT_PX }}
+      >
         <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-gn-fg2">
           <LockKeyhole size={14} aria-hidden />占用中
         </span>
