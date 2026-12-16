@@ -229,6 +229,7 @@ export type SessionUsageData = SessionUsageModel & Pick<Usage, 'usageIsIncomplet
  * GET /api/extensions scan does not). Parsed defensively.
  */
 export type AgentSkill = {
+  id?: string
   qualifiedName?: string
   argHint?: string
   userInvocable?: boolean

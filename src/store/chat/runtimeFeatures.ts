@@ -1,4 +1,4 @@
-import type { AgentSkill, BillingConfigResponse } from '../../api/types'
+import type { AgentSkill, BillingConfigResponse, ContentBlock } from '../../api/types'
 import type { DSHTeamChange, DSHTeamState, Target } from '../../api/types/session.payloads.generated'
 import type {
   AgentRow, CustomModelConfig, CustomModelFilters, ExtensionHook, MemoryForgetResult,
@@ -8,6 +8,7 @@ import type { ExtensionsPayload, McpListServer, SettingsPatch, SettingsPayload }
 import type { MemoryCommandOutcome, MemoryListing } from '../../lib/memory'
 import type { Extension } from './extensions'
 import { dshFeatures } from './providers/dsh'
+import { codexCatalogs } from './providers/codexCatalogs'
 import { grokFeatures } from './providers/grok'
 import type { ChatState } from './types'
 
@@ -70,7 +71,7 @@ export type RuntimeFeatures = {
   scheduler?: Slot & { remove: (sessionId: string, taskId: string) => Promise<unknown> }
   recap?: Slot & { request: (sessionId: string) => Promise<unknown> }
   btw?: Slot & { ask: (sessionId: string, question: string) => Promise<string> }
-  mcp?: Slot & { list: () => Promise<McpListServer[]> }
+  mcp?: Slot & { list: (sessionId?: string, cwd?: string) => Promise<McpListServer[]> }
   manageMcp?: Slot & {
     toggle: (name: string, enabled: boolean) => Promise<unknown>
     toggleTool: (server: string, tool: string, enabled: boolean, sessionId?: string) => Promise<unknown>
@@ -79,6 +80,7 @@ export type RuntimeFeatures = {
   }
   mcpAuth?: Slot & { login: ChatState['mcpAuthTrigger'] }
   mcpCall?: Slot & {
+    idle?: boolean
     call: (params: { sessionId: string; server: string; serverUrl?: string; tool: string; args?: unknown }) => Promise<unknown>
   }
   mcpResource?: Slot & { read: (params: { sessionId: string; server: string; uri: string }) => Promise<unknown> }
@@ -107,8 +109,13 @@ export type RuntimeFeatures = {
   team?: Slot & { read: (target: Target) => Promise<DSHTeamState> }
   manageTeam?: Slot & { update: (target: Target, change: DSHTeamChange, key?: string) => Promise<DSHTeamState> }
   manageHooks?: Slot & { change: (sessionId: string, hook?: ExtensionHook) => Promise<unknown> }
+  skillInput?: Slot & {
+    // Without a native block encoder, resolve the exact registered skill command.
+    blocks?: (skill: AgentSkill, args: string) => [{ type: 'text'; text: string }, ...ContentBlock[]]
+  }
   manageSkills?: Slot & {
-    toggle: (params: { sessionId: string; name: string; enabled: boolean; cwd?: string }) => Promise<unknown>
+    idle?: boolean
+    toggle: (params: { sessionId: string; name: string; id?: string; enabled: boolean; cwd?: string }) => Promise<unknown>
   }
   manageWorkflows?: Slot & {
     control: (name: string, action: 'pause' | 'resume' | 'stop') => { prompt: string; status: string }
@@ -116,6 +123,7 @@ export type RuntimeFeatures = {
 }
 
 const providers = new Map<string, RuntimeFeatures>([
+  ['codex', codexCatalogs],
   ['dsh', dshFeatures],
   ['grok', grokFeatures],
 ])

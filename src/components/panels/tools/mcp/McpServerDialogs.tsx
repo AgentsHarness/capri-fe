@@ -183,6 +183,7 @@ type CallToolPanelProps = {
   callError?: string
   callResult?: string
   calling: boolean
+  paused: boolean
   copiedResult: boolean
   onCopyResult: (text: string) => void
   onClose: () => void
@@ -198,6 +199,7 @@ export function CallToolPanel({
   callError,
   callResult,
   calling,
+  paused,
   copiedResult,
   onCopyResult,
   onClose,
@@ -281,7 +283,8 @@ export function CallToolPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={calling}
+                  disabled={calling || paused}
+                  title={paused ? '等待当前会话空闲' : undefined}
                   onClick={() => onSubmit()}
                   className="inline-flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-highlight px-3 py-1 text-[11px] font-medium text-gn-fg hover:bg-gn-bg-hover hover:border-gn-prompt-border-active disabled:cursor-not-allowed disabled:opacity-50"
                 >

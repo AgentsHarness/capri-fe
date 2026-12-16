@@ -190,6 +190,18 @@ describe('continueSession 恢复推理档位', () => {
 // ── continueSession 并行切会话（2026-09 性能）────────────────────────
 // 恢复与历史页并行，活动查询使用确认后的运行时归属。
 describe('continueSession 并行切会话', () => {
+  it('原生历史回放结束就允许发送，无需等待 SSE 复述窗口', async () => {
+    useChatStore.setState(connectedRuntime('external', { sessionArchive: true }))
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'external' })
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage())
+    vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
+    vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
+    await useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState().historyLoading).toBe(false)
+    expect(useChatStore.getState().historyLoadError).toBeUndefined()
+    expect(runtime.continueSessionTimer).toBeNull()
+  })
+
   it('历史快照与恢复并行，确认会话归属后才发探活', async () => {
     const resume = deferred<Record<string, unknown>>()
     const tasks = deferred<ReturnType<typeof activity>>()

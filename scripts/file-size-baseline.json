@@ -1,7 +1,6 @@
 {
   "src/components/approvals/ApprovalStrip.tsx": 1134,
   "src/components/panels/models/CustomModelsPanel.tsx": 1278,
-  "src/components/panels/tools/ExtensionsModal.tsx": 862,
   "src/components/scrollback/StatusChips.tsx": 1061,
   "src/components/scrollback/ToolDetail.tsx": 903,
   "src/scrollback/toolDetail.ts": 1669,

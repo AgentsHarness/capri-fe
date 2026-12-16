@@ -4,6 +4,7 @@ import { useUiStore } from '../../store/ui'
 import { openAgentsModal } from '../../components/panels/settings/AgentsModal'
 import type { SlashCommand, SlashArgItem } from '../registry'
 import { currentModel, effortItems, err, note, sendPrompt } from '../shared'
+import { openMcpCatalog } from '../catalogs'
 import {
   imagineInstruction,
   imagineUsageMessage,
@@ -104,15 +105,6 @@ function loopIntervalToHuman(token: string): string {
   if (!m) return token
   const unit = { s: '秒', m: '分钟', h: '小时', d: '天' }[m[2] as 's' | 'm' | 'h' | 'd']
   return `${Number(m[1])} ${unit}`
-}
-
-/**
- * App registers the McpPanel opener here so `/mcps` can open the panel
- * (its open state lives in App, not the store).
- */
-let mcpPanelOpener: (() => void) | null = null
-export function registerMcpPanelOpener(fn: (() => void) | null): void {
-  mcpPanelOpener = fn
 }
 
 /** `/workflow` verbs (TUI WORKFLOW_OPS; `runs` is a complete invocation). */
@@ -461,7 +453,7 @@ export const grokCommands: SlashCommand[] = [
     name: 'mcps',
     extension: { key: 'grok.mcp', when: 'ready' },
     description: 'MCP 服务器管理（列表/增删/启停/认证）',
-    run: () => mcpPanelOpener?.(),
+    run: openMcpCatalog,
   },
   // ── 扩展模态（TUI /hooks /plugins /skills）─────────────
   {

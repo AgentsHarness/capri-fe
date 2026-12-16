@@ -15,7 +15,7 @@ export const dshCommands: SlashCommand[] = [
   {
     name: 'skills',
     extension: { key: 'dsh.skills', when: 'session' },
-    description: '浏览当前会话的技能',
+    description: '浏览和调用当前会话的技能',
     run: () => useChatStore.getState().openExtensions('skills'),
   },
 ]

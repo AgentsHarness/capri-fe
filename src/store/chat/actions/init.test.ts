@@ -310,6 +310,37 @@ describe('initChat 多会话与双 FE 全局模式同步', () => {
     cleanup()
   })
 
+  it('前台持续接收原生目录变化，隐藏和断开时暂停，回到前台只补拉一次', () => {
+    vi.useFakeTimers()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const cleanup = initChat(set, get, api)
+    try {
+      const refresh = vi.fn().mockResolvedValue(undefined)
+      set({ conn: 'ready', refreshSessionLists: refresh, runtimes: [] })
+      vi.advanceTimersByTime(90_000)
+      expect(refresh).not.toHaveBeenCalled()
+      set({ runtimes: [{ id: 'custom', name: 'Custom', available: true, capabilities: { sessionArchive: true } }] })
+      vi.advanceTimersByTime(90_000)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(state.refreshGitInfo).not.toHaveBeenCalled()
+      visibility.mockReturnValue('hidden')
+      vi.advanceTimersByTime(180_000)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      visibility.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('focus'))
+      expect(refresh).toHaveBeenCalledTimes(2)
+      eventHandler!({ type: 'local_sse_disconnected' })
+      set({ conn: 'connecting' })
+      vi.advanceTimersByTime(90_000)
+      expect(refresh).toHaveBeenCalledTimes(2)
+    } finally {
+      cleanup()
+      visibility.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('窗口重新聚焦时补拉 gitInfo（外部切分支、通知丢失的兜底）', () => {
     const cleanup = initChat(set, get, api)
     window.dispatchEvent(new Event('focus'))

@@ -1,23 +1,8 @@
 import type { McpServerInfo } from '../store/chat'
-import type { McpToolInfo } from '../api/client'
+import type { McpListServer, McpToolInfo } from '../api/transport'
 
 /** Merged display row: event stream + agent-list supplement. */
-export type McpRow = McpServerInfo & {
-  command?: string
-  args?: string[]
-  env?: Record<string, string>
-  url?: string
-  type?: string
-  headers?: Record<string, string>
-  enabled?: boolean
-  displayName?: string
-  sourceLabel?: string
-  authRequired?: boolean
-  setupRequired?: boolean
-  toolCount?: number
-  tools?: McpToolInfo[]
-  fromList: boolean
-}
+export type McpRow = McpServerInfo & McpListServer & { fromList: boolean }
 
 /** Status for display: the event stream wins; the session flags explain a
  *  list-only row that never reported a status. Undefined → 未连接/unknown. */
@@ -53,7 +38,9 @@ export function rowMatchesQuery(row: McpRow, query: string): boolean {
     (row.displayName?.toLowerCase().includes(query) ?? false) ||
     (row.command?.toLowerCase().includes(query) ?? false) ||
     (row.url?.toLowerCase().includes(query) ?? false) ||
-    (row.tools?.some((t) => toolMatchesQuery(t, query)) ?? false)
+    (row.tools?.some((t) => toolMatchesQuery(t, query)) ?? false) ||
+    [...(row.resources ?? []), ...(row.resourceTemplates ?? [])].some(r =>
+      [r.name, r.uri, r.uriTemplate].some(value => value?.toLowerCase().includes(query)))
   )
 }
 

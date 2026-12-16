@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Plus, RefreshCw, Search, Sliders, Terminal, Wrench, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
 import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
+import { commandAccess } from '../../../store/chat/commandAccess'
 import { mcpTone } from '../../../store/chat/mcpStatus'
 import type { McpListServer } from '../../../api/transport'
 import {
@@ -33,7 +34,9 @@ export function McpPanel({
   onClose: () => void
 }) {
   const manage = useChatStore(s => !!feature(s, 'manageMcp'))
-  const call = useChatStore(s => !!feature(s, 'mcpCall'))
+  const sessionList = useChatStore(s => !!feature(s, 'mcp')?.session)
+  const call = useChatStore(s => feature(s, 'mcpCall'))
+  const idle = useChatStore(s => commandAccess(s).idle)
   const read = useChatStore(s => !!feature(s, 'mcpResource'))
   const mcpServers = useChatStore((s) => s.mcpServers)
   const mcpInit = useChatStore((s) => s.mcpInit)
@@ -144,51 +147,24 @@ export function McpPanel({
    */
   const rows = useMemo(() => {
     const map = new Map<string, McpRow>()
-    for (const e of mcpServers) map.set(e.name, { ...e, fromList: false })
-    for (const l of list) {
-      const existing = map.get(l.name)
-      if (existing) {
-        map.set(l.name, {
-          ...existing,
-          status: existing.status ?? l.status,
-          source: existing.source ?? l.source,
-          command: existing.command ?? l.command,
-          args: existing.args ?? l.args,
-          env: existing.env ?? l.env,
-          url: existing.url ?? l.url,
-          enabled: l.enabled,
-          displayName: l.displayName,
-          sourceLabel: l.sourceLabel,
-          authRequired: l.authRequired,
-          setupRequired: l.setupRequired,
-          toolCount: l.toolCount,
-          tools: l.tools ?? existing.tools,
-          fromList: true,
-        })
-      } else {
-        map.set(l.name, {
-          name: l.name,
-          source: l.source,
-          status: l.status,
-          reason: undefined,
-          detail: undefined,
-          command: l.command,
-          args: l.args,
-          env: l.env,
-          url: l.url,
-          enabled: l.enabled,
-          displayName: l.displayName,
-          sourceLabel: l.sourceLabel,
-          authRequired: l.authRequired,
-          setupRequired: l.setupRequired,
-          toolCount: l.toolCount,
-          tools: l.tools,
-          fromList: true,
-        })
-      }
+    if (!sessionList) {
+      for (const event of mcpServers) map.set(event.name, { ...event, fromList: false })
+    }
+    for (const item of list) {
+      const event = map.get(item.name)
+      map.set(item.name, {
+        ...event, ...item, fromList: true,
+        status: event?.status ?? item.status,
+        source: event?.source ?? item.source,
+        command: event?.command ?? item.command,
+        args: event?.args ?? item.args,
+        env: event?.env ?? item.env,
+        url: event?.url ?? item.url,
+        tools: item.tools ?? event?.tools,
+      })
     }
     return [...map.values()]
-  }, [mcpServers, list])
+  }, [mcpServers, list, sessionList])
 
   // 统计数值
   const stats = useMemo(() => {
@@ -367,7 +343,7 @@ export function McpPanel({
     const current = currentFeature(useChatStore.getState, 'mcpCall', scope)
     const mcp = current()
     const { sessionId } = useChatStore.getState()
-    if (!mcp || !sessionId) return
+    if (!mcp || !sessionId || calling || (mcp.idle && !commandAccess(useChatStore.getState()).idle)) return
     setCallError(undefined)
     setCallResult(undefined)
     setCalling(true)
@@ -424,6 +400,15 @@ export function McpPanel({
     setAddOpen(false)
     setReadOpen(false)
     setCallOpen(true)
+  }
+
+  const quickReadResource = (server: string, uri: string) => {
+    setReadForm({ server, uri })
+    setReadError(undefined)
+    setReadResult(undefined)
+    setAddOpen(false)
+    setCallOpen(false)
+    setReadOpen(true)
   }
 
   const [copiedResult, setCopiedResult] = useState(false)
@@ -588,7 +573,7 @@ export function McpPanel({
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <Sliders size={32} className="text-gn-muted/40 mb-2" aria-hidden />
               <div className="text-[12.5px] font-medium text-gn-fg2">没有已配置的服务器</div>
-              <div className="mt-1 text-[11px] text-gn-muted">
+              {manage && <div className="mt-1 text-[11px] text-gn-muted">
                 点击下方「
                 <Plus
                   size={11}
@@ -597,7 +582,7 @@ export function McpPanel({
                   aria-hidden
                 />{' '}
                 添加服务器」配置首个 MCP
-              </div>
+              </div>}
             </div>
           ) : filteredRows.length === 0 ? (
             <div className="py-8 text-center text-[12px] text-gn-muted">
@@ -623,6 +608,7 @@ export function McpPanel({
                 onRemoveServer={removeServer}
                 onToggleTool={(server, tool, enabled) => void toggleTool(server, tool, enabled)}
                 onQuickCallTool={quickCallTool}
+                onQuickReadResource={read && !reading ? quickReadResource : undefined}
               />
             ))
           )}
@@ -631,7 +617,7 @@ export function McpPanel({
         {/* ── 底部调试与添加工具栏 ───────────────────────────── */}
         <footer className="gn-modal-footer flex flex-col gap-2 bg-gn-bg-dark/40">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {manage && <button
                 type="button"
                 onClick={() => {
@@ -727,6 +713,7 @@ export function McpPanel({
               callError={callError}
               callResult={callResult}
               calling={calling}
+              paused={!!call.idle && !idle}
               copiedResult={copiedResult}
               onCopyResult={copyResult}
               onClose={closeCallPanel}

@@ -13,13 +13,14 @@ import type { Extension } from '../store/chat/extensions'
 import { currentModel, effortItems, err, note, parseBudgetTokens, sendPrompt } from './shared'
 import { grokCommands } from './grok/commands'
 import { dshCommands } from './dsh'
+import { catalogCommands } from './catalogs'
 import { slashRecencyScore } from './recency'
 import { fmtBytes } from '../format'
 import { renderTranscript, safeExportFilename } from '../lib/exportTranscript'
 import { KEY } from '../lib/keys'
 
 export { parseBudgetTokens } from './shared'
-export { registerMcpPanelOpener } from './grok/commands'
+export { registerMcpPanelOpener } from './catalogs'
 
 export type SlashCommand = {
   extension?: { key: Extension; when: 'ready' | 'session' | 'idle' | 'prompt' | 'mode'; manage?: boolean }
@@ -567,6 +568,7 @@ export const slashCommands: SlashCommand[] = [
   },
   ...grokCommands,
   ...dshCommands,
+  ...catalogCommands,
 ]
 
 export function mergedSlashCommands(): SlashCommand[] {

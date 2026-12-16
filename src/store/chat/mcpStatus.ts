@@ -25,6 +25,8 @@ export function mcpTone(status?: string): McpTone {
     case 'running':
     case 'ok':
       return 'ok'
+    case 'reconnecting':
+    case 'starting':
     case 'initializing':
     case 'connecting':
     case 'setup_required':
@@ -33,6 +35,9 @@ export function mcpTone(status?: string): McpTone {
     case 'needs_auth':
     case 'needsauth':
       return 'auth'
+    case 'disabled':
+    case 'notstarted':
+    case 'closed':
     case undefined:
     case '':
       return 'unknown'

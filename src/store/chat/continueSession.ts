@@ -214,11 +214,7 @@ export async function continueSession(
       // was filtered out at init — without this pull, the agent stays
       // blocked with an empty UI until the host's 15min approval timeout.
       void syncPendingForSession(sessionId, get, set, myGen)
-      // Grace window: session/load recap events stream over SSE and may still
-      // be in flight (SSE and fetch are separate channels) — keep dropping
-      // them briefly before reopening the live pipeline.
-      set({ historyLoading: true })
-      runtime.continueSessionTimer = setTimeout(() => {
+      const finishResume = () => {
         runtime.continueSessionTimer = null
         // Another switch happened inside the grace window: do NOT re-anchor
         // this (now stale) session's snapshot.
@@ -284,7 +280,15 @@ export async function continueSession(
         // 事件在此回放——loadHistory 已回放过快照重建前的事件，这里
         // 补上窗口尾巴（resume 无重放，缓冲里只有真实 live 事件）。
         replayHistoryWindowBuffer(get)
-      }, 500)
+      }
+      // A read-only native archive never emits a session/load recap. Once the
+      // history is visible the first Enter must go to the restored thread.
+      if (currentRuntime(get())?.capabilities.sessionArchive) {
+        finishResume()
+      } else {
+        set({ historyLoading: true })
+        runtime.continueSessionTimer = setTimeout(finishResume, 500)
+      }
     } catch (e) {
       if (!current()) return
       // 并行请求可能仍在飞：先等快照/探活收尾（内部错误已各自收口，

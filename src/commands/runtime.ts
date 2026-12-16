@@ -1,10 +1,11 @@
-import { extension, extensionScope } from '../store/chat/extensions'
+import { extension, extensionScope, feature } from '../store/chat/extensions'
 import { queueAccess } from '../store/chat/queueAccess'
 import type { ContentBlock } from '../api/types'
 import { useChatStore } from '../store/chat'
 import { branchAccess, canCycleMode, commandAccess } from '../store/chat/commandAccess'
 import { catalog } from '../store/chat/commandCatalog'
 import { activeModel, modelAccess, modelBusy } from '../store/chat/modelCatalog'
+import { runtimeFeatures } from '../store/chat/runtimeFeatures'
 import { currentRuntime, sessionCapability, sessionCommand } from '../store/chat/runtimes'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../store/chat/workspace'
 import { usePromptQueue } from '../store/promptQueue'
@@ -121,7 +122,9 @@ export function effectiveCommands(registered: SlashCommand[], send: (text: strin
     if (!runtime || !rule.key.startsWith(runtime.id + '.')) return false
     return caps?.[rule.key] !== undefined || caps?.[rule.key + '.manage'] !== undefined
   }))
-  const skills = items.filter((item) => item.source === 'skill')
+  const skillSlot = runtimeFeatures(runtime?.id)?.skillInput
+  const authorized = !skillSlot || !!feature(state, 'skillInput')
+  const skills = items.filter(item => item.source === 'skill' && authorized && (!skillSlot?.blocks || item.id))
   const counts = new Map<string, number>()
   const qualifiedCounts = new Map<string, number>()
   for (const skill of skills) {
@@ -162,6 +165,13 @@ export function effectiveCommands(registered: SlashCommand[], send: (text: strin
         if (catalog(current, 'commands')?.data !== items) return
         if (disabled) {
           current.appendLocalEntry({ kind: 'error', text: `/${name} 已停用` })
+          return
+        }
+        if (skill && skillSlot?.blocks) {
+          const input = feature(current, 'skillInput')
+          if (!input?.blocks || !item.id) return
+          const blocks = input.blocks(item, args)
+          send(blocks[0].text, [...blocks, ...(images ?? [])])
           return
         }
         const text = args ? `${invocation} ${args}` : invocation

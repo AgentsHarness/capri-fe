@@ -279,7 +279,11 @@ describe('原文发送判定（\\/ 与行首空格两种写法等价）', () => 
 describe('mergedSlashCommands', () => {
   it('无 agent 命令 → 本地列表内容一致（skills 仍会追加，不再返回同一引用）', () => {
     const merged = mergedSlashCommands()
-    for (const c of slashCommands.filter(c => !c.extension?.key.startsWith('dsh.'))) {
+    for (const c of slashCommands) {
+      if (c.extension && !/^(host|grok)\./.test(c.extension.key)) {
+        expect(merged).not.toContain(c)
+        continue
+      }
       expect(merged.find((m) => m.name === c.name)).toBe(c)
     }
     expect(merged.filter(c => c.name === 'skills')).toHaveLength(1)

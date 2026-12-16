@@ -5,8 +5,10 @@ import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
 import type { ExtensionsPayload } from '../../../api/transport'
 import type { ExtensionHook, ExtensionPlugin, ExtensionSkill } from '../../../api/types/extensions'
-import type { AgentSkill, WorkflowInfo } from '../../../api/types'
-import { canManageExtensions } from '../../../store/chat/commandAccess'
+import { SkillItem } from './SkillItem'
+import { WorkflowsTab } from './WorkflowsTab'
+import type { AgentSkill } from '../../../api/types'
+import { canManageExtensions, commandAccess } from '../../../store/chat/commandAccess'
 import { catalog, invalidateCatalogs, readCatalog } from '../../../store/chat/commandCatalog'
 import type { ExtensionsTab } from '../../../store/chat/typesPublic'
 import { Glyphs } from '../../../theme/glyphs'
@@ -253,31 +255,34 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
     void readCatalog(get, set, tab, true)
   }
   useEffect(() => {
-    if (missing || previousTab.current !== tab) void readCatalog(get, set, tab)
+    if (missing || previousTab.current !== tab) {
+      const liveRuns = tab === 'workflows' && feature(get(), tab)?.key === 'dsh.workflows'
+      void readCatalog(get, set, tab, liveRuns)
+    }
     previousTab.current = tab
   }, [get, set, tab, missing])
 
   const toggleAgentSkill = async (skill: AgentSkill) => {
     const authorized = currentFeature(get, 'manageSkills', scope)
     const skills = authorized()
-    if (!skills) return
+    if (!skills || (skills.idle && !commandAccess(get()).idle) || !catalog(get(), 'skills')?.data?.includes(skill)) return
     const { sessionId, cwd } = get()
     if (!current() || !sessionId || skillBusyName) return
-    setSkillBusyName(skill.name)
+    setSkillBusyName(skill.id ?? skill.name)
     setAgentSkillError(undefined)
     const enabled = skill.enabled === false
     let failure: string | undefined
     try {
-      await skills.toggle({ name: skill.name, enabled, sessionId, cwd })
+      await skills.toggle({ name: skill.name, enabled, sessionId, cwd, ...(skill.id && { id: skill.id }) })
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e)
     }
     if (!authorized()) return
-    // Reconcile every matching name before retrying a write with a lost response.
+    // Some providers scope toggles by name, others by exact registration.
     invalidateCatalogs(set, 'commands', 'skills')
     await readCatalog(get, set, 'skills')
     if (!authorized()) return
-    const rows = catalog(get(), 'skills')?.data?.filter((row) => row.name === skill.name)
+    const rows = catalog(get(), 'skills')?.data?.filter((row) => skill.id ? row.id === skill.id : row.name === skill.name)
     if (failure && !(rows?.length && rows.every((row) => row.enabled === enabled))) {
       setAgentSkillError(`${skill.name}: ${failure}`)
     } else set({ statusText: `已${enabled ? '启用' : '禁用'} skill ${skill.name}` })
@@ -395,7 +400,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
                 {f.label}
               </button>
             ))}
-            {tab === 'hooks' ? (
+            {tab === 'hooks' && writable ? (
               <span className="ml-auto flex min-w-0 items-center gap-2">
                 {reloadError ? (
                   <span className="min-w-0 truncate text-[11px] text-gn-error">{reloadError}</span>
@@ -492,15 +497,19 @@ function HookItem({
           ) : null}
         </div>
         <div className="mt-0.5 truncate font-mono text-[11px] text-gn-muted" title={h.command ?? h.url}>
-          {hookCommandText(h)}
+          {h.command || h.url ? hookCommandText(h) : h.handlerType}
         </div>
-        {h.event && h.name !== hookRowLabel(h) ? (
+        {h.trustStatus ? (
+          <div className="mt-0.5 break-words text-[11px] text-gn-gutter">
+            {[h.source, h.pluginId, h.handlerType, h.trustStatus].filter(Boolean).join(' · ')}
+          </div>
+        ) : h.event && h.name !== hookRowLabel(h) ? (
           <div className="mt-0.5 truncate text-[11px] text-gn-gutter" title={h.name}>
             {h.name}
           </div>
         ) : null}
       </div>
-      <button
+      {manageHooks && <button
         type="button"
         onClick={() => onToggle(h)}
         disabled={!manageHooks || busy || h.pinned === true}
@@ -509,7 +518,7 @@ function HookItem({
       >
         {busy ? <Spinner size={10} /> : null}
         {isOff ? '启用' : '停用'}
-      </button>
+      </button>}
     </div>
   )
 }
@@ -576,9 +585,9 @@ function HooksTab({
               onToggle={() => toggle(g.label)}
             />
             {!collapsed.has(g.label) &&
-              g.items.map((h) => (
+              g.items.map((h, index) => (
                 <HookItem
-                  key={h.name}
+                  key={h.name + index}
                   h={h}
                   busy={busyName === h.name}
                   onToggle={onToggle}
@@ -609,7 +618,11 @@ function PluginItem({ p }: { p: ExtensionPlugin }) {
             </span>
           )}
         </div>
-        {p.source ? (
+        {p.description && <p className="mt-1 break-all text-[11px] text-gn-muted">{p.description}</p>}
+        {(p.status || p.version) && (
+          <p className="mt-0.5 text-[11px] text-gn-gutter">{[p.version, p.status].filter(Boolean).join(' · ')}</p>
+        )}
+        {p.source && !p.status && !p.version ? (
           <div className="mt-0.5 truncate font-mono text-[11px] text-gn-gutter" title={p.source}>
             {p.source}
           </div>
@@ -655,66 +668,6 @@ function PluginsTab({ data, filter }: { data?: ExtensionsPayload; filter: Status
         flat.map((p) => <PluginItem key={p.name} p={p} />)
       )}
     </>
-  )
-}
-
-function SkillItem({
-  s,
-  busy,
-  onToggle,
-}: {
-  s: AgentSkill
-  busy?: string
-  onToggle?: (s: AgentSkill) => void
-}) {
-  const manageSkills = useChatStore(state => !!feature(state, 'manageSkills'))
-  return (
-    <div className="flex items-start gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="truncate font-mono text-[12.5px] text-gn-fg">{s.qualifiedName ?? s.name}</span>
-          <span
-            className={`shrink-0 rounded border px-1 text-[9px] leading-[14px] ${
- s.scope === 'user'
-                ? 'border-gn-cyan/60 text-gn-cyan'
-                : s.scope === 'bundled'
-                  ? 'border-gn-prompt-border text-gn-muted'
-                  : 'border-gn-prompt-border text-gn-gutter'
-            }`}
-          >
-            {s.scope ?? 'unknown'}
-          </span>
-          {s.enabled !== undefined && (
-            <span
-              className={`shrink-0 rounded border px-1 text-[9px] leading-[14px] ${
- s.enabled
-                  ? 'border-gn-green/60 text-gn-green'
-                  : 'border-gn-prompt-border text-gn-muted'
-              }`}
-            >
-              {s.enabled ? 'enabled' : 'disabled'}
-            </span>
-          )}
-        </div>
-        {s.description && <p className="mt-1 break-words text-[11px] text-gn-muted">{s.description}</p>}
-      </div>
-      {manageSkills && onToggle && (
-        <button
-          type="button"
-          disabled={busy != null}
-          onClick={() => onToggle(s)}
-          className={`shrink-0 rounded px-2 py-0.5 text-[11px] disabled:opacity-50 ${
- s.enabled === false
-              ? 'bg-gn-bg-highlight text-gn-fg'
-              : 'text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg'
-          }`}
-          title="x.ai/skills/toggle — 启用/禁用该 skill（agent 注册表）"
-        >
-          {busy === s.name ? <Spinner size={10} /> : null}
-          {s.enabled === false ? '启用' : '禁用'}
-        </button>
-      )}
-    </div>
   )
 }
 
@@ -766,7 +719,7 @@ function SkillsTab({
             {!collapsed.has(g.key) &&
               g.items.map((s) => (
                 <SkillItem
-                  key={s.qualifiedName ?? `${s.scope}:${s.name}`}
+                  key={s.id ?? s.qualifiedName ?? `${s.scope}:${s.name}`}
                   s={s}
                   busy={skillBusyName}
                   onToggle={onToggleSkill}
@@ -775,88 +728,6 @@ function SkillsTab({
           </div>
         ))
       )}
-    </>
-  )
-}
-
-/** 一条 workflow 目录行 — TUI workflows_picker_rows：name（+source 徽标）、
- *  描述、when to use / path 字段行。 */
-function WorkflowItem({ w }: { w: WorkflowInfo }) {
-  return (
-    <div className="flex items-start gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2">
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="truncate font-mono text-[12.5px] text-gn-fg">{w.name}</span>
-          {w.source ? (
-            <span className="shrink-0 rounded border border-gn-prompt-border px-1 text-[9px] leading-[14px] text-gn-gutter">
-              {w.source}
-            </span>
-          ) : null}
-        </div>
-        {w.description ? (
-          <div className="mt-0.5 text-[11px] leading-snug text-gn-muted">{w.description}</div>
-        ) : null}
-        {w.when_to_use ? (
-          <div className="mt-0.5 text-[11px] text-gn-gutter">when to use · {w.when_to_use}</div>
-        ) : null}
-        {w.path ? (
-          <div className="mt-0.5 truncate font-mono text-[11px] text-gn-gutter" title={w.path}>
-            {w.path}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
-/** Workflows tab — 目录浏览（只读）。加载/失败/空态三态，A–Z 平铺
- *  （TUI build_workflows_picker_rows：flat list，无分组、无过滤）。 */
-function WorkflowsTab({
-  loading,
-  error,
-  workflows,
-  onRetry,
-}: {
-  loading: boolean
-  error?: string
-  workflows?: WorkflowInfo[]
-  onRetry: () => void
-}) {
-  if (loading && workflows === undefined) {
-    return (
-      <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
-        加载 workflows…
-      </div>
-    )
-  }
-  if (error) {
-    return (
-      <div className="px-4 py-5 text-center">
-        <div className="text-[12px] text-gn-red">{error}</div>
-        <button
-          type="button"
-          onClick={onRetry}
-          className="mt-2 rounded px-3 py-1 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-        >
-          重试
-        </button>
-      </div>
-    )
-  }
-  if (!workflows || workflows.length === 0) {
-    // TUI WORKFLOWS_EMPTY_PLACEHOLDER 的中文对应（gate 关闭时同样为空）。
-    return (
-      <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
-        暂无已安装的 workflows — 可以让 agent 帮你创建一个
-      </div>
-    )
-  }
-  const rows = [...workflows].sort((a, b) => cmpStrCi(a.name, b.name))
-  return (
-    <>
-      {rows.map((w) => (
-        <WorkflowItem key={w.name} w={w} />
-      ))}
     </>
   )
 }

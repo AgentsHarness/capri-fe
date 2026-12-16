@@ -36,29 +36,32 @@ import { notifSessionId, type WireEvent } from '../events/wire'
 import { validIdentity } from '../../../api/interaction'
 
 /**
- * 状态栏 git 分支的补拉触发：聚焦 / 回到前台。
- *
- * 这里刻意没有定时器。分支变化由 agent 的 fs-watch 自己盯 `.git`（`x.ai/
- * fsnotify` 的 `GitMetaChanged` → `x.ai/git_head_changed`，host 在 initialize
- * 里声明了 `x.ai/gitHeadChanged`），事件到达即上屏；TUI 那个 5 秒 TTL 是
- * 进程内读路径的懒探盘，跨公网照抄只会变成每页每小时 720 次请求。
- *
- * 聚焦补一次覆盖真正会漏的场景：用户在外部终端 `git checkout` 后切回页面，
- * 而通知因 watcher 未覆盖该目录 / 被去重吞掉。
+ * 聚焦时补拉 git 分支和原生会话，以覆盖在外部终端产生的变化。
+ * 仅前台设备续订 Host 的两分钟目录观察窗口，分支变化仍由 git_head_changed 推送。
  */
-function watchGitInfo(get: () => ChatState): () => void {
-  const pull = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+function watchForeground(get: () => ChatState): () => void {
+  let lastCatalogPull = 0
+  const pullCatalog = () => {
+    if (document.visibilityState === 'hidden') return
+    const state = get()
+    if (state.conn !== 'ready' && state.conn !== 'busy') return
+    if (!state.runtimes?.some(runtime => runtime.available && runtime.capabilities.sessionArchive)) return
+    if (Date.now() - lastCatalogPull < 1000) return
+    lastCatalogPull = Date.now()
+    void state.refreshSessionLists(0)
+  }
+  const onForeground = () => {
+    if (document.visibilityState === 'hidden') return
     void get().refreshGitInfo?.()
+    pullCatalog()
   }
-  const onVis = () => {
-    if (document.visibilityState === 'visible') pull()
-  }
-  window.addEventListener('focus', pull)
-  document.addEventListener('visibilitychange', onVis)
+  const timer = window.setInterval(pullCatalog, 90_000)
+  window.addEventListener('focus', onForeground)
+  document.addEventListener('visibilitychange', onForeground)
   return () => {
-    window.removeEventListener('focus', pull)
-    document.removeEventListener('visibilitychange', onVis)
+    window.clearInterval(timer)
+    window.removeEventListener('focus', onForeground)
+    document.removeEventListener('visibilitychange', onForeground)
   }
 }
 
@@ -290,14 +293,14 @@ export function initChat(
     if (typeof window !== 'undefined') {
       window.addEventListener('storage', onStorage)
     }
-    const unsubGitInfo = watchGitInfo(get)
+    const unsubForeground = watchForeground(get)
     const unsubscribePending = watchPending(get, set, api.subscribe)
     return () => {
       if (typeof window !== 'undefined') {
         window.removeEventListener('storage', onStorage)
       }
       unsubscribePending()
-      unsubGitInfo()
+      unsubForeground()
       clearTimeout(pinsSyncTimer)
       unsub()
       unsubMode()

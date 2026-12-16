@@ -40,7 +40,7 @@ vi.mock('../../../store/chat', async () => {
 })
 
 vi.mock('../../../api/client', () => ({
-  transport: { ...h.transport, providers: { grok: h.transport } },
+  transport: { ...h.transport, onEvent: () => () => {}, providers: { grok: h.transport } },
 }))
 
 import { McpPanel } from './McpPanel'

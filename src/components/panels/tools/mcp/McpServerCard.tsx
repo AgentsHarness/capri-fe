@@ -36,6 +36,7 @@ type McpServerCardProps = {
   onRemoveServer: (name: string) => void
   onToggleTool: (server: string, tool: string, enabled: boolean) => void
   onQuickCallTool: (server: string, tool: string) => void
+  onQuickReadResource?: (server: string, uri: string) => void
 }
 
 /** 需要认证 / 需要配置 badges — why a server shows no tools. */
@@ -90,6 +91,7 @@ export function McpServerCard({
   onRemoveServer,
   onToggleTool,
   onQuickCallTool,
+  onQuickReadResource,
 }: McpServerCardProps) {
   const manage = useChatStore(state => !!feature(state, 'manageMcp'))
   const auth = useChatStore(state => !!feature(state, 'mcpAuth'))
@@ -153,6 +155,9 @@ export function McpServerCard({
                         )}
 
                         <McpFlags row={s} />
+                        {s.authStatus && s.authStatus !== 'unsupported' && (
+                          <span className="text-[10.5px] text-gn-muted">{s.authStatus}</span>
+                        )}
 
                         <span className="ml-0.5 shrink-0 font-mono text-[10.5px] text-gn-muted">
                           {status ?? '未连接'}
@@ -301,6 +306,7 @@ export function McpServerCard({
                     </div>
                   )}
 
+                  {s.toolsError && <div className="break-all px-3 pb-2 text-[11px] text-gn-warning">{s.toolsError}</div>}
                   {/* 工具管理区域 */}
                   <div className="border-t border-gn-prompt-border/40 bg-gn-bg-base/40 px-3 py-2">
                     <div className="flex items-center justify-between">
@@ -378,6 +384,12 @@ export function McpServerCard({
                                       {t.description}
                                     </div>
                                   )}
+                                  {t.inputSchema && (
+                                    <details className="mt-1 text-[11px] text-gn-muted">
+                                      <summary className="cursor-pointer">参数定义</summary>
+                                      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all py-1">{JSON.stringify(t.inputSchema, null, 2)}</pre>
+                                    </details>
+                                  )}
                                 </div>
                               </div>
 
@@ -411,6 +423,41 @@ export function McpServerCard({
                       </div>
                     )}
                   </div>
+                  <ServerResources row={s} onRead={onQuickReadResource} />
                 </div>
               )
+}
+
+function ServerResources({ row, onRead }: {
+  row: McpRow
+  onRead?: (server: string, uri: string) => void
+}) {
+  const resources = [...(row.resources ?? []), ...(row.resourceTemplates ?? [])]
+  if (!resources.length && !row.resourceError) return null
+  return (
+    <div className="border-t border-gn-prompt-border/40 px-3 py-2">
+      <p className="text-[10.5px] font-semibold text-gn-fg2">资源 ({resources.length})</p>
+      {row.resourceError && <p className="break-all py-1 text-[11px] text-gn-warning">{row.resourceError}</p>}
+      <div className="max-h-56 divide-y divide-gn-prompt-border/20 overflow-y-auto">
+        {resources.map((resource, index) => {
+          const uri = resource.uri ?? resource.uriTemplate
+          return (
+            <div key={index} className="flex items-center gap-2 py-1.5 text-[11px]">
+              <div className="min-w-0 flex-1 break-all">
+                <span className="text-gn-fg">{resource.name}</span>
+                {resource.uriTemplate && <span className="ml-2 text-gn-gutter">模板</span>}
+                <div className="font-mono text-gn-muted">{uri}</div>
+                {resource.description && <p className="text-gn-muted">{resource.description}</p>}
+              </div>
+              {uri && onRead && row.enabled !== false && (
+                <button type="button" aria-label={(resource.uri ? '读取 ' : '填入模板 ') + resource.name}
+                  className="shrink-0 rounded px-2 py-1.5 text-gn-cyan hover:bg-gn-bg-highlight"
+                  onClick={() => onRead(row.name, uri)}>{resource.uri ? '读取' : '填入模板'}</button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 }

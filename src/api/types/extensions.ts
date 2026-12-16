@@ -2,6 +2,7 @@ import type { MemoryListing } from '../../lib/memory'
 
 export type AgentRow = {
   name: string
+  active?: boolean
   description: string
   scope: string
   path?: string
@@ -65,6 +66,9 @@ export type MemoryForgetResult =
 /** Grok hook registry entry. */
 export type ExtensionHook = {
   name: string
+  trustStatus?: string
+  source?: string
+  pluginId?: string
   /** TUI HookEvent wire name (e.g. "pre_tool_use"). */
   event?: string
   /** Handler type ("command" | "http") — TUI HookHandlerType. */
@@ -86,6 +90,9 @@ export type ExtensionHook = {
 /** Grok plugin registry entry. */
 export type ExtensionPlugin = {
   name: string
+  description?: string
+  status?: string
+  version?: string
   source?: string
   enabled?: boolean
 }
@@ -108,6 +115,8 @@ export type ExtensionSkill = {
  */
 export type WorkflowInfo = {
   name: string
+  runId?: string
+  members?: { label: string; phase?: string; outcome?: string }[]
   description: string
   when_to_use?: string
   source: string

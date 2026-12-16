@@ -33,7 +33,7 @@ export function extensionActions(set: SetState, get: () => ChatState) {
     if (!mcp) throw new Error('当前设备不支持 MCP 管理')
     const key = mcpKey()
     if (mcpRead?.key === key) return mcpRead.pending
-    const pending = mcp.list().then(servers => {
+    const pending = mcp.list(get().sessionId, get().cwd).then(servers => {
       if (mcpKey() !== key) throw new Error('会话已切换')
       return servers
     }).finally(() => { if (mcpRead?.pending === pending) mcpRead = undefined })
@@ -302,6 +302,10 @@ export function extensionActions(set: SetState, get: () => ChatState) {
       const key = mcpKey()
       const servers = prefetched ?? await mcpList()
       if (key !== mcpKey()) return
+      if (feature(get(), 'mcp')?.session) {
+        set({ mcpServers: servers })
+        return
+      }
       const existingMap = new Map(get().mcpServers.map((s) => [s.name, s]))
       const rows: McpServerInfo[] = servers.map((s) => {
         const existing = existingMap.get(s.name)

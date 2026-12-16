@@ -33,6 +33,8 @@ export function openAgentsModal(tab: AgentsTab) {
 
 const SCOPE_LABEL: Record<string, string> = {
   builtin: '内置',
+  preset: '预设',
+  delegation: '子代理',
   user: '用户',
   project: '项目',
   bundled: '打包',
@@ -43,6 +45,7 @@ export function AgentsModal() {
   const [tab, setTab] = useState<AgentsTab>('agents')
   const cwd = useChatStore(workspaceCwd)
   const agents = useChatStore(s => !!feature(s, 'agents'))
+  const scope = useChatStore(extensionScope)
   const personas = useChatStore(s => !!feature(s, 'personas'))
   // A detail dialog owns Esc while it is up, so the tab panes report whether
   // one is open. A ref: this only gates the handler below, no repaint.
@@ -107,7 +110,7 @@ export function AgentsModal() {
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">
           {tab === 'agents' ? (
-            <AgentsPane cwd={cwd} onDetailOpenChange={setDetailOpen} />
+            <AgentsPane key={scope} cwd={cwd} onDetailOpenChange={setDetailOpen} />
           ) : (
             <PersonasPane cwd={cwd} onDetailOpenChange={setDetailOpen} />
           )}
@@ -332,7 +335,7 @@ function AgentsPane({
         placeholder="搜索"
         className="rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1 text-[13px] text-gn-fg outline-none placeholder:text-gn-gray"
       />
-      <p className="text-[11px] text-gn-muted">点开条目看定义；默认和启停只影响之后新建的会话。</p>
+      {writable && <p className="text-[11px] text-gn-muted">默认和启停只影响之后新建的会话。</p>}
       {error ? <p className="text-[12px] text-gn-red">{error}</p> : null}
       {shown.map((row) => (
         <button
@@ -344,6 +347,7 @@ function AgentsPane({
           <span className="flex items-baseline gap-2">
             <span className="text-[13px]">{row.name}</span>
             <span className="text-[11px] text-gn-muted">{SCOPE_LABEL[row.scope] ?? row.scope}</span>
+            {row.active && <span className="text-[11px] text-gn-green">当前会话</span>}
             {row.isDefault ? <span className="text-[11px] text-gn-cyan">默认</span> : null}
             {!row.enabled ? <span className="text-[11px] text-gn-red">已停用</span> : null}
           </span>
@@ -386,9 +390,9 @@ function AgentsPane({
           {selected.description ? (
             <p className="pb-1 text-[12px] text-gn-fg2">{selected.description}</p>
           ) : null}
-          <DetailField label="模型">{selected.model || '-'}</DetailField>
-          <DetailField label="提示模式">{selected.promptMode || '-'}</DetailField>
-          <DetailField label="工具">
+          {selected.model && <DetailField label="模型">{selected.model}</DetailField>}
+          {selected.promptMode && <DetailField label="提示模式">{selected.promptMode}</DetailField>}
+          {(selected.toolsDeclared || selected.builtin || selected.promptMode) && <DetailField label="工具">
             {selected.builtin
               ? '编在 agent 里，host 读不到这份表'
               : selected.toolsDeclared === true
@@ -399,7 +403,7 @@ function AgentsPane({
                   ? '未声明，继承默认工具集'
                   : // payload 缺 toolsDeclared 时不做判断。
                     '-'}
-          </DetailField>
+          </DetailField>}
           {list(selected.disallowedTools).length > 0 ? (
             <DetailField label="禁用工具">{list(selected.disallowedTools).join('、')}</DetailField>
           ) : null}
@@ -417,9 +421,9 @@ function AgentsPane({
             <DetailBody label="提示正文" note={selected.promptTruncated ? '已截断' : undefined}>
               {selected.promptBody}
             </DetailBody>
-          ) : (
+          ) : selected.promptMode ? (
             <DetailField label="提示正文">（无）</DetailField>
-          )}
+          ) : null}
         </DetailDialog>
       ) : null}
     </div>

@@ -60,9 +60,21 @@ export class AccessTokenError extends Error {
 export type TransportMode = 'local' | 'hub'
 
 
-/** One configured MCP server from GET /api/extensions/grok/mcp/list (host reads config). */
+export type McpResourceInfo = {
+  name: string
+  description?: string
+  uri?: string
+  uriTemplate?: string
+}
+
+/** One configured server or a registration visible on this session. */
 export type McpListServer = {
   name: string
+  authStatus?: string
+  resources?: McpResourceInfo[]
+  resourceTemplates?: McpResourceInfo[]
+  resourceError?: string
+  toolsError?: string
   /** Agent `displayName` — human label; `name` stays the stable id. */
   displayName?: string
   command?: string
@@ -96,6 +108,7 @@ export type McpListServer = {
 /** One MCP tool row (mcps_modal.rs McpToolDetail — camelCase wire). */
 export type McpToolInfo = {
   name: string
+  inputSchema?: Record<string, unknown>
   displayName?: string
   description?: string
   enabled?: boolean
