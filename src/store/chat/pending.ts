@@ -1,4 +1,4 @@
-import type { PendingReq } from '../../api/types'
+import type { HostStatus, PendingReq } from '../../api/types'
 import { questionCard, validIdentity } from '../../api/interaction'
 import { transport } from '../../api/client'
 import { pushToast } from '../toast'
@@ -105,6 +105,7 @@ export function beginPendingRead(get: () => ChatState) {
 
 export async function syncPendingForSession(
   sessionId: string, get: () => ChatState, set: SetState, myGen: number,
+  onStatus?: (status: HostStatus) => void,
 ): Promise<boolean> {
   const current = interactionScope(get)
   const merge = beginPendingRead(get)
@@ -114,6 +115,7 @@ export async function syncPendingForSession(
     const cards = merge(st.pendingRequests)
     if (!cards) return false
     set(cards)
+    onStatus?.(st)
     return true
   } catch {
     return false

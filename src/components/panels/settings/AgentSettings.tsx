@@ -16,6 +16,7 @@ import {
   setRuntimeFollowUp,
 } from '../../../store/chat/runtimes'
 import { CustomModelsPanel } from '../models/CustomModelsPanel'
+import { AgentIcon } from '../../ui/AgentIcon'
 import { ModelSettingsTarget } from '../models/useModelAccess'
 import { NativeSettings } from './NativeSettings'
 import { FollowUpRow, SettingRow, SettingsGroup, settingSelectClass } from './SettingsRows'
@@ -31,14 +32,17 @@ export function AgentSettings({ agents, selectedId, onSelect }: {
   return (
     <section>
       <SettingRow label="设置对象">
-        <select
-          aria-label="选择 Agent"
-          className={settingSelectClass}
-          value={agent.id}
-          onChange={event => onSelect(event.target.value)}
-        >
-          {agents.map(item => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}
-        </select>
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <AgentIcon id={agent.id} />
+          <select
+            aria-label="选择 Agent"
+            className={settingSelectClass + ' min-w-0'}
+            value={agent.id}
+            onChange={event => onSelect(event.target.value)}
+          >
+            {agents.map(item => <option key={item.id} value={item.id}>{item.name || item.id}</option>)}
+          </select>
+        </span>
       </SettingRow>
       <AgentPreferences key={scope} scope={scope} runtimeId={agent.id} />
     </section>

@@ -4,6 +4,7 @@ import { useChatStore } from '../../store/chat'
 import { sessionGroupKey, sessionRuntimeId } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
 import { useHistoryView } from '../../store/historyView'
+import { AgentIcon } from '../ui/AgentIcon'
 import { SessionAgentFilter } from './SessionAgentFilter'
 import type { SessionRow } from '../../store/chat/sessionRows'
 import { SessionStateIcon } from './SessionStateIcon'
@@ -186,19 +187,25 @@ export function SessionSection({
             </div>
             {!isCollapsed && (
               <>
-                {rows.map((s) => (
-                  <SessionRowView
-                    key={s.sessionId}
-                    s={s}
-                    renamingId={renamingId}
-                    renameText={renameText}
-                    setRenameText={setRenameText}
-                    renameInputRef={renameInputRef}
-                    commitRename={commitRename}
-                    cancelRename={cancelRename}
-                    onOpenMenu={onOpenMenu}
-                  />
-                ))}
+                {rows.map((s) => {
+                  const agentId = selected.id === null ? sessionRuntimeId(s, runtimes) : ''
+                  return (
+                    <SessionRowView
+                      key={s.sessionId}
+                      s={s}
+                      agentIcon={agentId && (
+                        <AgentIcon id={agentId} standalone name={runtimes?.find(r => r.id === agentId)?.name} />
+                      )}
+                      renamingId={renamingId}
+                      renameText={renameText}
+                      setRenameText={setRenameText}
+                      renameInputRef={renameInputRef}
+                      commitRename={commitRename}
+                      cancelRename={cancelRename}
+                      onOpenMenu={onOpenMenu}
+                    />
+                  )
+                })}
                 {filteredSessions.length > defaultShown && (
                   <div className="flex">
                     {shown > defaultShown && (

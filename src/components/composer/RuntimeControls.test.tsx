@@ -11,6 +11,7 @@ vi.mock('../../api/client', () => ({
 
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { chooseRuntime } from '../../store/chat/runtimes'
 import { RuntimeControls } from './RuntimeControls'
 
 const CATALOG = {
@@ -53,7 +54,8 @@ describe('RuntimeControls', () => {
     expect(screen.queryByText('Restored')).toBeNull()
     act(() => useChatStore.setState({ sessionId: undefined, selectedHostId: undefined }))
     view.rerender(<RuntimeControls runtimeId="pi" guest={false} />)
-    expect(screen.getByRole('button', { name: '选择模型' })).toBeDisabled()
+    expect(screen.queryByText('Restored')).toBeNull()
+    expect(screen.getByRole('button', { name: /读取模型/ })).toBeDisabled()
     expect(transport.runtimeModels).not.toHaveBeenCalled()
   })
 
@@ -89,10 +91,40 @@ describe('RuntimeControls', () => {
     expect(transport.setModel).toHaveBeenCalledWith('p/other/flash', 'off', 's1')
   })
 
+  it('新对话从 Grok Build 切到 Pi，无需打开菜单就选中各自的默认模型和档位', async () => {
+    const pi = useChatStore.getState().runtimes![0]
+    const grok = { ...pi, id: 'grok', name: 'Grok Build' }
+    useChatStore.setState({ sessionId: undefined, runtimeChoice: 'grok', runtimes: [grok, pi] })
+    vi.mocked(transport.runtimeModels).mockResolvedValueOnce({
+      currentModelId: 'workbuddy/flash', reasoningEffort: 'max',
+      availableModels: [...CATALOG.availableModels, { modelId: 'workbuddy/flash', name: 'Flash', reasoningEfforts: ['max'] }],
+    })
+    const view = render(<RuntimeControls runtimeId="grok" guest={false} />)
+    expect(screen.queryByText('选择模型')).toBeNull()
+    expect(await screen.findByRole('button', { name: /Flash.*max/ })).toBeEnabled()
+    expect(useChatStore.getState().currentModelId).toBe('workbuddy/flash')
+    act(() => useChatStore.setState(s => chooseRuntime(s, 'pi')))
+    view.rerender(<RuntimeControls runtimeId="pi" guest={false} />)
+    expect(screen.queryByText('Flash')).toBeNull()
+    expect(await screen.findByRole('button', { name: /GPT-5.*high/ })).toBeEnabled()
+    expect(useChatStore.getState().currentModelId).toBe('openai/gpt-5')
+    expect(transport.runtimeModels).toHaveBeenCalledTimes(2)
+    expect(transport.setModel).not.toHaveBeenCalled()
+  })
+
+  it('新对话预读失败时点击底栏可重试并恢复默认选中项', async () => {
+    useChatStore.setState({ sessionId: undefined })
+    vi.mocked(transport.runtimeModels).mockRejectedValueOnce(new Error('读取模型失败'))
+    render(<RuntimeControls runtimeId="pi" guest={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: /读取模型失败.*重试/ }))
+    expect(await screen.findByRole('button', { name: /GPT-5.*high/ })).toBeEnabled()
+    expect(transport.runtimeModels).toHaveBeenCalledTimes(2)
+  })
+
   it('新对话选择无档位模型时清除原模型的推理强度', async () => {
     useChatStore.setState({ sessionId: undefined })
     render(<RuntimeControls runtimeId="pi" guest={false} />)
-    fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+    fireEvent.click(await screen.findByRole('button', { name: /GPT-5.*high/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Claude' }))
     expect(screen.getByRole('button', { name: 'Claude' })).toBeInTheDocument()
     expect(useChatStore.getState().pendingModel).toEqual({ modelId: 'anthropic/claude' })

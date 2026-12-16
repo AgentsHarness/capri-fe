@@ -1,6 +1,8 @@
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
 import { applyModeFlags, sessionModesPatch } from '../modeApply'
+import { historyReplayActive } from '../globals'
+import { bumpReseedGen, persistConfirmedPermission } from '../modePersist'
 import { fmtTok } from '../../../format'
 import {
   sealThought,
@@ -30,18 +32,17 @@ export function handleNotifCore(
             // 可选调用：事件分发在部分测试里跑在精简 store 上。
             if (tag === 'subagent_spawned') get().ensureTopTaskPolling?.()
             break
-          // Permission/plan mode arrives via the standalone yolo_mode_changed
-          // SSE event OR the session_notification tag (the x.ai carrier
-          // replay routes every kind here) — identical flags either way.
-          // current_mode_update (session-mode id, e.g. 'plan') restores the
-          // plan/perm flags from the replayed timeline.
-          case 'yolo_mode_changed':
-            // 权限模式是客户端级全局状态：agent 对发送客户端的所有会话
-            // 生效，广播无条件应用——所有会话的显示同步（订阅器落全局
-            // 记录）。current_mode_update（session-mode id，如 'plan'）
-            // 从回放的 timeline 恢复 plan/perm flags。
-            applyModeFlags(set, fields)
+          case 'yolo_mode_changed': {
+            // 权限是进程级实时状态，包括加载期间缓冲的广播，排除历史记录。
+            if (historyReplayActive()) break
+            const hasPermission = applyModeFlags(set, fields)
+            // 实时 Normal 是明确选择。保留它，避免下一次恢复又带上旧的 Always。
+            if (hasPermission && !get().guestIdentity) {
+              bumpReseedGen()
+              persistConfirmedPermission({ permissionMode: get().permissionMode })
+            }
             break
+          }
           case 'current_mode_update': {
             // 多会话归属已由分发层统一处理（events/sessionNotif.ts）。
             const flags = sessionModesPatch(get, fields)

@@ -7,6 +7,7 @@ import { currentRuntime, runtimeDefault, setRuntimeDefault, sessionCapability } 
 import { workspaceScope } from '../../store/chat/workspace'
 import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
+import { AgentIcon } from '../ui/AgentIcon'
 import { ModelMenu } from './ModelMenu'
 import { useModelMenu } from './useModelMenu'
 
@@ -29,17 +30,16 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const revision = useChatStore((s) => s.runtimeModelRevision)
   const loadingSession = useChatStore((s) => s.historyLoading || s.newSessionPending)
   const loaded = useChatStore((s) => s.modelCatalogScope === scope)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(!loaded)
   const [retry, setRetry] = useState(0)
   const state = useChatStore.getState()
   const { write, manage, preference } = modelAccess(state)
   const saved = preference && runtimeDefault(state.hostId, runtimeId)
   const models = modelRows(state)
   const canRead = !guest && access
-  const nativeModes = runtime?.capabilities.sessionModes === true
-  const auto = nativeModes || !!sessionId || !!saved || modelOpen || retry > 0 || !!state.pendingModel || loaded
+  // 空对话由 modelPreview 决定能否预读默认模型，与权限菜单类型无关。
   useEffect(() => {
-    if (!canRead || !auto || loadingSession || writing) {
+    if (!canRead || loadingSession || writing) {
       setLoading(false)
       return
     }
@@ -51,7 +51,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       if (active) pushToast(error instanceof Error ? error.message : '读取模型失败')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [canRead, scope, auto, revision, retry, loadingSession, writing])
+  }, [canRead, scope, revision, retry, loadingSession, writing])
 
   useEffect(() => {
     registerModelMenuOpener(() => {
@@ -89,8 +89,11 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   // is loading. Never borrow that label for another host or an empty draft.
   const restored = !!sessionId && sessionId === state.sessionId && canRead
   const showSelection = loaded || restored
-  const caption = inline?.caption || (showSelection && menu.modelName) ||
-    (loading ? '读取模型…' : loaded ? '未找到可用模型 · 重试' : '选择模型')
+  const placeholder = !canRead ? '模型'
+    : loading || loadingSession || writing ? '读取模型…'
+    : !loaded ? '读取模型失败 · 重试'
+    : models.length ? '默认模型' : '未找到可用模型 · 重试'
+  const caption = inline?.caption || (showSelection && menu.modelName) || placeholder
   const effort = showSelection && menu.modelName ? menu.reasoningEffort : undefined
   const picker = (
     <span ref={menu.modelRef} className="relative z-30 flex min-w-0 shrink">
@@ -103,7 +106,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
         style={{ color: inline?.color }}
         onClick={() => {
           inline?.closeMode()
-          if (loaded && !models.length) setRetry((n) => n + 1)
+          if (!loading && !models.length) setRetry((n) => n + 1)
           setModelOpen((open) => !open)
         }}>
         <span ref={inline?.nameRef} className="min-w-0 truncate">{caption}</span>
@@ -117,23 +120,25 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       )}
     </span>
   )
+  // 权限菜单就绪前后使用同一个 Agent 标识，会话信息能力只决定能否点击。
+  const name = runtime?.name || runtimeId || '待确认'
+  const label = runtimeId ? <>
+    <AgentIcon id={runtimeId} size={13} />
+    <span className="sr-only @min-[30rem]/footer:not-sr-only">{name}</span>
+  </> : name
+  const agentClass = 'mr-1.5 inline-flex shrink-0 items-center gap-1 text-gn-cyan'
+  const agent = sessionId && canOpenInfo && !guest ? (
+    <button type="button" className={agentClass + ' pointer-events-auto hover:underline'} title={name + ' · 查看会话信息'}
+      onClick={() => useUiStore.getState().openOverlay({ kind: 'session-info' })}>{label}</button>
+  ) : <span className={agentClass} title={name}>{label}</span>
   if (inline) return <>
-    {sessionId && runtime && nativeModes && canOpenInfo && !guest && (
-      <button type="button" className="pointer-events-auto mr-1.5 shrink-0 text-gn-cyan hover:underline" title="查看会话信息"
-        onClick={() => useUiStore.getState().openOverlay({ kind: 'session-info' })}>
-        <span className="hidden sm:inline">{runtime.name}</span>
-        <span className="sm:hidden">{runtime.name.length > 8 ? runtime.id.toUpperCase() : runtime.name}</span>
-      </button>
-    )}
+    {sessionId && agent}
     {picker}
   </>
   return (
-    <div className="absolute -bottom-[6px] right-2 left-8 flex justify-end text-[11px] leading-none text-gn-muted">
-      <div className="flex min-w-0 max-w-full items-center gap-1.5 bg-gn-bg-base px-1">
-        {sessionId && runtime && canOpenInfo && !guest ? (
-          <button type="button" className="shrink-0 text-gn-cyan hover:underline" title="查看会话信息"
-            onClick={() => useUiStore.getState().openOverlay({ kind: 'session-info' })}>{runtime.name}</button>
-        ) : <span className="shrink-0 text-gn-cyan">{runtime?.name || runtimeId || '待确认'}</span>}
+    <div className="@container/footer absolute -bottom-[6px] right-2 left-8 flex justify-end text-[11px] leading-none text-gn-muted">
+      <div className="flex min-w-0 max-w-full items-center bg-gn-bg-base px-1">
+        {agent}
         {canRead && picker}
       </div>
     </div>

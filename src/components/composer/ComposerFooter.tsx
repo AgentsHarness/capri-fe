@@ -4,6 +4,7 @@ import { useChatStore } from '../../store/chat'
 import { currentRuntime, viewRuntime } from '../../store/chat/runtimes'
 import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS, COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
 import { canCycleMode } from '../../store/chat/commandAccess'
+import { AgentIcon } from '../ui/AgentIcon'
 import { RuntimeControls } from './RuntimeControls'
 import { isMultilineEnabled } from '../../commands/registry'
 import { Glyphs } from '../../theme/glyphs'
@@ -14,7 +15,7 @@ import { ModeMenu } from './ModeMenu'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 
 export function SessionInUseNotice() {
-  const name = useChatStore(s => currentRuntime(s)?.name)
+  const runtime = useChatStore(currentRuntime)
   return (
     <div role="status" className={`safe-pb pt-2 ${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
       <div
@@ -24,7 +25,7 @@ export function SessionInUseNotice() {
         <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-gn-fg2">
           <LockKeyhole size={14} aria-hidden />占用中
         </span>
-        <span>另一个 {name} 客户端正在使用此对话，当前仅可查看。关闭那边的对话后，请在这里重新打开。</span>
+        <span>另一个 {runtime && <AgentIcon id={runtime.id} />} {runtime?.name} 客户端正在使用此对话，当前仅可查看。关闭那边的对话后，请在这里重新打开。</span>
       </div>
     </div>
   )
@@ -95,9 +96,9 @@ export function ComposerFooter({
     if (conn === 'offline' || conn === 'error')
       return { base: 'disconnected', effort: '' }
     if (conn === 'connecting') return { base: 'connecting…', effort: '' }
-    const base = modelName?.trim() || (modeMenu.native ? '' : runtimeId)
+    const base = modelName?.trim() || ''
     return { base, effort: reasoningEffort || '' }
-  }, [conn, modelName, reasoningEffort, runtimeId, modeMenu.native])
+  }, [conn, modelName, reasoningEffort])
   const modelLabel = modelCaption.effort
     ? `${modelCaption.base} (${modelCaption.effort})`
     : modelCaption.base
@@ -124,7 +125,7 @@ export function ComposerFooter({
   const modeFullProbeRef = useRef<HTMLSpanElement | null>(null)
   const modeShortProbeRef = useRef<HTMLSpanElement | null>(null)
   const modelNameRef = useRef<HTMLSpanElement | null>(null)
-  const footerContentKey = [modelLabel, ...otherFlags.map((f) => f.text)].join(
+  const footerContentKey = [showModes, runtimeId, modelLabel, ...otherFlags.map((f) => f.text)].join(
     '\u0001',
   )
   const fittedModeLabel = useFittedModeLabel({
@@ -145,7 +146,7 @@ export function ComposerFooter({
   }
 
   return (
-          <div className="pointer-events-none absolute -bottom-[5px] left-8 right-2 flex justify-end lg:left-0">
+          <div className="@container/footer pointer-events-none absolute -bottom-[5px] left-8 right-2 flex justify-end lg:left-0">
             <div
               ref={footerRowRef}
               className="flex min-w-0 max-w-full items-center gap-0 text-[11px] leading-none"

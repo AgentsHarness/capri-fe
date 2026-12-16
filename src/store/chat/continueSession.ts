@@ -1,4 +1,4 @@
-import { feature } from './extensions'
+import { currentExtension, feature } from './extensions'
 import { transport } from '../../api/client'
 import { usePromptQueue } from '../promptQueue'
 import type { ChatState, SetState } from './types'
@@ -12,20 +12,44 @@ import {
 } from './globals'
 import { syncPendingForSession } from './pending'
 import { replayHistoryWindowBuffer } from './loadHistory'
-import { permissionSeedMeta, restorePlanMode } from './modePersist'
+import {
+  currentReseedGen,
+  ensureDefaultModeFlags,
+  permissionSeedMeta,
+  restoreModeFlags,
+  savePlanMode,
+  sessionModeFlags,
+} from './modePersist'
 import { sessionModesPatch } from './modeApply'
+import { isKnownPermissionMode, normalizePermissionMode, type PermissionMode } from './modeView'
 import { applySessionModelState, parseConfigOptions } from './model'
-import { currentRuntime } from './runtimes'
+import { currentRuntime, soleRuntime } from './runtimes'
 import { buildSessionRowIndex } from './sessionRows'
 import { hasLiveRunningWork } from './topTasks'
 export type PreparedSession = {
-  loaded: Awaited<ReturnType<typeof transport.sessionResume>>
+  loaded: Awaited<ReturnType<typeof transport.sessionResume>> & { seededPermission?: PermissionMode }
   page: Awaited<ReturnType<typeof transport.loadSessionHistory>>
 }
 
-export async function resumeTarget(get: () => ChatState, sessionId: string, cwd: string) {
-  const meta = feature({ ...get(), sessionId }, 'mode') ? permissionSeedMeta({ permissionMode: get().permissionMode }) : undefined
-  return transport.sessionResume({ sessionId, cwd, ...(meta ? { meta } : {}) })
+export async function resumeTarget(get: () => ChatState, sessionId: string, cwd: string): Promise<PreparedSession['loaded']> {
+  const state = get()
+  const mode = feature({ ...state, sessionId }, 'mode')
+  if (!mode) return transport.sessionResume({ sessionId, cwd })
+
+  // hello 的 ask 可能只是初始快照。优先使用实时权限和已确认的选择，
+  // 仅在两者缺失时等待当前运行时的默认配置，显式 Normal 也算选择。
+  const saved = restoreModeFlags()
+  let meta = permissionSeedMeta(state) ?? permissionSeedMeta(saved)
+  if (!meta && !saved.confirmedAsk && feature(state, 'mode')) {
+    const current = currentExtension(get, mode.key)
+    const defaults = await ensureDefaultModeFlags()
+    if (!current()) throw new Error('恢复会话时运行时已切换')
+    meta = permissionSeedMeta(get()) ?? permissionSeedMeta(sessionModeFlags(restoreModeFlags(), defaults))
+  }
+  const loaded = await transport.sessionResume({ sessionId, cwd, ...(meta ? { meta } : {}) })
+  // busy 只聚焦，host 没有把 _meta 交给 agent。正常恢复成功才采用本次种子。
+  if (loaded.busy || !meta) return loaded
+  return { ...loaded, seededPermission: meta.yoloMode ? 'always-approve' : 'auto' }
 }
 
 export async function continueSession(
@@ -168,6 +192,14 @@ export async function continueSession(
       // Apply the snapshot before replaying buffered events. A live terminal
       // during the history load wins over the older resume reply.
       if (loaded.compacting) set({ compaction: { sessionId }, statusText: '正在压缩上下文…' })
+      const flags = sessionModesPatch(get, loaded.modes) ?? {}
+      // loadHistory 会在回放结束时读取 Plan 副本，先更新它，避免旧值覆盖本次快照。
+      if (flags.planMode !== undefined) savePlanMode(sessionId, flags.planMode)
+      if (!flags.permissionMode && loaded.seededPermission && feature(get(), 'mode')) {
+        flags.permissionMode = loaded.seededPermission
+      }
+      if (get().permissionMode !== state.permissionMode) delete flags.permissionMode
+      set({ sessionId, cwd, ...flags })
       if (loaded.models != null || loaded.modes != null || loaded.configOptions != null) {
         const modelSnap = applyLoadedModels(loaded.models, loaded.runtimeId)
         // configOptions 是本次 load/resume 的权威选择（模型 + 档位）；models
@@ -179,17 +211,8 @@ export async function continueSession(
           ...(cfg.modelName ? { modelName: cfg.modelName, currentModelId: cfg.modelId } : {}),
           ...(cfg.reasoningEffort ? { reasoningEffort: cfg.reasoningEffort } : {}),
           ...(loaded.modes != null ? { modes: loaded.modes } : {}),
-          // Same extraction as hello/ready: the load response's `modes`
-          // (SessionModeState, currentModeId + availableModes) restores
-          // the plan/permission flags — without it a plan-mode session
-          // resumes showing Normal until the next mode change.
-          ...(loaded.modes != null ? (sessionModesPatch(get, loaded.modes) ?? {}) : {}),
         })
       }
-      // Anchor sessionId before history so live events for this session are
-      // accepted once historyLoading drops (multi-session filter). The ready
-      // event's cwd may land in the drop window below, so set it here too.
-      set({ sessionId, cwd })
       // Restored sessions may live in a different workspace — refresh the
       // git branch/worktree state instead of waiting on the ready event.
       void get().refreshGitInfo()
@@ -201,10 +224,6 @@ export async function continueSession(
       // resume 确认归属后发出探测，快照回放内等待其完成。
       await historyP
       if (!current()) return
-      // 权限模式是进程级全局状态（跟随 agent 广播），store 中即最新值，
-      // 无需按会话恢复；plan 按会话从副本补充（权威是 replay 的
-      // current_mode_update）。
-      set({ ...restorePlanMode(sessionId) })
       // 回放可能含切模型前的旧窗口，结束后用运行时快照校正。
       void get().refreshSessionStats('ensure')
       void tasksP.then(rows => {
@@ -216,7 +235,18 @@ export async function continueSession(
       // session. Live client_request SSE while another session was active
       // was filtered out at init — without this pull, the agent stays
       // blocked with an empty UI until the host's 15min approval timeout.
-      void syncPendingForSession(sessionId, get, set, myGen)
+      // Grok 的 resume 经常只带模型。复用审批同步的 status 补齐进程权限，
+      // 只接收同一运行时的快照，且不能覆盖恢复期间更新的权限。
+      const gen = currentReseedGen()
+      void syncPendingForSession(sessionId, get, set, myGen, status => {
+        const now = get()
+        if (flags.permissionMode || !feature(now, 'mode') || gen !== currentReseedGen() ||
+            now.permissionMode !== state.permissionMode) return
+        const owner = status.defaultRuntimeId || soleRuntime(now.runtimes)
+        if (owner === currentRuntime(now)?.id && isKnownPermissionMode(status.permissionMode)) {
+          set({ permissionMode: normalizePermissionMode(status.permissionMode) })
+        }
+      })
       const finishResume = () => {
         runtime.continueSessionTimer = null
         // Another switch happened inside the grace window: do NOT re-anchor

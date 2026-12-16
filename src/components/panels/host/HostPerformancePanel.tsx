@@ -5,6 +5,7 @@ import type { HostPerformance } from '../../../api/rpc/hosts'
 import type { HostInfo } from '../../../api/types'
 import { fmtBytes } from '../../../format'
 import { Spinner } from '../../ui/Spinner'
+import { AgentIcon } from '../../ui/AgentIcon'
 import { ModalShell } from './HostActions'
 
 function percent(value: number | null) {
@@ -51,7 +52,14 @@ function PerformanceReadings({ data }: { data: HostPerformance }) {
           <tbody>
             {[data.capri, ...data.agents].map((row) => (
               <tr key={row.pid} className="border-t border-gn-prompt-border/40">
-                <th scope="row" className="py-2 pr-1 text-left font-sans font-medium">{row.name}</th>
+                <th scope="row" className="py-2 pr-1 text-left font-sans font-medium">
+                  {row === data.capri ? row.name : (
+                    <span className="inline-flex items-center gap-1.5" title={row.name}>
+                      <AgentIcon name={row.name} />
+                      <span className="sr-only sm:not-sr-only">{row.name}</span>
+                    </span>
+                  )}
+                </th>
                 <td className="pl-1 text-gn-muted">{row.pid}</td>
                 <td className="pl-2">{percent(row.cpuPercent)}</td>
                 <td className="whitespace-nowrap pl-2">{memory(row.rss)}</td>

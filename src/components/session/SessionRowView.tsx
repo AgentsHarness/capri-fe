@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { Check, Circle, CircleCheck, MoreVertical, Pin } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { sessionGroupKey, sanitizeTitle } from '../../store/historyGroups'
@@ -12,6 +12,7 @@ type MenuAnchor = { x: number; y: number; flipY: number }
 
 type SessionRowViewProps = {
   s: SessionRow
+  agentIcon: ReactNode
   renamingId: string | null
   renameText: string
   setRenameText: (text: string) => void
@@ -27,6 +28,7 @@ type SessionRowViewProps = {
 /** 单个会话行：状态列 / 置顶待办徽标 / 行内重命名。 */
 export function SessionRowView({
   s,
+  agentIcon,
   renamingId,
   renameText,
   setRenameText,
@@ -165,10 +167,10 @@ export function SessionRowView({
                         ) : (
                           <span className="flex min-w-0 items-center gap-1">
                             {stateInLeading ? markIcons : null}
+                            {agentIcon}
                             <span
                               className={`block min-w-0 flex-1 truncate text-[12px] ${s.title ? (active ? 'text-gn-cyan' : 'text-gn-fg') : 'text-gn-muted'}`}
                             >
-                              {s.runtimeId && <span className="mr-1.5 font-mono text-[10px] uppercase text-gn-cyan">{s.runtimeId}</span>}
                               {s.title || 'New Chat'}
                             </span>
                           </span>

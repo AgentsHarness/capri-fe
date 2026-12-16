@@ -1,4 +1,5 @@
 import { currentExtension, feature } from './extensions'
+import { historyReplayActive } from './globals'
 import type { ChatState, SetState } from './types'
 import { planOnWithinGrace } from './modePersist'
 import {
@@ -193,6 +194,8 @@ export function sessionModesPatch(
 ): ModePatch | null {
   const flags = extractModeFlags(modes)
   if (!flags) return null
+  // 历史可以恢复会话的 Plan，但其中的旧权限不能覆盖当前进程状态。
+  if (historyReplayActive()) delete flags.permissionMode
   if (flags.planMode === true && planOnWithinGrace()) {
     delete flags.planMode
   }
@@ -210,9 +213,9 @@ export function sessionModesPatch(
  * Apply a yolo_mode_changed notification (or a cross-tab persisted flag
  * record). Native boolean flags are normalized into the single
  * permissionMode dimension; a payload without any permission signal leaves
- * the current permission untouched.
+ * the current permission untouched. Returns whether a permission was supplied.
  */
-export function applyModeFlags(set: SetState, p: Record<string, unknown>): void {
+export function applyModeFlags(set: SetState, p: Record<string, unknown>): boolean {
   const rawPerm = readField(p, 'permissionMode', 'permission_mode')
   const planSignal =
     typeof rawPerm === 'string' && rawPerm !== '' && isPlanPermissionSignal(rawPerm)
@@ -233,6 +236,7 @@ export function applyModeFlags(set: SetState, p: Record<string, unknown>): void 
     if (next !== null) patch.permissionMode = next
     return patch
   })
+  return isKnownPermissionMode(permission) || yolo !== undefined || auto !== undefined
 }
 
 /** Only mirror a confirmed permission change in the initiating session. */

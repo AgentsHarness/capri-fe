@@ -6,6 +6,7 @@ import { recentWorkspaceDirs } from '../../store/workspaceDirs'
 import { repoNameFromCwd } from '../../store/historyGroups'
 import { DirectoryPickerModal } from './DirectoryPickerModal'
 import { ChipDropdown } from '../ui/ChipDropdown'
+import { AgentIcon } from '../ui/AgentIcon'
 import { useWorktreeGate } from './useWorktreeGate'
 import { chooseRuntime, newRuntime } from '../../store/chat/runtimes'
 
@@ -116,19 +117,23 @@ export function EmptyStatePicker() {
           </pre>
         </div>
       </div>
-      <div className="mt-5 flex max-w-full flex-wrap items-center justify-center gap-1 text-[12px] text-gn-muted">
+      <div className="@container/agents mt-5 flex w-full flex-wrap items-center justify-center gap-1 text-[12px] text-gn-muted">
         {runtimes && runtimes.length > 1 ? runtimes.map((item) => (
           <button
             type="button"
             key={item.id}
+            title={item.name}
             aria-pressed={runtimeId === item.id}
             disabled={emptyWorktreeBusy}
             onClick={() => useChatStore.setState((state) => chooseRuntime(state, item.id))}
-            className="min-h-8 rounded-md border border-transparent px-3 transition-colors hover:bg-gn-bg-highlight aria-pressed:border-gn-cyan/30 aria-pressed:bg-gn-cyan/10 aria-pressed:text-gn-cyan"
+            className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-transparent px-3 transition-colors hover:bg-gn-bg-highlight aria-pressed:border-gn-cyan/30 aria-pressed:bg-gn-cyan/10 aria-pressed:text-gn-cyan"
           >
-            {item.name}
+            <AgentIcon id={item.id} size={16} />
+            <span className="sr-only @min-[28rem]/agents:not-sr-only">{item.name}</span>
           </button>
-        )) : <span>{runtimes?.[0]?.name ?? '等待运行时目录'}</span>}
+        )) : runtimes?.[0] ? (
+          <span className="inline-flex items-center gap-1.5"><AgentIcon id={runtimes[0].id} />{runtimes[0].name}</span>
+        ) : <span>等待运行时目录</span>}
       </div>
       {runtimes?.some(item => item.id === runtimeId && item.capabilities.permissions === false) && (
         <p className="mt-2 text-center text-[11px] text-gn-gutter">

@@ -1190,6 +1190,29 @@ describe('Composer 底栏窄屏布局', () => {
     usePromptQueue.setState({ queue: [], sending: false })
   })
 
+  it.each([true, false])('Grok 恢复后权限按钮出现时保留 Agent 和模型，按会话信息能力决定能否点击（%s）', async (sessionInfo) => {
+    const modelName = 'DeepSeek V4.1 Flash · WorkBuddy'
+    const grok = runtimeInfo('grok', { modelCatalog: true, permissions: true, 'grok.mode': true, sessionInfo })
+    useChatStore.setState({
+      runtimes: [runtimeInfo('codex'), { ...grok, name: 'Grok Build' }],
+      sessions: [{ sessionId: 'session-A', runtimeId: 'grok' }],
+      runtimeChoice: 'codex', historyLoading: true, modelName, reasoningEffort: 'max', planMode: false,
+      modelCatalogScope: undefined,
+    })
+    vi.mocked(transport.runtimeModels).mockResolvedValueOnce({
+      currentModelId: 'flash', reasoningEffort: 'max', availableModels: [{ modelId: 'flash', name: modelName }],
+    })
+    render(<Composer />)
+    expect(screen.getByText('Grok Build')).toBeVisible()
+    expect(screen.queryByTitle(/当前模式/)).toBeNull()
+    await act(async () => useChatStore.setState({ historyLoading: false }))
+    expect(screen.getByTitle(/当前模式: always-approve/)).toBeVisible()
+    expect(screen.getByRole('button', { name: /DeepSeek.*WorkBuddy.*max/ })).toBeVisible()
+    const agent = screen.getByText('Grok Build')
+    expect(agent).toBeVisible()
+    expect(!!agent.closest('button')).toBe(sessionInfo)
+  })
+
   it('模型槽不设固定宽度，空间不足时才收缩；权限模式标签保持不收缩', () => {
     useChatStore.setState({ modelName: 'grok-4.5', reasoningEffort: 'high' } as never)
     render(<Composer />)

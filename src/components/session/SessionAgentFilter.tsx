@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ListFilter } from 'lucide-react'
+import { AgentIcon } from '../ui/AgentIcon'
 import { menuRowClass } from '../ui/menuRow'
 import { MENU_W } from './sessionListShared'
 import { useSessionMenuPosition, type MenuAnchor } from './useSessionListMenu'
@@ -72,8 +73,8 @@ export function SessionAgentFilter({ options, selected, onSelect }: {
         }}
         className={`mr-1 inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded px-1.5 text-[10.5px] hover:bg-gn-bg-highlight hover:text-gn-fg lg:mr-2 lg:min-h-5 lg:min-w-5 ${active || anchor ? 'bg-gn-bg-highlight text-gn-cyan' : 'text-gn-muted'}`}
       >
-        <ListFilter size={13} strokeWidth={2.25} aria-hidden />
-        {active && <span className="max-w-16 truncate">{selected.label}</span>}
+        {active ? <span className="max-w-24 truncate">{selected.label}</span>
+          : <ListFilter size={13} strokeWidth={2.25} aria-hidden />}
       </button>
       {anchor && createPortal(
         <div
@@ -122,6 +123,7 @@ export function SessionAgentFilter({ options, selected, onSelect }: {
                   }}
                 >
                   <span className="w-3.5 shrink-0 text-gn-cyan">{checked && <Check size={14} aria-hidden />}</span>
+                  {item.id && <AgentIcon id={item.id} />}
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   <span className="shrink-0 tabular-nums text-gn-muted">{item.total}</span>
                 </button>

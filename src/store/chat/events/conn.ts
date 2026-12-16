@@ -17,6 +17,7 @@ import {
   permissionModeFromSnapshot,
   resolveDisplayModeFlags,
   restorePlanMode,
+  savePlanMode,
 } from '../modePersist'
 import { sessionModesPatch } from '../modeApply'
 import { busyPlausibleForView } from '../turnStatus'
@@ -207,6 +208,8 @@ export function handleConnEvent(
         const pendingSnap = suppressAnchor ? { pending: [], xaiRequests: [] } : pendingSnapshot(get(), reqs, target, ev.hostId)
         const { saved: permSaved } = consumeAgentInstance(ev.agentStartedAt)
         const permSnap = permissionModeFromSnapshot(ev.permissionMode)
+        const modeSnap = sessionModesPatch(get, ev.modes)
+        if (target && modeSnap?.planMode !== undefined) savePlanMode(target, modeSnap.planMode)
         // ACP configOptions (host Status snapshot) carry the authoritative
         // current model + reasoning effort for the anchored session; the
         // modelState fallback above can only offer each model's *default*
@@ -239,9 +242,10 @@ export function handleConnEvent(
             confirmedWrite: alreadyReseeded(currentAgentStamp()),
           }),
           ...restorePlanMode(ev.sessionId),
-          ...(sessionModesPatch(get, ev.modes) ?? {}),
+          ...modeSnap,
         })
-        if (feature(get(), 'mode')) void maybeReseedPermissionMode(set, get, {
+        // 已有会话权限快照时，进程初始的 ask 不应再次触发全局权限写入。
+        if (!modeSnap?.permissionMode && feature(get(), 'mode')) void maybeReseedPermissionMode(set, get, {
           saved: permSaved,
           snapshotMode: ev.permissionMode,
         })

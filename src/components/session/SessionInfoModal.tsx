@@ -9,6 +9,7 @@ import type { SessionInfoDetail, SessionInfoExt } from '../../api/types'
 import { fmtTok, shortCwd } from '../../format'
 import { contextUrgencyColor } from '../../theme/contextColor'
 import { SessionActions } from './SessionBranches'
+import { AgentIcon } from '../ui/AgentIcon'
 import { InfoModalFrame, InfoModalState } from './InfoModalShell'
 
 /** agent 快照的按需抽取字段（x.ai/session/info，context 只取两个兜底数）。 */
@@ -164,7 +165,7 @@ export function SessionInfoModal() {
   // 端无数据源，不渲染该行。
   const rows: Array<{ label: string; value: React.ReactNode; mono?: boolean }> = [
     ...(data?.title ? [{ label: 'title', value: data.title }] : []),
-    ...(data?.runtimeId ? [{ label: 'runtime', value: data.runtimeId }] : []),
+    ...(data?.runtimeId ? [{ label: 'runtime', value: <><AgentIcon id={data.runtimeId} /> {data.runtimeId}</> }] : []),
     ...(shellVersion ? [{ label: 'shell version', value: shellVersion, mono: true }] : []),
     ...(sid
       ? [

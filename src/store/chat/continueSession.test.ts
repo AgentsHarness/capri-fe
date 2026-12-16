@@ -3,9 +3,12 @@ import { connectedRuntime, runtimeInfo } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionHistoryPage } from '../../api/types'
 import { transport } from '../../api/client'
+import { CAPABILITY_VERSION } from '../../api/types/session.generated'
 import { useChatStore } from '../chat'
+import { applyUiSettings } from '../settings'
 import { clearContinueSessionTimer, runtime } from './globals'
 import { resetToolFillCache } from './historyFill'
+import { persistConfirmedPermission, saveModeFlags, savePlanMode, clearPlanMode } from './modePersist'
 import { sessionInUse, workspaceScope } from './workspace'
 
 vi.mock('../../api/client', () => ({
@@ -15,7 +18,11 @@ vi.mock('../../api/client', () => ({
     queueStatus: vi.fn().mockResolvedValue({ queue: [] }),
     sessionResume: vi.fn(),
     loadSession: vi.fn(),
-    providers: { grok: { mcpList: vi.fn().mockResolvedValue({ servers: [] }) } },
+    providers: { grok: {
+      mcpList: vi.fn().mockResolvedValue({ servers: [] }),
+      setMode: vi.fn().mockResolvedValue({}),
+      settings: vi.fn().mockResolvedValue({}),
+    } },
     sessionStats: vi.fn(),
     sessionActivity: vi.fn(),
     gitInfo: vi.fn(),
@@ -336,10 +343,17 @@ describe('continueSession 并行切会话', () => {
 // actor 时不会继承全局权限状态。带上 _meta 才能让新 actor 与右下角一致。
 describe('continueSession 恢复会话带上权限模式', () => {
   beforeEach(() => {
+    saveModeFlags({})
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage() as never)
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
     vi.mocked(transport.status).mockResolvedValue({} as never)
+  })
+
+  afterEach(() => {
+    saveModeFlags({})
+    clearPlanMode(SID)
+    applyUiSettings({})
   })
 
   it('sessionResume 带上 always-approve 的 yolo/auto 种子', async () => {
@@ -355,9 +369,148 @@ describe('continueSession 恢复会话带上权限模式', () => {
     })
   })
 
+  it('从默认 Codex 切回 Grok 时等待其配置，恢复成功后才显示 always', async () => {
+    const settings = deferred<{ ui: Record<string, unknown> }>()
+    const resume = deferred<{ runtimeId: string }>()
+    vi.mocked(transport.providers.grok.settings).mockReturnValueOnce(settings.p)
+    vi.mocked(transport.sessionResume).mockReturnValueOnce(resume.p)
+    vi.mocked(transport.status).mockResolvedValue({ defaultRuntimeId: 'codex', permissionMode: 'ask' })
+    useChatStore.setState({
+      sessionId: undefined, runtimeChoice: 'codex', permissionMode: 'ask',
+      runtimes: [runtimeInfo('codex'), runtimeInfo('grok', { permissions: true, 'grok.mode': true, 'grok.settings': true })],
+      sessions: [{ sessionId: SID, cwd: CWD, runtimeId: 'grok' }],
+    })
+    const loading = useChatStore.getState().continueSession(SID, CWD)
+    await tick()
+    expect(transport.sessionResume).not.toHaveBeenCalled()
+    settings.resolve({ ui: { permission_mode: 'always-approve', yolo: false } })
+    await tick()
+    expect(useChatStore.getState().permissionMode).toBe('ask')
+    expect(transport.sessionResume).toHaveBeenCalledWith({
+      sessionId: SID,
+      cwd: CWD,
+      meta: { yoloMode: true, autoMode: false },
+    })
+    resume.resolve({ runtimeId: 'grok' })
+    await loading
+    await tick()
+    expect(useChatStore.getState().permissionMode).toBe('always-approve')
+    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+  })
+
+  it('忙碌 Grok 的权限与 Plan 快照优先于默认 Codex 的 ask 和忽略的恢复参数', async () => {
+    useChatStore.setState({ permissionMode: 'auto' })
+    vi.mocked(transport.sessionResume).mockResolvedValue({
+      runtimeId: 'grok', busy: true, modes: { currentModeId: 'plan', yoloMode: true, autoMode: false },
+    })
+    vi.mocked(transport.status).mockResolvedValue({ defaultRuntimeId: 'codex', permissionMode: 'ask' })
+    await useChatStore.getState().continueSession(SID, CWD)
+    await tick()
+    expect(useChatStore.getState()).toMatchObject({ planMode: true, permissionMode: 'always-approve' })
+    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+  })
+
+  it('刷新收到已确认的会话权限，进程 ask 和默认配置不能触发另一次全局写入', async () => {
+    const grok = runtimeInfo('grok', { permissions: true, 'grok.mode': true, 'grok.settings': true })
+    vi.mocked(transport.providers.grok.settings).mockResolvedValueOnce({ ui: { permission_mode: 'auto' } })
+    useChatStore.getState().handleEvent({
+      type: 'hello', hostId: 'h', ready: true, capabilityVersion: CAPABILITY_VERSION,
+      defaultRuntimeId: 'grok', runtimes: [grok], sessionId: SID, cwd: CWD,
+      permissionMode: 'ask', modes: { currentModeId: 'plan', yoloMode: true, autoMode: false },
+    })
+    await tick()
+    expect(useChatStore.getState()).toMatchObject({ permissionMode: 'always-approve', planMode: true })
+    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+  })
+
+  it('等待 Grok 配置时切换设备，旧请求不能向新设备恢复会话', async () => {
+    const settings = deferred<{ ui: Record<string, unknown> }>()
+    vi.mocked(transport.providers.grok.settings).mockReturnValueOnce(settings.p)
+    useChatStore.setState({
+      sessionId: undefined, runtimeChoice: 'codex',
+      runtimes: [runtimeInfo('codex'), runtimeInfo('grok', { permissions: true, 'grok.mode': true, 'grok.settings': true })],
+      sessions: [{ sessionId: SID, cwd: CWD, runtimeId: 'grok' }],
+    })
+    const loading = useChatStore.getState().continueSession(SID, CWD)
+    useChatStore.setState({ hostId: 'other', runtimeHost: undefined, sessionId: undefined })
+    settings.resolve({ ui: { permission_mode: 'always-approve' } })
+    await loading
+    expect(transport.sessionResume).not.toHaveBeenCalled()
+    expect(useChatStore.getState().permissionMode).toBeUndefined()
+  })
+
+  it('归属由 resume 补齐时，用同一运行时的状态修正 normal，保留 Plan', async () => {
+    useChatStore.setState({
+      permissionMode: 'ask', runtimeChoice: 'pi',
+      runtimes: [runtimeInfo('pi'), runtimeInfo('grok', { permissions: true, 'grok.mode': true })],
+    })
+    savePlanMode(SID, false)
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'grok', modes: { currentModeId: 'plan' } })
+    vi.mocked(transport.status).mockResolvedValue({ defaultRuntimeId: 'grok', permissionMode: 'always-approve' })
+    await useChatStore.getState().continueSession(SID, CWD)
+    await tick()
+    expect(useChatStore.getState()).toMatchObject({ permissionMode: 'always-approve', planMode: true })
+    expect(transport.status).toHaveBeenCalledTimes(1)
+    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+  })
+
+  it('只聚焦运行中会话时不应用配置种子，以进程权限为准', async () => {
+    useChatStore.setState({ permissionMode: 'ask' })
+    applyUiSettings({ permission_mode: 'always-approve' })
+    vi.mocked(transport.sessionResume).mockResolvedValue({ busy: true })
+    vi.mocked(transport.status).mockResolvedValue({ permissionMode: 'auto' })
+    await useChatStore.getState().continueSession(SID, CWD)
+    await tick()
+    expect(useChatStore.getState().permissionMode).toBe('auto')
+    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+  })
+
+  it('用户已确认 normal，配置的 always 和其它运行时的快照均不能覆盖', async () => {
+    useChatStore.setState({ permissionMode: 'always-approve' })
+    persistConfirmedPermission({ permissionMode: 'always-approve' })
+    useChatStore.getState().handleEvent({
+      type: 'yolo_mode_changed', params: { permission_mode: 'ask', yolo_mode: false, auto_mode: false },
+    })
+    applyUiSettings({ permission_mode: 'always-approve' })
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'grok' })
+    vi.mocked(transport.status).mockResolvedValue({ defaultRuntimeId: 'pi', permissionMode: 'always-approve' })
+    await useChatStore.getState().continueSession(SID, CWD)
+    await tick()
+    expect(transport.sessionResume).toHaveBeenCalledWith({ sessionId: SID, cwd: CWD })
+    expect(useChatStore.getState().permissionMode).toBe('ask')
+  })
+
+  it.each([
+    { sessionUpdate: 'current_mode_update', modeState: { permissionMode: 'ask' } },
+    { sessionUpdate: 'yolo_mode_changed', permission_mode: 'ask', yolo_mode: false },
+  ])('历史里的 $sessionUpdate 不能覆盖当前权限', async (update) => {
+    const page = simplePage()
+    page.updates!.push({ method: 'session/update', msgSeq: 2, timestamp: COARSE + 2,
+      params: { sessionId: SID, update } })
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue(page)
+    useChatStore.setState({ permissionMode: 'always-approve' })
+    vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'grok' })
+    await useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState().permissionMode).toBe('always-approve')
+  })
+
+  it('状态读取期间的实时权限变更优先', async () => {
+    const status = deferred<Awaited<ReturnType<typeof transport.status>>>()
+    vi.mocked(transport.sessionResume).mockResolvedValue({ busy: true })
+    vi.mocked(transport.status).mockReturnValue(status.p)
+    await useChatStore.getState().continueSession(SID, CWD)
+    useChatStore.getState().handleEvent({ type: 'yolo_mode_changed', params: { permission_mode: 'auto' } })
+    status.resolve({ permissionMode: 'always-approve' })
+    await tick()
+    expect(useChatStore.getState().permissionMode).toBe('auto')
+  })
+
   it('恢复失败时保留错误状态，不触发额外的 load 或活动读取', async () => {
+    applyUiSettings({ permission_mode: 'always-approve' })
     vi.mocked(transport.sessionResume).mockRejectedValue(new Error('no resume'))
     await useChatStore.getState().continueSession(SID, CWD)
+    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(useChatStore.getState().permissionMode).toBeUndefined()
     expect(transport.loadSession).not.toHaveBeenCalled()
     expect(transport.sessionActivity).not.toHaveBeenCalled()
     expect(useChatStore.getState().historyLoadError).toBeTruthy()

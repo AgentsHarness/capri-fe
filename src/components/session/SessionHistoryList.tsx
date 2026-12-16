@@ -557,6 +557,7 @@ export function SessionHistoryList() {
         menuPos={menuState.menuPos}
         menuRef={menuState.menuRef}
         closeMenu={menuState.closeMenu}
+        toggleAgentPicker={menuState.toggleAgentPicker}
         startRename={menuState.startRename}
         applyMark={menuState.applyMark}
         canShare={canShare}

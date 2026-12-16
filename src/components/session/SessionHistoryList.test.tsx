@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react'
+import { transport } from '../../api/client'
+import { runtimeInfo } from '../../test/runtime'
 import { useChatStore } from '../../store/chat'
 import { usePins } from '../../store/historyPins'
 import { useHistoryView } from '../../store/historyView'
@@ -679,6 +681,80 @@ it('Esc 取消删除确认，不传给滚动区或调用删除操作', () => {
   } finally {
     window.removeEventListener('keydown', onKey)
   }
+})
+
+describe('从分组目录新建会话', () => {
+  beforeEach(() => {
+    useChatStore.setState({
+      hostId: 'h', runtimeHost: 'h', selectedHostId: 'h', conn: 'ready',
+      runtimeChoice: 'codex', cwd: '/other', sessionId: 'old',
+      runtimes: [runtimeInfo('codex'), { ...runtimeInfo('pi'), name: 'Pi' },
+        { ...runtimeInfo('grok'), available: false }],
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    useChatStore.setState(useChatStore.getInitialState(), true)
+  })
+
+  it('右键后等待用户选择，再用所选 Agent 和分组目录创建一次会话', async () => {
+    const create = vi.spyOn(transport, 'newSession').mockResolvedValue({ sessionId: 'created', runtimeId: 'pi' })
+    useChatStore.setState({
+      newSession: useChatStore.getInitialState().newSession,
+      refreshSessions: vi.fn(), refreshGitInfo: vi.fn(),
+    })
+    render(<SessionHistoryList />)
+    fireEvent.contextMenu(screen.getByText('x').closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: '在此目录新建会话' }))
+    expect(create).not.toHaveBeenCalled()
+    expect(useChatStore.getState().sessionId).toBe('old')
+    expect(screen.queryByRole('button', { name: 'grok' })).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pi' })) })
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith({ runtimeId: 'pi', cwd: '/x' })
+    expect(useChatStore.getState()).toMatchObject({ sessionId: 'created', cwd: '/x', runtimeChoice: 'pi' })
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('手机分组菜单可以返回或取消，切换设备后也不能沿用旧目录', () => {
+    render(<SessionHistoryList />)
+    const open = () => fireEvent.click(screen.getAllByLabelText('更多操作')[0])
+    const pick = () => fireEvent.click(screen.getByRole('button', { name: '在此目录新建会话' }))
+    open()
+    pick()
+    fireEvent.click(screen.getByRole('button', { name: '选择 Agent' }))
+    pick()
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Pi' }), { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    open()
+    pick()
+    act(() => useChatStore.setState({ selectedHostId: 'other' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(useChatStore.getState().newSession).not.toHaveBeenCalled()
+    expect(useChatStore.getState()).toMatchObject({ sessionId: 'old', runtimeChoice: 'codex' })
+  })
+
+  it.each(['codex', 'pi'])('空白对话中选择 %s，只有同一 Agent 才沿用已选模型', async (id) => {
+    const models = { currentModelId: 'draft', availableModels: [{ modelId: 'draft', name: 'Draft' }] }
+    vi.spyOn(transport, 'runtimeModels').mockResolvedValue(models)
+    const create = vi.spyOn(transport, 'newSession').mockResolvedValue({
+      sessionId: 'new', runtimeId: id, models: id === 'codex' ? models : undefined,
+    })
+    useChatStore.setState({
+      sessionId: undefined, historyOpen: true, pendingModel: { modelId: 'draft' },
+      runtimes: [runtimeInfo('codex', { modelSwitch: true, modelPreview: true }), runtimeInfo('pi')],
+      newSession: useChatStore.getInitialState().newSession, refreshSessions: vi.fn(), refreshGitInfo: vi.fn(),
+    })
+    render(<SessionHistoryList />)
+    fireEvent.click(screen.getAllByLabelText('更多操作')[0])
+    fireEvent.click(screen.getByRole('button', { name: '在此目录新建会话' }))
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: id })) })
+    expect(useChatStore.getState().historyOpen).toBe(false)
+    expect(create).toHaveBeenCalledWith(id === 'codex'
+      ? { runtimeId: 'codex', cwd: '/x', runtimeModel: 'draft' }
+      : { runtimeId: 'pi', cwd: '/x' })
+  })
 })
 
 describe('文件夹组内的 agent 分类', () => {

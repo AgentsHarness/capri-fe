@@ -8,7 +8,7 @@ import type { SessionRow } from '../../store/chat/sessionRows'
 export type MenuAnchor = { x: number; y: number; flipY: number }
 export type MenuState =
   | ({ kind: 'row'; row: SessionRow } & MenuAnchor)
-  | ({ kind: 'group'; cwd: string } & MenuAnchor)
+  | ({ kind: 'group' | 'agents'; cwd: string } & MenuAnchor)
 
 type SessionListMenuState = {
   renamingId: string | null
@@ -26,6 +26,7 @@ type SessionListMenuState = {
     anchor: MenuAnchor,
   ) => void
   closeMenu: () => void
+  toggleAgentPicker: () => void
   applyMark: (mutate: () => void) => void
   deleteTarget: SessionRow | null
   setDeleteTarget: (row: SessionRow | null) => void
@@ -74,6 +75,13 @@ export function useSessionListMenu(
   const closeMenu = useCallback(() => {
     setMenu(null)
   }, [])
+  // 分组目录属于打开菜单时的设备，切换设备后不能沿用。
+  const hostId = useChatStore(s => s.selectedHostId ?? s.hostId)
+  useEffect(closeMenu, [hostId, closeMenu])
+  const toggleAgentPicker = () => {
+    if (!menu || menu.kind === 'row') return
+    setMenu({ ...menu, kind: menu.kind === 'group' ? 'agents' : 'group' })
+  }
   const { menuPos, menuRef } = useSessionMenuPosition(menu, closeMenu, listRootRef)
   /**
    * 「标记」类操作统一入口（待办三态 / 置顶会话 / 置顶目录）：这些都是
@@ -134,6 +142,7 @@ export function useSessionListMenu(
     menuRef,
     openMenu,
     closeMenu,
+    toggleAgentPicker,
     applyMark,
     deleteTarget,
     setDeleteTarget,

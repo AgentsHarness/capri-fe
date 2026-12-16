@@ -78,10 +78,16 @@ export function viewRuntime(state: RuntimeView): string {
   return state.runtimeChoice ?? soleRuntime(state.runtimes)
 }
 
-export function currentRuntime(state: RuntimeView): RuntimeInfo | undefined {
+export function hostRuntimes(state: RuntimeView): RuntimeInfo[] | undefined {
   if (!state.hostId || state.hostId !== state.runtimeHost || (state.selectedHostId && state.selectedHostId !== state.hostId)) return
+  return state.runtimes
+}
+
+export function currentRuntime(state: RuntimeView): RuntimeInfo | undefined {
+  const runtimes = hostRuntimes(state)
+  if (!runtimes) return
   const id = viewRuntime(state)
-  return state.runtimes?.find(item => item.available && item.id === id)
+  return runtimes.find(item => item.available && item.id === id)
 }
 
 export function queueCapabilities(state: RuntimeView) {
