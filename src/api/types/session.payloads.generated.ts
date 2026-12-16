@@ -564,6 +564,7 @@ export type SessionState = {
   lastActiveAt?: number
   createdAt?: number
   context?: ContextUsage
+  currentModelId?: string
   reasoningEffort?: string
 }
 

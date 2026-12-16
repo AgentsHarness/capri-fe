@@ -1,3 +1,6 @@
+import { binaryKeys } from '../api/runtimeBinaries'
+import type { HostConfig } from '../api/hostSettings'
+
 /**
  * `/settings` 页固定操作的 Host。
  *
@@ -11,4 +14,66 @@
 export function settingsHostTarget(search: string, pageHostId: string | null): string | null {
   const fromUrl = new URLSearchParams(search).get('host')?.trim()
   return pageHostId || fromUrl || null
+}
+
+export const runtimeKeys = ['default_runtime', ...binaryKeys, 'pi_sessions_dir', 'pi_approval_extension'] as const
+
+/** 这几项写进文件后，要等 Host 进程重新起来才生效。 */
+export function saveNeedsRestart(before: HostConfig, after: HostConfig): boolean {
+  return (
+    (before.port ?? 8765) !== (after.port ?? 8765) ||
+    (before.bind ?? '127.0.0.1') !== (after.bind ?? '127.0.0.1') ||
+    (before.fe_token ?? '') !== (after.fe_token ?? '') ||
+    (before.proxy ?? '') !== (after.proxy ?? '') ||
+    (before.no_proxy ?? '') !== (after.no_proxy ?? '') ||
+    (before.agent_proxy ?? true) !== (after.agent_proxy ?? true) ||
+    (before.hub_proxy ?? true) !== (after.hub_proxy ?? true) ||
+    runtimeKeys.some(key => (before[key] ?? '') !== (after[key] ?? ''))
+  )
+}
+
+export function configFingerprint(c: HostConfig): string {
+  return JSON.stringify([
+    c.bind ?? '',
+    c.port ?? 8765,
+    c.host_id ?? '',
+    c.host_name ?? '',
+    c.hub_url ?? '',
+    c.fe_token ?? '',
+    ...runtimeKeys.map(key => c[key] ?? ''),
+    c.proxy ?? '',
+    c.no_proxy ?? '',
+    c.agent_proxy ?? true,
+    c.hub_proxy ?? true,
+    c.start_host_on_launch ?? true,
+    c.start_at_login ?? false,
+    c.keep_awake ?? false,
+  ])
+}
+
+/** Bare host means https. Path and query are dropped, matching the host. */
+export function normalizeHubURL(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  const s = trimmed.includes('://') ? trimmed : `https://${trimmed}`
+  try {
+    const u = new URL(s)
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
+    if (!u.hostname) return ''
+    return `${u.protocol}//${u.host}`
+  } catch {
+    return ''
+  }
+}
+
+/** Reuse is offered only when the field is the address the stored credential is bound to. */
+export function credentialMatchesField(typed: string, stored: string | undefined): boolean {
+  const a = normalizeHubURL(typed)
+  const b = normalizeHubURL(stored ?? '')
+  return a !== '' && a === b
+}
+
+export function saveStatusText(needsRestart: boolean): string {
+  if (!needsRestart) return '已保存。'
+  return '已保存。请在托盘菜单里点「重启 Host」，或手动重启命令行进程以应用更改。'
 }

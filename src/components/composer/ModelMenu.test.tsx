@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { ModelMenu, formatEffortLabel } from './ModelMenu'
+import { ModelMenu } from './ModelMenu'
+import { formatEffortLabel, resolveEffort } from '../../lib/modelEffort'
 import type { useModelMenu } from './useModelMenu'
 import type { ModelOption } from '../../api/types'
 
@@ -68,7 +69,6 @@ describe('ModelMenu', () => {
     pickOption,
     draftEffort: () => undefined,
     draftWindow: () => undefined,
-    effortActive: (opt: { id: string; value: string }) => opt.value === 'high',
     modelActive: (m: ModelOption) => m.modelId === 'grok-4',
     modelOpen: true,
     setModelOpen: vi.fn(),
@@ -358,4 +358,12 @@ describe('ModelMenu', () => {
       'text-gn-muted',
     )
   })
+})
+
+it('恢复推理强度时优先完整 wire 值，别名冲突时不猜测', () => {
+  const raw = [{ id: 'tier1', value: 'x_high' }, { id: 'tier2', value: 'x-high' }]
+  expect(resolveEffort(raw, 'x-high')).toEqual(raw[1])
+  expect(resolveEffort(raw, 'tier1')).toEqual(raw[0])
+  expect(resolveEffort(raw, 'XHIGH')).toBeUndefined()
+  expect(resolveEffort(raw.slice(1), ' X_HIGH ')).toEqual(raw[1])
 })

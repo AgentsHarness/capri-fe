@@ -309,3 +309,72 @@ it('保留编辑请求的多行预填与提交时的缩进', async () => {
     value: '  three\n    four\n',
   })))
 })
+
+describe('通用审批卡的确认边界', () => {
+  const prompt = 'bash\ncd /tmp/a b\n  pwd'
+  const permission = {
+    interactionKind: 'permission',
+    questions: [{ question: prompt, options: [{ id: 'accept', label: '允许一次' }, { id: 'decline', label: '拒绝' }] }],
+  }
+  beforeEach(() => {
+    respondXaiMock.mockReset().mockResolvedValue(undefined)
+    dismissXaiMock.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('点击拒绝后，即使鼠标移到允许，回车仍提交已选 ID 和原始多行标题', async () => {
+    renderCard(permission, 'codex')
+    fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
+    fireEvent.mouseEnter(screen.getByRole('button', { name: '允许一次' }))
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await waitFor(() => expect(respondXaiMock).toHaveBeenCalledWith('codex', {
+      outcome: 'accepted', optionId: 'decline',
+    }))
+  })
+
+  it('审批首次回车只明确选择，取消按钮保留自己的键盘语义', async () => {
+    renderCard(permission, 'dsh')
+    expect(screen.getByRole('button', { name: '提交' })).toBeDisabled()
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(respondXaiMock).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '提交' })).toBeEnabled()
+    const cancel = screen.getByRole('button', { name: '取消' })
+    expect(fireEvent.keyDown(cancel, { key: 'Enter' })).toBe(true)
+    expect(respondXaiMock).not.toHaveBeenCalled()
+    fireEvent.click(cancel)
+    await waitFor(() => expect(dismissXaiMock).toHaveBeenCalledWith('dsh'))
+  })
+
+  it('方向键同步移动审批焦点和选择，其他控件上的回车不会提交审批', async () => {
+    renderCard(permission, 'keyboard')
+    const allow = screen.getByRole('button', { name: '允许一次' })
+    const reject = screen.getByRole('button', { name: '拒绝' })
+    act(() => allow.focus())
+    fireEvent.keyDown(allow, { key: 'ArrowDown' })
+    expect(reject).toHaveFocus()
+    expect(reject).toHaveAttribute('aria-pressed', 'true')
+    const other = render(<button aria-pressed="true">其他操作</button>)
+    fireEvent.keyDown(other.container.firstElementChild!, { key: 'Enter' })
+    expect(respondXaiMock).not.toHaveBeenCalled()
+    fireEvent.keyDown(reject, { key: 'Enter' })
+    await waitFor(() => expect(respondXaiMock).toHaveBeenCalledWith('keyboard', expect.objectContaining({ optionId: 'decline' })))
+  })
+
+  it('上一张卡片的迟到回执不能解除下一张卡的提交锁', async () => {
+    let finishFirst!: () => void
+    let finishSecond!: () => void
+    respondXaiMock.mockReturnValueOnce(new Promise<void>(resolve => { finishFirst = resolve }))
+      .mockReturnValueOnce(new Promise<void>(resolve => { finishSecond = resolve }))
+    renderCard(permission, 'one')
+    const answer = () => {
+      fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
+      fireEvent.click(screen.getByRole('button', { name: '提交' }))
+    }
+    answer()
+    act(() => useChatStore.setState({ xaiRequests: [askRow('two', permission)] }))
+    answer()
+    await act(async () => finishFirst())
+    expect(screen.getByRole('button', { name: '提交' })).toBeDisabled()
+    await act(async () => finishSecond())
+    expect(screen.getByRole('button', { name: '提交' })).toBeEnabled()
+  })
+})

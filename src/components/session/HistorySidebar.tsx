@@ -16,7 +16,7 @@ import {
  * Desktop (lg+) history sidebar — persistent, grouped by workspace
  * (cwd). The list itself is the shared {@link SessionHistoryList}, the
  * same one the mobile top-bar history dropdown renders, so both ends
- * stay in sync (分组 / 折叠 / 加载更多 / 重命名 / 删除 / 上下文进度条).
+ * stay in sync (分组 / 折叠 / 加载更多 / 重命名 / 删除).
  *
  * Top "new" button lands in the EMPTY state (no session yet) — the
  * empty-state picker lets the user choose a workspace (or just type,

@@ -354,7 +354,7 @@ export default function App() {
     )
   }
 
-  if (currentPath === '/settings') {
+  if (currentPath === '/settings' && role !== 'guest') {
     return <HostSettingsPage />
   }
 

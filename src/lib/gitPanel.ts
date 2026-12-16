@@ -104,13 +104,16 @@ export function parseUnifiedDiffBlocks(patch: string): DiffHunkBlock[] {
   const blocks: DiffHunkBlock[] = []
   const raw = patch.replace(/\n$/, '').split('\n')
   let currentHunk: DiffHunkBlock | null = null
-
+  // Inside a hunk, literal content beginning with -- or ++ is still a
+  // deletion/insertion. The next file header starts after both spans end.
+  let oldLeft = 0
+  let newLeft = 0
   for (const line of raw) {
+    const inHunk = oldLeft > 0 || newLeft > 0
     if (
       line.startsWith('diff --git') ||
       line.startsWith('index ') ||
-      line.startsWith('--- ') ||
-      line.startsWith('+++ ') ||
+      (!inHunk && (line.startsWith('--- ') || line.startsWith('+++ '))) ||
       line.startsWith('new file') ||
       line.startsWith('deleted file') ||
       line.startsWith('similarity') ||
@@ -123,22 +126,31 @@ export function parseUnifiedDiffBlocks(patch: string): DiffHunkBlock[] {
       }
       currentHunk.rows.push({ kind: 'header', text: line })
     } else if (line.startsWith('@@')) {
+      const span = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line)
+      oldLeft = span ? Number(span[1] ?? 1) : 0
+      newLeft = span ? Number(span[2] ?? 1) : 0
       // Hunk header is displayed once in the block header bar; do not repeat it as a diff row
       currentHunk = { header: line, rows: [] }
       blocks.push(currentHunk)
     } else if (line.startsWith('+')) {
+      newLeft--
       if (!currentHunk) {
         currentHunk = { header: 'Changes', rows: [] }
         blocks.push(currentHunk)
       }
       currentHunk.rows.push({ kind: 'insert', text: line.slice(1) })
     } else if (line.startsWith('-')) {
+      oldLeft--
       if (!currentHunk) {
         currentHunk = { header: 'Changes', rows: [] }
         blocks.push(currentHunk)
       }
       currentHunk.rows.push({ kind: 'delete', text: line.slice(1) })
     } else {
+      if (line.startsWith(' ')) {
+        oldLeft--
+        newLeft--
+      }
       if (!currentHunk) {
         currentHunk = { header: 'Changes', rows: [] }
         blocks.push(currentHunk)

@@ -1,5 +1,6 @@
 import { transport } from '../../api/client'
 import type { RuntimeModels } from '../../api/rpc/runtimes'
+import { resolveEffort } from '../../lib/modelEffort'
 import { pushToast } from '../toast'
 import { appendEntry } from './entries'
 import { blockGuestWrite } from './guestMode'
@@ -64,8 +65,10 @@ export async function selectRuntimeModel(
   }
   const rows = modelRows(state)
   const row = rows.find((item) => item.modelId === modelId)
-  const active = state.currentModelId === modelId && row?.reasoningEfforts?.find((opt) => opt.value === state.reasoningEffort)
-  const effort = requested ?? (active || row?.reasoningEfforts?.find((opt) => opt.default))?.value
+  const levels = row?.reasoningEfforts
+  const active = state.currentModelId === modelId && resolveEffort(levels, state.reasoningEffort)
+  const effort = requested != null ? resolveEffort(levels, requested)?.value ?? requested
+    : (active || levels?.find((opt) => opt.default))?.value
   const choice: Choice = { modelId, ...(effort ? { reasoningEffort: effort } : {}), ...opts }
   if (!row || !validChoice(rows, choice)) {
     pushToast('模型、推理强度或窗口已不可用，请重新选择')

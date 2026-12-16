@@ -3,12 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { SessionInfo, WorkspaceGroup, WorkspaceSummary } from '../../api/types'
 import { buildSessionRowIndex, summaryToSessionRow } from './sessionRows'
 
-/** live 名册行（`/api/sessions` 原样行；上下文字段不在 SessionInfo 里）。 */
+/** live 名册行（`/api/sessions` 原样行）。 */
 const live = (
   over: Partial<SessionInfo> & {
     sessionId: string
-    contextUsed?: number
-    contextSize?: number
   },
 ): SessionInfo => over
 const summary = (over: Partial<WorkspaceSummary> & { sessionId: string }): WorkspaceSummary => ({
@@ -74,8 +72,6 @@ describe('buildSessionRowIndex', () => {
           bgRunning: 2,
           bgCount: 5,
           hasTasks: true,
-          contextUsed: 30_000,
-          contextSize: 100_000,
         }),
       ],
       [group('/w', [summary({ sessionId: 'a' })])],
@@ -85,8 +81,6 @@ describe('buildSessionRowIndex', () => {
       bgRunning: 2,
       bgCount: 5,
       hasTasks: true,
-      contextUsed: 30_000,
-      contextSize: 100_000,
     })
   })
 
@@ -143,5 +137,17 @@ describe('buildSessionRowIndex', () => {
     expect(rows.get('live-effort')?.reasoningEffort).toBe('max')
     expect(rows.get('blank-effort')?.reasoningEffort).toBe('high')
     expect(rows.get('no-effort')?.reasoningEffort).toBe('medium')
+  })
+
+  it('保留运行时的原始模型 ID，跨模型或跨运行时不继承之前的强度', () => {
+    const rows = buildSessionRowIndex([
+      live({ sessionId: 'changed', runtimeId: 'dsh', currentModelId: ' ["provider", "model"] ' }),
+      live({ sessionId: 'other', runtimeId: 'codex' }),
+    ], [group('/w', [
+      summary({ sessionId: 'changed', runtimeId: 'dsh', currentModelId: 'old', reasoningEffort: 'high' }),
+      summary({ sessionId: 'other', runtimeId: 'pi', currentModelId: 'pi-model', reasoningEffort: 'low' }),
+    ])])
+    expect(rows.get('changed')).toMatchObject({ currentModelId: ' ["provider", "model"] ', reasoningEffort: undefined })
+    expect(rows.get('other')).toMatchObject({ currentModelId: undefined, reasoningEffort: undefined })
   })
 })

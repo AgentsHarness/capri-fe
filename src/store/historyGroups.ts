@@ -164,23 +164,3 @@ export function sanitizeTitle(title: string, max = 100): string {
 export function sessionRuntimeId(s: SessionInfo, runtimes?: RuntimeInfo[]): string {
   return s.runtimeId?.trim() || soleRuntime(runtimes)
 }
-
-/**
- * Context-window usage percent for a history row. The session list may
- * carry the same contextUsed / contextSize fields the session-info
- * endpoint returns (SessionInfoModal uses them); when absent there is
- * no gauge (TUI context_pct: Option<u8>).
- */
-export function sessionContextPct(s: SessionInfo): number | undefined {
-  const w = s as SessionInfo & { contextUsed?: unknown; contextSize?: unknown }
-  const used =
-    typeof w.contextUsed === 'number' && Number.isFinite(w.contextUsed)
-      ? w.contextUsed
-      : undefined
-  const size =
-    typeof w.contextSize === 'number' && Number.isFinite(w.contextSize)
-      ? w.contextSize
-      : 0
-  if (used == null || size <= 0) return undefined
-  return Math.min(100, Math.round((used / size) * 100))
-}

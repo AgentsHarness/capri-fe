@@ -230,15 +230,6 @@ export const toolsRpc = {
     return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPReadResource, opts))
   },
 
-  async mcpSetup(this: TransportCore, opts: { serverName: string; values: Record<string, string>; sessionId?: string; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPSetup, body, { idempotencyKey }))
-  },
-
-  async mcpAuthStatus(this: TransportCore, opts: { sessionId?: string } = {}): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPAuthStatus, opts))
-  },
-
   /**
    * POST /api/extensions/grok/memory/flush → _x.ai/memory/flush. The agent answers with its
    * `MemoryFlushResponse` (disposition / through_turn), which is what the

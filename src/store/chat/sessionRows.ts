@@ -7,18 +7,10 @@ import type { SessionInfo, WorkspaceGroup, WorkspaceSummary } from '../../api/ty
  * `workspaces` 只负责三件事：工作区分组、排序/分页的成员表、以及 live 行
  * 缺失字段的兜底（标题 / 副行摘要 / 活动时间 / 持久化档位）。行的渲染不再
  * 逐处合并两份数据——先经本模块投影成 `SessionRow`，组件只读这一份。
- *
- * contextUsed / contextSize 是上下文进度条的数据，来自 live 行（与
- * session-info 的同名两字段一致）；缺失时不出进度条。
  */
 export type SessionRow = SessionInfo & {
   cwd: string
-  contextUsed?: number
-  contextSize?: number
 }
-
-/** live 行可能携带的上下文占用字段（`SessionInfo` 未声明，投影时读出）。 */
-type ContextCensus = { contextUsed?: number; contextSize?: number }
 
 /**
  * workspace 摘要 → 兜底行：只带持久化字段。live 行覆盖上来时用它补
@@ -35,6 +27,7 @@ export function summaryToSessionRow(
     title: summary.title,
     lastTurnSummary: summary.lastTurnSummary,
     updatedAt: summary.updatedAt,
+    currentModelId: summary.currentModelId,
     reasoningEffort: summary.reasoningEffort,
   }
 }
@@ -60,7 +53,10 @@ export function buildSessionRowIndex(
   }
   for (const live of sessions) {
     const prev = byId.get(live.sessionId)
-    const ctx = live as SessionInfo & ContextCensus
+    const liveModel = typeof live.currentModelId === 'string' && live.currentModelId.trim() ? live.currentModelId : undefined
+    const sameRuntime = !live.runtimeId || !prev?.runtimeId || prev.runtimeId === live.runtimeId
+    const previousModel = sameRuntime ? prev?.currentModelId : undefined
+    const sameModel = sameRuntime && (!liveModel || liveModel === previousModel)
     byId.set(live.sessionId, {
       ...prev,
       ...live,
@@ -74,11 +70,8 @@ export function buildSessionRowIndex(
       bgRunning: live.bgRunning,
       bgCount: live.bgCount,
       hasTasks: live.hasTasks,
-      contextUsed: ctx.contextUsed,
-      contextSize: ctx.contextSize,
-      reasoningEffort: live.reasoningEffort?.trim()
-        ? live.reasoningEffort
-        : prev?.reasoningEffort,
+      currentModelId: liveModel || previousModel,
+      reasoningEffort: live.reasoningEffort?.trim() || (sameModel ? prev?.reasoningEffort : undefined),
     })
   }
   return byId

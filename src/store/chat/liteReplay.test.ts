@@ -330,6 +330,18 @@ describe('只填工具正文的补全', () => {
     expect(useChatStore.getState().entries).toBe(after)
   })
 
+  it('旧版 Codex 的纯字符串输出在精简工具卡展开时原样恢复', async () => {
+    const tool = { sessionUpdate: 'tool_call', toolCallId: 'c1', kind: 'execute', title: 'printf sample' }
+    const rawOutput = 'first line\n  indented line\n'
+    vi.mocked(transport.loadSessionHistory)
+      .mockResolvedValueOnce(litePage({ updates: [env(1, { ...tool, status: 'completed', _meta: { lite: { omitted: 30, msgSeqEnd: 2 } } })] }))
+      .mockResolvedValueOnce(fullPage({ updates: [env(1, tool), env(2, { sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', rawOutput })] }))
+    await useChatStore.getState().loadHistory(SID, CWD)
+    await useChatStore.getState().fillToolEntryDetail(toolEntry()!.id)
+    expect(fullCalls()[0]?.[2]).toMatchObject({ offset: 1, limit: 2, detail: 'full' })
+    expect(toolEntry()?.raw?.rawOutput).toBe(rawOutput)
+  })
+
   it('同一区间只拉一次（并发展开共享一次在途请求）', async () => {
     vi.mocked(transport.loadSessionHistory)
       .mockResolvedValueOnce(litePage())

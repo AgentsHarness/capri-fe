@@ -4,6 +4,7 @@ import { modelTitle } from '../store/chat/model'
 import { workspaceScope } from '../store/chat/workspace'
 import { catalogClaims, effectiveCommands, forInvocation, reservedTokens } from './runtime'
 import { loadBool, saveBool } from '../lib/storage'
+import { resolveEffort } from '../lib/modelEffort'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
 import { THEMES, useThemeStore } from '../store/theme'
@@ -159,8 +160,8 @@ async function chooseModel(args: string, effortOnly = false) {
     return err(`请指定完整模型 ID。${rows.length ? `可用: ${rows.map((m) => m.modelId).join(', ')}` : '暂无可用模型'}`)
   }
   const offered = model.reasoningEfforts ?? []
-  const active = model.modelId === currentModel()?.modelId && offered.find((o) => o.value === get().reasoningEffort)
-  const effort = token ? offered.find((o) => o.value === token || o.id === token)
+  const active = model.modelId === currentModel()?.modelId && resolveEffort(offered, get().reasoningEffort)
+  const effort = token ? resolveEffort(offered, token)
     : active || offered.find((o) => o.default)
   if (token && !effort) return err(`当前模型不支持强度「${token}」。可选: ${offered.map((o) => o.value).join(' / ') || '无'}`)
   return get().setModel(model.modelId, effort?.value)

@@ -4,7 +4,7 @@ import { Check, Circle, CircleDot, Diamond, Timer, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { deadlineOf } from '../../store/chat/pending'
 import { questionCard, sameInteraction } from '../../api/interaction'
-import type { AskQuestion } from '../../api/types'
+import type { AskQuestion, PendingReq } from '../../api/types'
 import { Markdown } from '../ui/Markdown'
 import { hasOpenLightbox } from '../../lib/lightboxState'
 import { Spinner } from '../ui/Spinner'
@@ -13,15 +13,15 @@ import { Spinner } from '../ui/Spinner'
  * (portaled into Composer's anchor), one question per step:
  *
  *   Tab / Shift+Tab   next / previous question (clamped)
- *   j/k or ↑/↓        move the option cursor
- *   1-9               jump to that option (single: select + next question;
- *                     multi: toggle)
+ *   ↑/↓               move the option cursor
  *   Enter             select the focused option (single: select + next
  *                     question, submit on the last; multi: toggle) — no-op
  *                     while typing in the freeform input
  *   Space             toggle (multi-select only)
  *   Esc               freeform input state → back to option navigation;
  *                     a second Esc closes (dismissXai → cancelled)
+ *   Permissions use Tab for native focus and require an explicit choice
+ *   before Enter can submit. Hover never changes an approval decision.
  *
  * Answer wire shapes (AskUserQuestionExtResponse):
  *   accepted          { outcome:"accepted", answers:{qText:[labels]},
@@ -46,15 +46,23 @@ function formatRemaining(ms: number): string {
 }
 
 export function QuestionModal() {
-  const xaiRequests = useChatStore((s) => s.xaiRequests)
+  const req = useChatStore((s) => s.xaiRequests.find(questionCard))
+  const hostId = useChatStore(s => s.hostId)
+  if (!req) return null
+  // A late reply must only release its own card's submit lock.
+  const identity = JSON.stringify([hostId, req.sessionId, req.requestId, req.receivedAt, req.interactionKind])
+  return <QuestionCard key={identity} req={req} />
+}
+
+function QuestionCard({ req }: { req: PendingReq }) {
   const respondXai = useChatStore((s) => s.respondXai)
   const dismissXai = useChatStore((s) => s.dismissXai)
 
-  const req = xaiRequests.find(questionCard)
   const questions = (req?.params?.questions as AskQuestion[] | undefined) ?? []
   const planMode = (req?.params?.mode as string | undefined) === 'plan'
   const interaction = req?.interactionKind
-  const allowInput = interaction !== 'permission' && req?.params?.allowInput !== false
+  const permission = interaction === 'permission'
+  const allowInput = !permission && req.params?.allowInput !== false
   const multiline = interaction === 'editor' || interaction === 'input' && req?.params?.multiline === true
   const textInput = multiline || interaction === 'input'
   const prefill = multiline && typeof req?.params?.prefill === 'string' ? req.params.prefill : ''
@@ -62,7 +70,7 @@ export function QuestionModal() {
   // Per-question selection: question idx -> set of option idxs (multi) / single idx.
   const [selected, setSelected] = useState<Record<number, Set<number>>>({})
   // Free-form "Other" input per question.
-  const [freeform, setFreeform] = useState<Record<number, string>>({})
+  const [freeform, setFreeform] = useState<Record<number, string>>(prefill ? { 0: prefill } : {})
   // One question per step (TUI active_tab).
   const [activeTab, setActiveTab] = useState(0)
   // Focused option index per question (TUI per_question_cursor).
@@ -70,6 +78,7 @@ export function QuestionModal() {
   // Whether the freeform input owns the keyboard (TUI QuestionFocus::InputMode).
   const [inputActive, setInputActive] = useState(false)
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
+  const choicesRef = useRef<HTMLDivElement>(null)
   /**
    * 已发出、等 host 回执的出口（`submit` / `discuss` / `skip` / `cancel`）。
    *
@@ -100,17 +109,6 @@ export function QuestionModal() {
   useEffect(() => {
     setAnchor(document.getElementById(ANCHOR_ID))
   }, [])
-
-  // Reset local state when a new request arrives.
-  useEffect(() => {
-    setSelected({})
-    setFreeform(prefill ? { 0: prefill } : {})
-    setActiveTab(0)
-    setCursor({})
-    setInputActive(false)
-    setSubmitting(null)
-    submittingRef.current = false
-  }, [req?.requestId, req?.receivedAt, req?.sessionId, prefill])
 
   /** Toggle (multi) / set (single) an option — pure, stable. */
   const toggleOption = useCallback((qi: number, oi: number, multi?: boolean) => {
@@ -239,7 +237,6 @@ export function QuestionModal() {
   // pattern as the permission strip). Navigation keys apply when focus is
   // NOT in a text field; the freeform input owns its keys while focused.
   useEffect(() => {
-    if (!req) return
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement | null
@@ -258,6 +255,16 @@ export function QuestionModal() {
           void cancel()
         }
         return
+      }
+
+      // Keep native keyboard activation on cancel, close and submit. A
+      // hovered option must never override an explicitly selected answer.
+      if (permission && (e.key === 'Tab' || typing || e.ctrlKey)) return
+      if (permission && t?.tagName === 'BUTTON') {
+        if (!choicesRef.current?.contains(t)) return
+        // Tab may have moved focus to an unselected option. Let its native
+        // click select it before Enter can submit anything.
+        if (e.key === ' ' || (e.key === 'Enter' && t.getAttribute('aria-pressed') !== 'true')) return
       }
 
       // Freeform input owns its keys while focused; Tab moves to the next
@@ -279,6 +286,23 @@ export function QuestionModal() {
       const q = questions[qi]
       const max = q ? Math.max(0, q.options.length - 1) : 0
       const cur = Math.min(cursor[qi] ?? 0, max)
+      if (permission && q && q.options.length && ['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (submittingRef.current || e.repeat || (deadlineMs ?? Infinity) <= Date.now()) return
+        if (e.key === 'Enter' && selected[qi]?.size) {
+          submitAccepted()
+          return
+        }
+        const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+        const next = Math.max(0, Math.min(max, cur + step))
+        if (t?.tagName === 'BUTTON') {
+          choicesRef.current?.querySelectorAll('button')[next]?.focus()
+        }
+        setCursor({ [qi]: next })
+        toggleOption(qi, next)
+        return
+      }
       let handled = true
       switch (e.key) {
         case 'ArrowDown':
@@ -322,9 +346,8 @@ export function QuestionModal() {
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [req, dismissXai, inputActive, activeTab, cursor, selected, freeform, deadlineMs])
+  }, [req, dismissXai, inputActive, activeTab, cursor, selected, freeform, deadlineMs, permission])
 
-  if (!req) return null
   // Fallback lookup: if the anchor effect hasn't run yet (theoretical
   // first-render race), read the DOM directly so the card still shows.
   const anchorEl =
@@ -344,22 +367,23 @@ export function QuestionModal() {
   // 应答，等待 agent 侧超时收尾（FE 从不代答）。
   const remainingMs = deadlineMs != null ? deadlineMs - now : undefined
   const expired = remainingMs !== undefined && remainingMs <= 0
+  const kindLabel = permission ? '审批' : '提问'
   const timeoutLine =
     deadlineMs != null
       ? expired
-        ? '提问已超时，等待 agent 收尾…'
-        : `提问倒计时 ${formatRemaining(remainingMs as number)}`
+        ? `${kindLabel}已超时，等待 agent 收尾…`
+        : `${kindLabel}倒计时 ${formatRemaining(remainingMs as number)}`
       : undefined
 
   return createPortal(
     <div
       className="gn-card-rise mx-auto mb-2 w-full max-w-[640px] overflow-hidden rounded-lg border border-gn-magenta/50 bg-gn-bg-base shadow-xl"
       role="dialog"
-      aria-label="ask user question"
+      aria-label={permission ? '操作审批' : 'ask user question'}
     >
       <header className="flex min-h-[38px] items-center gap-2 border-b border-gn-prompt-border/70 bg-gn-bg-dark/60 px-3.5 py-1.5">
         <Diamond size={12} strokeWidth={2.5} className="shrink-0 text-gn-magenta" aria-hidden />
-        <span className="text-[13px] font-bold text-gn-fg">{interaction === 'permission' ? '操作审批' : planMode ? '设计问题' : '提问'}</span>
+        <span className="text-[13px] font-bold text-gn-fg">{permission ? '操作审批' : planMode ? '设计问题' : '提问'}</span>
         {multi ? (
           <span className="rounded border border-gn-magenta/30 bg-gn-magenta/10 px-1.5 py-0.5 text-[10.5px] font-medium text-gn-magenta">
             可多选
@@ -379,7 +403,7 @@ export function QuestionModal() {
               <span>{timeoutLine}</span>
             </span>
           ) : null}
-          {questions.length > 0 ? (
+          {!permission && questions.length > 0 ? (
             <span className="font-mono text-[11px] text-gn-muted">
               第 {activeTab + 1}/{questions.length} 题
             </span>
@@ -387,7 +411,7 @@ export function QuestionModal() {
           <button
             type="button"
             onClick={() => void cancel()}
-            disabled={submitting !== null}
+            disabled={submitting !== null || expired}
             className="rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-40"
             aria-label="关闭"
             title="关闭 (Esc)"
@@ -399,12 +423,15 @@ export function QuestionModal() {
 
       <div className="bg-gn-bg-base p-3.5">
         {q ? (
-          <fieldset>
-            <legend className="mb-2.5 text-[13.5px] font-semibold leading-snug text-gn-fg">
-              {q.question}
+          <fieldset className="min-w-0" disabled={submitting !== null || expired}>
+            <legend className="mb-2.5 max-w-full text-[13.5px] font-semibold leading-snug text-gn-fg">
+              <span className={permission ? 'block max-h-[28vh] select-text overflow-auto whitespace-pre-wrap break-all font-mono' : undefined}>
+                {q.question}
+              </span>
             </legend>
             {/* 选项区（含自由输入行）内部滚动；当存在预览时限制高度以容纳预览窗 */}
             <div
+              ref={choicesRef}
               className={`gn-no-scrollbar flex flex-col gap-1.5 overflow-y-auto ${
                 hasAnyPreview ? 'max-h-[36vh]' : 'max-h-[48vh]'
               }`}
@@ -417,7 +444,9 @@ export function QuestionModal() {
                   <button
                     key={oi}
                     type="button"
-                    onMouseEnter={() => setCursor((prev) => ({ ...prev, [activeTab]: oi }))}
+                    aria-pressed={permission ? active : undefined}
+                    onFocus={permission ? () => setCursor({ [activeTab]: oi }) : undefined}
+                    onMouseEnter={permission ? undefined : () => setCursor((prev) => ({ ...prev, [activeTab]: oi }))}
                     onClick={() => {
                       setCursor((prev) => ({ ...prev, [activeTab]: oi }))
                       toggleOption(activeTab, oi, multi)
@@ -572,7 +601,7 @@ export function QuestionModal() {
           <button
             type="button"
             onClick={() => void cancel()}
-            disabled={submitting !== null}
+            disabled={submitting !== null || expired}
             className="inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 py-1 text-[12px] text-gn-red transition-colors hover:bg-gn-diff-del-bg disabled:cursor-not-allowed disabled:opacity-40"
           >
             {submitting === 'cancel' ? <Spinner /> : null}
@@ -585,7 +614,7 @@ export function QuestionModal() {
             <button
               type="button"
               onClick={() => submitAccepted()}
-              disabled={submitting !== null}
+              disabled={submitting !== null || expired || (permission && !selected[activeTab]?.size)}
               className="inline-flex min-h-8 items-center gap-1.5 rounded bg-gn-bg-highlight px-4 py-1 text-[12.5px] font-semibold text-gn-fg transition-colors hover:bg-gn-bg-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               {submitting === 'submit' ? <Spinner /> : null}

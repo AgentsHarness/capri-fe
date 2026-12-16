@@ -117,17 +117,6 @@ export function useModelMenu() {
   const draftEffort = (modelId: string) => drafts[modelId]?.effort
   const draftWindow = (modelId: string) => drafts[modelId]?.window
 
-  /** Match current caption effort against a menu row (id or wire value). */
-  const effortActive = (opt: { id: string; value: string }) => {
-    const cur = (reasoningEffort || '').trim().toLowerCase()
-    if (!cur) return false
-    return (
-      cur === opt.value.toLowerCase() ||
-      cur === opt.id.toLowerCase() ||
-      cur === opt.value.replace(/_/g, '').toLowerCase()
-    )
-  }
-
   const modelActive = (m: { modelId: string; name?: string }) => {
     if (currentModelId) return currentModelId === m.modelId
     const cur = (modelName || '').trim().toLowerCase()
@@ -152,7 +141,6 @@ export function useModelMenu() {
     pickOption,
     draftEffort,
     draftWindow,
-    effortActive,
     modelActive,
   }
 }

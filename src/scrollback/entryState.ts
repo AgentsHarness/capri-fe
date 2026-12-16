@@ -126,7 +126,7 @@ export function toolHasExpandableBody(
       case 'execute':
         return !!(d.output || d.error)
       case 'edit':
-        return d.lines.length > 0 || !!d.error
+        return d.lines.length > 0 || !!d.output || !!d.error
       case 'search':
         // TUI search.rs:547-551: 恒可折（无 error 即可，哪怕零命中——
         // 展开能看到元数据/“(no results)”）。

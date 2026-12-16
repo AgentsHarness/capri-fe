@@ -62,6 +62,7 @@ export type SessionInfo = {
   hasTasks?: boolean
   bgCount?: number
   bgRunning?: number
+  currentModelId?: string
   /**
    * Persisted reasoning effort when the roster row carries it (agent
    * `session/list` rows usually don't — the workspace summary does; the

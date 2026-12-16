@@ -37,18 +37,19 @@ const defineMixin = <T>(mixin: T): T => mixin
 
 export const liveMixin = defineMixin({
 
-  /** Select the target host for API calls + event filtering (null = none). */
-
-  setHost(this: TransportCtx, hostId: string | null) {
+  /** 同步切换请求归属和订阅；返回的 promise 供首批 RPC 等待必要的近路验证。 */
+  setHost(this: TransportCtx, hostId: string | null): Promise<void> {
     // Requests already in flight were routed to the previous host — abort
     // them so their promises settle (gapPull releases its per-host slot;
     // stale results never land under the new host).
     this.abortInflight()
+    if (this.selectedHostId && this.selectedHostId !== hostId) {
+      this.probing.delete(this.selectedHostId)
+      this.probingAuth.delete(this.selectedHostId)
+    }
     this.selectedHostId = hostId
     // 双连接开关：切到本机 → 开本地 SSE 近路；切远程 → 关（hub WS 单路）。
     this.syncLocalSSE()
-    // 每次切换都重新核对这台 host 的本机端口归属（已验证且端口没变则零请求）。
-    if (hostId) void this.verifyLocalRoute(hostId)
     // 让 hub 将这条 live 连接的事件流改指向新 host：hub 端按订阅者分流后，
     // 页面不再收到别的 host 一个字节（切 host 不必重连、不必重新换 ticket）。
     // 同时声明"新 host 从头算"：切过来的 transcript 由 loadHistory 从 host
@@ -61,6 +62,19 @@ export const liveMixin = defineMixin({
     // 会话。清掉并让面板那一格空着，等 store 按新会话再上报。
     this.viewingSessionId = ''
     this.sendViewingFrame(true)
+    if (!hostId || this.guest || this.mode !== 'hub') return Promise.resolve()
+    const choice = this.getRouteChoice(hostId)
+    if (choice === 'relay') return Promise.resolve()
+
+    // 多台设备常共用默认端口。已知回环端口属于另一台时，先走中继，
+    // 后台照常核对端口是否易主。用户指定直连或身份未明时仍等验证完成。
+    const port = this.knownPorts.get(hostId)
+    const relayFirst = choice === 'auto' && port && !this.localRoutes.has(hostId) &&
+      [...this.localRoutes.values()].some(route => route.port === port)
+    const verified = this.verifyLocalRoute(hostId).catch(() => {
+      // 近路探测失败不阻塞中继；访客和设置页等同步调用方也无需自行捕获。
+    })
+    return relayFirst ? Promise.resolve() : verified
   },
 
 
@@ -657,6 +671,8 @@ export const liveMixin = defineMixin({
   disconnect(this: TransportCtx) {
     this.gen += 1 // invalidate every in-flight callback of this generation
     this.intentionalClose = true
+    this.probing.clear()
+    this.probingAuth.clear()
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null

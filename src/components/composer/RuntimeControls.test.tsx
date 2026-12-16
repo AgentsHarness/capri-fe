@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('../../api/client', () => ({
   transport: {
@@ -26,7 +26,7 @@ beforeEach(() => {
   vi.mocked(transport.runtimeModels).mockReset().mockResolvedValue(CATALOG)
   vi.mocked(transport.setModel).mockClear()
   useChatStore.setState({
-    conn: 'ready', hostId: 'test', runtimeHost: 'test', runtimeChoice: 'pi',
+    conn: 'ready', hostId: 'test', runtimeHost: 'test', runtimeChoice: 'pi', selectedHostId: undefined, historyLoading: false,
     sessions: [{ sessionId: 's1', runtimeId: 'pi' }], models: [], modelCatalogScope: undefined, modelWriting: undefined,
     currentModelId: undefined, modelName: undefined, reasoningEffort: undefined,
     sessionId: 'pi_0123456789abcdef0123456789abcdef',
@@ -44,6 +44,19 @@ beforeEach(() => {
 })
 
 describe('RuntimeControls', () => {
+  it('目录加载前回显当前会话的模型和档位，切换到空会话或其他设备时不串用', () => {
+    useChatStore.setState({ sessionId: 's1', historyLoading: true, currentModelId: 'p/model', modelName: 'Restored', reasoningEffort: 'high' })
+    const card = <RuntimeControls runtimeId="pi" sessionId="s1" guest={false} />
+    const view = render(card)
+    expect(screen.getByRole('button', { name: /Restored\s*\(high\)/ })).toBeDisabled()
+    act(() => useChatStore.setState({ selectedHostId: 'other' }))
+    expect(screen.queryByText('Restored')).toBeNull()
+    act(() => useChatStore.setState({ sessionId: undefined, selectedHostId: undefined }))
+    view.rerender(<RuntimeControls runtimeId="pi" guest={false} />)
+    expect(screen.getByRole('button', { name: '选择模型' })).toBeDisabled()
+    expect(transport.runtimeModels).not.toHaveBeenCalled()
+  })
+
   it('模型槽与 grok 底栏同款：caption 显示「模型名 (档位)」，不是原生 select', async () => {
     render(<RuntimeControls runtimeId="pi" sessionId="pi_0123456789abcdef0123456789abcdef" guest={false} />)
     const btn = await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ })
@@ -122,7 +135,6 @@ it('Esc 先关闭菜单，保留输入框草稿和所在回合', async () => {
 it('菜单和 /model 使用相同的 HTTP 正文、会话范围和一次确认回显', async () => {
   const { toolsRpc } = await import('../../api/rpc/tools')
   const { matchSlash } = await import('../../commands/registry')
-  const { act } = await import('@testing-library/react')
   const writes: { url: string; body: unknown; key?: string }[] = []
   const switched = { ...CATALOG, currentModelId: 'anthropic/claude', reasoningEffort: '' }
   const client = {
@@ -149,4 +161,20 @@ it('菜单和 /model 使用相同的 HTTP 正文、会话范围和一次确认�
   }
   expect(writes).toEqual(Array(2).fill({ url: '/api/set-model', body: { sessionId: 's1', modelId: 'anthropic/claude' }, key: expect.any(String) }))
   expect(writes[0].key).not.toBe(writes[1].key)
+})
+
+it('恢复模型时保留与高亮一致的目录原始档位，切窗口不退回默认值', async () => {
+  const models = {
+    currentModelId: 'custom', reasoningEffort: 'XHIGH', availableModels: [{
+      modelId: 'custom', name: 'Custom', defaultEffort: 'low', reasoningEfforts: ['low', 'x_high'],
+      contextWindows: [128000, 256000], contextWindowSelection: 128000,
+    }],
+  }
+  vi.mocked(transport.runtimeModels).mockResolvedValue(models)
+  vi.mocked(transport.setModel).mockResolvedValue({ models: { ...models, reasoningEffort: 'x_high' } })
+  useChatStore.setState({ sessionId: 's1' })
+  render(<RuntimeControls runtimeId="pi" sessionId="s1" guest={false} />)
+  fireEvent.click(await screen.findByRole('button', { name: /Custom/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '256k' }))
+  await waitFor(() => expect(transport.setModel).toHaveBeenCalledWith('custom', 'x_high', 's1', 256000))
 })

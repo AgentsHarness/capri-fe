@@ -5,7 +5,6 @@ import {
   groupWorkspaces,
   repoNameFromCwd,
   sanitizeTitle,
-  sessionContextPct,
   sessionGroupKey,
   sessionRuntimeId,
   sessionSortRank,
@@ -119,44 +118,6 @@ describe('sanitizeTitle', () => {
 
   it('上限 100 个标量（超长截断）', () => {
     expect(sanitizeTitle('a'.repeat(250))).toHaveLength(100)
-  })
-})
-
-describe('sessionContextPct', () => {
-  it('字段缺失 / size 无效 → undefined', () => {
-    expect(sessionContextPct(session({ sessionId: 'a' }))).toBeUndefined()
-    const zero = session({ sessionId: 'a' }) as SessionInfo & { contextUsed: number; contextSize: number }
-    zero.contextUsed = 10
-    zero.contextSize = 0
-    expect(sessionContextPct(zero)).toBeUndefined()
-  })
-
-  it('正常取整，超过 100 封顶', () => {
-    const mk = (used: number, size: number): SessionInfo => {
-      const s = session({ sessionId: 'a' }) as SessionInfo & { contextUsed: number; contextSize: number }
-      s.contextUsed = used
-      s.contextSize = size
-      return s
-    }
-    expect(sessionContextPct(mk(50, 100))).toBe(50)
-    expect(sessionContextPct(mk(150, 100))).toBe(100)
-  })
-
-  it('上下文有明确分母才画占比，运行时标识不影响结果', () => {
-    const withRuntime = {
-      ...session({ sessionId: 'pi_0123456789abcdef0123456789abcdef' }),
-      runtimeId: 'pi',
-      contextUsed: 50_000,
-      contextSize: 100_000,
-    } as SessionInfo
-    expect(sessionContextPct(withRuntime)).toBe(50)
-    const prefixOnly = {
-      ...session({ sessionId: 'pi_0123456789abcdef0123456789abcdef' }),
-      contextUsed: 50_000,
-      contextSize: 100_000,
-    } as SessionInfo
-    expect(sessionContextPct(prefixOnly)).toBe(50)
-    expect(sessionContextPct({ ...prefixOnly, contextSize: undefined } as SessionInfo)).toBeUndefined()
   })
 })
 

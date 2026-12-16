@@ -85,11 +85,17 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       if (target === extensionScope(useChatStore.getState())) pushToast(error instanceof Error ? error.message : '保存失败')
     }
   }
-  const caption = inline?.caption || (loaded && menu.modelName) || (loading ? '读取模型…' : loaded ? '未找到可用模型 · 重试' : '选择模型')
+  // A restored session can already identify its model while its catalog
+  // is loading. Never borrow that label for another host or an empty draft.
+  const restored = !!sessionId && sessionId === state.sessionId && canRead
+  const showSelection = loaded || restored
+  const caption = inline?.caption || (showSelection && menu.modelName) ||
+    (loading ? '读取模型…' : loaded ? '未找到可用模型 · 重试' : '选择模型')
+  const effort = showSelection && menu.modelName ? menu.reasoningEffort : undefined
   const picker = (
     <span ref={menu.modelRef} className="relative z-30 flex min-w-0 shrink">
       <button
-        title={`${caption}${menu.reasoningEffort ? ` (${menu.reasoningEffort})` : ''} · ${guest ? '访客只读' : '点击切换模型'}`}
+        title={`${caption}${effort ? ` (${effort})` : ''} · ${guest ? '访客只读' : '点击切换模型'}`}
         ref={menu.modelBtnRef}
         type="button"
         disabled={!canRead || busy || writing}
@@ -101,7 +107,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
           setModelOpen((open) => !open)
         }}>
         <span ref={inline?.nameRef} className="min-w-0 truncate">{caption}</span>
-        {menu.reasoningEffort && (loaded || inline) && <span className="shrink-0 whitespace-nowrap">({menu.reasoningEffort})</span>}
+        {effort && <span className="shrink-0 whitespace-nowrap">({effort})</span>}
       </button>
       {canRead && !busy && modelOpen && modelMenuPos && (
         <ModelMenu models={models} menu={menu} pos={modelMenuPos} readOnly={!write}

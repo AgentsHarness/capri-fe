@@ -3,7 +3,6 @@ import { dshRpc } from './dsh'
 import { codexCatalogRpc, dshCatalogRpc } from './catalogs'
 import { actionsRpc } from './grok/actions'
 import { agentsRpc } from './grok/agents'
-import { gitRpc } from './grok/git'
 import { memoryRpc } from './grok/memory'
 import { modesRpc } from './grok/modes'
 import { sessionsRpc } from './grok/sessions'
@@ -12,7 +11,6 @@ import { toolsRpc } from './grok/tools'
 const grokRpc = {
   ...actionsRpc,
   ...agentsRpc,
-  ...gitRpc,
   ...memoryRpc,
   ...modesRpc,
   ...sessionsRpc,

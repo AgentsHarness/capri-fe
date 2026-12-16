@@ -19,22 +19,16 @@ const READ_ONLY = new Set([
   '/api/extensions/grok/models/list',
   '/api/extensions/grok/fs/read-file',
   '/api/git-info',
-  '/api/extensions/grok/git/current-commit',
   '/api/git/stash/list',
   '/api/git/state',
-  '/api/extensions/grok/git/worktree/db/path',
-  '/api/extensions/grok/git/worktree/db/stats',
-  '/api/extensions/grok/git/worktree/list',
-  '/api/extensions/grok/git/worktree/show',
   '/api/host/goal/status',
   '/api/extensions/grok/hooks/list',
+  '/api/host/detect-runtime',
   '/api/local/dirs',
-  '/api/extensions/grok/mcp/auth-status',
   '/api/extensions/grok/mcp/list',
   '/api/extensions/grok/mcp/read-resource',
   '/api/extensions/grok/memory/list',
   '/api/extensions/grok/models/filters',
-  '/api/extensions/grok/prompt-history',
   '/api/queue/status',
   '/api/runtime-models',
   '/api/runtime-modes',
@@ -57,10 +51,8 @@ const READ_ONLY = new Set([
   '/api/workspace/git/diff',
   '/api/session-info',
   '/api/extensions/grok/plan',
-  '/api/extensions/grok/session-resolve-worktree-resume',
   '/api/session-state',
   '/api/session-stats',
-  '/api/extensions/grok/session-summaries/session-list',
   '/api/session-summaries/workspace-list',
   '/api/session-summaries/workspace-list-recent',
   '/api/session-updates',
@@ -68,7 +60,6 @@ const READ_ONLY = new Set([
   '/api/extensions/grok/session/search',
   '/api/session/usage',
   '/api/sessions',
-  '/api/extensions/grok/sessions/list',
   '/api/stats',
   '/api/git/log',
   '/api/workspace/content',
@@ -79,7 +70,6 @@ const READ_ONLY = new Set([
   '/api/task-output',
   '/api/usage-report',
   '/api/extensions/grok/workflows/list',
-  '/api/extensions/grok/workspaces/list',
 ])
 
 /** hub 管理端点：不经 host relay，host 的幂等中间件看不到这些请求。 */
@@ -97,7 +87,7 @@ const HUB_ONLY = new Set([
 ])
 
 /** GET / 非 POST 端点（出现在这里只是为了归类完整）。 */
-const NON_POST = new Set(['/api/extensions/grok/agents', '/api/extensions/grok/plugins', '/api/host/performance', '/api/hosts', '/api/status'])
+const NON_POST = new Set(['/api/extensions/grok/agents', '/api/extensions/grok/plugins', '/api/host/performance', '/api/hosts', '/api/runtimes', '/api/status'])
 
 /** 写操作：POST 调用点必须带 idempotencyKey。 */
 const MUTATIONS = new Set([
@@ -121,26 +111,19 @@ const MUTATIONS = new Set([
   '/api/extensions/grok/models/delete',
   '/api/git/branch/create',
   '/api/git/branch/delete',
-  '/api/extensions/grok/git/checkout-commit',
-  '/api/extensions/grok/git/checkout-session-head',
   '/api/git/fetch',
   '/api/git/init',
   '/api/git/pull',
   '/api/git/push',
   '/api/git/stash/drop',
   '/api/git/stash/pop',
-  '/api/extensions/grok/git/worktree/apply',
-  '/api/extensions/grok/git/worktree/create-from-worktree',
-  '/api/extensions/grok/git/worktree/create-from-worktree-sync',
-  '/api/extensions/grok/git/worktree/db/rebuild',
-  '/api/extensions/grok/git/worktree/gc',
-  '/api/extensions/grok/git/worktree/remove',
   '/api/git/worktree/resume-session',
   '/api/host/goal/clear',
   '/api/host/goal/pause',
   '/api/host/goal/resume',
   '/api/host/goal/set',
   '/api/extensions/grok/hooks/action',
+  '/api/host/config',
   '/api/interject',
   '/api/local/mkdir',
   '/api/extensions/grok/mcp/add',
@@ -150,7 +133,6 @@ const MUTATIONS = new Set([
   '/api/extensions/grok/mcp/call',
   '/api/extensions/codex/mcp/call',
   '/api/extensions/codex/skills/toggle',
-  '/api/extensions/grok/mcp/setup',
   '/api/extensions/grok/mcp/toggle-tool',
   '/api/extensions/grok/memory/dream',
   '/api/extensions/grok/memory/flush',
@@ -171,17 +153,11 @@ const MUTATIONS = new Set([
   '/api/extensions/grok/recap',
   '/api/extensions/grok/scheduler/delete',
   '/api/session',
-  '/api/extensions/grok/session-add-local-workspace',
   '/api/session-close',
   '/api/session-delete',
-  '/api/extensions/grok/session-import',
   '/api/session-load',
-  '/api/extensions/grok/session-rehydrate',
   '/api/session-rename',
-  '/api/extensions/grok/session-repair',
   '/api/session-resume',
-  '/api/extensions/grok/session-update-mcp-servers',
-  '/api/extensions/grok/session/share',
   '/api/extensions/grok/models/set-default',
   '/api/extensions/grok/mode/set',
   '/api/set-model',
@@ -200,10 +176,10 @@ const KNOWN = new Set([...READ_ONLY, ...HUB_ONLY, ...NON_POST, ...MUTATIONS])
 
 /**
  * 源码按原文读入（Vite `?raw`）：本测试只做静态扫描，不执行被扫模块。
- * 递归覆盖公共和驱动专属 RPC 目录，另加传输层的 localFs（目录创建入口）。
+ * 递归覆盖公共和驱动专属 RPC 目录，另加目录创建和设备配置入口。
  */
 const SOURCES = Object.entries(
-  import.meta.glob(['./**/*.ts', '../localFs.ts'], {
+  import.meta.glob(['./**/*.ts', '../localFs.ts', '../hostSettings.ts'], {
     query: '?raw',
     import: 'default',
     eager: true,

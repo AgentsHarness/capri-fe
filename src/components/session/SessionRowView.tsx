@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import { Check, Circle, CircleCheck, MoreVertical, Pin } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
-import { sessionGroupKey, sessionContextPct, sanitizeTitle } from '../../store/historyGroups'
+import { sessionGroupKey, sanitizeTitle } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
 import type { SessionRow } from '../../store/chat/sessionRows'
 import { SessionStateIcon } from './SessionStateIcon'
@@ -24,7 +24,7 @@ type SessionRowViewProps = {
   ) => void
 }
 
-/** 单个会话行：状态列 / 置顶待办徽标 / 行内重命名 / 上下文占用。 */
+/** 单个会话行：状态列 / 置顶待办徽标 / 行内重命名。 */
 export function SessionRowView({
   s,
   renamingId,
@@ -87,7 +87,6 @@ export function SessionRowView({
                   )
                   const stateInLeading = completed || state === 'active' || pending
                   const renaming = renamingId === s.sessionId
-                  const contextPct = sessionContextPct(s)
                   return (
                     <div
                       key={s.sessionId}
@@ -204,20 +203,6 @@ export function SessionRowView({
                       )}
                       {active && (
                         <span className="shrink-0 text-[11px] text-gn-cyan">当前</span>
-                      )}
-                      {/* Context-window mini gauge (TUI context_pct), when the
-                          session list carries contextUsed/contextSize. */}
-                      {contextPct != null && (
-                        <span
-                          className="block h-[3px] w-10 shrink-0 overflow-hidden rounded-sm bg-gn-bg-highlight"
-                          title={`上下文占用 ${contextPct}%`}
-                          aria-label={`上下文占用 ${contextPct}%`}
-                        >
-                          <span
-                            className={`block h-full ${contextPct > 90 ? 'bg-gn-red' : contextPct >= 70 ? 'bg-gn-yellow' : 'bg-gn-cyan'}`}
-                            style={{ width: `${contextPct}%` }}
-                          />
-                        </span>
                       )}
                       {/* Row action trigger — mobile/touch: MoreVertical opens the same
                           menu desktop right-click shows (lg+ rows rely on

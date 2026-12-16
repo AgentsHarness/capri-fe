@@ -1,4 +1,5 @@
 import type { ModelOption } from '../../api/types'
+import { effortWeight, formatEffortLabel, resolveEffort } from '../../lib/modelEffort'
 import {
   activeContextWindow,
   contextWindowOptions,
@@ -25,7 +26,6 @@ export type ModelMenuController = {
   ) => void
   draftEffort: (modelId: string) => string | undefined
   draftWindow: (modelId: string) => number | undefined
-  effortActive: (opt: { id: string; value: string }) => boolean
   modelActive: (m: { modelId: string; name?: string }) => boolean
 }
 
@@ -42,57 +42,6 @@ type ModelMenuProps = {
   onSaveNative?: () => void
 }
 
-const EFFORT_TOKENS = ['xhigh', 'minimal', 'medium', 'high', 'max', 'low', 'none', 'off'] as const
-
-function normalizeToken(s: string): string {
-  return s.trim().toLowerCase().replace(/[_\s-]/g, '')
-}
-
-/**
- * 过滤/规范化 effort 标签字符：value/id 本身已是标准档位词时直接采用
- * （防止上游错位 label 劫持显示）；否则在 label/value/id 里做子串匹配，
- * 命中即收敛为对应简写档位，避免 "Extra High Effort" 等长字符撑宽弹窗。
- */
-export function formatEffortLabel(e: { id?: string; label?: string; value?: string }): string {
-  for (const k of ['value', 'id'] as const) {
-    const v = e[k]
-    if (v && EFFORT_TOKENS.includes(normalizeToken(v) as (typeof EFFORT_TOKENS)[number])) {
-      return normalizeToken(v)
-    }
-  }
-  const target = `${e.label || ''} ${e.value || ''} ${e.id || ''}`.toLowerCase()
-  if (
-    target.includes('xhigh') ||
-    target.includes('extra high') ||
-    target.includes('extra-high')
-  ) {
-    return 'xhigh'
-  }
-  if (target.includes('minimal')) return 'minimal'
-  if (target.includes('medium')) return 'medium'
-  if (target.includes('high')) return 'high'
-  if (target.includes('max')) return 'max'
-  if (target.includes('low')) return 'low'
-  return e.label || e.value || ''
-}
-
-const EFFORT_WEIGHTS: Record<string, number> = {
-  off: 0,
-  none: 0,
-  minimal: 1,
-  low: 2,
-  medium: 3,
-  high: 4,
-  xhigh: 5,
-  max: 6,
-}
-
-/** 语义强度权重（从小到大排序）。 */
-export function effortWeight(e: { id?: string; label?: string; value?: string }): number {
-  const norm = formatEffortLabel(e).toLowerCase()
-  return EFFORT_WEIGHTS[norm] ?? 99
-}
-
 /**
  * /model 模型菜单弹出层（composer 底部 caption 模型槽）：模型行 +
  * reasoning-effort chips + 每个模型自己声明的上下文窗口 chips +
@@ -107,7 +56,6 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
     setAsDefault,
     setSetAsDefault,
     switchModel,
-    effortActive,
     modelActive,
   } = menu
 
@@ -143,12 +91,8 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
           // 非选中模型要点齐这么多类才提交切换（pickOption 的判据）。
           const categories = (efforts.length > 0 ? 1 : 0) + (windows.length > 0 ? 1 : 0)
           // 选中模型重选档位时沿用当前档位（还在菜单里就保留），否则用默认档。
-          const keepEffort =
-            active && reasoningEffort
-              ? efforts.find(
-                  (e) => e.value === reasoningEffort || e.id === reasoningEffort,
-                )?.value ?? defEffort?.value
-              : defEffort?.value
+          const currentEffort = active ? resolveEffort(efforts, reasoningEffort) : undefined
+          const keepEffort = currentEffort?.value ?? defEffort?.value
           // 草稿态高亮：非选中模型只亮用户已点的选项，不亮目录默认值——
           // 否则会被读成"已经选好了"。
           const draftEffort = active ? undefined : menu.draftEffort(m.modelId)
@@ -185,12 +129,13 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {efforts.map((e) => {
                     const on = active
-                      ? effortActive(e)
+                      ? currentEffort === e
                       : draftEffort != null &&
                         (draftEffort === e.value || draftEffort === e.id)
                     return (
                       <button
                         key={e.id || e.value}
+                        aria-pressed={on}
                         disabled={readOnly}
                         type="button"
                         onClick={() =>

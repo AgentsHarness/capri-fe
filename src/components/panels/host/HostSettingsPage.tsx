@@ -1,9 +1,6 @@
-import { supportsHost, upgradeMessage } from '../../../api/hostProtocol'
-import { SESSION_PATH } from '../../../api/types/session.generated'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Check,
-  Cpu,
   Eye,
   EyeOff,
   Globe,
@@ -12,41 +9,18 @@ import {
   Radio,
   RefreshCw,
   Save,
-  Search,
   Shield,
   Unlink,
 } from 'lucide-react'
 import { Spinner } from '../../ui/Spinner'
+import { ToastStack } from '../../ui/ToastStack'
+import { SESSION_PATH } from '../../../api/types/session.generated'
 import { transport } from '../../../api/client'
 import { newIdempotencyKey } from '../../../api/idempotency'
-import { settingsHostTarget } from '../../../lib/settingsHost'
+import { configFingerprint, credentialMatchesField, normalizeHubURL, saveNeedsRestart, saveStatusText, settingsHostTarget } from '../../../lib/settingsHost'
 import { pushToast } from '../../../store/toast'
-import { binaryKeys, detectBinary, runtimeBinaries, type RuntimeConfig, type RuntimeID } from '../../../api/runtimeBinaries'
-
-interface HostConfig extends RuntimeConfig {
-  bind?: string
-  port?: number
-  host_id?: string
-  host_name?: string
-  hub_url?: string
-  hub_pair_code?: string
-  fe_token?: string
-  proxy?: string
-  no_proxy?: string
-  /** 代理的两个用途开关：本机 Agent 与 Hub 中继。缺省为开启。 */
-  agent_proxy?: boolean
-  hub_proxy?: boolean
-  start_host_on_launch?: boolean
-  start_at_login?: boolean
-  keep_awake?: boolean
-}
-
-interface RunningHost {
-  port?: number
-  bind?: string
-  hostId?: string
-  hostName?: string
-}
+import { hostSettings, type HostConfig } from '../../../api/hostSettings'
+import { RuntimeSettings } from './RuntimeSettings'
 
 interface HubState {
   configured: boolean
@@ -62,68 +36,6 @@ interface HubState {
   canReuse?: boolean
 }
 
-/** 这几项写进文件后，要等 Host 进程重新起来才生效。 */
-export function saveNeedsRestart(before: HostConfig, after: HostConfig): boolean {
-  return (
-    (before.port ?? 8765) !== (after.port ?? 8765) ||
-    (before.bind ?? '127.0.0.1') !== (after.bind ?? '127.0.0.1') ||
-    (before.fe_token ?? '') !== (after.fe_token ?? '') ||
-    (before.proxy ?? '') !== (after.proxy ?? '') ||
-    (before.no_proxy ?? '') !== (after.no_proxy ?? '') ||
-    (before.agent_proxy ?? true) !== (after.agent_proxy ?? true) ||
-    (before.hub_proxy ?? true) !== (after.hub_proxy ?? true) ||
-    (before.default_runtime ?? '') !== (after.default_runtime ?? '') ||
-    binaryKeys.some(key => (before[key] ?? '') !== (after[key] ?? ''))
-  )
-}
-
-export function configFingerprint(c: HostConfig): string {
-  return JSON.stringify([
-    c.bind ?? '',
-    c.port ?? 8765,
-    c.host_id ?? '',
-    c.host_name ?? '',
-    c.hub_url ?? '',
-    c.fe_token ?? '',
-    c.default_runtime ?? '',
-    ...binaryKeys.map(key => c[key] ?? ''),
-    c.proxy ?? '',
-    c.no_proxy ?? '',
-    c.agent_proxy ?? true,
-    c.hub_proxy ?? true,
-    c.start_host_on_launch ?? true,
-    c.start_at_login ?? false,
-    c.keep_awake ?? false,
-  ])
-}
-
-/** Bare host means https. Path and query are dropped, matching the host. */
-export function normalizeHubURL(raw: string): string {
-  const trimmed = raw.trim()
-  if (!trimmed) return ''
-  const s = trimmed.includes('://') ? trimmed : `https://${trimmed}`
-  try {
-    const u = new URL(s)
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return ''
-    if (!u.hostname) return ''
-    return `${u.protocol}//${u.host}`
-  } catch {
-    return ''
-  }
-}
-
-/** Reuse is offered only when the field is the address the stored credential is bound to. */
-export function credentialMatchesField(typed: string, stored: string | undefined): boolean {
-  const a = normalizeHubURL(typed)
-  const b = normalizeHubURL(stored ?? '')
-  return a !== '' && a === b
-}
-
-export function saveStatusText(needsRestart: boolean): string {
-  if (!needsRestart) return '已保存。'
-  return '已保存。端口、绑定、本机钥匙、代理或运行时设置要重启 Host 后才生效，请在托盘菜单里点「重启 Host」。'
-}
-
 function formatDuration(sec?: number): string {
   if (!sec || sec <= 0) return '0 秒'
   if (sec < 60) return `${sec} 秒`
@@ -134,7 +46,6 @@ function formatDuration(sec?: number): string {
 }
 
 export function HostSettingsPage() {
-  const [upgrade, setUpgrade] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
@@ -150,10 +61,22 @@ export function HostSettingsPage() {
   const [pairCode, setPairCode] = useState('')
   const [rePairExpanded, setRePairExpanded] = useState(false)
   const [showToken, setShowToken] = useState(false)
-  const [detecting, setDetecting] = useState<RuntimeID>()
+  const [saveError, setSaveError] = useState('')
+  const [runtimeEnv, setRuntimeEnv] = useState<string[]>([])
+  const [waitingForRestart, setWaitingForRestart] = useState<string>()
+  const [loadError, setLoadError] = useState('')
+  const onRestart = useCallback(() => {
+    setWaitingForRestart(undefined)
+    setSaveStatus('Host 已重启，已读取当前运行时能力。')
+  }, [])
 
-  // 首次取数前固定设置页的目标设备，防止轮询和保存落到 Hub 的默认设备。
+  // `/settings` 是托盘打开的「这台 Host 自己的设置页」：页面由哪台 host
+  // 提供，所有请求就必须固定发给这台。该页不初始化会话列表，没有
+  // selectedHostId；不钉的话 hub 模式会把请求交给它自己的默认 host
+  // （最近心跳的那台），状态轮询和保存配置都可能落到别的机器上。
+  // 这个 effect 必须排在下面的取数 effect 之前，保证首个请求前已经钉好。
   const pinnedHostId = settingsHostTarget(window.location.search, transport.pageHostId())
+  const missingTarget = !pinnedHostId && transport.getConnectionMode() === 'hub'
   useEffect(() => {
     if (pinnedHostId && transport.getHost() !== pinnedHostId) {
       transport.setHost(pinnedHostId)
@@ -164,25 +87,16 @@ export function HostSettingsPage() {
   const fetchData = useCallback(async () => {
     try {
       const [cfgRes, hubRes, probeRes] = await Promise.all([
-        transport.apiFetch(SESSION_PATH.HostConfig).then((r) => r.json()),
+        hostSettings(),
         transport.apiFetch(SESSION_PATH.HubState).then((r) => r.json()),
         // 版本是附加信息，读不到不影响设置页主流程。
         transport.apiFetch(SESSION_PATH.Probe).then((r) => r.json()).catch(() => null),
       ])
 
-      if (cfgRes.ok && !supportsHost(cfgRes)) return setUpgrade(true)
-      if (cfgRes.ok && cfgRes.config) {
-        // 配置文件没写 host_name/host_id/port/bind 时，显示进程实际使用的值，
-        // 避免新装机器看到一片空白。
-        const running: RunningHost = cfgRes.running ?? {}
-        const cfg: HostConfig = { ...cfgRes.config }
-        if (!cfg.host_name && running.hostName) cfg.host_name = running.hostName
-        if (!cfg.host_id && running.hostId) cfg.host_id = running.hostId
-        if (!cfg.port && running.port) cfg.port = running.port
-        if (!cfg.bind && running.bind) cfg.bind = running.bind
-        setConfig(cfg)
-        setInitialConfig(cfg)
-      }
+      setConfig(cfgRes.config)
+      setInitialConfig(cfgRes.config)
+      setRuntimeEnv(cfgRes.runtimeEnv ?? [])
+      setLoadError('')
       if (hubRes.ok && hubRes.hub) {
         setHubState(hubRes.hub)
       }
@@ -190,13 +104,14 @@ export function HostSettingsPage() {
         setHostVersion(probeRes.version)
       }
     } catch (e) {
-      pushToast('读取设置失败: ' + (e instanceof Error ? e.message : String(e)))
+      setLoadError('读取设置失败：' + (e instanceof Error ? e.message : String(e)))
     } finally {
       setLoading(false)
     }
   }, [])
 
   useEffect(() => {
+    if (missingTarget) return
     void fetchData()
     const timer = setInterval(async () => {
       try {
@@ -209,7 +124,7 @@ export function HostSettingsPage() {
       }
     }, 3000)
     return () => clearInterval(timer)
-  }, [fetchData])
+  }, [fetchData, missingTarget])
 
   const requiresRestart = useMemo(
     () => saveNeedsRestart(initialConfig, config),
@@ -238,26 +153,21 @@ export function HostSettingsPage() {
     const needsRestart = saveNeedsRestart(initialConfig, config)
     setSaving(true)
     setSaveStatus('')
+    setSaveError('')
     try {
-      const res = await transport
-        .apiFetch(SESSION_PATH.HostConfig, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(Object.fromEntries(Object.entries(config).filter(
-            ([key, value]) => value !== initialConfig[key as keyof HostConfig],
-          ))),
-        }, { idempotencyKey: newIdempotencyKey() })
-        .then((r) => r.json())
-
-      if (!res.ok) {
-        throw new Error(res.error || '保存失败')
-      }
-
+      // Send only edits, keeping concurrent tray changes, environment defaults
+      // and backend-only credentials out of this page's write request.
+      const edits = Object.entries(config).filter(([key, value]) => initialConfig[key as keyof HostConfig] !== value)
+      const res = await hostSettings(Object.fromEntries(edits))
       setInitialConfig(res.config)
       setConfig(res.config)
-      setSaveStatus(saveStatusText(needsRestart))
+      setRuntimeEnv(res.runtimeEnv ?? [])
+      if (needsRestart && res.running?.instanceId) {
+        setWaitingForRestart(res.running.instanceId)
+      }
+      setSaveStatus(saveStatusText(needsRestart || !!waitingForRestart))
     } catch (e) {
-      pushToast('保存失败: ' + (e instanceof Error ? e.message : String(e)))
+      setSaveError('保存失败：' + (e instanceof Error ? e.message : String(e)))
     } finally {
       setSaving(false)
     }
@@ -345,19 +255,17 @@ export function HostSettingsPage() {
     }
   }
 
-  const detect = async (id: RuntimeID) => {
-    setDetecting(id)
-    try {
-      const path = await detectBinary(id)
-      setConfig(prev => ({ ...prev, [id + '_bin']: path }))
-    } catch (e) {
-      pushToast(e instanceof Error ? e.message : String(e))
-    } finally {
-      setDetecting(undefined)
-    }
+  if (missingTarget) {
+    return <main className="p-6 text-gn-fg">请从目标设备的托盘菜单打开设置，或在地址中指定 ?host=设备ID。</main>
   }
 
-  if (upgrade) return <p role="alert">{upgradeMessage}</p>
+  if (loadError) {
+    return <main className="p-6 text-gn-fg">
+      <p role="alert">{loadError}</p>
+      <button type="button" className="mt-3 text-gn-cyan" onClick={() => void fetchData()}>重新读取</button>
+    </main>
+  }
+
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center bg-gn-bg-base text-gn-muted font-ui">
@@ -677,36 +585,8 @@ export function HostSettingsPage() {
           </p>
         </section>
 
-        <fieldset disabled={saving} className="min-w-0 rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
-          <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
-            <Cpu size={16} className="text-gn-magenta" />
-            <h2 className="text-[14px] font-medium text-gn-fg">Agent 运行时</h2>
-          </div>
-          <label className="flex items-center gap-3 text-xs text-gn-muted">
-            默认运行时
-            <select className="rounded bg-gn-bg-base px-3 py-1.5 text-gn-fg" value={config.default_runtime ?? ''}
-              onChange={e => setConfig({ ...config, default_runtime: e.target.value })}>
-              <option value="">自动选择</option>
-              {runtimeBinaries.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-            </select>
-          </label>
-          {runtimeBinaries.map(({ id, name, automatic }) => {
-            const key = `${id}_bin` as const
-            return <div key={id}>
-              <label className="mb-1.5 block text-xs text-gn-muted" htmlFor={key}>{name} 可执行文件 ({key})</label>
-              <div className="flex gap-2">
-                <input id={key} value={config[key] ?? ''} disabled={detecting === id}
-                  onChange={e => setConfig({ ...config, [key]: e.target.value })}
-                  placeholder={automatic ? `留空自动寻找 ${id}` : `填入 ${id} 或绝对路径启用`}
-                  className="min-w-0 flex-1 rounded border border-gn-prompt-border bg-gn-bg-base px-3 py-1.5 text-[13px] font-mono text-gn-fg" />
-                <button type="button" disabled={!!detecting} onClick={() => void detect(id)}
-                  className="flex items-center gap-1 rounded border border-gn-prompt-border px-3 py-1.5 text-xs hover:bg-gn-bg-highlight disabled:opacity-50">
-                  {detecting === id ? <Spinner size={13} /> : <Search size={13} />}探测 {id}
-                </button>
-              </div>
-            </div>
-          })}
-        </fieldset>
+        <RuntimeSettings config={config} setConfig={setConfig}
+          environment={runtimeEnv} waitingForRestart={waitingForRestart} onRestart={onRestart} saving={saving} />
 
         {/* 5. 系统偏好 */}
         <section className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
@@ -770,7 +650,9 @@ export function HostSettingsPage() {
       <footer className="border-t border-gn-prompt-border bg-gn-bg-base px-6 py-3">
         <div className="mx-auto flex w-full max-w-3xl items-center gap-4">
           <p className="min-w-0 flex-1 text-[12px] leading-snug" role="status">
-            {!formDirty && saveStatus ? (
+            {saveError ? (
+              <span className="text-gn-red">{saveError}</span>
+            ) : !formDirty && saveStatus ? (
               <span className="text-gn-green">{saveStatus}</span>
             ) : requiresRestart ? (
               <span className="text-gn-yellow">这些修改保存后需要手动重启 Host 才生效。</span>
@@ -778,7 +660,7 @@ export function HostSettingsPage() {
           </p>
           <button
             type="button"
-            disabled={saving || !!detecting || !!bindPolicyError}
+            disabled={saving || !formDirty || !!bindPolicyError}
             onClick={() => void handleSave()}
             className="flex shrink-0 items-center gap-1.5 rounded bg-gn-bg-highlight px-3 py-1.5 text-[13px] font-medium text-gn-fg transition hover:bg-gn-bg-hover disabled:opacity-50"
           >
@@ -787,6 +669,7 @@ export function HostSettingsPage() {
           </button>
         </div>
       </footer>
+      <ToastStack />
     </div>
   )
 }

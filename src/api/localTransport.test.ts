@@ -745,6 +745,126 @@ describe('discoverLocalHost', () => {
     expect(t.apiUrl('/api/sessions')).toBe('https://hub.example/api/sessions?host=mba')
   })
 
+  async function sharedPortTransport() {
+    const t = new LocalTransport('', 'hub-key')
+    stubEventSource()
+    t.setConnectionMode('hub', 'https://hub.example')
+    stubLocalPorts({ 8765: hostBody('a') })
+    await t.discoverLocalHost([{ hostId: 'a', port: 8765 }, { hostId: 'b', port: 8765 }])
+    return t
+  }
+
+  function holdProbe() {
+    let release!: (response: Response) => void
+    const response = new Promise<Response>(resolve => { release = resolve })
+    const fetch = vi.fn((_url: string, _init?: RequestInit) => response)
+    vi.stubGlobal('fetch', fetch)
+    return { fetch, release }
+  }
+
+  it('显式中继不探测本机端口，切回直连则等待身份确认', async () => {
+    const t = await sharedPortTransport()
+    const probe = holdProbe()
+    t.setRouteChoice('b', 'relay')
+    await t.setHost('b')
+    await t.verifyLocalRoute('b')
+    expect(probe.fetch).not.toHaveBeenCalled()
+    expect(t.apiUrl('/api/status')).toBe('https://hub.example/api/status?host=b')
+
+    t.setRouteChoice('b', 'direct')
+    let ready = false
+    const selected = t.setHost('b').then(() => { ready = true })
+    await Promise.resolve()
+    expect(ready).toBe(false)
+    expect(probe.fetch).toHaveBeenCalledOnce()
+    probe.release(Response.json(hostBody('b')))
+    await selected
+    expect(t.apiUrl('/api/status')).toBe('http://127.0.0.1:8765/api/status')
+  })
+
+  it('端口归属未知时等候复验，首批请求可以走刚确认的本机直连', async () => {
+    const t = makeTransport()
+    stubEventSource()
+    t.setConnectionMode('hub', 'https://hub.example')
+    stubLocalPorts({ 8765: hostBody('unregistered') })
+    await t.discoverLocalHost([{ hostId: 'b', port: 8765 }])
+    const probe = holdProbe()
+    const selected = t.setHost('b').then(() => t.apiUrl('/api/status'))
+    await Promise.resolve()
+    probe.release(Response.json(hostBody('b')))
+    expect(await selected).toBe('http://127.0.0.1:8765/api/status')
+  })
+
+  it('共享端口易主后先撤销旧近路，验证新钥匙后才直连', async () => {
+    const t = await sharedPortTransport()
+    const probe = holdProbe()
+    await t.setHost('b')
+    expect(t.apiUrl('/api/status')).toBe('https://hub.example/api/status?host=b')
+    const verified = t.verifyLocalRoute('b')
+    const auth = holdProbe()
+    probe.release(Response.json(hostBody('b', true)))
+    await vi.waitFor(() => expect(auth.fetch).toHaveBeenCalledOnce())
+    expect(t.getLocalRoute('a')).toBeNull()
+    expect(t.activeRouteFor('b')).toBe('pending')
+    expect(sseInstances).toHaveLength(0)
+    auth.release(Response.json({ hostId: 'b' }))
+    await verified
+    expect(t.activeRouteFor('b')).toBe('direct')
+    expect(sseInstances.at(-1)?.url).toContain('127.0.0.1:8765/events')
+  })
+
+  it.each(['switch', 'disconnect', 'guest'])('后台身份结果在 %s 后作废，禁止发出钥匙探测', async change => {
+    const t = await sharedPortTransport()
+    const probe = holdProbe()
+    await t.setHost('b')
+    const verified = t.verifyLocalRoute('b')
+    if (change === 'switch') await t.setHost('other')
+    if (change === 'disconnect') t.disconnect()
+    if (change === 'guest') {
+      t.setGuestMode({ role: 'guest', guest: { id: 'g', label: '', expiresAt: 0 }, sessions: [{ hostId: 'b', sessionId: 's' }] })
+    }
+    probe.release(Response.json(hostBody('b', true)))
+    await verified
+    expect(probe.fetch).toHaveBeenCalledOnce()
+    expect(t.getLocalRoute('b')).toBeNull()
+    expect(sseInstances).toHaveLength(0)
+  })
+
+  it('切走再回来时，旧探测不能覆盖或释放新一轮探测', async () => {
+    const t = await sharedPortTransport()
+    const first = holdProbe()
+    await t.setHost('b')
+    const old = t.verifyLocalRoute('b')
+    await t.setHost('other')
+    const next = holdProbe()
+    await t.setHost('b')
+    const fresh = t.verifyLocalRoute('b')
+    first.release(Response.json(hostBody('b')))
+    await old
+    expect(t.activeRouteFor('b')).toBe('relay')
+    expect(t.verifyLocalRoute('b')).toBe(fresh)
+    next.release(Response.json(hostBody('a')))
+    await fresh
+    expect(t.activeRouteFor('b')).toBe('relay')
+    expect(next.fetch).toHaveBeenCalledOnce()
+    expect(sseInstances).toHaveLength(0)
+  })
+
+  it('后台钥匙验证迟于 disconnect 返回时，不能重新打开本机 SSE', async () => {
+    const t = await sharedPortTransport()
+    const probe = holdProbe()
+    await t.setHost('b')
+    const verified = t.verifyLocalRoute('b')
+    const auth = holdProbe()
+    probe.release(Response.json(hostBody('b', true)))
+    await vi.waitFor(() => expect(auth.fetch).toHaveBeenCalledOnce())
+    t.disconnect()
+    auth.release(Response.json({ hostId: 'b' }))
+    await verified
+    expect(t.activeRouteFor('b')).toBe('pending')
+    expect(sseInstances).toHaveLength(0)
+  })
+
   it('verifyLocalRoute：切 host 时只探它那一个端口，且身份必须逐字匹配', async () => {
     const t = makeTransport()
     stubEventSource()

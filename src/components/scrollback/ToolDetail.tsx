@@ -441,7 +441,6 @@ function EditBody({
   /** Additional merged same-file edits (collapsed_edit_blocks row). */
   extra?: Array<Extract<Detail, { kind: 'edit' }>>
 }) {
-  if (d.error) return <ErrorLine text={d.error} />
   // Combined diffstat across every merged hunk (TUI merged row sums
   // insertions/deletions); each hunk renders its own diff panel.
   const all = [d, ...extra]
@@ -478,9 +477,9 @@ function EditHunkPanel({
   d: Extract<Detail, { kind: 'edit' }>
   full: boolean
 }) {
-  // Full view (viewer) with a huge diff: page the rows instead of mounting
-  // all of them at once. Unconditional hook (early return below).
   const [visible, setVisible] = useState(VIEWER_PAGE_LINES)
+  if (d.error) return <ErrorLine text={d.error} />
+  if (d.output) return <StdoutPanel text={d.output} full={full} first={INLINE_MAX} last={0} />
   if (!d.lines.length) return <MetaLine>(no diff)</MetaLine>
 
   // TUI edit.rs Truncated/Expanded 走同一条 render_diff_hunks_core 路径全量

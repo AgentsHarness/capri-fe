@@ -1,6 +1,7 @@
 import { transport } from '../../api/client'
 import type { RuntimeModels } from '../../api/rpc/runtimes'
 import type { ModelOption } from '../../api/types'
+import { resolveEffort } from '../../lib/modelEffort'
 import { pushToast } from '../toast'
 import { activeContextWindow, contextWindowOptions, modelTitle, normalizeEffortOption } from './model'
 import { currentRuntime, runtimeDefault, setRuntimeDefault, viewRuntime } from './runtimes'
@@ -66,16 +67,23 @@ export function canUseImages(s: ChatState) {
 export function catalogOptions(data: RuntimeModels): ModelOption[] {
   return data.availableModels.filter((m) => typeof m?.modelId === 'string' && m.modelId).map((m) => {
     const levels = m.supportsReasoning === false || !Array.isArray(m.reasoningEfforts) ? [] : m.reasoningEfforts
-    const reasoningEfforts = levels.map((level) => {
-      const opt = normalizeEffortOption(m.effortOptions?.find((item) => item.value === level) ?? level)
-      if (opt && m.defaultEffort === opt.value) opt.default = true
-      return opt
-    }).filter((opt) => opt != null)
+    const reasoningEfforts = levels.map((level) => normalizeEffortOption(
+      m.effortOptions?.find((item) => item.value === level) ?? level,
+    )).filter((opt) => opt != null)
+    const defaultOption = resolveEffort(reasoningEfforts, m.defaultEffort)
+    if (defaultOption) defaultOption.default = true
     return { ...m, name: typeof m.name === 'string' && m.name || m.modelId, supportsReasoningEffort: m.supportsReasoning, reasoningEfforts }
   })
 }
 
 type Choice = NonNullable<ChatState['pendingModel']>
+function catalogChoice(rows: ModelOption[], choice: Choice | undefined): Choice | undefined {
+  if (!choice?.reasoningEffort) return choice
+  const row = rows.find((m) => m.modelId === choice.modelId)
+  const effort = resolveEffort(row?.reasoningEfforts, choice.reasoningEffort)
+  return effort ? { ...choice, reasoningEffort: effort.value } : choice
+}
+
 export function validChoice(rows: ModelOption[], choice: Choice) {
   const row = rows.find((m) => m.modelId === choice.modelId && m.available !== false)
   return !!row && (!choice.reasoningEffort || row.reasoningEfforts?.some((opt) => opt.value === choice.reasoningEffort)) &&
@@ -86,18 +94,19 @@ export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
   const models = catalogOptions(data)
   const access = modelAccess(s)
   const runtime = viewRuntime(s)
-  const saved = !s.sessionId && access.preference ? runtimeDefault(s.hostId, runtime) : undefined
+  const saved = !s.sessionId && access.preference ? catalogChoice(models, runtimeDefault(s.hostId, runtime)) : undefined
   const invalid = (choice: Choice) => !validChoice(models, choice) || (!!choice.reasoningEffort && !access.effort)
   const removed = saved && invalid(saved)
   if (removed && s.hostId) setRuntimeDefault(s.hostId, runtime)
-  const pending = !s.sessionId && s.pendingModel && !invalid(s.pendingModel) ? s.pendingModel : undefined
+  const requested = !s.sessionId ? catalogChoice(models, s.pendingModel) : undefined
+  const pending = requested && !invalid(requested) ? requested : undefined
   if (removed || (!s.sessionId && s.pendingModel && !pending)) pushToast('所选模型或档位已不可用，请重新选择')
   const choice = pending ?? (removed ? undefined : saved)
   const currentModelId = choice?.modelId ?? data.currentModelId
   const row = models.find((m) => m.modelId === currentModelId)
   if (row && choice?.contextWindow) row.contextWindowSelection = choice.contextWindow
   const size = activeContextWindow(row)
-  const effort = choice ? choice.reasoningEffort : data.reasoningEffort
+  const effort = choice ? choice.reasoningEffort : resolveEffort(row?.reasoningEfforts, data.reasoningEffort)?.value ?? data.reasoningEffort
   set({ models, currentModelId, modelName: row ? modelTitle(models, row) : currentModelId,
     reasoningEffort: row?.supportsReasoningEffort === false ? undefined : effort || undefined,
     pendingModel: pending, modelLoadedRevision: s.runtimeModelRevision, modelCatalogScope: workspaceScope(s), modelImages: data.supportsImages,

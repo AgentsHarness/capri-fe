@@ -1,7 +1,7 @@
 import { SESSION_PATH } from '../../types/session.generated'
 import type { TransportCore } from '../../transport'
 import { postResult, unwrapExtResult } from '../core'
-import { idempotentBody, newIdempotencyKey } from '../../idempotency'
+import { newIdempotencyKey } from '../../idempotency'
 
 export const sessionsRpc = {
   /**
@@ -48,48 +48,6 @@ export const sessionsRpc = {
     return data
   },
 
-  async sessionImport(this: TransportCore, opts: {
-    cwd: string
-    state?: Record<string, unknown>
-    updates?: unknown[]
-    /** 幂等键：同一次导入重试复用。 */
-    idempotencyKey?: string
-  }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    if (opts.updates && opts.updates.length === 0) delete body.updates
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionImport, body, { idempotencyKey }))
-  },
-
-  async sessionRepair(this: TransportCore, opts: { dryRun?: boolean; idempotencyKey?: string } = {}): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionRepair, body, { idempotencyKey }))
-  },
-
-  async sessionRehydrate(this: TransportCore, opts: {
-    sourceCwd: string
-    repoRoot: string
-    worktreePath?: string
-    /** 幂等键：同一次 rehydrate 重试复用。 */
-    idempotencyKey?: string
-  }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionRehydrate, body, { idempotencyKey }))
-  },
-
-  async sessionUpdateMcpServers(this: TransportCore, opts: { mcpServers: unknown[]; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionUpdateMCPServers, body, { idempotencyKey }))
-  },
-
-  async sessionAddLocalWorkspace(this: TransportCore, opts: { meta?: Record<string, unknown>; idempotencyKey?: string } = {}): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionAddLocalWorkspace, body, { idempotencyKey }))
-  },
-
-  async sessionResolveWorktreeResume(this: TransportCore, opts: { cwd: string }): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionResolveWorktreeResume, opts))
-  },
-
   async sessionSearch(this: TransportCore, opts: {
     query: string
     cwd?: string
@@ -111,39 +69,5 @@ export const sessionsRpc = {
     }
     if (opts.includeContent !== undefined) body.includeContent = opts.includeContent
     return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionSearch, body))
-  },
-
-  async sessionShare(this: TransportCore, opts: { sessionId: string; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionShare, body, { idempotencyKey }))
-  },
-
-  async sessionsListExt(this: TransportCore): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionsList, {}))
-  },
-
-  async sessionSummariesSessionList(this: TransportCore, opts: { workspaceDirectory: string }): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSessionSummariesSessionList, opts))
-  },
-
-  async workspacesList(this: TransportCore, opts: {
-    pageSize?: number
-    pageToken?: string
-    query?: string
-    kind?: string
-  } = {}): Promise<unknown> {
-    const body: Record<string, unknown> = {}
-    if (opts.pageSize !== undefined) body.pageSize = opts.pageSize
-    if (opts.pageToken !== undefined && opts.pageToken !== '') body.pageToken = opts.pageToken
-    if (opts.query !== undefined && opts.query !== '') body.query = opts.query
-    if (opts.kind !== undefined && opts.kind !== '') body.kind = opts.kind
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokWorkspacesList, body))
-  },
-
-  async promptHistory(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<unknown> {
-    const body: Record<string, unknown> = {}
-    if (opts.cwd) body.cwd = opts.cwd
-    if (opts.sessionId) body.sessionId = opts.sessionId
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokPromptHistory, body))
   },
 }

@@ -144,9 +144,14 @@ export function handleConnEvent(
         if (target && typeof row?.runtimeId === 'string' && row.runtimeId) {
           const sessions = get().sessions ?? []
           const existing = sessions.find((item) => item.sessionId === target)
-          if (existing?.runtimeId !== row.runtimeId) set({ sessions: existing
-            ? sessions.map((item) => item === existing ? { ...item, runtimeId: row.runtimeId } : item)
-            : [...sessions, { sessionId: target, runtimeId: row.runtimeId, cwd: row.cwd }] })
+          // 切设备时名册可能先于 hello 到达，运行时相同也可能已有新的目录。
+          const cwd = (typeof row.cwd === 'string' && row.cwd) || (target === ev.sessionId && ev.cwd) || existing?.cwd
+          if (existing?.runtimeId !== row.runtimeId || existing?.cwd !== cwd) {
+            const active = { ...existing, sessionId: target, runtimeId: row.runtimeId, cwd }
+            set({ sessions: existing
+              ? sessions.map((item) => item === existing ? active : item)
+              : [...sessions, active] })
+          }
         }
         const compacting = target && row?.compacting === true
         if (compacting) {

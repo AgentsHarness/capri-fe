@@ -336,7 +336,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     clearContinueSessionTimer()
     clearPeerSessionLoad()
     get().stopTopTaskPolling?.()
-    transport.setHost(hostId)
+    const routeReady = transport.setHost(hostId)
     saveStr(KEY.host, hostId)
     const host = get().hosts.find((h) => h.hostId === hostId)
     const emptyCwdByHost = get().emptyCwdByHost ?? {}
@@ -350,13 +350,14 @@ export function hostActions(set: SetState, get: () => ChatState) {
     const ui = useUiStore.getState()
     ui.setCancelPanelOpen(false)
     ui.setQueuePanelOpen(false)
+    const switchEpoch = (get().workspaceEpoch ?? 0) + 1
     resetSessionState(set, {
       selectedHostId: hostId,
       hostUpgradeRequired: false,
       hostId,
       runtimeHost: undefined, deviceAgent: undefined,
       workspace: undefined,
-      workspaceEpoch: (get().workspaceEpoch ?? 0) + 1,
+      workspaceEpoch: switchEpoch,
       runtimes: undefined,
       runtimeChoice: undefined,
       hostName: host?.hostName,
@@ -382,16 +383,15 @@ export function hostActions(set: SetState, get: () => ChatState) {
     })
     // Invalidate every in-flight async result from the previous host.
     const myGen = runtime.sessionSwitchGen
-    // 先等 setHost 发起的端口归属探测落地（同一次探测，不重复请求），第一条
-    // 快照 RPC 才能直接走本机近路而不是先绕一趟 hub。
-    await transport.verifyLocalRoute(hostId)
+    // 近路候选等验证完成；已知端口由其他设备占用时，首批请求直接走中继。
+    await routeReady
     if (myGen !== runtime.sessionSwitchGen || get().selectedHostId !== hostId) return
     if (get().hosts.find(h => h.hostId === hostId)?.upgradeRequired) return requireHostUpgrade(set, get())
     // 会话列表与目录分组可并行预取。运行时私有设置由 store 在握手授权后读取。
     // 先清掉两台列表的节流窗口：新 host 的数据是另一份，不能因为上一台
     // 刚刷过就把这一台的首轮推迟到 400ms 后。
     get().resetListRefreshGates()
-    void get().refreshSessionLists()
+    void get().refreshSessionLists(1, { switchEpoch })
     // Apply the host's status snapshot through the normal hello path so
     // model state, pending requests and busy flags hydrate consistently.
     try {

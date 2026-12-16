@@ -1,7 +1,7 @@
-// @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
+import { clearContinueSessionTimer } from './globals'
 
 vi.mock('../../api/client', () => ({
   transport: {
@@ -63,6 +63,7 @@ describe('会话切换后恢复状态栏 git 分支', () => {
   })
 
   afterEach(() => {
+    clearContinueSessionTimer()
     useChatStore.getState().stopTopTaskPolling()
   })
 
@@ -108,6 +109,7 @@ describe('会话切换后恢复状态栏 git 分支', () => {
     await loading
     expect(useChatStore.getState().historyLoadedAt).toBeDefined()
 
+    expect(useChatStore.getState().historyLoadError).toBeUndefined()
     expect(useChatStore.getState().gitInfo?.branch).toBe('main')
   })
 

@@ -72,6 +72,12 @@ export const routesMixin = {
    * 是否要钥匙真变了才当新候选重探。
    */
   bindRoute(this: TransportCtx, hostId: string, base: string, port: number, authRequired: boolean): void {
+    // 同一回环端口只属于最近自报身份的设备，不能沿用上一台的钥匙。
+    if (port > 0) {
+      for (const [id, route] of this.localRoutes) {
+        if (id !== hostId && route.port === port) this.localRoutes.delete(id)
+      }
+    }
     const cur = this.localRoutes.get(hostId)
     const same = cur && cur.base === base && cur.port === port && cur.authRequired === authRequired
     this.localRoutes.set(hostId, {
@@ -265,9 +271,10 @@ export const routesMixin = {
    * 作废旧近路，宁可回落到 hub 中继也不能把请求发到已经不属于它的端口上。
    */
   verifyLocalRoute(this: TransportCtx, hostId: string): Promise<void> {
-    if (this.guest) return Promise.resolve()
+    if (this.guest || this.getRouteChoice(hostId) === 'relay') return Promise.resolve()
     const running = this.probing.get(hostId)
     if (running) return running
+    const current = () => this.probing.get(hostId) === p
     const p = (async () => {
       if (this.mode !== 'hub') return
       const cur = this.localRoutes.get(hostId)
@@ -294,6 +301,9 @@ export const routesMixin = {
           return
         }
         const hit = await this.probeLocalPort(port)
+        // 复验可能晚于另一次切换（包括切走再回来）、断开或注册表端口更新。
+        if (!current() || this.knownPorts.get(hostId) !== port || this.localRoutes.get(hostId) !== cur ||
+            this.guest || this.mode !== 'hub' || this.getRouteChoice(hostId) === 'relay') return
         if (hit?.hostId === hostId) {
           this.bindRoute(hostId, `http://127.0.0.1:${port}`, port, hit.authRequired)
           this.probeFailedAt.delete(port)
@@ -308,8 +318,10 @@ export const routesMixin = {
       }
       await this.probeLocalRoute(hostId)
       // 近路可能刚建立 / 刚作废：本机 SSE 那一路要跟着开关。
-      this.syncLocalSSE()
-    })().finally(() => this.probing.delete(hostId))
+      if (current()) this.syncLocalSSE()
+    })().finally(() => {
+      if (current()) this.probing.delete(hostId)
+    })
     this.probing.set(hostId, p)
     return p
   },
@@ -345,7 +357,7 @@ export const routesMixin = {
    * 每台 host 一次会话只弹窗问一遍（askedKeyFor）。
    */
   async probeLocalRoute(this: TransportCtx, hostId: string): Promise<LocalProbe> {
-    if (this.guest) return 'rejected'
+    if (this.guest || this.getRouteChoice(hostId) === 'relay') return 'rejected'
     const route = this.localRoutes.get(hostId)
     if (!route) return 'rejected'
     const at = { base: route.base, port: route.port }
@@ -365,8 +377,12 @@ export const routesMixin = {
       if (route.probe === 'pending') this.requestHostKey(hostId)
       return route.probe
     }
+    const current = () => this.probingAuth.get(hostId) === p
     const p = (async (): Promise<LocalProbe> => {
       const outcome = await this.tryLocalKey(hostId, 'hub')
+      const candidate = this.localRoutes.get(hostId)
+      if (!current() || this.guest || this.mode !== 'hub' || this.getRouteChoice(hostId) === 'relay' ||
+          candidate?.base !== at.base || candidate.port !== at.port || !candidate.authRequired) return 'pending'
       if (outcome === 'ok') {
         this.probeAuthRetryAt.delete(hostId)
         const probe = this.setProbe(hostId, at, 'hub-ok')
@@ -383,7 +399,9 @@ export const routesMixin = {
       }
       // 网络层失败：认证状态一律不动，下次再探。
       return route.probe
-    })().finally(() => this.probingAuth.delete(hostId))
+    })().finally(() => {
+      if (current()) this.probingAuth.delete(hostId)
+    })
     this.probingAuth.set(hostId, p)
     return p
   },

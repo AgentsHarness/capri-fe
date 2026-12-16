@@ -71,11 +71,17 @@ export async function continueSession(
     // 锚定，点击后行高亮有明显延迟）。加载失败时停留在该选中态并显示
     // 失败（下方 catch 收口为 historyLoadError，scrollback 中央转"加载
     // 失败"）。
+    const state = get()
+    const row = buildSessionRowIndex(state.sessions, state.workspaces).get(sessionId)
+    const sameHost = (!state.selectedHostId || state.selectedHostId === state.hostId) &&
+      (!state.runtimeHost || state.runtimeHost === state.hostId)
+    const saved = !state.guestIdentity && sameHost && row?.cwd === cwd ? row : undefined
     set({
       historyOpen: false,
       compaction: undefined,
       modelCatalogScope: undefined, modelWriting: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
-      currentModelId: undefined, modelName: undefined, reasoningEffort: undefined, models: [],
+      currentModelId: saved?.currentModelId, modelName: saved?.currentModelId,
+      reasoningEffort: saved?.currentModelId ? saved.reasoningEffort : undefined, models: [],
       statusText: '',
       historyLoading: true,
       sessionId,
@@ -104,12 +110,6 @@ export async function continueSession(
       viewerTask: undefined, viewerEntryId: null, subagentViews: {}, subagentChildIndex: {},
       subagentIndex: {}, pendingSubagentFinishes: {}, bgTaskIndex: {},
     })
-    const state = get()
-    const row = buildSessionRowIndex(state.sessions, state.workspaces).get(sessionId)
-    const sameHost = (!state.selectedHostId || state.selectedHostId === state.hostId) &&
-      (!state.runtimeHost || state.runtimeHost === state.hostId)
-    const saved = !state.guestIdentity && sameHost && row?.cwd === cwd ? row : undefined
-    const summary = state.workspaces.find(group => group.cwd === cwd)?.sessions.find(entry => entry.sessionId === sessionId)
     // resume 已将会话归属写入名册。只有归属运行时明确允许时，持久化的
     // 档位才能跨模型 ID 映射，覆盖新目录中的默认档。显式空串表示清空。
     const applyLoadedModels = (models: unknown, runtimeId?: string) => {
@@ -119,7 +119,7 @@ export async function continueSession(
       const owner = currentRuntime(get())
       const ownerId = runtimeId || owner?.id
       const sameOwner = !ownerId || !saved?.runtimeId || ownerId === saved.runtimeId
-      const sameModel = !!snap.currentModelId && snap.currentModelId === summary?.currentModelId
+      const sameModel = !!snap.currentModelId && snap.currentModelId === saved?.currentModelId
       const canRemap = owner?.capabilities.restoreSavedEffort === true && owner.id === ownerId
       const savedEffort = saved?.reasoningEffort?.trim()
       if (sameOwner && savedEffort && (sameModel || canRemap)) snap.reasoningEffort = savedEffort
@@ -141,6 +141,9 @@ export async function continueSession(
         if (!current() || epoch !== get().workspaceEpoch) return loaded
         if (loaded.runtimeId) {
           const runtimeId = loaded.runtimeId
+          if (saved?.runtimeId && saved.runtimeId !== runtimeId) {
+            set({ currentModelId: undefined, modelName: undefined, reasoningEffort: undefined })
+          }
           const rows = get().sessions
           const existing = rows.find((row) => row.sessionId === sessionId)
           if (existing?.runtimeId !== runtimeId) {

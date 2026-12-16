@@ -949,11 +949,11 @@ export interface ChatActions {
    */
   refreshWorkspaces: (retry?: number, opts?: { immediate?: boolean }) => Promise<void>
   /**
-   * 两者一起刷新的统一入口：`refreshSessions` + `refreshWorkspaces`，
-   * `Promise.all` 等两者结束（参数语义与二者相同，各自仍走自己的闸门）。
+   * 并行刷新名册和工作区，各自经过闸门，等两者都结束后返回。
+   * `switchEpoch` 仅由 switchHost 传入，标识与首次握手并行的列表请求。
    * 只失效单个列表时仍用原 action（如 `workspaceLoadMore` 只刷 workspaces）。
    */
-  refreshSessionLists: (retry?: number, opts?: { immediate?: boolean }) => Promise<void>
+  refreshSessionLists: (retry?: number, opts?: { immediate?: boolean; switchEpoch?: number }) => Promise<void>
   /** 切 host：丢弃两个列表闸门的节流历史，让新 host 的首轮刷新立刻发出。 */
   resetListRefreshGates: () => void
   /**

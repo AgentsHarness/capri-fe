@@ -7,7 +7,7 @@
  */
 
 import type { ToolCall } from '../api/types'
-import { normalizeResult, resultEdits, resultFields } from './toolResult'
+import { fileEditFallback, normalizeResult, resultEdits, resultFields } from './toolResult'
 import { splitMcpToolName, uniqueDomains, workflowScriptName } from './toolPaths'
 
 /** Truncation windows matching TUI defaults. */
@@ -100,6 +100,7 @@ export type ToolDetail =
        *  instead of the `.rhai` path. */
       workflow?: string
       lines: DiffLine[]
+      output?: string
       insertions: number
       deletions: number
       error?: string
@@ -422,7 +423,7 @@ export function detailIsEmpty(d: ToolDetail): boolean {
     case 'execute':
       return !d.output && !d.error
     case 'edit':
-      return !d.lines.length && !d.error
+      return !d.lines.length && !d.output && !d.error
     case 'search':
       return (
         !d.error &&
@@ -984,8 +985,8 @@ function diffLines(a: string[], b: string[]): DiffOp[] {
   return ops
 }
 
-function extractEditHunks(tc: ToolCall): { lines: DiffLine[]; ins: number; del: number } {
-  const edits = resultEdits(tc)
+function extractEditHunks(tc: ToolCall): { lines: DiffLine[]; ins: number; del: number; output?: string } {
+  const edits = resultEdits(tc, contentText)
   if (edits) return edits
   const raw = tc.rawOutput ?? tc.raw_output
   const lines: DiffLine[] = []
@@ -1022,6 +1023,8 @@ function extractEditHunks(tc: ToolCall): { lines: DiffLine[]; ins: number; del: 
   if (!lines.length) {
     for (const d of contentDiffs(tc)) append(d.oldText, d.newText, d.newLine ?? 1)
   }
+  const fallback = !lines.length && fileEditFallback(tc, contentText, simpleDiffLines)
+  if (fallback) return fallback
   const fields = resultFields(tc)
   return { lines, ins: fields.insertions ?? ins, del: fields.deletions ?? del }
 }
@@ -1282,17 +1285,11 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       ''
     const description = rawField(ri, 'description')
     const bash = extractBash(raw)
-    let error: string | undefined
-    if (bash) {
-      if (fields.cancelled) error = '已取消'
-      else if (bash.signal) error = bash.signal
-      else if (bash.exitCode != null && bash.exitCode !== 0) error = `exit code ${bash.exitCode}`
-      else if (isFail) error = 'Command failed'
-    } else if (isFail) {
-      error = contentText(tc) || 'Command failed'
-    }
-    // Live streaming may put text in content before rawOutput settles
-    const output = bash?.output ?? (contentText(tc) || undefined)
+    // Legacy command results were plain strings. Prefer structured or live text.
+    const output = bash?.output ?? (contentText(tc) || (typeof raw === 'string' ? raw : undefined))
+    let error = fields.interrupted ?? bash?.signal
+    if (!error && bash?.exitCode != null && bash.exitCode !== 0) error = `exit code ${bash.exitCode}`
+    if (!error && isFail) error = (!bash && contentText(tc)) || 'Command failed'
     return {
       kind: 'execute',
       command,
@@ -1327,7 +1324,7 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       }
     }
     const content = rf?.content
-    const error = rf?.error ?? (isFail ? contentText(tc) || 'Read failed' : undefined)
+    const error = fields.interrupted ?? rf?.error ?? (isFail ? contentText(tc) || 'Read failed' : undefined)
     return {
       kind: 'read',
       path,
@@ -1363,7 +1360,7 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
         lines: [],
         insertions: 0,
         deletions: 0,
-        error: contentText(tc) || 'Edit failed',
+        error: fields.interrupted || contentText(tc) || 'Edit failed',
       }
     }
     const hunk = extractEditHunks(tc)
@@ -1376,6 +1373,7 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       creating,
       workflow,
       lines: hunk.lines,
+      output: hunk.output,
       insertions: fold?.ins ?? hunk.ins,
       deletions: fold?.del ?? hunk.del,
     }

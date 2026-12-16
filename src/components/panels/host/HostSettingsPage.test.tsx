@@ -1,13 +1,14 @@
 import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, waitFor } from '@testing-library/react'
+import { HostSettingsPage } from './HostSettingsPage'
 import {
-  HostSettingsPage,
+  configFingerprint,
   credentialMatchesField,
   normalizeHubURL,
   saveNeedsRestart,
   saveStatusText,
-} from './HostSettingsPage'
+} from '../../../lib/settingsHost'
 
 const { transportMock } = vi.hoisted(() => ({
   transportMock: {
@@ -132,5 +133,86 @@ describe('Host 设置保存', () => {
     expect(text).toContain('已保存')
     expect(text).toContain('托盘菜单')
     expect(text).not.toContain('正在重启')
+  })
+})
+
+describe('Host 运行时设置', () => {
+  it.each(['pi_bin', 'pi_sessions_dir', 'pi_approval_extension', 'codex_bin', 'dsh_bin', 'default_runtime'])(
+    '%s 的填写和清空均标记为需要保存、重启', key => {
+      const edited = { [key]: 'pi' }
+      expect(configFingerprint(edited)).not.toBe(configFingerprint({}))
+      expect(saveNeedsRestart({}, edited)).toBe(true)
+      expect(saveNeedsRestart(edited, { [key]: '' })).toBe(true)
+      expect(saveNeedsRestart({}, { [key]: '' })).toBe(false)
+    },
+  )
+
+  it('Hub 页面没有设备目标时不会向上次在线的 Host 发出请求', () => {
+    transportMock.pageHostId.mockReturnValue(null)
+    const view = render(<HostSettingsPage />)
+    expect(transportMock.apiFetch).not.toHaveBeenCalled()
+    expect(view.queryByRole('button', { name: '保存' })).toBeNull()
+  })
+
+  it('随包审批需显式填入，保存只提交修改项，重启后按新进程回读', async () => {
+    let restarted = false
+    let patch: Record<string, unknown> | undefined
+    const before = { host_id: 'mba', keep_awake: true, agent_env: { KEY: 'private' }, codex_bin: '/old/codex' }
+    const fallback = transportMock.apiFetch.getMockImplementation()!
+    transportMock.apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/host/config') {
+        if (init?.method === 'POST') patch = JSON.parse(String(init.body))
+        return json({ ok: true, config: { ...before, ...patch }, running: { instanceId: 'i1', port: 9988 }, capabilityVersion: CAPABILITY_VERSION })
+      }
+      if (path === '/api/runtimes') return json({
+        capabilityVersion: CAPABILITY_VERSION, instanceId: restarted ? 'i2' : 'i1', defaultRuntimeId: restarted ? 'pi' : 'grok',
+        runtimes: [{ id: 'pi', name: 'Pi', capabilityVersion: CAPABILITY_VERSION, available: true, capabilities: { permissions: restarted } },
+          { id: 'grok', name: 'Grok Build', capabilityVersion: CAPABILITY_VERSION, available: true, capabilities: {} }],
+      })
+      if (path === '/api/host/detect-runtime') {
+        const { target } = JSON.parse(String(init?.body))
+        return target === 'pi_approval_extension' ? json({ ok: true, path: '/app/pi-approval.ts' }) : json({ ok: false })
+      }
+      return fallback(path, init)
+    })
+    const view = render(<HostSettingsPage />)
+    const approval = await view.findByLabelText(/pi_approval_extension/)
+    expect(approval).toHaveValue('')
+    fireEvent.click(view.getByRole('button', { name: '填入随包扩展' }))
+    await waitFor(() => expect(approval).toHaveValue('/app/pi-approval.ts'))
+    expect(patch).toBeUndefined()
+    fireEvent.change(view.getByRole('combobox'), { target: { value: 'pi' } })
+    fireEvent.change(view.getByLabelText(/codex_bin/), { target: { value: '' } })
+    fireEvent.click(view.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(patch).toEqual({ pi_approval_extension: '/app/pi-approval.ts', default_runtime: 'pi', codex_bin: '' }))
+    expect(await view.findByText(/当前 Host 沿用 Pi 本机策略/)).toBeInTheDocument()
+    expect(await view.findByText(/已保存。请在托盘菜单/)).toBeInTheDocument()
+    restarted = true
+    fireEvent.click(view.getByRole('button', { name: '刷新能力' }))
+    expect(await view.findByText(/当前 Host 已配置 Pi 工具审批扩展/)).toBeInTheDocument()
+    expect(await view.findByText(/当前 Host 默认运行时为 Pi/)).toBeInTheDocument()
+    expect(view.queryByText(/已保存。请在托盘菜单/)).toBeNull()
+  })
+
+  it('探测和保存失败会保留编辑值并显示 Host 诊断', async () => {
+    const fallback = transportMock.apiFetch.getMockImplementation()!
+    transportMock.apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/host/config') {
+        if (init?.method === 'POST') return json({ ok: false, error: '无效的 pi_bin' })
+        return json({ ok: true, config: {}, capabilityVersion: CAPABILITY_VERSION })
+      }
+      if (path === '/api/runtimes') return json({ capabilityVersion: CAPABILITY_VERSION, runtimes: [] })
+      if (path === '/api/host/detect-runtime') return json({ ok: false, error: '无法定位 pi' })
+      return fallback(path, init)
+    })
+    const view = render(<HostSettingsPage />)
+    const input = await view.findByLabelText(/pi_bin/)
+    fireEvent.change(input, { target: { value: '/missing' } })
+    fireEvent.click(view.getByRole('button', { name: '探测 pi' }))
+    expect(await view.findByText('无法定位 pi')).toBeInTheDocument()
+    fireEvent.click(view.getByRole('button', { name: '保存' }))
+    expect(await view.findByText(/无效的 pi_bin/)).toBeInTheDocument()
+    expect(input).toHaveValue('/missing')
+    expect(view.getByRole('button', { name: '保存' })).toBeEnabled()
   })
 })

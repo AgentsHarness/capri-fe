@@ -38,6 +38,8 @@ const RETRY_DELAY_MS = 4000
 /** 会话列表展示模式偏好的 localStorage 键（'recent' | 'full'，缺省 recent）。 */
 const WORKSPACE_MODE_KEY = KEY.workspaceMode
 
+type ListOptions = Parameters<ChatState['refreshSessionLists']>[1]
+
 /**
  * recent 增量合并：新响应（top-N 摘要）与现有列表按 sessionId 合并——
  * 已有行用新数据原位更新（列表不闪动、不重排），新出现的行 append 到
@@ -125,6 +127,38 @@ export function sessionActions(set: SetState, get: () => ChatState) {
   const sessionsGate = createRefreshGate(400, true)
   const workspacesGate = createRefreshGate()
 
+  // switchHost 的两份列表与 status 并发。只有这批请求可以跨过目标设备的
+  // 第一次 hello；断线、二次握手和切走再切回仍由 epoch 和 async scope 拦截。
+  function captureListEpoch(switchEpoch?: number) {
+    const { workspaceEpoch, hostId, selectedHostId, runtimeHost } = get()
+    const switching = switchEpoch !== undefined && workspaceEpoch === switchEpoch &&
+      !!hostId && hostId === selectedHostId && !runtimeHost
+    return (snapshot?: { sessions: SessionInfo[] } | { groups: WorkspaceGroup[] }) => {
+      const current = get()
+      if (current.workspaceEpoch === workspaceEpoch) return true
+      if (!switching || current.workspaceEpoch !== switchEpoch + 1 || current.runtimeHost !== hostId) return false
+      if (current.conn !== 'ready' && current.conn !== 'busy') return false
+      // 名册须保留 hello 已确认的活跃行。分页摘要可能不含该行或运行时，
+      // 只有明确冲突才补拉。重试定时器只需判断连接代次。
+      if (!current.sessionId || !snapshot) return true
+      const isActive = (row: SessionInfo) => row.sessionId === current.sessionId
+      const active = current.sessions.find(isActive)
+      const cwd = active?.cwd || current.cwd
+      if ('sessions' in snapshot) {
+        const incoming = snapshot.sessions.find(isActive)
+        if (active?.runtimeId && active.runtimeId !== incoming?.runtimeId) return false
+        return !incoming || !cwd || incoming.cwd === cwd
+      }
+      for (const group of snapshot.groups) {
+        const summary = group.sessions.find(isActive)
+        if (!summary) continue
+        if (active?.runtimeId && summary.runtimeId && summary.runtimeId !== active.runtimeId) return false
+        return !cwd || summary.cwd === cwd
+      }
+      return true
+    }
+  }
+
   /**
    * 失败后的一次性补试：隔 `RETRY_DELAY_MS` 再排一轮刷新，等的时候不占
    * 闸门——否则整份列表的刷新都被这一个补试堵住，期间排队的触发还得各自
@@ -138,19 +172,19 @@ export function sessionActions(set: SetState, get: () => ChatState) {
   }
 
   /** 拉取本体；闸门只包住它，失败后的补试由 retryLater 在闸门外重排。 */
-  const pullSessions = async (retry: number): Promise<void> => {
+  const pullSessions = async (retry: number, switchEpoch?: number): Promise<void> => {
     // 访客：会话列表由白名单决定（guestSessions），不拉 host 的整份 roster。
     if (get().hostUpgradeRequired || isGuestState(get())) return
     const scope = captureAsyncScope(get)
-    const epoch = get().workspaceEpoch
+    const epochCurrent = captureListEpoch(switchEpoch)
     // hub 模式未选中 host：host 级请求没有 ?host= 会打到 hub 根路径
     // 404（数据不在 hub），且选中后（switchHost）自会重新拉取——跳过，
     // 避免启动期无效请求。
     if (transport.getConnectionMode() === 'hub' && !transport.getHost()) return
     try {
       const { sessions } = await transport.listSessions()
-      if (!isAsyncScopeCurrent(get, scope)) return
-      if (epoch !== get().workspaceEpoch) {
+      if (!isAsyncScopeCurrent(get, scope) || isGuestState(get())) return
+      if (!epochCurrent({ sessions })) {
         if (get().conn === 'ready' || get().conn === 'busy') void refreshSessions(0)
         return
       }
@@ -166,18 +200,22 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // 启动窗口容错：host 刚重启时 agent 预热 boot（initialize +
       // authenticate）可能超过 fetch 超时，隔一会儿补一次再放弃，避免
       // 首屏会话列表为空。
-      if (retry > 0) retryLater(() => { if (get().workspaceEpoch === epoch) void refreshSessions(0) }, scope)
+      if (retry > 0) retryLater(() => { if (epochCurrent()) void refreshSessions(0) }, scope)
     }
   }
 
-  const pullWorkspaces = async (retry: number): Promise<void> => {
+  const pullWorkspaces = async (retry: number, switchEpoch?: number): Promise<void> => {
     // 访客：侧栏不挂载，工作区分组没有消费者。
     if (get().hostUpgradeRequired || isGuestState(get())) return
     const scope = captureAsyncScope(get)
-    const epoch = get().workspaceEpoch
-    const isCurrent = () => {
+    const epochCurrent = captureListEpoch(switchEpoch)
+    const isCurrent = (groups?: WorkspaceGroup[]) => {
       if (!isAsyncScopeCurrent(get, scope)) return false
-      if (epoch === get().workspaceEpoch) return true
+      if (isGuestState(get())) {
+        set({ workspaceLoading: false })
+        return false
+      }
+      if (epochCurrent(groups && { groups })) return true
       if (get().conn === 'ready' || get().conn === 'busy') void refreshWorkspaces(0)
       return false
     }
@@ -201,13 +239,13 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           : {}),
         workspaceLoading: false,
       })
-      if (retry > 0) retryLater(() => { if (epoch === get().workspaceEpoch) void refreshWorkspaces(0) }, scope)
+      if (retry > 0) retryLater(() => { if (epochCurrent()) void refreshWorkspaces(0) }, scope)
     }
     // 本地记忆的展示模式偏好：full → 直接全量；recent（默认）→ 分页。
     if (loadStr(WORKSPACE_MODE_KEY) === 'full') {
       try {
         const workspaces = await transport.workspaceList()
-        if (!isCurrent()) return
+        if (!isCurrent(workspaces)) return
         set({
           workspaces,
           workspaceLoading: false,
@@ -227,7 +265,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     try {
       const limit = get().workspaceRecentLimit
       const { groups, count } = await transport.workspaceListRecent(limit)
-      if (!isCurrent()) return
+      if (!isCurrent(groups)) return
       const merged = mergeRecentWorkspaces(get().workspaces, groups, limit, limit)
       set({
         workspaces: merged,
@@ -249,11 +287,11 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     }
   }
 
-  const refreshSessions = (retry = 1, opts?: { immediate?: boolean }) =>
-    sessionsGate(() => pullSessions(retry), opts)
+  const refreshSessions = (retry = 1, opts?: ListOptions) =>
+    sessionsGate(() => pullSessions(retry, opts?.switchEpoch), opts)
 
-  const refreshWorkspaces = (retry = 1, opts?: { immediate?: boolean }) =>
-    workspacesGate(() => pullWorkspaces(retry), opts)
+  const refreshWorkspaces = (retry = 1, opts?: ListOptions) =>
+    workspacesGate(() => pullWorkspaces(retry, opts?.switchEpoch), opts)
 
   return {
   refreshSessions,
@@ -266,7 +304,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
    * 容易只刷一侧。各自仍走自己的闸门（互不合并节流窗口），这里只等两次
    * 刷新都收尾；只失效单个列表的路径（workspaceLoadMore 等）仍用原 action。
    */
-  refreshSessionLists: async (retry = 1, opts?: { immediate?: boolean }) => {
+  refreshSessionLists: async (retry = 1, opts?: ListOptions) => {
     await Promise.all([
       refreshSessions(retry, opts),
       refreshWorkspaces(retry, opts),
@@ -445,7 +483,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       pushToast('当前运行时无法确认所选权限')
       return
     }
-    const runtimeModel = choice
+    let runtimeModel = choice
     resetSessionState(set, { pendingModel: choice, emptyCwd: cwd ?? cur.emptyCwd })
     const newSessionGen = runtime.sessionSwitchGen
     const hostScope = captureAsyncScope(get)
@@ -466,7 +504,9 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       if (runtimeModel && access.preview) {
         const preview = await readModels(get, set)
         if (workspaceScope(get()) !== creationScope || !preview) return
-        if (!validChoice(get().models, runtimeModel) || !get().pendingModel) return
+        const resolved = get().pendingModel
+        if (!resolved || resolved.modelId !== runtimeModel.modelId || !validChoice(get().models, resolved)) return
+        runtimeModel = resolved
       }
       const res = await transport.newSession({
         runtimeId,
@@ -524,7 +564,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         const anchored = workspaceScope(get())
         if (choice) {
           try {
-            if (!await confirmSelection(get, set, choice, created)) return
+            if (!await confirmSelection(get, set, runtimeModel ?? choice, created)) return
           } catch (error) {
             if (workspaceScope(get()) === anchored) pushToast(error instanceof Error ? error.message : '未确认模型，首条消息未发送')
             return

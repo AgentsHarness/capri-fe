@@ -69,6 +69,27 @@ it('disambiguates names and rejects unknown, unavailable and unadvertised levels
   expect(filterSlashArgs('/effort ')).toEqual([])
 })
 
+it('resolves restored effort aliases to the exact wire value for slash commands and first sends', async () => {
+  const catalog = {
+    ...data, reasoningEffort: 'X_HIGH', availableModels: [{
+      modelId: 'p/a', name: 'Example', reasoningEfforts: ['low', 'x-high'], defaultEffort: 'low',
+      effortOptions: [{ id: 'deep', value: 'x-high' }],
+    }],
+  }
+  applyCatalog(get(), set, catalog)
+  expect(get().reasoningEffort).toBe('x-high')
+  vi.mocked(transport.setModel).mockResolvedValue({ models: catalog })
+  await matchSlash('/effort')!.cmd.run('DEEP')
+  expect(transport.setModel).toHaveBeenCalledWith('p/a', 'x-high', sid)
+  set({ sessionId: undefined, cwd: undefined, emptyCwd: '/project' })
+  setRuntimeDefault('one', 'third', { modelId: 'p/a', reasoningEffort: 'X_HIGH' })
+  vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
+  vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', cwd: '/project', models: catalog })
+  await get().send('first')
+  expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({ runtimeModel: 'p/a', runtimeEffort: 'x-high' }))
+  expect(transport.prompt).toHaveBeenCalledTimes(1)
+})
+
 it('coalesces reads and discards results after leaving and returning to the same runtime', async () => {
   set({ sessionId: undefined, runtimes: [driver, { ...driver, id: 'other' }] })
   let finish!: (v: typeof data) => void

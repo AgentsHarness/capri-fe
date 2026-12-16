@@ -190,6 +190,23 @@ describe('continueSession 恢复推理档位', () => {
 // ── continueSession 并行切会话（2026-09 性能）────────────────────────
 // 恢复与历史页并行，活动查询使用确认后的运行时归属。
 describe('continueSession 并行切会话', () => {
+  it('先显示目标历史模型，再按恢复响应清除已失效的推理档位', async () => {
+    const resume = deferred<Awaited<ReturnType<typeof transport.sessionResume>>>()
+    vi.mocked(transport.sessionResume).mockReturnValue(resume.p)
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage())
+    useChatStore.setState({
+      sessionId: 'previous', currentModelId: 'old', reasoningEffort: 'low',
+      sessions: [{ sessionId: SID, cwd: CWD, runtimeId: 'codex' }],
+      workspaces: [{ label: 'w', cwd: CWD, sessions: [{ sessionId: SID, cwd: CWD, runtimeId: 'codex', currentModelId: 'saved', reasoningEffort: 'high' }] }],
+    })
+    const pending = useChatStore.getState().continueSession(SID, CWD)
+    expect(useChatStore.getState()).toMatchObject({ currentModelId: 'saved', modelName: 'saved', reasoningEffort: 'high' })
+    resume.resolve({ runtimeId: 'codex', models: { currentModelId: 'actual', reasoningEffort: '' } })
+    await pending
+    expect(useChatStore.getState()).toMatchObject({ currentModelId: 'actual', modelName: 'actual', reasoningEffort: undefined })
+    useChatStore.setState({ sessions: [], workspaces: [] })
+  })
+
   it('原生历史回放结束就允许发送，无需等待 SSE 复述窗口', async () => {
     useChatStore.setState(connectedRuntime('external', { sessionArchive: true }))
     vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'external' })
@@ -382,13 +399,13 @@ describe('continueSession 清掉上一条会话的运行态', () => {
 
   it('本会话注册表里的在跑子代理在回放收口后补回顶部', async () => {
     vi.mocked(transport.sessionActivity).mockResolvedValue(activity([
-        {
-          subagentId: 'sa-live',
-          childSessionId: 'child-live',
-          parentSessionId: SID,
-          description: '还没跑完的子代理',
-          startedAtEpochMs: 1_700_000_000_000,
-        },
+      {
+        subagentId: 'sa-live',
+        childSessionId: 'child-live',
+        parentSessionId: SID,
+        description: '还没跑完的子代理',
+        startedAtEpochMs: 1_700_000_000_000,
+      },
     ]))
 
     await useChatStore.getState().continueSession(SID, CWD)
