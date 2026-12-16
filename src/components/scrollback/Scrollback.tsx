@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { ArrowUp } from 'lucide-react'
 import type { ScrollEntry } from '../../api/types'
 import { useChatStore } from '../../store/chat'
+import { sessionInUse } from '../../store/chat/workspace'
 import { useFePrefs } from '../../store/historyPins'
 import {
   displayRowKey,
@@ -54,6 +55,7 @@ export function Scrollback({
   guest?: boolean
 }) {
   const entries = useChatStore((s) => s.entries)
+  const occupied = useChatStore(sessionInUse)
   // No active session (deleted the current one / fresh boot): show the
   // empty-state hint instead of a blank scrollback.
   const sessionId = useChatStore((s) => s.sessionId)
@@ -688,7 +690,7 @@ export function Scrollback({
                   patch={previewPatches.get(row.entry.id)}
                   actions={mainActions}
                   mini={false}
-                  readonly={guest}
+                  readonly={guest || occupied}
                   enter={
                     enteringIds.has(row.entry.id) ||
                     groupEnteringIds.has(row.entry.id)

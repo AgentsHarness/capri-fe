@@ -6,6 +6,7 @@ import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
 import { clearContinueSessionTimer, runtime } from './globals'
 import { resetToolFillCache } from './historyFill'
+import { sessionInUse, workspaceScope } from './workspace'
 
 vi.mock('../../api/client', () => ({
   transport: {
@@ -112,6 +113,29 @@ afterEach(() => {
   clearContinueSessionTimer()
   useChatStore.getState().stopTopTaskPolling()
   useChatStore.setState({ entries: [], sessionId: undefined, cwd: undefined })
+})
+
+it('原生历史的未完成快照只显示已有消息，重新打开同一会话后重新确认写入权', async () => {
+  useChatStore.setState(connectedRuntime('codex', { sessionArchive: true }))
+  vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'codex', busy: false })
+  const base = simplePage()
+  const page = (reason: string) => ({
+    ...base,
+    updates: [base.updates![0], {
+      method: 'session/update', msgSeq: 1, timestamp: COARSE,
+      params: { sessionId: SID, update: { sessionUpdate: 'turn_completed', stop_reason: reason, elapsed_ms: 0 } },
+    }],
+  })
+  vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce(page('incomplete')).mockResolvedValueOnce(page('cancelled'))
+  const get = useChatStore.getState
+  await get().continueSession(SID, CWD)
+  expect(get().entries).toMatchObject([{ kind: 'user', text: '跑一下' }])
+  expect(get().turnStartedAt).toBeUndefined()
+  useChatStore.setState({ sessionInUseScope: workspaceScope(get()) })
+  expect(sessionInUse(get())).toBe(true)
+  await get().continueSession(SID, CWD)
+  expect(sessionInUse(get())).toBe(false)
+  expect(get().entries.at(-1)).toMatchObject({ kind: 'session_event', text: expect.stringContaining('Turn cancelled') })
 })
 
 describe('continueSession 恢复推理档位', () => {

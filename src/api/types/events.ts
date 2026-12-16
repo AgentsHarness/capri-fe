@@ -204,6 +204,8 @@ type ExplicitEvent =
   /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
   | {
       type: 'error'
+      code?: string
+      meta?: unknown
       runtimeId?: string
       message: string
       sessionId?: string

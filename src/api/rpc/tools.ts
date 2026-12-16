@@ -2,6 +2,7 @@ import type { SetModelRequest } from '../types/session.payloads.generated'
 import { SESSION_PATH } from '../types/session.generated'
 import type { TransportCore } from '../transport'
 import { newIdempotencyKey } from '../idempotency'
+import { assertRpcOk } from './core'
 
 /**
  * set-model / set-default-model 共用的请求体：空的可选字段不发送，
@@ -40,7 +41,7 @@ export const toolsRpc = {
       body: JSON.stringify({ ...modelPatchBody(modelId, reasoningEffort, contextWindow), sessionId } satisfies SetModelRequest),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
-    if (!res.ok || data.ok === false) throw new Error(data.error || 'set model failed')
+    assertRpcOk(res, data, 'set model failed')
     return { ...(typeof data.warning === 'string' && data.warning ? { warning: data.warning } : {}),
       ...(Array.isArray(data.models?.availableModels) ? { models: data.models } : {}) }
   },

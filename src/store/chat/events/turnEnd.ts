@@ -32,6 +32,7 @@ import { appendTurnMarker } from './notifHooks'
 import { historyReplayActive } from '../globals'
 import { pushToast } from '../../toast'
 import { viewRuntime } from '../runtimes'
+import { rejectOccupiedPrompt } from '../send'
 export function handleTurnEndEvent(
   set: SetState,
   get: () => ChatState,
@@ -242,7 +243,8 @@ export function handleTurnEndEvent(
         // 回放同一抑制：日志里 retry_state 横幅先于收口信封落盘，重开会话
         // 时不能再补一条 "Turn failed: <同一原因>"（TUI 回放的
         // synthesize_replay_turn_marker 同样传 error_banner_present）。
-        if (!sendNowCancel && !turnFailureMarkerSuppressed(settled, stopReason)) {
+        // A read-only archive can end mid-turn. Its snapshot boundary has no user-visible outcome.
+        if (stopReason !== 'incomplete' && !sendNowCancel && !turnFailureMarkerSuppressed(settled, stopReason)) {
           appendTurnMarker(set, get, {
             id: nid(),
             kind: 'session_event',
@@ -354,6 +356,7 @@ export function handleTurnEndEvent(
         // 不进顶栏提示。不带 sessionId 的 error 才是 host 级错误（boot 失败：
         // agent 进程起不来 / initialize / authenticate 失败），进顶栏提示。
         if (ev.sessionId) {
+          if (rejectOccupiedPrompt(get(), set, ev)) break
           // 回合级错误也是回合终态（下面就清了 turnStartedAt）——必须像
           // finalizeTurn 一样收口流：
           // 1) 缓冲文本先落库，否则 rAF 里那一帧会在错误态之后 flush，

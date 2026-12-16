@@ -920,6 +920,14 @@ describe('只填工具正文的补全', () => {
 })
 
 describe('补全合并纯函数', () => {
+  it('补全工具正文时，终态的空说明不会清掉调用时的说明', () => {
+    const bodies = extractToolBodies([
+      env(1, { sessionUpdate: 'tool_call', toolCallId: 'bash', rawInput: { command: 'ls', description: 'List files' } }),
+      env(2, { sessionUpdate: 'tool_call_update', toolCallId: 'bash', rawInput: { description: '' }, rawOutput: 'ok' }),
+    ])
+    expect(bodies.get('bash')?.rawInput).toMatchObject({ command: 'ls', description: 'List files' })
+  })
+
   it('extractToolBodies：同 call 后到覆盖；非工具信封忽略', () => {
     const bodies = extractToolBodies([
       ...fullToolEnvelopes(),

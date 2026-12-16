@@ -1,7 +1,10 @@
 import { resultFields } from '../../scrollback/toolResult'
+import { isExecuteToolFunctionName, mergeToolInput, toolRawInput } from '../../scrollback/toolInput'
 import type { ToolCall } from '../../api/types'
 import type { ChatState } from './types'
 import { nonBlankStr, wireTaskId } from './util'
+
+export { isExecuteToolFunctionName, toolRawInput }
 
 /**
  * Tool call IDs suppressed from scrollback (TUI suppressed_tools +
@@ -28,14 +31,6 @@ export function extractTarget(tc: ToolCall): string {
   return String(s)
 }
 
-/** ACP ToolCall raw_input (camelCase or snake_case wire). */
-export function toolRawInput(tc: ToolCall): Record<string, unknown> | undefined {
-  const ri = tc.rawInput ?? (tc as { raw_input?: unknown }).raw_input
-  return ri && typeof ri === 'object' && !Array.isArray(ri)
-    ? (ri as Record<string, unknown>)
-    : undefined
-}
-
 export function toolTitle(tc: ToolCall): string {
   return typeof tc.title === 'string' ? tc.title : ''
 }
@@ -43,21 +38,6 @@ export function toolTitle(tc: ToolCall): string {
 export function toolVariant(tc: ToolCall): string | undefined {
   const v = toolRawInput(tc)?.variant
   return typeof v === 'string' ? v : undefined
-}
-
-export function isExecuteToolFunctionName(s: string): boolean {
-  switch (s.toLowerCase()) {
-    case 'run_terminal_command':
-    case 'run_terminal_cmd':
-    case 'bash':
-    case 'shell':
-    case 'execute':
-    case 'run_command':
-    case 'terminal':
-      return true
-    default:
-      return false
-  }
 }
 
 /**
@@ -371,8 +351,12 @@ export function mergeToolCall(base: ToolCall, update: ToolCall): ToolCall {
   } else if (baseMeta && updateMeta == null) {
     merged._meta = baseMeta
   }
-  if (base.rawInput && update.rawInput == null) {
-    merged.rawInput = base.rawInput
+  const patch = toolRawInput(update)
+  if (patch) {
+    merged.rawInput = mergeToolInput(toolRawInput(base), patch)
+  } else if (update.rawInput == null && update.raw_input == null) {
+    const previous = toolRawInput(base)
+    if (previous) merged.rawInput = previous
   }
   if ('rawOutput' in update || 'raw_output' in update) {
     merged.rawOutput = mergeBashRawOutput(toolRawOutput(base), toolRawOutput(update))

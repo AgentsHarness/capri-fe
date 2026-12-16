@@ -16,6 +16,7 @@ vi.mock('../../api/client', () => ({
     prompt: vi.fn(async () => {}),
     newSession: vi.fn(),
     runtimeModels: vi.fn(async () => ({ availableModels: [] })),
+    runtimeModes: vi.fn(async () => ({ permission: 'read-only', options: [] })),
     gitInfo: vi.fn(),
     sessionResume: vi.fn(),
     sessionStats: vi.fn(),
@@ -46,6 +47,43 @@ beforeAll(() => {
 afterAll(() => {
   // @ts-expect-error cleanup mock
   delete Element.prototype.scrollIntoView
+})
+
+describe('会话被其他客户端占用', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useChatStore.setState({
+      ...connectedRuntime('codex', { sessionModes: true, modelCatalog: true, steer: true }),
+      sessionId: 'locked', cwd: '/test', conn: 'ready', historyLoading: false, newSessionPending: false,
+      sessions: [], entries: [], modelCatalogScope: undefined, sessionInUseScope: undefined, pending: [],
+    })
+  })
+
+  it.each(['runtimeModels', 'runtimeModes'] as const)('从 %s 获知占用后收起输入栏，切换会话后恢复', async (source) => {
+    vi.mocked(transport[source]).mockRejectedValueOnce(Object.assign(new Error('locked'), { code: 'session_in_use' }))
+    render(<Composer />)
+    await screen.findByText('占用中')
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByText(/重试/)).toBeNull()
+    expect(pushToast).not.toHaveBeenCalled()
+    await useChatStore.getState().send('blocked')
+    expect(transport.prompt).not.toHaveBeenCalled()
+    act(() => useChatStore.setState({ sessionId: 'free' }))
+    expect(screen.getByRole('textbox')).toBeEnabled()
+    expect(screen.queryByText('占用中')).toBeNull()
+  })
+
+  it('普通权限错误仍可重试，之前会话的迟到冲突不会锁住当前会话', async () => {
+    let reject!: (error: Error) => void
+    vi.mocked(transport.runtimeModels).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+    render(<Composer />)
+    vi.mocked(transport.runtimeModes).mockRejectedValueOnce(Object.assign(new Error('conflict'), { httpStatus: 409 }))
+    act(() => useChatStore.setState({ sessionId: 'free' }))
+    await act(async () => reject(Object.assign(new Error('locked'), { code: 'session_in_use' })))
+    expect(await screen.findByRole('button', { name: '权限 · 重试' })).toBeEnabled()
+    expect(screen.getByRole('textbox')).toBeEnabled()
+    expect(screen.queryByText('占用中')).toBeNull()
+  })
 })
 
 describe('Composer 插话会话隔离', () => {

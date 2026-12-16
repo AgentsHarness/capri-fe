@@ -2,7 +2,7 @@ import type { WorkspaceCapabilities } from '../../api/types/events'
 import { WORKSPACE_VERSION } from '../../api/types/session.generated'
 import { runtime } from './globals'
 import { activeRuntimeScope, currentRuntime } from './runtimes'
-import type { ChatState } from './types'
+import type { ChatState, SetState } from './types'
 
 type Feature = Exclude<keyof WorkspaceCapabilities, 'version'>
 
@@ -12,6 +12,18 @@ export function workspaceCwd(state: ChatState) {
 
 export function workspaceScope(state: ChatState) {
   return JSON.stringify([activeRuntimeScope(state), state.selectedHostId, state.workspaceEpoch, runtime.sessionSwitchGen, workspaceCwd(state)])
+}
+
+// Access is negotiated on first attachment. Reopening even the same session
+// starts a new generation and lets the runtime confirm ownership again.
+export function sessionInUse(state: ChatState) {
+  return !!state.sessionId && state.sessionInUseScope != null && state.sessionInUseScope === workspaceScope(state)
+}
+
+export function markSessionInUse(state: ChatState, set: SetState, error: unknown) {
+  if (!state.sessionId || !error || typeof error !== 'object' || !('code' in error) || error.code !== 'session_in_use') return false
+  if (!sessionInUse(state)) set({ sessionInUseScope: workspaceScope(state) })
+  return true
 }
 
 // Device grants are independent of the session runtime.

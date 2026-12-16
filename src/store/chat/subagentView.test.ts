@@ -328,6 +328,17 @@ const toolsOf = (items: ScrollEntry[]) =>
   items.filter((e): e is Extract<ScrollEntry, { kind: 'tool' }> => e.kind === 'tool')
 
 describe('subagentViewAppend — 工具行更新与状态合并', () => {
+  it('子代理的终态只有部分参数时仍可查看命令和调用说明', () => {
+    const calls = subagentViewAppend([], anonCall({
+      sessionUpdate: 'tool_call', toolCallId: 'cmd', kind: 'execute',
+      rawInput: { command: 'ls', description: 'Inspect files' },
+    }))
+    const [entry] = toolsOf(subagentViewAppend(calls, anonCall({
+      sessionUpdate: 'tool_call_update', toolCallId: 'cmd', status: 'completed', rawInput: { variant: 'Bash' },
+    })))
+    expect(extractToolDetail(entry.raw!, entry.kindName)).toMatchObject({ command: 'ls', description: 'Inspect files' })
+  })
+
   it('read 三件套并成一格：状态收口、内容落行、标题保留路径', () => {
     let items: ScrollEntry[] = []
     for (const ev of subagentReadTriple()) items = subagentViewAppend(items, ev)

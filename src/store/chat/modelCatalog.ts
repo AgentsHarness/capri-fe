@@ -8,13 +8,13 @@ import { currentRuntime, runtimeDefault, setRuntimeDefault, viewRuntime } from '
 import { turnIsLive } from './turnStatus'
 import type { ChatState, SetState } from './types'
 import { feature } from './extensions'
-import { workspaceScope } from './workspace'
+import { markSessionInUse, sessionInUse, workspaceScope } from './workspace'
 
 export function modelAccess(s: ChatState) {
   const caps = s.guestIdentity ? undefined : currentRuntime(s)?.capabilities
   const change = caps?.modelSwitch === true
   const preview = caps?.modelPreview === true
-  const read = s.sessionId ? caps?.modelCatalog === true : preview
+  const read = s.sessionId ? caps?.modelCatalog === true && !sessionInUse(s) : preview
   const write = read && change
   return {
     read, write, preview,
@@ -132,7 +132,7 @@ export function readModels(get: () => ChatState, set: SetState) {
     applyCatalog(get(), set, data)
     return data
   }).catch((error: unknown) => {
-    if (current()) throw error
+    if (current() && !markSessionInUse(get(), set, error)) throw error
     return undefined
   }).finally(() => reads.delete(request))
   reads.set(request, read)

@@ -9,7 +9,7 @@ import { applyCatalog, modelAccess, modelBusy, modelRows, readModels, validChoic
 import { beginModelSwitch, endModelSwitch } from './modelSwitchEcho'
 import { setRuntimeDefault, viewRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
-import { workspaceScope } from './workspace'
+import { markSessionInUse, workspaceScope } from './workspace'
 
 type Choice = NonNullable<ChatState['pendingModel']>
 type Result = { warning?: string; models?: RuntimeModels }
@@ -109,7 +109,7 @@ export async function selectRuntimeModel(
       }
       void get().refreshSessionStats?.('correct')
     } catch (error) {
-      if (!current()) return
+      if (!current() || markSessionInUse(get(), set, error)) return
       await readModels(get, set).catch(() => undefined)
       if (current()) {
         const message = error instanceof Error ? error.message : String(error)

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.generated'
 import { useChatStore } from '../../store/chat'
 import { changeRuntimeMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
-import { workspaceScope } from '../../store/chat/workspace'
+import { markSessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { turnIsLive } from '../../store/chat/turnStatus'
 import { pushToast } from '../../store/toast'
 
@@ -23,7 +23,8 @@ export function useRuntimeModes() {
     void readRuntimeModes(useChatStore.getState()).then(state => {
       if (current()) setSnapshot({ scope, state })
     }, (error: unknown) => {
-      if (current()) setSnapshot({ scope, error: error instanceof Error ? error.message : '读取权限失败' })
+      if (!current() || markSessionInUse(useChatStore.getState(), useChatStore.setState, error)) return
+      setSnapshot({ scope, error: error instanceof Error ? error.message : '读取权限失败' })
     })
     return () => { active = false }
   }, [scope, read, live, revision, retry])
@@ -35,7 +36,9 @@ export function useRuntimeModes() {
       const result = await changeRuntimeMode(useChatStore.getState, useChatStore.setState, scope, patch)
       if (result) setSnapshot({ scope, state: result })
     } catch (error) {
-      if (workspaceScope(useChatStore.getState()) === scope) pushToast(error instanceof Error ? error.message : '切换权限失败')
+      const s = useChatStore.getState()
+      if (workspaceScope(s) !== scope || markSessionInUse(s, useChatStore.setState, error)) return
+      pushToast(error instanceof Error ? error.message : '切换权限失败')
     }
   }
   return { enabled, write, state, apply, error: current?.error, retry: () => setRetry(n => n + 1) }

@@ -6,6 +6,7 @@ import type { CatalogData } from './runtimeFeatures'
 import { canManageExtensions, commandAccess } from './commandAccess'
 import { historyReplayActive } from './globals'
 import { viewRuntime } from './runtimes'
+import { markSessionInUse } from './workspace'
 import type { ChatState, SetState } from './types'
 
 type Lists = CatalogData & { commands: RuntimeCommand[] }
@@ -110,6 +111,7 @@ export function readCatalog(get: () => ChatState, set: SetState, kind: Kind, ref
   }).catch((error) => {
     const current = catalog(get(), kind)
     if (current?.pending !== pending) return
+    if (kind === 'commands' && markSessionInUse(get(), set, error)) return
     set((state) => ({ catalogs: { ...state.catalogs, [kind]: { ...current, pending: undefined, error: message(error) } } }))
   })
   const next = { key, pending, ...(advertised ? { data: advertised, live: true } : {}) }

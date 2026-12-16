@@ -1,5 +1,5 @@
 import { canUseImages, modelAccess, readModels } from './modelCatalog'
-import { workspaceCan, workspaceScope } from './workspace'
+import { markSessionInUse, sessionInUse, workspaceCan, workspaceScope } from './workspace'
 import type { ContentBlock } from '../../api/types'
 import { transport, AgentTurnError } from '../../api/client'
 import { qid, isBashBlocks, userRowText, usePromptQueue, reconcileQueue } from '../promptQueue'
@@ -21,7 +21,7 @@ import { newRuntime } from './runtimes'
 import { queueAccess } from './queueAccess'
 
 export function blockSessionSend(state: ChatState): boolean {
-  if (state.hostUpgradeRequired) return true
+  if (state.hostUpgradeRequired || sessionInUse(state)) return true
   if (state.modeWriting) { pushToast('正在确认权限，请稍候'); return true }
   if (state.modelWriting) { pushToast('正在确认模型，请稍候'); return true }
   if (!state.compaction && !(state.sessionId && state.historyLoading)) return false
@@ -39,6 +39,21 @@ export function markPromptDelivery(
   return entries.map((e) =>
     e.kind === 'user' && e.id === userId ? { ...e, delivery, retryBlocks } : e,
   )
+}
+
+// The writer can be acquired elsewhere after the controls loaded. Both the
+// prompt RPC and the asynchronous open can reject before the message is sent.
+export function rejectOccupiedPrompt(state: ChatState, set: SetState, error: unknown) {
+  if (!markSessionInUse(state, set, error)) return false
+  const userId = state.pendingOptimisticUserId
+  const entries = markPromptDelivery(state.entries, userId, undefined)
+  set({
+    conn: state.conn === 'busy' ? 'ready' : state.conn,
+    currentPromptId: undefined, pendingOptimisticUserId: undefined, promptAcceptedAt: undefined,
+    turnStartedAt: undefined, statusText: '', phaseText: '占用中',
+    entries: userId ? [...entries, { id: nid(), kind: 'status', text: '这条消息未发送。' }] : entries,
+  })
+  return true
 }
 
 export async function sendPrompt(
@@ -291,7 +306,7 @@ export async function sendPrompt(
     } catch (e) {
       if (!isCurrent()) return
       const s = get()
-      if (s.turnStartedAt == null) return
+      if (s.turnStartedAt == null || rejectOccupiedPrompt(s, set, e)) return
       const msg = e instanceof Error ? e.message : String(e)
       const networkFailure = !(e instanceof AgentTurnError)
       const delivery = networkFailure ? 'unknown' : e.delivery

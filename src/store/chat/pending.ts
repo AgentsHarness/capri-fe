@@ -5,6 +5,7 @@ import { pushToast } from '../toast'
 import type { ChatState, SetState } from './types'
 import { captureAsyncScope, isAsyncScopeCurrent, runtime } from './globals'
 import { currentRuntime, viewRuntime } from './runtimes'
+import { sessionInUse } from './workspace'
 
 const specialized = new Set(['plan', 'diff_review', 'folder_trust', 'mcp_elicit'])
 
@@ -42,7 +43,7 @@ export function resolvedPatch(s: ChatState, req: PendingReq): Partial<ChatState>
 }
 
 export function canRespond(s: ChatState): boolean {
-  return !!s.sessionId && !s.guestIdentity && (s.conn === 'ready' || s.conn === 'busy') &&
+  return !!s.sessionId && !s.guestIdentity && !sessionInUse(s) && (s.conn === 'ready' || s.conn === 'busy') &&
     currentRuntime(s)?.capabilities.clientResponse === true
 }
 

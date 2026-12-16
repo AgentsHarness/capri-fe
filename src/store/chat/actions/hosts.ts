@@ -2,6 +2,7 @@ import { hostHello } from '../../../api/hostProtocol'
 import { currentExtension, feature } from '../extensions'
 import { reconcileQueue, usePromptQueue } from '../../promptQueue'
 import { queueAccess } from '../queueAccess'
+import { sessionInUse } from '../workspace'
 import { loadStr, removeKey, saveStr } from '../../../lib/storage'
 import { transport } from '../../../api/client'
 import type { HostInfo } from '../../../api/types'
@@ -140,6 +141,7 @@ export function resendUndeliveredPrompt(
   userId?: string,
 ): boolean {
   const s = get()
+  if (sessionInUse(s)) return false
   const promptId = s.currentPromptId
   const row = s.entries.find((e) => e.id === s.lastSentPromptId)
   if (!promptId || !row || row.kind !== 'user') return false

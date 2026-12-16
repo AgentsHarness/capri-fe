@@ -7,7 +7,7 @@ import type {
 import type { SetState } from './types'
 import { nid } from './ids'
 import { formatElapsed, imageSrc, toolVerb } from './format'
-import { extractTarget, isBashModeTool, toolCallIdOf, toolKindName } from './tools'
+import { extractTarget, isBashModeTool, mergeToolCall, toolCallIdOf, toolKindName } from './tools'
 import { liteMark } from './envelopeParse'
 import { turnEndMarkerText, wireElapsedMs } from './turnStatus'
 import { toolCallDensity } from '../settings'
@@ -238,7 +238,7 @@ export function subagentViewAppend(
         const existing = sealed[idx]
         if (existing.kind === 'tool') {
           // 与主 scrollback 相同：update 的字段合并进 raw，标题/动词重算。
-          const merged: ToolCall = { ...(existing.raw || {}), ...tc }
+          const merged = mergeToolCall(existing.raw ?? {}, tc)
           const next = [...sealed]
           next[idx] = stampLiteSeq(
             subagentToolItem(merged, existing, opts),

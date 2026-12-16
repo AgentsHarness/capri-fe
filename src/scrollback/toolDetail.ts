@@ -7,6 +7,7 @@
  */
 
 import type { ToolCall } from '../api/types'
+import { isExecuteToolFunctionName, toolRawInput } from './toolInput'
 import { fileEditFallback, normalizeResult, resultEdits, resultFields } from './toolResult'
 import { splitMcpToolName, uniqueDomains, workflowScriptName } from './toolPaths'
 
@@ -219,13 +220,7 @@ function rawField(ri: Record<string, unknown> | undefined, ...keys: string[]): s
  * detail branch uses.
  */
 export function readPathOf(tc: ToolCall): string {
-  const ri = (tc.rawInput ?? (tc as { raw_input?: unknown }).raw_input) as
-    | Record<string, unknown>
-    | undefined
-  const p =
-    ri && typeof ri === 'object' && !Array.isArray(ri)
-      ? rawField(ri, 'file_path', 'target_file', 'path', 'filePath', 'targetFile')
-      : undefined
+  const p = rawField(toolRawInput(tc), 'file_path', 'target_file', 'path', 'filePath', 'targetFile')
   return p || tc.title || ''
 }
 
@@ -1264,8 +1259,7 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
   const kind = kindOf(tc, kindName)
   const fields = resultFields(tc)
   tc = normalizeResult(tc, contentText)
-  const riRaw = tc.rawInput ?? (tc as { raw_input?: unknown }).raw_input
-  const ri = isObj(riRaw) ? riRaw : undefined
+  const ri = toolRawInput(tc)
   const raw = tc.rawOutput ?? (tc as { raw_output?: unknown }).raw_output
   const title = asStr(tc.title) || ''
   const isFail = failed(tc)
@@ -1277,7 +1271,8 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
     kind === 'bash' ||
     kind === 'shell' ||
     kind === 'run' ||
-    kind === 'command'
+    kind === 'command' ||
+    (kind === 'other' && isExecuteToolFunctionName(title) && rawField(ri, 'command', 'cmd'))
   ) {
     const command =
       rawField(ri, 'command', 'cmd') ||

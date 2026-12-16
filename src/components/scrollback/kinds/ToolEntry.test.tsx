@@ -15,6 +15,7 @@ window.ResizeObserver = ROStub as unknown as typeof ResizeObserver
 window.matchMedia = window.matchMedia ?? (() => ({ matches: false })) as never
 
 const CMD = 'ls -la ~/.grok/ 2>/dev/null | head -50'
+const DESCRIPTION = '列出 ~/.grok 目录内容'
 
 // 工具调用的三段真实 wire。
 const events: AcpEvent[] = [
@@ -24,7 +25,7 @@ const events: AcpEvent[] = [
       sessionUpdate: 'tool_call',
       toolCallId: 'tc_test_1',
       title: 'run_terminal_command',
-      rawInput: { command: CMD, description: '列出 ~/.grok 目录内容' },
+      rawInput: { command: CMD, description: DESCRIPTION },
       _meta: { 'x.ai/tool': { name: 'run_terminal_command', kind: 'execute' } },
     },
   } as unknown as AcpEvent,
@@ -65,7 +66,7 @@ function headerText(container: HTMLElement): string {
 }
 
 describe('工具行的渲染（store → DOM）', () => {
-  it('终态 update 到达前显示 Running，到达后收口', () => {
+  it('分阶段更新保留行头说明，完成后结束 Running，展开可看原命令', () => {
     const feed = useChatStore.getState().handleEvent
 
     for (const ev of events.slice(0, 1)) feed(ev)
@@ -75,18 +76,29 @@ describe('工具行的渲染（store → DOM）', () => {
       <EntryView e={running!} selected={false} pendingFreeze={false} now={Date.now()} />,
     )
     expect(headerText(r.container)).toMatch(/Running/)
+    expect(headerText(r.container)).toContain(DESCRIPTION)
     r.unmount()
 
     for (const ev of events.slice(1)) feed(ev)
     const done = useChatStore.getState().entries[0]
-    expect(done?.kind === 'tool' && done.status).toBe('completed')
+    if (done?.kind !== 'tool') throw new Error('工具行丢失')
+    expect(done.status).toBe('completed')
     const d = render(
-      <EntryView e={done!} selected={false} pendingFreeze={false} now={Date.now()} />,
+      <EntryView e={done} selected={false} pendingFreeze={false} now={Date.now()} />,
     )
-    expect(headerText(d.container)).toContain('ls -la ~/.grok/')
+    expect(headerText(d.container)).toContain(DESCRIPTION)
+    expect(headerText(d.container)).not.toContain(CMD)
     expect(headerText(d.container)).not.toMatch(/Running/)
-    // 终态 update 的 rawOutput 合并进了行（折叠展开时可见日志）。
-    expect((done as { raw?: ToolCall }).raw?.rawOutput).toBeTruthy()
+    d.rerender(
+      <EntryView
+        e={{ ...done, expanded: true, displayMode: 'expanded' }}
+        selected={false}
+        pendingFreeze={false}
+        now={Date.now()}
+      />,
+    )
+    expect(d.container.textContent).toContain(CMD)
+    expect(d.container.textContent).toContain('total 448')
   })
 
   it('SKILL.md 读取 → 行头 "Skill {name}"，不显示 Read 动词与文件路径', () => {

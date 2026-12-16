@@ -1,6 +1,7 @@
 import type { ScrollEntry, SessionHistoryPage, ToolCall } from '../../api/types'
 import { transport } from '../../api/client'
 import { isEditToolKind } from '../../theme/toolFamily'
+import { mergeToolInput, toolRawInput } from '../../scrollback/toolInput'
 import {
   liteStubIn,
   toolBodyStillOwed,
@@ -198,7 +199,7 @@ function bodyFilled(b: ToolBody | undefined): b is ToolBody {
 
 /**
  * 从一页 `detail=full` 的信封里摘出工具正文，键 = toolCallId。
- * 合并语义与回放一致（逐条 `{...raw, ...update}` → 后到的覆盖先到的）。
+ * 参数按字段合并，正文取最后一份快照。
  */
 export function extractToolBodies(updates: unknown[]): Map<string, ToolBody> {
   const out = new Map<string, ToolBody>()
@@ -270,7 +271,7 @@ function applyThoughtBodies(entries: ScrollEntry[], runs: ThoughtRun[]): ScrollE
   return changed ? next : entries
 }
 
-/** 合并正文进 body（后到覆盖先到，与逐条 `{...raw, ...update}` 同语义）。 */
+/** 合并同一调用的正文和参数。 */
 function mergeInto(body: ToolBody, up: ToolCall): void {
   if ('rawOutput' in up) {
     body.rawOutput = up.rawOutput
@@ -280,8 +281,9 @@ function mergeInto(body: ToolBody, up: ToolCall): void {
     body.content = up.content
     body.hasContent = true
   }
-  if ('rawInput' in up) {
-    body.rawInput = up.rawInput
+  const input = toolRawInput(up)
+  if (input) {
+    body.rawInput = mergeToolInput(body.rawInput, input)
     body.hasRawInput = true
   }
 }
@@ -442,10 +444,7 @@ function fillRaw(raw: ToolCall | undefined, body: ToolBody): ToolCall {
   // 512/256 封顶截过的值（command 会截成「前 256 字节 + …[已省略 N 字节]」）
   // 也换回完整值；当前值只保留 full 没有的键。
   if (body.hasRawInput && isPlainObj(body.rawInput) && hasLiteMark(next)) {
-    const merged: Record<string, unknown> = {}
-    if (isPlainObj(next.rawInput)) Object.assign(merged, next.rawInput)
-    Object.assign(merged, body.rawInput)
-    next.rawInput = merged
+    next.rawInput = mergeToolInput(toolRawInput(next), body.rawInput)
   }
   return clearLiteMark(next)
 }

@@ -4,7 +4,7 @@ import { turnIsLive } from '../../store/chat/turnStatus'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
 import { onRuntimeFollowUpChange, sessionCapability, setRuntimeFollowUp } from '../../store/chat/runtimes'
-import { workspaceScope } from '../../store/chat/workspace'
+import { sessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { pushToast } from '../../store/toast'
 import { blockSessionSend } from '../../store/chat/send'
 import { usePromptQueue } from '../../store/promptQueue'
@@ -44,7 +44,7 @@ import { useComposerKeydown } from './useComposerKeydown'
 import { useSendQueuedItem } from './useSendQueuedItem'
 import { noteLocalPrompt } from './localPrompt'
 import { TurnStatusLine } from './TurnStatusLine'
-import { ComposerFooter } from './ComposerFooter'
+import { ComposerFooter, SessionInUseNotice } from './ComposerFooter'
 import { ComposerPrompt } from './ComposerPrompt'
 import { ModeSwitchBanner } from './ModeSwitchBanner'
 import { QueueStrip } from './QueueStrip'
@@ -81,6 +81,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const historyAction = useChatStore(historyShortcut)
   const branchDraft = useChatStore((s) => s.branchDraft)
   const scope = useChatStore(workspaceScope)
+  const occupied = useChatStore(sessionInUse)
   const [deferredPrompt, setDeferredPrompt] = useState<typeof branchDraft>()
   const pendingBranch = useChatStore((s) => s.pendingBranch?.scope === workspaceScope(s) ? s.pendingBranch : undefined)
 
@@ -122,11 +123,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   }, [focusMode, isTouch, guest])
 
   const send = useChatStore((s) => s.send)
-  /**
-   * 走 send() 并记下它同步锚定的回合身份。忙时 send 只入队、不锚定新
-   * 回合（currentPromptId 不变），此时不覆盖记录——它必须始终描述
-   * 「本端刚发出、还在等回执的那条」。
-   */
+  // 只记录本端刚发出、还在等回执的回合。忙时入队不会改变 currentPromptId。
   const sendLocal = useCallback(
     (...args: Parameters<typeof send>) => {
       const before = useChatStore.getState().currentPromptId
@@ -647,6 +644,8 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     partiallyOverlapsChip,
   })
 
+  // Keep the draft mounted while hiding every prompt control and menu.
+  if (occupied) return <SessionInUseNotice />
   return (
     <div
       className="safe-pb bg-gn-bg-base pt-1 touch-pan-x overscroll-none"

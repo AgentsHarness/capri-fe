@@ -1,6 +1,8 @@
 import { useMemo, useRef } from 'react'
+import { LockKeyhole } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
-import { viewRuntime } from '../../store/chat/runtimes'
+import { currentRuntime, viewRuntime } from '../../store/chat/runtimes'
+import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS } from '../../theme/layout'
 import { canCycleMode } from '../../store/chat/commandAccess'
 import { RuntimeControls } from './RuntimeControls'
 import { isMultilineEnabled } from '../../commands/registry'
@@ -10,6 +12,20 @@ import { useMinWidth } from '../../hooks/useMinWidth'
 import { workspaceScope } from '../../store/chat/workspace'
 import { ModeMenu } from './ModeMenu'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
+
+export function SessionInUseNotice() {
+  const name = useChatStore(s => currentRuntime(s)?.name)
+  return (
+    <div role="status" className={`safe-pb pt-2 ${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
+      <div className="flex items-baseline gap-2 border-t border-gn-prompt-border pt-3 text-[13px] text-gn-muted">
+        <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-gn-fg2">
+          <LockKeyhole size={14} aria-hidden />占用中
+        </span>
+        <span>另一个 {name} 客户端正在使用此对话，当前仅可查看。关闭那边的对话后，请在这里重新打开。</span>
+      </div>
+    </div>
+  )
+}
 
 type ComposerFooterProps = {
   guest: boolean

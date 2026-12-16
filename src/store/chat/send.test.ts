@@ -7,6 +7,7 @@ import { queueRowText, usePromptQueue } from '../promptQueue'
 import { adoptTurn } from './turnLifecycle'
 import { useChatStore } from '../chat'
 import { pushToast } from '../toast'
+import { sessionInUse } from './workspace'
 
 vi.mock('../../api/client', async () => {
   const actual = await vi.importActual<typeof import('../../api/transport')>(
@@ -47,6 +48,25 @@ describe('sendPrompt 切换会话守卫', () => {
       historyLoading: false,
       conn: 'ready',
     })
+  })
+
+  it.each(['http', 'live'])('首次发送时才发现占用（%s），保留未发送的内容并停止等待', async (path) => {
+    const get = useChatStore.getState
+    useChatStore.setState({ ...connectedRuntime('codex'), sessionInUseScope: undefined, turnStartedAt: undefined })
+    const error = { code: 'session_in_use', message: 'writer conflict' }
+    if (path === 'http') vi.mocked(transport.prompt).mockRejectedValueOnce(error)
+    else vi.mocked(transport.prompt).mockResolvedValueOnce(undefined)
+    await get().send('我的提问')
+    if (path === 'live') {
+      get().handleEvent({ type: 'error', sessionId: 'other', ...error })
+      expect(sessionInUse(get())).toBe(false)
+      get().handleEvent({ type: 'error', sessionId: get().sessionId, ...error, meta: { promptId: get().currentPromptId } })
+    }
+    expect(sessionInUse(get())).toBe(true)
+    expect(get()).toMatchObject({ conn: 'ready', turnStartedAt: undefined, currentPromptId: undefined })
+    expect(get().entries).toMatchObject([{ kind: 'user', text: '我的提问', delivery: undefined }, { kind: 'status' }])
+    await get().send('再试一次')
+    expect(transport.prompt).toHaveBeenCalledTimes(1)
   })
 
   it('握手要求升级时，发送、新建和恢复入口都保留现有会话', async () => {

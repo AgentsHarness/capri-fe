@@ -1,7 +1,7 @@
 import { feature } from './extensions'
 import { queueAccess } from './queueAccess'
 import { currentRuntime } from './runtimes'
-import { canResumeWorktree, workspaceCan, workspaceScope } from './workspace'
+import { canResumeWorktree, sessionInUse, workspaceCan, workspaceScope } from './workspace'
 import { turnIsLive } from './turnStatus'
 import type { ChatState } from './types'
 import type { ExtensionsTab } from './typesPublic'
@@ -13,6 +13,7 @@ export function commandAccess(s: ChatState) {
     : s.runtimeHost !== s.hostId || (s.selectedHostId && s.selectedHostId !== s.hostId) ? 'stale'
     : !info ? 'unavailable'
     : s.conn !== 'ready' && s.conn !== 'busy' ? 'offline'
+    : sessionInUse(s) ? 'occupied'
     : 'ready'
   const ready = status === 'ready'
   const session = ready && !!s.sessionId && !s.historyLoading && !s.newSessionPending

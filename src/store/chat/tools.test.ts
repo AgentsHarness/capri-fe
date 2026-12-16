@@ -54,6 +54,16 @@ describe('extractTarget / raw 访问器', () => {
     expect(toolRawOutput(tc({ raw_output: 'u' }))).toBe('u')
   })
 
+  it('同一工具分阶段上报参数时，命令和说明都保留，后到的有效说明可以更新', () => {
+    const first = { raw_input: { command: 'ls', description: 'Check files' } }
+    const next = mergeToolCall(first, { rawInput: { variant: 'Bash', description: ' ' } })
+    const done = mergeToolCall(next, { raw_input: { command: 'ls -a' }, status: 'completed' })
+    expect(toolRawInput(done)).toMatchObject({ command: 'ls -a', description: 'Check files' })
+    expect(toolRawInput(mergeToolCall(done, { raw_input: { description: 'Check hidden files' } })))
+      .toMatchObject({ command: 'ls -a', description: 'Check hidden files' })
+    expect(first.raw_input).toEqual({ command: 'ls', description: 'Check files' })
+  })
+
   it('toolTitle / toolVariant', () => {
     expect(toolTitle(tc({ title: 'x' }))).toBe('x')
     expect(toolTitle(tc())).toBe('')

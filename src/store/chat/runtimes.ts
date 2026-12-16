@@ -13,6 +13,7 @@ export type RuntimeSelection = {
   workspaceGitRevision?: number
   runtimes?: RuntimeInfo[]
   runtimeChoice?: string
+  sessionInUseScope?: string
   modelCatalogScope?: string
   currentModelId?: string
   modelImages?: boolean

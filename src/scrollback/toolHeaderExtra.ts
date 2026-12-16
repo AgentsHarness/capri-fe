@@ -19,6 +19,7 @@
 import type { ToolCall } from '../api/types'
 import { resultFields, toolResultSummary } from './toolResult'
 import { extractToolDetail, toolBodyOmitted } from './toolDetail'
+import { toolRawInput } from './toolInput'
 import {
   makeRelativePath,
   pathForSurface,
@@ -90,11 +91,11 @@ function stripLeadingRunWord(s: string): string {
 }
 
 /** TUI `description_display`: trimmed, newlines collapsed to one logical line. */
-function descriptionDisplay(desc: string | undefined): string | undefined {
-  if (!desc) return undefined
+function descriptionDisplay(desc: unknown): string | undefined {
+  if (typeof desc !== 'string') return undefined
   const trimmed = desc.trim()
   if (!trimmed) return undefined
-  return stripLeadingRunWord(trimmed.replace(/\n/g, ' ')) || undefined
+  return stripLeadingRunWord(trimmed.replace(/\r\n?|\n/g, ' ')) || undefined
 }
 
 export function toolHeaderExtra(
@@ -297,6 +298,7 @@ function headerForTool(
             ? subagentMessageSentence(paint.status, failed)
             : undefined
         if (sentence) return { bare: sentence }
+        const description = descriptionDisplay(toolRawInput(raw)?.description)
         // TUI OtherToolCallBlock splits `Label: content` into a bold label and
         // plain content (e.g. "Memory search: \"auth\"", "Ask: …", "Skill: name").
         // The split is for short nouns. A full sentence that happens to contain
@@ -305,10 +307,10 @@ function headerForTool(
         // shrink-0 verb overflows the mobile content column.
         if (d.label && d.content) {
           const labelWords = d.label.trim().split(/\s+/).filter(Boolean).length
-          if (labelWords <= 3) return { verb: d.label, target: d.content }
+          if (labelWords <= 3) return { verb: d.label, target: description || d.content }
           return { bare: d.name }
         }
-        return { target: d.name }
+        return { target: description || d.name }
       }
       default:
         return null

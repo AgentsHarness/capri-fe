@@ -228,6 +228,19 @@ describe('toolHeaderExtra — list_dir / fetch / web_search / use_tool', () => {
     })
   })
 
+  it('generic DSH bash 调用用 rawInput.description 作为行头', () => {
+    expect(
+      he(
+        {
+          title: 'bash',
+          runtimeId: 'dsh',
+          rawInput: { command: 'ls', description: 'Check FE contract' },
+        },
+        'other',
+      ),
+    ).toEqual({ target: 'Check FE contract' })
+  })
+
   it('generic 整句标题（含冒号）不拆成 verb —— 避免 shrink-0 名词撑出窄列', () => {
     expect(
       he(
@@ -237,6 +250,18 @@ describe('toolHeaderExtra — list_dir / fetch / web_search / use_tool', () => {
     ).toEqual({
       bare: "Agent tried calling a tool that doesn't exist: foo_bar",
     })
+  })
+
+  it('带简短标签的工具保留标签，优先显示实际调用说明', () => {
+    const command = { title: 'Monitor: tail -f log', raw_input: { command: 'tail -f log', description: 'Watch logs' } }
+    expect(he(command, 'monitor')).toEqual({ verb: 'Monitor', target: 'Watch logs' })
+    expect(he({ ...command, raw_input: { description: ' ' } }, 'monitor')).toEqual({ verb: 'Monitor', target: 'tail -f log' })
+  })
+
+  it('通用工具不带说明时使用实际命令，Codex 工具带说明时用说明', () => {
+    expect(he({ title: 'bash', rawInput: { command: 'ls' } }, 'other')?.target).toBe('ls')
+    expect(he({ title: 'lookup', runtimeId: 'codex', rawInput: { description: 'Find references' } }, 'other')?.target)
+      .toBe('Find references')
   })
 
   it('子代理消息行 → 整句标题（TUI SentMessagePresentation，随状态改写）', () => {
