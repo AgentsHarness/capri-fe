@@ -14,8 +14,7 @@ const USD_TICKS_PER_USD = 1e10
 
 /**
  * /usage modal — web counterpart of the TUI `/usage` session-usage block
- * (`session_usage_block_text`). Distinct from the TopBar host-aggregate
- * UsageModal. Reads `session/usage` for the locked-in
+ * (`session_usage_block_text`). Reads `session/usage` for the locked-in
  * sessionId (loading / error / retry included). Totals cover the ledger
  * lifetime (since session start, or since the last /resume).
  */
@@ -23,6 +22,7 @@ export function SessionUsageModal() {
   const codex = useCodexTheme()
   const scope = useMetricScope('sessionUsage')
   const requested = useUiStore((s) => s.overlay?.kind === 'session-usage')
+  const quiet = useUiStore((s) => s.overlayQuiet)
   const open = requested && !!scope
   const close = useUiStore((s) => s.closeOverlay)
   const sessionId = useChatStore((s) => s.sessionId)
@@ -84,7 +84,7 @@ export function SessionUsageModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
+      className={`fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4${quiet ? ' gn-modal-quiet' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label="session usage"

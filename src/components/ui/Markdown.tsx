@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, isValidElement, useState } from 'react'
 import type { ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
@@ -12,6 +12,8 @@ import { useThemeStore } from '../../store/theme'
 import { getTheme } from '../../theme/palettes'
 import { normalizeMathDelimiters } from '../../lib/mathDelimiters'
 import { ZoomableImage } from './ImageLightbox'
+import { AssistantLink } from './AssistantLink'
+import { AssistantImage } from './AssistantImage'
 import { SmoothStreamText } from './SmoothStreamText'
 
 /* ------------------------------------------------------------------------
@@ -118,6 +120,7 @@ function downloadUrl(url: string, filename: string) {
 
 function MermaidDiagram({ source }: { source: string }) {
   const resolvedTheme = useThemeStore((s) => s.resolved)
+  const codex = resolvedTheme === 'codex'
   const mermaidTheme = getTheme(resolvedTheme).polarity === 'light' ? 'default' : 'dark'
   const [status, setStatus] = useState<MermaidStatus>({ kind: 'rendering' })
 
@@ -212,7 +215,7 @@ function MermaidDiagram({ source }: { source: string }) {
         <div className="min-h-[3.25rem] rounded border border-dashed border-gn-prompt-border bg-gn-bg-code/40" />
       )}
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-ui text-[12px]">
-        <span className="text-gn-cyan">◇ mermaid</span>
+        <span className="text-gn-cyan">{codex ? 'Mermaid' : '◇ mermaid'}</span>
         <button
           type="button"
           disabled={status.kind !== 'ready'}
@@ -221,7 +224,7 @@ function MermaidDiagram({ source }: { source: string }) {
           }}
           className="text-gn-blue hover:underline disabled:cursor-default disabled:opacity-40"
         >
-          [Open Image]
+          {codex ? '打开图片' : '[Open Image]'}
         </button>
         <button
           type="button"
@@ -230,10 +233,10 @@ function MermaidDiagram({ source }: { source: string }) {
           }}
           className="text-gn-blue hover:underline"
         >
-          [Copy Source]
+          {codex ? '复制源码' : '[Copy Source]'}
         </button>
         {status.kind === 'rendering' && (
-          <span className="text-gn-muted">rendering diagram…</span>
+          <span className="text-gn-muted">{codex ? '正在渲染图表…' : 'rendering diagram…'}</span>
         )}
       </div>
     </div>
@@ -290,8 +293,8 @@ const baseComponents: Components = {
   strong: ({ children }) => <strong className="font-bold text-gn-fg">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
   ul: ({ children }) => <ul className="my-1.5 list-disc pl-5 marker:text-gn-muted">{children}</ul>,
-  ol: ({ children }) => (
-    <ol className="my-1.5 list-decimal pl-5 marker:text-gn-muted">{children}</ol>
+  ol: ({ children, start }) => (
+    <ol start={start} className="my-1.5 list-decimal pl-5 marker:text-gn-muted">{children}</ol>
   ),
   li: ({ children }) => <li className="my-0.5">{children}</li>,
   blockquote: ({ children }) => (
@@ -299,27 +302,35 @@ const baseComponents: Components = {
   ),
   hr: () => <hr className="my-3 border-gn-prompt-border" />,
   table: ({ children }) => (
-    <div className="my-2 overflow-x-auto">
+    <div className="gn-md-table my-2 overflow-x-auto">
       <table className="w-full border-collapse text-[12.5px]">{children}</table>
     </div>
   ),
-  th: ({ children }) => (
-    <th className="border border-gn-prompt-border bg-gn-bg-highlight px-2 py-1 text-left font-bold text-gn-blue">
+  th: ({ children, style, align }) => (
+    <th data-align={style?.textAlign ?? align} className="border border-gn-prompt-border bg-gn-bg-highlight px-2 py-1 text-left font-bold text-gn-blue">
       {children}
     </th>
   ),
-  td: ({ children }) => (
-    <td className="border border-gn-prompt-border px-2 py-1 text-gn-fg2">{children}</td>
+  td: ({ children, style, align }) => (
+    <td data-align={style?.textAlign ?? align} className="border border-gn-prompt-border px-2 py-1 text-gn-fg2">{children}</td>
   ),
 }
 
 type Props = {
   source: string
+  workspaceFiles?: boolean
   className?: string
   /** 流式输出中:纯文本渲染(零解析),收口后分块渐进格式化。 */
   streaming?: boolean
   /** 流式正文按帧平滑铺开（FE 偏好 streamTextSmooth；静态实例不涉及）。 */
   smoothStream?: boolean
+}
+
+// Only the assistant renderers handle local destinations, never as browser URLs.
+function assistantUrl(url: string, key: string) {
+  if (/^(?:file:|[a-z]:(?:\/|%5c))/i.test(url)) return url
+  if (key === 'src' && /^data:image\/(png|jpeg|gif|webp|bmp);base64,/.test(url)) return url
+  return defaultUrlTransform(url)
 }
 
 /** 收口后开始格式化的延迟毫秒数(让"完成"先呈现,解析落在空闲帧)。 */
@@ -408,10 +419,8 @@ function splitSettleChunks(source: string): string[] {
 const MarkdownBody = memo(function MarkdownBody({
   source,
   className = '',
-}: {
-  source: string
-  className?: string
-}) {
+  workspaceFiles,
+}: Props) {
   // Delimiter normalization runs on the RAW source (before markdown
   // parsing) so `\(…\)` / `\[…\]` / `$$…$$` reach remark-math in canonical
   // `$` form. remark-math keeps math content raw, so backslashes survive
@@ -421,6 +430,8 @@ const MarkdownBody = memo(function MarkdownBody({
   const closedMermaid = closedMermaidBodies(source)
   const components: Components = {
     ...baseComponents,
+    a: workspaceFiles ? AssistantLink : baseComponents.a,
+    img: workspaceFiles ? AssistantImage : baseComponents.img,
     code: ({ className, children }) => {
       const isBlock = typeof className === 'string' && className.includes('language-')
       if (isBlock) {
@@ -452,6 +463,7 @@ const MarkdownBody = memo(function MarkdownBody({
   return (
     <div className={`gn-md ${className}`}>
       <ReactMarkdown
+        urlTransform={workspaceFiles ? assistantUrl : undefined}
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[
           [rehypeKatex, { throwOnError: false }],
@@ -480,10 +492,8 @@ const MarkdownBody = memo(function MarkdownBody({
 function SettleBody({
   source,
   className = '',
-}: {
-  source: string
-  className?: string
-}) {
+  workspaceFiles,
+}: Props) {
   const chunks = useMemo(() => splitSettleChunks(source), [source])
   const [batch, setBatch] = useState(1)
   useEffect(() => {
@@ -498,7 +508,7 @@ function SettleBody({
   return (
     <div className={`gn-md ${className}`}>
       {chunks.slice(0, batch).map((c, i) => (
-        <MarkdownBody key={i} source={c} />
+        <MarkdownBody key={i} source={c} workspaceFiles={workspaceFiles} />
       ))}
     </div>
   )
@@ -528,6 +538,7 @@ function SettleBody({
  */
 export const Markdown = memo(function Markdown({
   source,
+  workspaceFiles,
   className = '',
   streaming = false,
   smoothStream = false,
@@ -570,8 +581,8 @@ export const Markdown = memo(function Markdown({
   }
   if (wasStreaming.current) {
     // 经历过流式:分块渐进格式化(每帧一块,单帧成本有界)。
-    return <SettleBody source={settledSource ?? source} className={className} />
+    return <SettleBody source={settledSource ?? source} className={className} workspaceFiles={workspaceFiles} />
   }
   // 静态实例(查看器/弹窗/历史回放):直接全量格式化。
-  return <MarkdownBody source={source} className={className} />
+  return <MarkdownBody source={source} className={className} workspaceFiles={workspaceFiles} />
 })

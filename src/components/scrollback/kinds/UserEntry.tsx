@@ -14,6 +14,8 @@ import { UserSteerTime } from '../PromptTime'
 import { ViewButton } from '../ViewButton'
 import { AnimatedCollapse } from '../../ui/AnimatedCollapse'
 import { InlineAction } from '../../ui/InlineAction'
+import { useCodexTheme } from '../../../store/theme'
+import { FileReferences } from '../../ui/FileReferences'
 import { useChatStore } from '../../../store/chat'
 import type { EntryChrome } from '../chrome'
 
@@ -24,6 +26,7 @@ export function UserEntry({
   e: Extract<ScrollEntry, { kind: 'user' }>
   chrome: EntryChrome
 }) {
+  const codex = useCodexTheme()
   const { shell, toggleUser, openViewer, readonly = false } = chrome
   // 未送达重试：错误行在时间线末尾，而用户回头找的是自己那条 prompt，
   // 所以按钮也挂在这里。沿用原 promptId，host 侧同号去重，重发不会跑
@@ -67,6 +70,7 @@ export function UserEntry({
     <EntryShell {...shell} bandBg={band}>
       <div className="gn-user-content relative">
       <button
+        hidden={codex && e.imageOnly && !!e.images?.length && !isInterjection}
         type="button"
         onClick={(ev) => {
           ev.stopPropagation()
@@ -102,7 +106,9 @@ export function UserEntry({
                 {/* Icon sits in a sibling column (flex gap); continuations already
                     share the first line's text start — no extra indent (TUI uses
                     prefix-width spaces only when prefix is inline on each line). */}
-                {line || (i < lines.length - 1 ? '\u00A0' : '')}
+                {codex && !isShell && line.includes('@')
+                  ? <FileReferences text={line} paths={e.filePaths} />
+                  : line || (i < lines.length - 1 ? '\u00A0' : '')}
               </div>
             ))}
             {truncated && foldable && (

@@ -12,7 +12,7 @@ beforeEach(() => {
     sessionId: 's1',
     sessions: [{ sessionId: 's1', runtimeId: 'grok' }],
   })
-  useUiStore.setState({ overlay: null })
+  useUiStore.setState({ overlay: null, overlayQuiet: false })
 })
 
 describe('UsageInfoTabs', () => {
@@ -44,10 +44,17 @@ describe('UsageInfoTabs', () => {
   })
 
   it('切 tab 互斥：overlay 换成目标弹窗', () => {
-    useUiStore.setState({ overlay: { kind: 'context' } })
+    useUiStore.setState({ overlay: { kind: 'context' }, overlayQuiet: false })
     render(<UsageInfoTabs active="context" />)
     fireEvent.click(screen.getByRole('tab', { name: 'Session usage' }))
     expect(useUiStore.getState().overlay?.kind).toBe('session-usage')
+    expect(useUiStore.getState().overlayQuiet).toBe(true)
+  })
+
+  it('从外部重新打开弹窗会恢复入场动画', () => {
+    useUiStore.setState({ overlay: { kind: 'context' }, overlayQuiet: true })
+    useUiStore.getState().openOverlay({ kind: 'context' })
+    expect(useUiStore.getState().overlayQuiet).toBe(false)
   })
 
   it('点当前 tab 不重复打开', () => {

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ListFilter } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
 import { AgentIcon } from '../ui/AgentIcon'
 import { menuRowClass } from '../ui/menuRow'
-import { MENU_W } from './sessionListShared'
+import { sessionMenuAnchor, sessionMenuWidth } from './sessionListShared'
 import { useSessionMenuPosition, type MenuAnchor } from './useSessionListMenu'
 
 type AgentOption = {
@@ -20,6 +21,7 @@ export function SessionAgentFilter({ options, selected, onSelect }: {
   onSelect: (id: string | null) => void
 }) {
   const id = useId()
+  const codex = useCodexTheme()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null)
   const close = useCallback(() => {
@@ -28,8 +30,7 @@ export function SessionAgentFilter({ options, selected, onSelect }: {
   }, [])
   const { menuPos, menuRef } = useSessionMenuPosition(anchor, close, buttonRef)
   const open = (trigger: HTMLButtonElement) => {
-    const rect = trigger.getBoundingClientRect()
-    setAnchor({ x: rect.right - MENU_W, y: rect.bottom + 4, flipY: rect.top - 4 })
+    setAnchor(sessionMenuAnchor(trigger, codex))
   }
 
   useLayoutEffect(() => {
@@ -83,7 +84,7 @@ export function SessionAgentFilter({ options, selected, onSelect }: {
           role="menu"
           aria-label="按 Agent 筛选"
           className="gn-menu fixed z-50 max-w-[calc(100vw-16px)]"
-          style={{ left: menuPos?.x ?? anchor.x, top: menuPos?.y ?? anchor.y, width: MENU_W }}
+          style={{ left: menuPos?.x ?? anchor.x, top: menuPos?.y ?? anchor.y, width: sessionMenuWidth(codex) }}
           onKeyDown={e => {
             // 方向键和 Esc 只操作菜单，不能触发滚动区的导航或取消回合。
             e.stopPropagation()

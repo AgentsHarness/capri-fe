@@ -64,11 +64,14 @@ export const promptRpc = {
    */
   async prompt(this: TransportCore,
     blocks: ContentBlock[],
-    opts: { sessionId: string; timeoutMs?: number; promptId?: string; steer?: boolean },
+    opts: { sessionId: string; timeoutMs?: number; promptId?: string; steer?: boolean; questionTimeoutSecs?: number },
   ): Promise<void | 'replayed'> {
     const body: PromptRequest = { blocks, sessionId: opts.sessionId }
     // Host JSON 键是 `meta`（http.go promptBody），再转发为 agent `_meta`。
     if (opts.promptId) body.meta = { promptId: opts.promptId, ...(opts.steer ? { streamingBehavior: 'steer' } : {}) }
+    if (opts.questionTimeoutSecs !== undefined) {
+      body.meta = { ...body.meta, questionTimeoutSecs: opts.questionTimeoutSecs }
+    }
     const res = await this.fetch(
       this.url(SESSION_PATH.Prompt),
       {

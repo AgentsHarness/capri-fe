@@ -122,6 +122,19 @@ afterEach(() => {
   useChatStore.setState({ entries: [], sessionId: undefined, cwd: undefined })
 })
 
+it('回放恢复会话权限和 Plan，旧 Host 无快照时清掉上一条会话的权限', async () => {
+  const get = useChatStore.getState
+  useChatStore.setState(connectedRuntime('codex', { sessionArchive: true, sessionModes: true }))
+  vi.mocked(transport.sessionResume)
+    .mockResolvedValueOnce({ runtimeId: 'codex', modes: { permission: 'read-only', plan: true } })
+    .mockResolvedValueOnce({ runtimeId: 'codex' })
+  vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage())
+  await get().continueSession(SID, CWD)
+  expect(get().runtimeModeSnapshot).toEqual({ scope: workspaceScope(get()), permission: 'read-only', plan: true })
+  await get().continueSession('other', CWD)
+  expect(get().runtimeModeSnapshot).toBeUndefined()
+})
+
 it('原生历史的未完成快照只显示已有消息，重新打开同一会话后重新确认写入权', async () => {
   useChatStore.setState(connectedRuntime('codex', { sessionArchive: true }))
   vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'codex', busy: false })

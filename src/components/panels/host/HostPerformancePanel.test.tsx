@@ -50,3 +50,15 @@ it('慢请求不重叠；后台暂停，恢复时忽略过期响应，卸载取�
   await vi.advanceTimersByTimeAsync(10_000)
   expect(load).toHaveBeenCalledTimes(3)
 })
+
+it('进程列表的 Agent 名字始终显示，不只显示图标', async () => {
+  vi.spyOn(transport, 'hostPerformance').mockResolvedValue({
+    ...sample,
+    agents: [{ name: 'Grok Build', pid: 43, cpuPercent: 1.2, rss: 512 }],
+  })
+  render(<HostPerformancePanel host={host} onClose={() => {}} />)
+  const name = await screen.findByText('Grok Build')
+  expect(screen.getByText('Capri Host').closest('th')?.querySelector('svg')).toBeInTheDocument()
+  expect(name).toBeInTheDocument()
+  expect(name).not.toHaveClass('sr-only')
+})

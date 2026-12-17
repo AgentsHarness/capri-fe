@@ -180,6 +180,7 @@ export const SESSION_PATH = {
   "Updates": "/api/session-updates",
   "Usage": "/api/session/usage",
   "WorkspaceContent": "/api/workspace/content",
+  "WorkspaceFile": "/api/workspace/file",
   "WorkspaceGit": "/api/workspace/git/",
   "WorkspaceGitBranches": "/api/workspace/git/branches",
   "WorkspaceGitCheckout": "/api/workspace/git/checkout",

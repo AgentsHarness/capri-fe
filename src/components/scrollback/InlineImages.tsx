@@ -1,3 +1,5 @@
+import { useCodexTheme } from '../../store/theme'
+import { ImageAttachment } from '../ui/ImageAttachment'
 import { useState } from 'react'
 import { ImageLightbox, type InlineImage } from '../ui/ImageLightbox'
 
@@ -27,6 +29,7 @@ export function InlineImages({
   size: 'assistant' | 'user'
   onOpen: () => void
 }) {
+  const codex = useCodexTheme()
   const [preview, setPreview] = useState<number | null>(null)
   if (!images.length) return null
   return (
@@ -36,7 +39,9 @@ export function InlineImages({
           size === 'assistant' ? 'items-start gap-2' : 'items-end gap-1.5'
         }`}
       >
-        {images.map((img, i) => (
+        {images.map((img, i) => codex && size === 'user' ? (
+          <ImageAttachment key={i} image={img} index={i} onOpen={() => setPreview(i)} />
+        ) : (
           <img
             key={i}
             src={img.data}

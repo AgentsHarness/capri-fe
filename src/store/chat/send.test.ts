@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { buildComposerBlocks } from '../../lib/composerBlocks'
 import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContentBlock, ScrollEntry } from '../../api/types'
@@ -199,7 +200,7 @@ describe('忙时入队复用调用方 promptId', () => {
     expect(q[0]?.id).toBe('pid-resend')
     expect(transport.prompt).toHaveBeenCalledWith(
       [{ type: 'text', text: '忙时重发' }],
-      { sessionId: 'sess-busy', promptId: 'pid-resend' },
+      { sessionId: 'sess-busy', promptId: 'pid-resend', questionTimeoutSecs: 1800 },
     )
   })
 })
@@ -247,6 +248,36 @@ describe('纯图片 prompt（正文为空，图片只在 blocks 里）', () => {
       textless([IMG]),
       expect.objectContaining({ sessionId: 'sess-test-1' }),
     )
+  })
+
+  it('本地文件名和路径只用于预览，正文先回传后两张相同图片各吸收一次', async () => {
+    const text = '检查 @My File.ts'
+    const { blocks } = buildComposerBlocks(text, ['a.png', 'b.png'].map(name => ({
+      id: name, label: name, content: '', image: { data: 'AAAA', mimeType: 'image/png', name, size: 3 },
+    })), ['My File.ts'])
+    const get = useChatStore.getState
+    await get().send(text, blocks)
+    expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text }, IMG, IMG], expect.anything())
+    expect(get().entries[0]).toMatchObject({ filePaths: ['My File.ts'], images: [{ name: 'a.png' }, { name: 'b.png' }] })
+    get().handleEvent({ type: 'user_chunk', text })
+    get().handleEvent({ type: 'image', role: 'user', data: 'AAAA', mimeType: 'image/png' })
+    get().handleEvent({ type: 'image', data: 'AAAA', mimeType: 'image/png' })
+    get().handleEvent({ type: 'image', role: 'assistant', data: 'AAAA', mimeType: 'image/png' })
+    expect(get().entries).toMatchObject([
+      { kind: 'user', images: [{ name: 'a.png' }, { name: 'b.png' }] },
+      { kind: 'image', role: 'assistant' },
+    ])
+  })
+
+  it('纯图片的回显先于正文时不追加副本，助手的图片独立显示', async () => {
+    const get = useChatStore.getState
+    await get().send('', textless([IMG]))
+    get().handleEvent({ type: 'image', role: 'user', data: 'AAAA', mimeType: 'image/png' })
+    get().handleEvent({ type: 'image', role: 'assistant', data: 'BBBB', mimeType: 'image/jpeg' })
+    expect(get().entries).toMatchObject([
+      { kind: 'user', imageOnly: true, images: [{ data: 'data:image/png;base64,AAAA' }] },
+      { kind: 'image', role: 'assistant', data: 'data:image/jpeg;base64,BBBB' },
+    ])
   })
 
   it('忙时入队：行正文留空 + 图片 blocks，队列行按标记展示', async () => {

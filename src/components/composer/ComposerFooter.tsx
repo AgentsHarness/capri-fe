@@ -197,7 +197,8 @@ export function ComposerFooter({
               <button
                 ref={modeBtnRef}
                 type="button"
-                disabled={guest || modeMenu.disabled}
+                disabled={guest}
+                aria-haspopup="dialog"
                 aria-expanded={modeOpen}
                 onClick={() => {
                   if (guest) return
@@ -214,7 +215,7 @@ export function ComposerFooter({
               >
                 {modeLabel}
               </button>
-              {!guest && !modeMenu.error && modeOpen && modeMenuPos && (
+              {!guest && modeOpen && modeMenuPos && (
                 <ModeMenu pos={modeMenuPos} menu={modeMenu} />
               )}
             </span>

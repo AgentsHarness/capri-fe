@@ -3,11 +3,11 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react'
 import type { ScrollEntry } from '../../api/types'
 import type { ToolCallDensity } from '../../api/transport'
-import { onUiSettingsChange, toolCallDensity } from '../../store/settings'
+import { densityForRank } from '../../store/settings'
+import { useFePrefs } from '../../store/historyPins'
 import {
   previewToolIds,
   type PreviewHold,
@@ -21,14 +21,6 @@ import {
   type GroupScope,
   type GroupSpan,
 } from '../../scrollback/verbGroup'
-
-/** `[ui] tool_call_density` 变化时触发重排（分组范围与默认展开态随之改变）。 */
-function subscribeDensity(cb: () => void): () => void {
-  return onUiSettingsChange(cb)
-}
-function densitySnapshot(): ToolCallDensity {
-  return toolCallDensity()
-}
 
 type GroupedRows = {
   sig: string
@@ -131,7 +123,7 @@ export function useDisplayRows(
   /** holdMs > 0 时预览功能开启；具体哪些块处于窗口内看 previewIds。 */
   previewEnabled: boolean
 } {
-  const density = useSyncExternalStore(subscribeDensity, densitySnapshot)
+  const density = useFePrefs(s => densityForRank(s.fePrefs.toolDensityRank))
   const scope = useMemo(() => groupScopeForDensity(density), [density])
   const spansCacheRef = useRef<GroupedRows | null>(null)
 

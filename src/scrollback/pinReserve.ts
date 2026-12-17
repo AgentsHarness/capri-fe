@@ -1,5 +1,5 @@
 /**
- * `[ui] page_flip_on_send` 的 DOM 侧换算（TUI `scrollback/state/pin_reserve.rs`）。
+ * 「发送后翻页」 的 DOM 侧换算（TUI `scrollback/state/pin_reserve.rs`）。
  *
  * TUI 把刚发出的 prompt 顶对齐后，在转录尾部补一段留白（pin reserve），
  * 让「prompt 顶 == 滚动底」成立。没有这段留白，顶对齐的 scrollTop 会被

@@ -324,7 +324,12 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
           {(statusVisible || historyLoading || newSessionPending || guestWaiting != null) && (
           <div
             className="flex min-h-5 items-center gap-1.5 pb-2 pr-0.5 font-ui text-[13.5px] leading-[1.4] select-none"
-            style={{ paddingLeft: COMPOSER_BODY_PAD_LEFT_PX }}
+            style={{
+              paddingLeft: COMPOSER_BODY_PAD_LEFT_PX,
+              // Codex 主题的 composer 自己加了 9px 外 pad + 5px 行 pad；
+              // 状态行右侧用同一内缩，和输入文字的右缘对齐。
+              paddingRight: codex ? COMPOSER_BODY_PAD_LEFT_PX : undefined,
+            }}
             // 访客：等他之外的「Human」时这行是唯一可见反馈，标成 status /
             // polite 让读屏也能听到状态翻转。其余情况与管理员的渲染一致。
             {...(guest ? { role: 'status', 'aria-live': 'polite' as const } : {})}

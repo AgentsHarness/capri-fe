@@ -7,15 +7,11 @@ import { useUiStore } from '../../../store/ui'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
 import { ChoiceTabs, SettingRow, SettingsGroup, ToggleTabs, settingSelectClass } from './SettingsRows'
+import { GeneralSettings } from './GeneralSettings'
 import { AgentSettings } from './AgentSettings'
 import { GuestTokensPanel } from '../host/GuestTokensPanel'
 import { UsersPanel } from './UsersPanel'
 import { AccountPanel } from './AccountPanel'
-import {
-  loadDefaultSelectedPermission,
-  saveDefaultSelectedPermission,
-  type DefaultSelectedPermission,
-} from '../../../lib/defaultSelectedPermission'
 
 type CategoryKey = 'general' | 'display' | 'agent' | 'account' | 'share'
 
@@ -30,8 +26,8 @@ type Category = {
 const categoryDetails = {
   general: {
     icon: Settings,
-    description: '设置新对话的行为和审批偏好',
-    keywords: '会话行为 新对话自动待办 审批默认选项',
+    description: '设置各 Agent 共用的会话行为、工具显示和提问超时',
+    keywords: '会话行为 新对话自动待办 提问超时 超时秒数 忙时处理 排队 引导 工具调用密度 发送后翻页',
   },
   display: {
     icon: Sun,
@@ -41,7 +37,7 @@ const categoryDetails = {
   agent: {
     icon: Bot,
     description: '选择 Agent 并配置它的默认行为',
-    keywords: '默认模型 权限默认 记住工具审批 提问超时 超时秒数 忙时处理 排队 引导 推理强度 上下文窗口 工具调用密度 发送后翻页',
+    keywords: '默认模型 权限默认 记住工具审批 审批默认选项 推理强度 上下文窗口',
   },
   account: {
     icon: UserRound,
@@ -57,18 +53,6 @@ const categoryDetails = {
 
 /** 工具结束后、并入折叠组前的停留时长选项（ms）。 */
 const GROUP_HOLD_CHOICES = [0, 200, 500, 800, 1000, 1500, 2000, 3000, 5000]
-
-/** 审批弹窗默认选中行四选一（canonical 与 TUI 一致；顺序对齐设置面板与
- *  审批弹窗的渲染顺序 YOLO → allow-always → allow-once → reject）。 */
-const DEFAULT_SELECTED_PERMISSION_UI: {
-  id: DefaultSelectedPermission
-  label: string
-}[] = [
-  { id: 'always_allow_all_sessions', label: '始终允许（所有会话）' },
-  { id: 'allow_command_always', label: '始终允许本命令' },
-  { id: 'allow_once', label: '仅允许一次' },
-  { id: 'reject', label: '拒绝' },
-]
 
 /** 侧栏目录分组名的两种显示方式（FE 偏好）。 */
 const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = [
@@ -391,46 +375,6 @@ const NAV_MOVE_KEYS = new Set([
   'End',
 ])
 
-function GeneralSettings() {
-  const autoTodoNewSession = useFePrefs((s) => s.fePrefs.autoTodoNewSession)
-  const setFePrefs = useFePrefs((s) => s.setFePrefs)
-  const [defaultSelectedPermission, setDefaultSelectedPermission] = useState<DefaultSelectedPermission>(() => loadDefaultSelectedPermission())
-  return (
-    <section>
-      <SettingsGroup title="会话行为">
-        <SettingRow
-          label="新对话自动待办"
-          code="auto_todo_new_session"
-          hint="自动将新建的对话加入待办列表。"
-        >
-          <ToggleTabs
-            on={autoTodoNewSession}
-            title="发起新对话时自动将其设为待办，改动即时生效"
-            onClick={() => setFePrefs({ autoTodoNewSession: !autoTodoNewSession })}
-          />
-        </SettingRow>
-        <SettingRow
-          label="审批默认选项"
-          code="default_selected_permission"
-          hint="打开审批弹窗时，自动选中这一项。"
-          stackOnMobile
-        >
-          <ChoiceTabs
-            ariaLabel="审批默认选项"
-            choices={DEFAULT_SELECTED_PERMISSION_UI}
-            value={defaultSelectedPermission}
-            onPick={(id) => {
-              saveDefaultSelectedPermission(id)
-              setDefaultSelectedPermission(id)
-            }}
-          />
-        </SettingRow>
-      </SettingsGroup>
-    </section>
-  )
-}
-
-/** 「外观与显示」分类：侧边栏分组名 + 转录/滚动显示。 */
 function DisplaySettings() {
   const preference = useThemeStore((s) => s.preference)
   const setTheme = useThemeStore((s) => s.setTheme)

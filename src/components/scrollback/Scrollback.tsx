@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp } from 'lucide-react'
 import type { ScrollEntry } from '../../api/types'
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { sessionInUse } from '../../store/chat/workspace'
 import { useFePrefs } from '../../store/historyPins'
@@ -11,7 +12,7 @@ import {
   type DisplayRow,
 } from '../../scrollback/verbGroup'
 import { buildUserNavItems } from '../../scrollback/userNav'
-import { appendImageRow } from '../../scrollback/imageGallery'
+import { appendImageRow, type ImageGalleryGroup } from '../../scrollback/imageGallery'
 import { groupPreviewPatch } from '../../scrollback/groupPreview'
 import { withAbsorbingRows } from '../../scrollback/absorbLayout'
 import { GROUP_HOLD_DEFAULT_MS } from '../../scrollback/groupHold'
@@ -136,8 +137,7 @@ export function Scrollback({
     userEls,
     pinned,
     navActiveId,
-    stickyBandElRef,
-    lastPushYRef,
+    bandRef,
     updatePinned,
     scheduleUpdatePinned,
     jumpToUserEntry,
@@ -225,6 +225,7 @@ export function Scrollback({
     index: number
   } | null>(null)
   // 图片画廊组级 hover 框（跨 scrollback 内容列宽度的 SelectionBox）。
+  const codex = useCodexTheme()
   const [imgHoverKey, setImgHoverKey] = useState<string | null>(null)
 
   useFollowScroll(
@@ -559,8 +560,7 @@ export function Scrollback({
         <StickyPrompt
           pinnedUser={pinnedUser}
           wsBarH={wsBarH}
-          stickyBandElRef={stickyBandElRef}
-          lastPushYRef={lastPushYRef}
+          bandRef={bandRef}
           onJump={jumpToUserEntry}
         />
         {entries.length === 0 && !sessionId && !historyLoading && (
@@ -584,39 +584,33 @@ export function Scrollback({
         {/* 连续独立 image 行聚合为一个画廊组：横向排列、点击任意一张打开
             组级 lightbox（‹ › / ← → 组内切换）。组内每张图仍是独立
             EntryView（各自 accent/选中/查看器），聚合只做横向对齐与预览
-            共享。缩略图统一为 96×96 cover（见 ImageEntry），组内宽度一致；
-            整行放不下时换行，不撑破内容列。image 本就不参与 dense 打包。 */}
+            共享。整行放不下时换行，不撑破内容列。 */}
         {(() => {
           const items: Array<
             | { kind: 'row'; row: DisplayRow; i: number }
             | { kind: 'ghost'; ghost: AbsorbingEntry }
-            | {
+            | (ImageGalleryGroup & {
                 kind: 'imgGroup'
-                key: string
-                rows: Array<{
-                  row: Extract<DisplayRow, { type: 'entry' }>
-                  i: number
-                }>
-                images: InlineImage[]
+                user: boolean
                 onOpenImage: (entryId: string) => void
-              }
+              })
           > = []
           for (let i = 0; i < displayRows.length; i++) {
             const row = displayRows[i]
-            const isImg = row.type === 'entry' && row.entry.kind === 'image'
             const last = items[items.length - 1]
-            if (isImg) {
-              const entryRow = row as Extract<DisplayRow, { type: 'entry' }>
-              if (last && last.kind === 'imgGroup') {
-                appendImageRow(last, entryRow, i)
+            if (row.type === 'entry' && row.entry.kind === 'image') {
+              const previousUser = last?.kind === 'imgGroup' ? last.user
+                : last?.kind === 'row' && last.row.type === 'entry' && last.row.entry.kind === 'user'
+              const user = row.entry.role ? row.entry.role === 'user' : previousUser
+              if (last?.kind === 'imgGroup' && (!codex || last.user === user)) {
+                appendImageRow(last, row, i)
                 continue
               }
-              const group = appendImageRow(undefined, entryRow, i)
+              const group = appendImageRow(undefined, row, i)
               items.push({
+                ...group,
                 kind: 'imgGroup',
-                key: group.key,
-                rows: group.rows,
-                images: group.images,
+                user,
                 // 读组对象本身（而非建组时捕获的数组）：后追加的图也要能
                 // 定位到自己的索引。
                 onOpenImage: (entryId: string) => {
@@ -698,36 +692,18 @@ export function Scrollback({
                 />
               )
             }
+            const selected = focusMode === 'scrollback' && item.rows.some(({ row }) => row.entry.id === selectedId)
             return (
               <Fragment key={item.key}>
                 <div
-                  className="relative flex flex-wrap items-end gap-1.5"
-                  onMouseEnter={() => setImgHoverKey(item.key)}
-                  onMouseLeave={() =>
-                    setImgHoverKey((k) => (k === item.key ? null : k))
-                  }
+                  data-origin={item.user ? 'user' : 'assistant'}
+                  className="gn-image-gallery relative flex flex-wrap items-end gap-1.5"
+                  onMouseEnter={codex ? undefined : () => setImgHoverKey(item.key)}
+                  onMouseLeave={codex ? undefined : () => setImgHoverKey(null)}
                 >
-                  {/* 组级 hover/选中外框：横跨 scrollback 内容列宽度、尺寸恒定
-                      （SelectionBox left/right 外扩 12px；组内各行关闭各自窄框
-                      via noFrame）。选中优先于 hover。 */}
-                  {imgHoverKey === item.key ||
-                  item.rows.some(
-                    ({ row }) =>
-                      row.entry.id === selectedId &&
-                      focusMode === 'scrollback',
-                  ) ? (
-                    <SelectionBox
-                      variant={
-                        item.rows.some(
-                          ({ row }) =>
-                            row.entry.id === selectedId &&
-                            focusMode === 'scrollback',
-                        )
-                          ? 'selected'
-                          : 'hover'
-                      }
-                    />
-                  ) : null}
+                  {!codex && (imgHoverKey === item.key || selected) && (
+                    <SelectionBox variant={selected ? 'selected' : 'hover'} />
+                  )}
                   {item.rows.map(({ row, i }) => {
                     const dense = rowDense(row)
                     const densePrev = i > 0 && rowDense(displayRows[i - 1])

@@ -37,6 +37,7 @@ export function useAtPicker(opts: AtPickerOpts) {
   const cwd = useChatStore(workspaceCwd)
   const [snapshot, setSnapshot] = useState<FileSearchState | null>(null)
   const request = useRef<AbortController | null>(null)
+  const [picked, setPicked] = useState<string[]>([])
   const [atOpen, setAtOpen] = useState(false)
   const [atQuery, setAtQuery] = useState('')
   const [atSel, setAtSel] = useState(0)
@@ -109,11 +110,18 @@ export function useAtPicker(opts: AtPickerOpts) {
     const caret = el?.selectionStart ?? text.length
     const inserted = `@${path} `
     const next = text.slice(0, start) + inserted + text.slice(caret)
+    setPicked(paths => paths.includes(path) ? paths : [...paths, path])
     setText(next)
     setChips((cs) => pruneChips(next, cs))
     setPendingCaret(start + inserted.length)
     closeAtPicker()
   }
+
+  // Keep exact picks while editing, including paths with spaces.
+  useEffect(() => {
+    setPicked(paths => paths.every(path => text.includes('@' + path))
+      ? paths : paths.filter(path => text.includes('@' + path)))
+  }, [text])
 
   // Click outside the composer chrome dismisses the @ picker too.
   useEffect(() => {
@@ -139,6 +147,7 @@ export function useAtPicker(opts: AtPickerOpts) {
   useEffect(() => closeAtPicker, [])
 
   return {
+    picked,
     fileSearch: snapshot,
     atOpen,
     atQuery,

@@ -13,7 +13,7 @@ import { AbsorbingEntryRow } from '../scrollback/AbsorbingEntryRow'
 import { EntryView } from '../scrollback/EntryView'
 import { GroupHeaderView } from '../scrollback/GroupHeaderView'
 import type { EntryViewActions } from '../scrollback/chrome'
-import { fallbackStickyBandH, pickStickyPin } from '../../scrollback/stickyPin'
+import { useStickyBand } from '../scrollback/useStickyBand'
 import { USER_COLLAPSED_MAX_LINES, collapseUserText } from '../../scrollback/userText'
 import {
   displayRowKey,
@@ -197,37 +197,23 @@ function SubagentTimeline({
     return m
   }, [renderItems])
   const userEls = useRef<Map<string, HTMLElement>>(new Map())
-  const stickyBandElRef = useRef<HTMLDivElement | null>(null)
-  const lastPushYRef = useRef(0)
-  const [pinnedId, setPinnedId] = useState<string | null>(null)
+  const { pinnedId, bandRef, updateBand } = useStickyBand()
   const updatePinned = useCallback(() => {
     const box = scrollRef.current
     const els = userEls.current
     if (!box || els.size === 0 || box.scrollTop <= 0) {
-      lastPushYRef.current = 0
-      if (stickyBandElRef.current) stickyBandElRef.current.style.transform = ''
-      setPinnedId((prev) => (prev == null ? prev : null))
+      updateBand([], 0)
       return
     }
     const scrollTop = box.scrollTop
     const boxTop = box.getBoundingClientRect().top
-    const stickyH =
-      stickyBandElRef.current?.offsetHeight ||
-      fallbackStickyBandH(7, 12.5)
     const list: { id: string; top: number; bottom: number }[] = []
     for (const [id, el] of els) {
       const top = el.getBoundingClientRect().top - boxTop + scrollTop
       list.push({ id, top, bottom: top + el.offsetHeight })
     }
-    const pick = pickStickyPin(list, scrollTop, stickyH)
-    lastPushYRef.current = pick.pushY
-    if (stickyBandElRef.current) {
-      stickyBandElRef.current.style.transform = pick.pushY
-        ? `translateY(${pick.pushY}px)`
-        : ''
-    }
-    setPinnedId((prev) => (prev === pick.id ? prev : pick.id))
-  }, [])
+    updateBand(list, scrollTop)
+  }, [updateBand])
   // 缓存 user 条目 DOM 元素；条目/折叠布局变化时重算钉选。
   useEffect(() => {
     const box = scrollRef.current
@@ -271,7 +257,7 @@ function SubagentTimeline({
     if (bodyEl && timelineFollowsTail()) bodyEl.scrollTop = bodyEl.scrollHeight
   }, [running, items, pinTimelineTail, timelineFollowsTail])
 
-  // 主 scrollback 同款分组 + 新块预览管线，并跟随 tool_call_density。
+  // 主 scrollback 同款分组 + 新块预览管线，并跟随通用工具调用密度。
   // 只用渲染窗口内的条目（renderItems），DOM 保持扁平。
   const groupHoldMs =
     useFePrefs((s) => s.fePrefs.groupHoldMs) ?? GROUP_HOLD_DEFAULT_MS
@@ -525,12 +511,7 @@ function SubagentTimeline({
               >
                 {pinnedUser?.kind === 'user' && (
                   <div
-                    ref={(el) => {
-                      stickyBandElRef.current = el
-                      if (el && lastPushYRef.current) {
-                        el.style.transform = `translateY(${lastPushYRef.current}px)`
-                      }
-                    }}
+                    ref={bandRef}
                     className="pointer-events-auto absolute inset-x-0 top-0 border-b border-gn-prompt-border/40 font-ui text-[12.5px] leading-[1.35] text-gn-fg select-none"
                     style={{ backgroundColor: 'var(--color-gn-bg-highlight)' }}
                   >

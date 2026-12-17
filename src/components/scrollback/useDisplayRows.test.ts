@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScrollEntry } from '../../api/types'
 import { GROUP_HOLD_DEFAULT_MS } from '../../scrollback/groupHold'
-import { applyUiSettings } from '../../store/settings'
+import { usePins } from '../../store/historyPins'
 import { useDisplayRows } from './useDisplayRows'
 
 const EMPTY = new Set<string>()
@@ -42,12 +42,12 @@ const rowIds = (rows: ReturnType<typeof useDisplayRows>['rows']) =>
 const ids = (set: ReadonlySet<string>) => [...set].sort()
 
 beforeEach(() => {
-  applyUiSettings({ tool_call_density: 'compact-all-grouped' })
+  usePins.getState().setFePrefs({ toolDensityRank: 4 })
 })
 
 afterEach(() => {
   vi.useRealTimers()
-  applyUiSettings({ tool_call_density: 'compact-all-grouped' })
+  usePins.getState().setFePrefs({ toolDensityRank: 4 })
 })
 
 describe('useDisplayRows — 新块预览停留', () => {
@@ -73,7 +73,7 @@ describe('useDisplayRows — 新块预览停留', () => {
 
   it('detailed：探查类仍成组并预览，编辑/命令默认展开不预览', () => {
     vi.useFakeTimers()
-    applyUiSettings({ tool_call_density: 'detailed' })
+    usePins.getState().setFePrefs({ toolDensityRank: 0 })
     const now = Date.now()
     const entries = [
       tool('t1', now - 5000),
@@ -97,7 +97,7 @@ describe('useDisplayRows — 新块预览停留', () => {
 
   it('diff focus：探查类与命令都按停留窗口预览；默认展开的编辑不预览', () => {
     vi.useFakeTimers()
-    applyUiSettings({ tool_call_density: 'compact-shells' })
+    usePins.getState().setFePrefs({ toolDensityRank: 1 })
     const now = Date.now()
     const entries = [
       tool('t1', now - 5000),
@@ -115,7 +115,7 @@ describe('useDisplayRows — 新块预览停留', () => {
 
   it('balanced：编辑与命令不入组，同样按停留窗口预览后收回', () => {
     vi.useFakeTimers()
-    applyUiSettings({ tool_call_density: 'compact-ungrouped' })
+    usePins.getState().setFePrefs({ toolDensityRank: 2 })
     const now = Date.now()
     const entries = [
       tool('t1', now - 5000),
@@ -137,7 +137,7 @@ describe('useDisplayRows — 新块预览停留', () => {
 
   it('grouped：预览只看块自身的时间窗，不跨工具族把旧块拉进来', () => {
     vi.useFakeTimers()
-    applyUiSettings({ tool_call_density: 'compact-grouped' })
+    usePins.getState().setFePrefs({ toolDensityRank: 3 })
     const now = Date.now()
     const entries = [
       tool('r1', now - 5000),

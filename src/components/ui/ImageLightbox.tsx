@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
 import { trackLightbox } from '../../lib/lightboxState'
 
-export type InlineImage = { data: string; mimeType?: string }
+export type InlineImage = { data: string; mimeType?: string; name?: string }
 
 /**
  * Entry image with click-to-enlarge. The thumbnail keeps the caller's
@@ -16,19 +16,23 @@ export type InlineImage = { data: string; mimeType?: string }
 export function ZoomableImage({
   src,
   alt,
+  downloadName,
   mimeType,
   className = '',
   title = '点击放大查看',
   loading = 'lazy',
   onOpen,
+  onError,
 }: {
   src: string
   alt?: string
+  downloadName?: string
   mimeType?: string
   className?: string
   title?: string
   loading?: 'lazy' | 'eager'
   onOpen?: () => void
+  onError?: () => void
 }) {
   const [preview, setPreview] = useState(false)
   return (
@@ -38,6 +42,7 @@ export function ZoomableImage({
         alt={alt ?? (mimeType ? `image (${mimeType})` : 'image')}
         loading={loading}
         decoding="async"
+        onError={onError}
         data-no-fold
         title={title}
         onClick={(ev) => {
@@ -49,7 +54,7 @@ export function ZoomableImage({
       />
       {preview ? (
         <ImageLightbox
-          images={[{ data: src, mimeType }]}
+          images={[{ data: src, mimeType, name: downloadName }]}
           index={0}
           onClose={() => setPreview(false)}
         />
@@ -74,6 +79,7 @@ export function ImageLightbox({
   onClose: () => void
 }) {
   const [i, setI] = useState(() => Math.min(index, images.length - 1))
+  const [downloaded, setDownloaded] = useState<number>()
   const atFirst = i <= 0
   const atLast = i >= images.length - 1
 
@@ -118,6 +124,25 @@ export function ImageLightbox({
         className="max-h-[85vh] max-w-[92vw] rounded object-contain"
         onClick={(ev) => ev.stopPropagation()}
       />
+      {downloaded === i && (
+        <span role="status" className="absolute top-4 right-24 rounded-full bg-gn-bg-base px-3 py-1.5 font-ui text-[13px] text-gn-fg2">
+          已发起下载
+        </span>
+      )}
+      {images[i].name && (
+        <a
+          href={images[i].data}
+          download={images[i].name}
+          aria-label="下载图片"
+          className="absolute right-14 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-gn-bg-base text-gn-fg2 hover:bg-gn-bg-highlight"
+          onClick={event => {
+            event.stopPropagation()
+            setDownloaded(i)
+          }}
+        >
+          <Download size={18} aria-hidden />
+        </a>
+      )}
       <button
         type="button"
         aria-label="关闭预览"

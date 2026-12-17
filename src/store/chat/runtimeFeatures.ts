@@ -1,4 +1,4 @@
-import type { AgentSkill, BillingConfigResponse, ContentBlock } from '../../api/types'
+import type { AgentSkill, ContentBlock } from '../../api/types'
 import type { DSHTeamChange, DSHTeamState, Target } from '../../api/types/session.payloads.generated'
 import type {
   AgentRow, CustomModelConfig, CustomModelFilters, ExtensionHook, MemoryForgetResult,
@@ -60,7 +60,6 @@ export type RuntimeFeatures = {
   }
   defaultModel?: Slot & { save: (id: string, effort?: string) => Promise<{ warning?: string; reloaded?: boolean }> }
   historySearch?: Slot & { search: (query: string, limit: number) => Promise<{ hits: SessionSearchHit[]; bootstrapping: boolean }> }
-  billing?: Slot & { read: (sessionId: string) => Promise<BillingConfigResponse> }
   restart?: Slot & { run: () => Promise<void> }
   mode?: Slot & {
     set: (mode: 'always-approve' | 'auto' | 'normal' | 'default' | 'plan', sessionId?: string) => Promise<unknown>

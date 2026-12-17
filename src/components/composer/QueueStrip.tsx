@@ -3,8 +3,11 @@ import { useState } from 'react'
 import { GripVertical } from 'lucide-react'
 import { usePromptQueue, imageMarkerLabels, queueRowLocked, queueRowText, queuedImages } from '../../store/promptQueue'
 import { COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
+import { pickedPaths } from '../../lib/promptAttachments'
+import { FileReferences } from '../ui/FileReferences'
 import { ImageLightbox, type InlineImage } from '../ui/ImageLightbox'
 import { Spinner } from '../ui/Spinner'
+import { useCodexTheme } from '../../store/theme'
 import type { QueuedPrompt } from '../../store/promptQueue'
 import type { useQueueNav } from './useQueueNav'
 
@@ -14,7 +17,7 @@ type QueueStripProps = {
   nav: ReturnType<typeof useQueueNav>
   /** 行内「立即发送」/ 双 Enter 队首发送（见 Composer.sendQueuedItem）。 */
   sendQueuedItem: (id?: string) => void
-  /** busy + follow_up_behavior=steer → 队首标注「引导」。 */
+  /** 忙时按通用设置和当前能力标注「引导」。 */
   headSteer: boolean
   /** 点击切换队首模式（steer 引导 ↔ queue 队列）。 */
   onToggleMode?: () => void
@@ -49,6 +52,7 @@ export function QueueStrip({
   sendingId,
   readonly = false,
 }: QueueStripProps) {
+  const codex = useCodexTheme()
   // 行内 `[image N]` 标记点开的全屏预览（null = 关闭）。
   const [preview, setPreview] = useState<{ images: InlineImage[]; index: number } | null>(
     null,
@@ -75,7 +79,11 @@ export function QueueStrip({
     <div
       ref={queuePanelRef}
       className="select-none pb-2 pr-0.5 font-ui text-[13.5px] leading-[1.4]"
-      style={{ paddingLeft: COMPOSER_BODY_PAD_LEFT_PX }}
+      style={{
+        paddingLeft: COMPOSER_BODY_PAD_LEFT_PX,
+        // 与 TurnStatusLine 一致：Codex 主题的 composer 多了 9px 外 pad + 5px 行 pad。
+        paddingRight: codex ? COMPOSER_BODY_PAD_LEFT_PX : undefined,
+      }}
     >
       {hosted && onToggleMode && !readonly ? (
         <div className="mb-1 flex items-center gap-3 text-xs text-gn-gray">
@@ -180,7 +188,7 @@ export function QueueStrip({
                 <GripVertical size={17} className="h-[17px] w-[17px] sm:h-[13px] sm:w-[13px]" strokeWidth={2.25} />
               </span>
               <div
-                className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-gn-gray"
+                className="gn-queue-message flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-gn-gray"
                 title={q.degraded ? `发送失败：${q.errorText ?? ''}` : rowText}
                 onDoubleClick={() => {
                   if (locked || !actions.edit) return
@@ -194,9 +202,11 @@ export function QueueStrip({
                 ) : null}
                 {/* 正文先截断，图片标记恒在行内可见（窄屏上把标记挤没就
                     等于纯图片行又变成一条空行）。 */}
-                <span className="min-w-0 shrink truncate">{q.text}</span>
+                <span className="min-w-0 shrink truncate">
+                  {codex && q.text.includes('@') ? <FileReferences text={q.text} paths={pickedPaths(q.blocks)} /> : q.text}
+                </span>
                 {labels.length > 0 ? (
-                  <span className="flex shrink-0 items-center gap-1">
+                  <span className="gn-queue-images flex shrink-0 items-center gap-1">
                     {labels.map((label, k) => (
                       <button
                         key={label}
@@ -213,7 +223,10 @@ export function QueueStrip({
                         }}
                         className={`shrink-0 rounded px-1 py-px text-[10px] leading-none select-none ${ images[k] ? 'text-gn-cyan hover:bg-gn-cyan/10 active:bg-gn-cyan/20' : 'text-gn-gutter' }`}
                       >
-                        {label}
+                        {codex ? <>
+                          {images[k] && <img src={images[k].data} alt="" />}
+                          <span className="truncate">{images[k]?.name || '图片 ' + (k + 1)}</span>
+                        </> : label}
                       </button>
                     ))}
                   </span>

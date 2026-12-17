@@ -7,8 +7,8 @@ import { useFollowScroll } from './useFollowScroll'
 /** page_flip_on_send 开关 + 最近一次发送的 user 行 id，逐测试可改。 */
 const ui = vi.hoisted(() => ({ pageFlip: true, lastSent: 'u2' as string | undefined }))
 
-vi.mock('../../store/settings', () => ({
-  uiBool: () => ui.pageFlip,
+vi.mock('../../store/historyPins', () => ({
+  usePins: { getState: () => ({ fePrefs: { pageFlipOnSend: ui.pageFlip } }) },
 }))
 vi.mock('../../store/chat', () => ({
   useChatStore: Object.assign(

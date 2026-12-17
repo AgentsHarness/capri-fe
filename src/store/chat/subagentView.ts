@@ -272,6 +272,7 @@ export function subagentViewAppend(
       return subagentViewPush(sealSubagentStreaming(items), {
         id: nid(),
         kind: 'image',
+        role: ev.role,
         data: src,
         mimeType: ev.mimeType,
         ts: ev.ts,

@@ -1,5 +1,6 @@
 import { currentRuntime, viewRuntime } from '../runtimes'
 import { modelAccess } from '../modelCatalog'
+import { runtimeModeSnapshot } from '../runtimeModes'
 import { applyCommandUpdate } from '../commandCatalog'
 import type { AcpEvent } from '../../../api/types'
 import { applyQueueChanged, usePromptQueue } from '../../promptQueue'
@@ -156,7 +157,10 @@ export function handleExtMiscEvent(
       case 'modes_update': {
         const sid = ev.sessionId
         if (currentRuntime(get())?.capabilities.sessionModes) {
-          if (sid && sid === get().sessionId) set(s => ({ runtimeModeRevision: (s.runtimeModeRevision ?? 0) + 1 }))
+          if (sid && sid === get().sessionId) set(s => ({
+            runtimeModeRevision: (s.runtimeModeRevision ?? 0) + 1,
+            runtimeModeSnapshot: runtimeModeSnapshot(s, ev.modes),
+          }))
           break
         }
         // 多会话广播守卫（同 ready/model）：非当前会话的 modes 快照

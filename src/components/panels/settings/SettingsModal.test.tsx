@@ -9,7 +9,7 @@ import { useToastStore } from '../../../store/toast'
 import { loadDefaultSelectedPermission } from '../../../lib/defaultSelectedPermission'
 import { permissionOf } from '../../../store/chat/modeView'
 import { connectedRuntime, runtimeInfo } from '../../../test/runtime'
-import { runtimeDefault, setRuntimeDefault, runtimeFollowUp } from '../../../store/chat/runtimes'
+import { runtimeDefault, setRuntimeDefault } from '../../../store/chat/runtimes'
 import { queueAccess } from '../../../store/chat/queueAccess'
 import { applyUiSettings, uiSettings } from '../../../store/settings'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
@@ -188,7 +188,7 @@ describe('SettingsModal', () => {
     expect(pos(tabs!)).toBeLessThan(pos(panel!))
   })
 
-  it('通用设置独立加载，切换到 Agent 后按需读取其权限设置和 config.toml', async () => {
+  it('通用设置独立加载，切换到 Agent 后按需读取其权限设置', async () => {
     vi.mocked(transport.providers.grok.settings).mockResolvedValue({
       ui: { ...uiData },
       session: { some_value: 'hello' },
@@ -205,19 +205,11 @@ describe('SettingsModal', () => {
     fireEvent.click(tab('Agent 设置'))
     expect(await screen.findByTitle('permission_mode')).toBeInTheDocument()
     expect(screen.queryByTitle('auto_todo_new_session')).toBeNull()
-    fireEvent.click(screen.getByText('Host 配置（只读）'))
-    expect(screen.getByText(/^\[ui\]/)).toBeInTheDocument()
-    expect(screen.getByText(/^\[session\]/)).toBeInTheDocument()
-    expect(screen.getByText(/^\[models\]/)).toBeInTheDocument()
-    expect(screen.getByText(/^\[cli\]/)).toBeInTheDocument()
-    // host 返回的所有 config.toml 表都展示，不再只认四个白名单分组
-    expect(screen.getByText(/^\[features\]/)).toBeInTheDocument()
-    expect(screen.getByText('telemetry')).toBeInTheDocument()
-    expect(screen.getByText('extra_ui_key')).toBeInTheDocument()
-    expect(screen.getByText('hello')).toBeInTheDocument()
-    expect(screen.getByText('{"nested":true}')).toBeInTheDocument()
-    expect(screen.getByTitle('on（只读）')).toBeInTheDocument()
-    expect(screen.queryByText('page_flip_on_send')).toBeNull()
+    expect(screen.queryByText('Host 配置（只读）')).toBeNull()
+    expect(screen.queryByText('extra_ui_key')).toBeNull()
+    expect(screen.queryByText('提问超时')).toBeNull()
+    expect(screen.queryByText('忙时处理')).toBeNull()
+    expect(screen.queryByText('工具调用密度')).toBeNull()
   })
 
   it('通用外观偏好独立于 Agent 的原生显示配置', async () => {
@@ -226,27 +218,8 @@ describe('SettingsModal', () => {
     expect(screen.queryByTitle('page_flip_on_send')).toBeNull()
     expect(transport.providers.grok.settings).not.toHaveBeenCalled()
     fireEvent.click(tab('Agent 设置'))
-    expect(await screen.findByTitle('page_flip_on_send')).toBeInTheDocument()
+    expect(await screen.findByTitle('permission_mode')).toBeInTheDocument()
     expect(screen.queryByTitle('lite_replay')).toBeNull()
-  })
-
-  it('所选 Agent 的只读配置保留任意表路径，过滤可编辑的 toolset.ask_user_question', async () => {
-    vi.mocked(transport.providers.grok.settings).mockResolvedValue({
-      ui: { extra_ui_key: 'x' },
-      features: { telemetry: false },
-      'subagents.toggle': { minimal: true },
-      'mcp_servers.demo': { url: 'https://example.test' },
-      toolset: { ask_user_question: { timeout_secs: 42 }, shell: 'bash' },
-    })
-    await openAt('Agent 设置')
-    fireEvent.click(await screen.findByText('Host 配置（只读）'))
-    expect(screen.getByText(/^\[features\]/)).toBeInTheDocument()
-    expect(screen.getByText('telemetry')).toBeInTheDocument()
-    expect(screen.getByText(/^\[subagents\.toggle\]/)).toBeInTheDocument()
-    expect(screen.getByText(/^\[mcp_servers\.demo\]/)).toBeInTheDocument()
-    expect(screen.getByText('https://example.test')).toBeInTheDocument()
-    expect(screen.getByText('shell')).toBeInTheDocument()
-    expect(screen.queryByText('timeout_secs')).toBeNull()
   })
 
   it('只有目标授权的 Agent 不请求原生配置或模型目录', async () => {
@@ -262,7 +235,7 @@ describe('SettingsModal', () => {
     expect(transport.runtimeModels).not.toHaveBeenCalled()
   })
 
-  it('没有只读键时隐藏配置摘要，私有命令授权不引入操作入口', async () => {
+  it('私有命令授权不引入原生设置操作入口', async () => {
     vi.mocked(transport.providers.grok.settings).mockResolvedValue({
       ui: {
         permission_mode: 'ask',
@@ -360,81 +333,15 @@ describe('SettingsModal', () => {
     })
   })
 
-  it('follow_up pills：默认 queue 高亮；点击 patch follow_up_behavior 并回显选中', async () => {
-    await openAt('Agent 设置')
-    await waitFor(() => expect(screen.getByText('忙时处理')).not.toBeNull())
-    const queueBtn = () => screen.getByText('排队')
-    const steerBtn = () => screen.getByText('引导')
-    // 未配置（agent 默认 queue）→ queue 高亮，且非 disabled 避免半透明
-    expect(queueBtn().className).toContain('text-gn-green')
-    expect(queueBtn().className).toContain('cursor-default')
-    expect((queueBtn() as HTMLButtonElement).disabled).toBe(false)
-    expect(steerBtn().className).not.toContain('text-gn-green')
-    // 点击已选中项不重复请求
-    fireEvent.click(queueBtn())
+  it('通用设置修改所有 Agent 的跟进偏好、工具密度和翻页', async () => {
+    await openAt('通用设置')
+    expect(screen.queryByText('审批默认选项')).toBeNull()
+    fireEvent.click(screen.getByRole('radio', { name: '引导' }))
+    expect(queueAccess(useChatStore.getState()).preference).toBe('steer')
+    fireEvent.click(screen.getByRole('radio', { name: '详细' }))
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: '发送后翻页' })).getByText('off'))
+    expect(usePins.getState().fePrefs).toMatchObject({ toolDensityRank: 0, pageFlipOnSend: false })
     expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
-    fireEvent.click(steerBtn())
-    await waitFor(() => {
-      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ follow_up_behavior: 'steer' })
-    })
-    // mock 回显 patch → 选中态切到 steer，不再弹回
-    await waitFor(() => expect(steerBtn().className).toContain('text-gn-green'))
-  })
-
-  it('follow_up 更新失败后保留选中态，直到重新读取 Host 设置才允许再次提交', async () => {
-    vi.mocked(transport.providers.grok.updateSettings).mockRejectedValue(
-      new Error('不允许的设置项 follow_up_behavior'),
-    )
-    await openAt('Agent 设置')
-    const steer = await screen.findByRole('radio', { name: '引导' })
-    let finish!: (value: { ui: typeof uiData }) => void
-    vi.mocked(transport.providers.grok.settings).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-    await act(async () => { fireEvent.click(steer) })
-    expect(useToastStore.getState().toasts[0]?.text).toBe('不允许的设置项 follow_up_behavior')
-    expect(screen.getByRole('radio', { name: '排队' })).toBeChecked()
-    expect(steer).toBeDisabled()
-    fireEvent.click(steer)
-    expect(transport.providers.grok.updateSettings).toHaveBeenCalledTimes(1)
-
-    await act(async () => finish({ ui: { ...uiData, remember_tool_approvals: false } }))
-    expect(screen.getByRole('radio', { name: '排队' })).toBeChecked()
-    expect(steer).toBeEnabled()
-    const approvals = screen.getByRole('radiogroup', { name: /审批条显示/ })
-    expect(within(approvals).getByRole('radio', { name: 'off' })).toBeChecked()
-  })
-
-  it('工具调用密度：在外观与显示；默认档高亮，点选其他档 patch 并回显', async () => {
-    await openAt('Agent 设置')
-    await waitFor(() => expect(screen.getByText('工具调用密度')).not.toBeNull())
-    const compact = () => screen.getByText('compact（默认）')
-    const detailed = () => screen.getByText('detail')
-    // 未配置 → 默认档 compact-all-grouped 高亮
-    expect(compact().className).toContain('text-gn-green')
-    expect(detailed().className).not.toContain('text-gn-green')
-    // 点已选中项不重复请求
-    fireEvent.click(compact())
-    expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
-    fireEvent.click(detailed())
-    await waitFor(() => {
-      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ tool_call_density: 'detailed' })
-    })
-    await waitFor(() => expect(detailed().className).toContain('text-gn-green'))
-    // hint 跟着选中档位的说明走
-    expect(screen.getByText(/编辑带 diff，命令带输出/)).toBeInTheDocument()
-  })
-
-  it('Agent 设置：发送后翻页可 patch page_flip_on_send', async () => {
-    await openAt('Agent 设置')
-    await screen.findByTitle('page_flip_on_send')
-    const group = () => screen.getByRole('radiogroup', { name: '发出 prompt 后把它钉到视口顶部' })
-    const onTab = () => within(group()).getByRole('radio', { name: 'on' })
-    const offTab = () => within(group()).getByRole('radio', { name: 'off' })
-    expect(onTab().getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(offTab())
-    await waitFor(() => {
-      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ page_flip_on_send: false })
-    })
-    await waitFor(() => expect(offTab().getAttribute('aria-checked')).toBe('true'))
   })
 
   it('外观与显示：目录分组名默认短名，切到全路径写入 FE 偏好', async () => {
@@ -566,8 +473,9 @@ describe('SettingsModal', () => {
     expect(offTab().getAttribute('aria-checked')).toBe('true')
   })
 
-  it('通用设置：default_selected_permission 默认高亮 + 点击持久化', async () => {
-    await openAt('通用设置')
+  it('Grok Build：default_selected_permission 默认高亮 + 点击持久化', async () => {
+    await openAt('Agent 设置')
+    await screen.findByTitle('default_selected_permission')
     const pill = (label: string) => screen.getByText(label)
     // 未设置 → 默认 always_allow_all_sessions 高亮
     expect(pill('始终允许（所有会话）').className).toContain('text-gn-green')
@@ -582,48 +490,22 @@ describe('SettingsModal', () => {
     expect(pill('仅允许一次')).not.toBeNull()
   })
 
-  it('timeout_enabled 开关 patch toolset 并回显', async () => {
-    vi.mocked(transport.providers.grok.settings).mockResolvedValue({
-      ui: { ...uiData },
-      toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 60 } },
-    })
-    await openAt('Agent 设置')
-    const group = () => screen.getByRole('radiogroup', { name: /提问卡片超时是否武装/ })
-    const onTab = () => within(group()).getByRole('radio', { name: 'on' })
-    const offTab = () => within(group()).getByRole('radio', { name: 'off' })
-    await screen.findByTitle('toolset.ask_user_question.timeout_enabled')
-    expect(onTab().getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(offTab())
-    await waitFor(() => {
-      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({
-        toolset: { ask_user_question: { timeout_enabled: false } },
-      })
-    })
-    // mock 回显 → 选中态落到 off
-    await waitFor(() => expect(offTab().getAttribute('aria-checked')).toBe('true'))
-  })
-
-  it('timeout_secs 输入 Enter 提交；非法值不提交', async () => {
-    vi.mocked(transport.providers.grok.settings).mockResolvedValue({
-      ui: { ...uiData },
-      toolset: { ask_user_question: { timeout_enabled: true, timeout_secs: 60 } },
-    })
-    await openAt('Agent 设置')
-    await screen.findByTitle('toolset.ask_user_question.timeout_enabled')
-    const inputEl = (await screen.findByPlaceholderText('1800')) as HTMLInputElement
-    expect(inputEl.value).toBe('60')
-    fireEvent.change(inputEl, { target: { value: '123' } })
-    fireEvent.keyDown(inputEl, { key: 'Enter' })
-    await waitFor(() => {
-      expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({
-        toolset: { ask_user_question: { timeout_secs: 123 } },
-      })
-    })
-    // 非法值（0）→ 本地拦截，不发 patch
-    fireEvent.change(inputEl, { target: { value: '0' } })
-    fireEvent.keyDown(inputEl, { key: 'Enter' })
-    fireEvent.blur(inputEl)
-    expect(transport.providers.grok.updateSettings).toHaveBeenCalledTimes(1)
+  it('通用提问超时支持回车提交、范围校验和关闭后恢复', async () => {
+    await openAt('通用设置')
+    const input = screen.getByRole('spinbutton', { name: '超时秒数' })
+    expect(input).toHaveValue(1800)
+    fireEvent.change(input, { target: { value: '60' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(usePins.getState().fePrefs.questionTimeoutSecs).toBe(60)
+    fireEvent.change(input, { target: { value: '86401' } })
+    fireEvent.blur(input)
+    expect(input).toHaveValue(60)
+    const group = within(screen.getByRole('radiogroup', { name: '提问超时' }))
+    fireEvent.click(group.getByText('off'))
+    expect(input).toBeDisabled()
+    expect(usePins.getState().fePrefs.questionTimeoutEnabled).toBe(false)
+    fireEvent.click(group.getByText('on'))
+    expect(input).toHaveValue(60)
   })
 
   it('右上角版本号徽标接的是构建期注入的 __APP_VERSION__', async () => {
@@ -689,7 +571,7 @@ const catalog: RuntimeModels = {
 }
 
 describe('Agent settings scope', () => {
-  it('为另一 Agent 设置和清除浏览器默认模型与跟进偏好，当前会话、待选运行时与其他设备保持独立', async () => {
+  it('为另一 Agent 设置和清除浏览器默认模型，当前会话、待选运行时与其他设备保持独立', async () => {
     vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
     useChatStore.setState({ runtimes: [grok, pi], currentModelId: 'grok/live', runtimeChoice: 'pi' })
     setRuntimeDefault('h', 'grok', { modelId: 'grok/default' })
@@ -705,10 +587,6 @@ describe('Agent settings scope', () => {
     fireEvent.change(screen.getByLabelText('默认推理强度'), { target: { value: 'off' } })
     fireEvent.change(screen.getByLabelText('默认上下文窗口'), { target: { value: '8192' } })
     expect(runtimeDefault('h', 'pi')).toEqual({ modelId: 'pi/tuned', reasoningEffort: 'off', contextWindow: 8192 })
-    fireEvent.click(screen.getByRole('radio', { name: '引导' }))
-    const state = useChatStore.getState()
-    expect(runtimeFollowUp({ ...state, sessionId: undefined })).toBe('steer')
-    expect(queueAccess(state).preference).toBe('queue')
     expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
     fireEvent.change(model, { target: { value: 'pi/base' } })
     expect(runtimeDefault('h', 'pi')?.reasoningEffort).toBeUndefined()

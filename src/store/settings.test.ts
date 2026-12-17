@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../api/client', () => ({
   transport: {
+    onEvent: () => () => {},
+    prefsOrigin: () => "",
     providers: { grok: { settings: vi.fn() } },
     apiUrl: vi.fn((p: string) => p),
     getConnectionMode: vi.fn(() => 'local'),
@@ -109,7 +111,10 @@ describe('applyUiSettings / 同步访问器', () => {
     expect(mod.densityGroupsCommands()).toBe(true)
     expect(mod.densityCollapsesEdits()).toBe(true)
 
+    const { usePins } = await import('./historyPins')
     mod.applyUiSettings({ tool_call_density: 'detailed' })
+    expect(mod.toolCallDensity()).toBe('compact-all-grouped')
+    usePins.getState().setFePrefs({ toolDensityRank: 0 })
     expect(mod.toolCallDensity()).toBe('detailed')
     expect(mod.densityGroupsEdits()).toBe(false)
     expect(mod.densityGroupsCommands()).toBe(false)
@@ -117,17 +122,17 @@ describe('applyUiSettings / 同步访问器', () => {
     expect(mod.densityCollapsesCommands()).toBe(false)
 
     // 未知值（旧 host / 手改坏的配置）按默认档处理
-    mod.applyUiSettings({ tool_call_density: 'verbose' })
+    usePins.getState().setFePrefs({ toolDensityRank: 5 })
     expect(mod.toolCallDensity()).toBe('compact-all-grouped')
 
-    mod.applyUiSettings({ tool_call_density: 'compact-shells' })
+    usePins.getState().setFePrefs({ toolDensityRank: 1 })
     expect(mod.densityCollapsesCommands()).toBe(true)
     expect(mod.densityCollapsesEdits()).toBe(false)
-    mod.applyUiSettings({ tool_call_density: 'compact-ungrouped' })
+    usePins.getState().setFePrefs({ toolDensityRank: 2 })
     expect(mod.densityCollapsesEdits()).toBe(true)
     expect(mod.densityGroupsEdits()).toBe(false)
     // grouped 起编辑与命令都成组（差别在是否与探查段并组，见 groupScope）
-    mod.applyUiSettings({ tool_call_density: 'compact-grouped' })
+    usePins.getState().setFePrefs({ toolDensityRank: 3 })
     expect(mod.densityGroupsEdits()).toBe(true)
     expect(mod.densityGroupsCommands()).toBe(true)
   })

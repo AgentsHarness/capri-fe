@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { FileSearch } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
+import { FileSearch, FileText } from 'lucide-react'
 import type { FileSearchMatch } from '../../store/chat'
 import { menuRowClass } from '../ui/menuRow'
 
@@ -21,6 +22,7 @@ export function FilePickerMenu({
   onHover: (i: number) => void
   onPick: (path: string) => void
 }) {
+  const codex = useCodexTheme()
   const listRef = useRef<HTMLDivElement>(null)
 
   // Keep the highlighted row visible while ↑/↓ walks the list.
@@ -73,18 +75,31 @@ export function FilePickerMenu({
               onClick={() => onPick(m.path)}
               className={menuRowClass(i === selected)}
             >
-              <span
+              {codex ? <FileMatch match={m} /> : <span
                 className={`min-w-0 flex-1 truncate font-mono text-[12px] leading-[18px] ${
  i === selected ? 'text-gn-fg' : 'text-gn-fg2'
                 }`}
               >
                 <MatchPath path={m.path} matched={m.matchedIndices} />
-              </span>
+              </span>}
             </button>
           ))
         )}
       </div>
     </div>
+  )
+}
+
+function FileMatch({ match }: { match: FileSearchMatch }) {
+  const { path, matchedIndices } = match
+  const start = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1
+  const matched = matchedIndices?.filter(i => i >= start).map(i => i - start)
+  return (
+    <span className="gn-file-match" title={path}>
+      <FileText size={16} aria-hidden />
+      <span className="truncate"><MatchPath path={path.slice(start)} matched={matched} /></span>
+      {start > 0 && <span className="truncate text-gn-muted">{path.slice(0, start)}</span>}
+    </span>
   )
 }
 

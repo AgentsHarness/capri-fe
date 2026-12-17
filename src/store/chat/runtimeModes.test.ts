@@ -3,12 +3,12 @@ import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
 import { handleExtMiscEvent } from './events/extMisc'
 import { chooseRuntime } from './runtimes'
-import { changeRuntimeMode, modeAccess } from './runtimeModes'
+import { changeRuntimeMode, modeAccess, restoreModeOnHello } from './runtimeModes'
 import { workspaceScope } from './workspace'
 import { canUseImages } from './modelCatalog'
 
 vi.mock('../../api/client', () => ({ transport: {
-  onEvent: vi.fn(), setRuntimeMode: vi.fn(), newSession: vi.fn(), prompt: vi.fn(),
+  onEvent: vi.fn(), setRuntimeMode: vi.fn(), newSession: vi.fn(), prompt: vi.fn(), sessionState: vi.fn(),
 } }))
 const get = useChatStore.getState
 const set = useChatStore.setState
@@ -53,6 +53,23 @@ it('invalidates draft permissions and negotiated images when switching agents an
   expect(get().pendingMode).toBeUndefined()
   set({ hostId: 'switched' })
   expect(modeAccess(get()).enabled).toBe(false)
+})
+
+it('restores the current mode on reconnect and rejects a stale state response after a live change', async () => {
+  set({ sessionId: 's', sessions: [{ sessionId: 's', runtimeId: 'codex' }], runtimes: [{ ...runtimes[0], id: 'codex' }] })
+  restoreModeOnHello(get, set, { permission: 'workspace-write' })
+  expect(get().runtimeModeSnapshot?.permission).toBe('workspace-write')
+  expect(transport.sessionState).not.toHaveBeenCalled()
+  vi.mocked(transport.sessionState).mockResolvedValue({
+    sessionId: 's', runtimeId: 'codex', state: 'idle', busy: false, awaitingInput: false, runtimeMode: { permission: 'read-only' },
+  })
+  restoreModeOnHello(get, set, undefined)
+  await Promise.resolve()
+  expect(get().runtimeModeSnapshot?.permission).toBe('read-only')
+  restoreModeOnHello(get, set, undefined)
+  handleExtMiscEvent(set, get, { type: 'modes_update', sessionId: 's', modes: { permission: 'workspace-write', plan: true } })
+  await Promise.resolve()
+  expect(get().runtimeModeSnapshot).toEqual({ scope: workspaceScope(get()), permission: 'workspace-write', plan: true })
 })
 
 it('ignores a late live reply, locks writes and handles only owner announcements', async () => {

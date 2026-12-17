@@ -7,7 +7,7 @@ import { usePins } from '../../store/historyPins'
 import type { SessionRow } from '../../store/chat/sessionRows'
 import { SessionStateIcon } from './SessionStateIcon'
 import { stateLabel } from '../../hooks/sessionState'
-import { MENU_W } from './sessionListShared'
+import { sessionMenuAnchor } from './sessionListShared'
 
 type MenuAnchor = { x: number; y: number; flipY: number }
 
@@ -216,13 +216,12 @@ export function SessionRowView({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation()
-                          const r = e.currentTarget.getBoundingClientRect()
                           onOpenMenu(
                             { kind: 'row', row: s },
-                            { x: r.right - MENU_W, y: r.bottom + 4, flipY: r.top - 4 },
+                            sessionMenuAnchor(e.currentTarget, codex),
                           )
                         }}
-                        className="flex shrink-0 items-center justify-center rounded px-1 text-gn-muted hover:text-gn-fg lg:hidden"
+                        className="gn-history-more flex shrink-0 items-center justify-center rounded px-1 text-gn-muted hover:text-gn-fg lg:hidden"
                         title="更多操作"
                         aria-label="更多操作"
                       >

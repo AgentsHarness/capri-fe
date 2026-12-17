@@ -42,7 +42,10 @@ export type ScrollEntry =
        * user_message_chunk image blocks — merged into this row instead of
        * duplicating). `data` is a data URI.
        */
-      images?: Array<{ data: string; mimeType?: string }>
+      images?: Array<{ data: string; mimeType?: string; name?: string; pendingEcho?: boolean }>
+      imageOnly?: boolean
+      /** Locally picked paths disambiguate spaces and extensionless names. */
+      filePaths?: string[]
     }
   | {
       id: string
@@ -59,6 +62,7 @@ export type ScrollEntry =
   | {
       id: string
       kind: 'image'
+      role?: 'user' | 'assistant'
       /** Data URI (bare base64 is wrapped with mimeType by the store). */
       data: string
       mimeType?: string

@@ -123,6 +123,7 @@ beforeEach(async () => {
       uiMotion: true,
       thoughtLines: 4,
       groupHoldMs: 1000,
+      pageFlipOnSend: true,
     },
   })
   vi.mocked(transport.prefsOrigin).mockReturnValue('')
@@ -197,6 +198,7 @@ describe('本地置顶/待办', () => {
       uiMotion: true,
       thoughtLines: 4,
       groupHoldMs: 1000,
+      pageFlipOnSend: true,
     })
     expect(liveKeys(localEntries())).toEqual([feKey('liteReplay')])
 

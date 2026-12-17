@@ -26,20 +26,6 @@ export const actionsRpc = {
     assertHubOk(res, await readRpcJson(res), 'agent restart failed')
   },
 
-  async billing(this: TransportCore, sessionId?: string): Promise<import('../../types').BillingConfigResponse> {
-    const res = await this.fetch(this.url(SESSION_PATH.GrokBilling), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sessionId ? { sessionId } : {}),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `billing failed (${res.status})`)
-    }
-    const result = data.result ?? {}
-    return result && typeof result === 'object' ? result : {}
-  },
-
   async btw(this: TransportCore, opts: { question: string; sessionId?: string }): Promise<unknown> {
     // sessionId 可选：显式给出时透传（/btw 问答始终落在发起会话上，即使
     // 浏览器已切到别的会话）；缺省省略该键 → host 沿用活动会话。

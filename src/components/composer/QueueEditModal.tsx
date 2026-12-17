@@ -1,3 +1,7 @@
+import { useCodexTheme } from '../../store/theme'
+import { FileBackdrop } from '../ui/FileReferences'
+import { imageBlock, pickedPaths } from '../../lib/promptAttachments'
+import { ImageAttachment } from '../ui/ImageAttachment'
 import { useChatStore } from '../../store/chat'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, useState } from 'react'
@@ -26,6 +30,7 @@ import { ImageLightbox } from '../ui/ImageLightbox'
  * 已受理消息只编辑正文，原始附图由队列所有者保留。
  */
 export function QueueEditModal() {
+  const codex = useCodexTheme()
   const imagesAllowed = useChatStore(canUseImages)
   const editIndex = usePromptQueue((s) => s.editIndex)
   const draft = usePromptQueue((s) => s.editDraft)
@@ -87,6 +92,10 @@ export function QueueEditModal() {
   const q = usePromptQueue.getState()
   const images = queuedImages(draftImages)
   const labels = imageMarkerLabels(draftImages, row.imageCount)
+  const removeImage = (index: number) => {
+    setPreview(null)
+    q.setEditImages(imageBlocksOf(draftImages).filter((_, k) => k !== index))
+  }
   const imagesEditable = canEditQueuedImages(row)
   // 正文与附图全空 = 没东西可发（store 会保留原文），禁用保存。
   const blank = draft.trim() === '' && (images.length === 0 || (!!row.behavior && !row.degraded))
@@ -102,7 +111,7 @@ export function QueueEditModal() {
     for (const f of imgs) {
       try {
         const { data, mimeType } = await fileToDataUrl(f)
-        next.push({ type: 'image', data, mimeType })
+        next.push(imageBlock(data, mimeType, f.name))
       } catch {
         // 读不出来的文件跳过（与 composer 一致）。
       }
@@ -155,27 +164,35 @@ export function QueueEditModal() {
         </header>
 
         <div className="px-4 py-3">
-          <textarea
-            ref={taRef}
-            autoFocus
-            rows={3}
-            value={draft}
-            onChange={(e) => usePromptQueue.getState().setEditDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                e.stopPropagation()
-                if (!blank) usePromptQueue.getState().saveEdit()
-              }
-            }}
-            className="gn-no-scrollbar w-full resize-none rounded border border-gn-prompt-border bg-gn-bg-dark px-3 py-2 font-ui text-[13.5px] leading-[1.5] text-gn-fg outline-none max-h-[320px] overflow-y-auto focus:border-gn-prompt-border-active"
-            spellCheck={false}
-          />
+          <div className={codex ? 'gn-queue-editor' : 'contents'}>
+            {codex && draft.includes('@') && (
+              <FileBackdrop editor={taRef} text={draft} paths={pickedPaths(row.blocks)} />
+            )}
+            <textarea
+              ref={taRef}
+              autoFocus
+              rows={3}
+              value={draft}
+              onChange={(e) => usePromptQueue.getState().setEditDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  if (!blank) usePromptQueue.getState().saveEdit()
+                }
+              }}
+              className="gn-no-scrollbar w-full resize-none rounded border border-gn-prompt-border bg-gn-bg-dark px-3 py-2 font-ui text-[13.5px] leading-[1.5] text-gn-fg outline-none max-h-[320px] overflow-y-auto focus:border-gn-prompt-border-active"
+              spellCheck={false}
+            />
+          </div>
 
           {/* ── 附图：固定尺寸缩略图（与 composer 一致），可增删、点击放大 ── */}
-          <div className="mt-2.5 flex flex-wrap items-start gap-2">
-            {images.map((img, i) => (
+          <div className={codex ? 'gn-draft-images mt-2.5' : 'mt-2.5 flex flex-wrap items-start gap-2'}>
+            {images.map((img, i) => codex ? (
+              <ImageAttachment key={i} image={img} index={i} onOpen={() => setPreview(i)}
+                onRemove={imagesEditable ? () => removeImage(i) : undefined} />
+            ) : (
               <div key={`${img.data.slice(-16)}-${i}`} className="group relative">
                 <button
                   type="button"
@@ -200,12 +217,7 @@ export function QueueEditModal() {
                     type="button"
                     aria-label={`移除 ${labels[i] ?? '附图'}`}
                     title="移除这张附图"
-                    onClick={() => {
-                      setPreview(null)
-                      q.setEditImages(
-                        imageBlocksOf(draftImages).filter((_, k) => k !== i),
-                      )
-                    }}
+                    onClick={() => removeImage(i)}
                     className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-gn-bg-dark text-gn-gray shadow transition-colors hover:text-gn-red"
                   >
                     <X size={10} strokeWidth={2.5} aria-hidden />

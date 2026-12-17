@@ -28,6 +28,7 @@ vi.mock('../../promptQueue', () => ({
 
 vi.mock('../../historyPins', () => ({
   usePins: {
+    subscribe: () => () => {},
     getState: () => ({
       syncPrefsFromHub: vi.fn(),
     }),

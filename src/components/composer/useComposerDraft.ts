@@ -276,7 +276,9 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
 
 
   /** Always-expanded image chips → thumbnail row above the textarea. */
-  const imageChips = useMemo(() => chips.filter((c) => c.image), [chips])
+  const imageChips = useMemo(() => chips.filter(
+    (chip): chip is PasteChip & { image: NonNullable<PasteChip['image']> } => !!chip.image,
+  ), [chips])
 
   return {
     text,

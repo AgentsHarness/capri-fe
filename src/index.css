@@ -212,6 +212,12 @@ body.gn-queue-dragging {
   overflow: hidden;
   animation: gn-modal-panel-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
+/* usage-info 三 tab 同属一个会话详情弹窗：切 tab 只换内容，不重播遮罩和
+   面板的入场动画（从外部首次打开仍走上面的 gn-modal-* 动画）。 */
+.gn-modal-dim.gn-modal-quiet,
+.gn-modal-dim.gn-modal-quiet > .gn-modal-panel {
+  animation: none !important;
+}
 /* 设置里的「展开/弹窗动画」关闭：弹窗直接出现。 */
 :root[data-gn-motion='off'] .gn-modal-dim,
 :root[data-gn-motion='off'] .gn-modal-panel {
@@ -242,6 +248,29 @@ body.gn-queue-dragging {
   border-top: 1px solid var(--color-gn-prompt-border);
   padding-inline: 12px;
   padding-block: 8px;
+}
+dialog.gn-link-dialog {
+  width: min(460px, 100vw - 24px);
+  max-height: calc(100dvh - 32px);
+  flex-direction: column;
+  &[open] { display: flex; }
+  &[data-preview='true'] { width: min(960px, 100vw - 24px); }
+  &::backdrop { background: var(--dialog-veil, rgb(0 0 0 / 42%)); }
+  footer { flex-shrink: 0; }
+  progress {
+    appearance: none;
+    border: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--color-gn-bg-highlight);
+    &::-webkit-progress-bar { background: transparent; }
+    &::-webkit-progress-value { background: var(--color-gn-link); border-radius: inherit; }
+    &::-moz-progress-bar { background: var(--color-gn-link); border-radius: inherit; }
+  }
+  @media (max-width: 420px) {
+    footer { padding-inline: 10px; gap: 6px; font-size: 13px; }
+    footer > button { padding-inline: 10px; }
+  }
 }
 .gn-popover {
   background: var(--color-gn-bg-base);

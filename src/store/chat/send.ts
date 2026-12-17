@@ -1,8 +1,9 @@
+import { questionTimeout } from '../historyPins'
 import { canUseImages, modelAccess, readModels } from './modelCatalog'
 import { markSessionInUse, sessionInUse, workspaceCan, workspaceScope } from './workspace'
 import type { ContentBlock } from '../../api/types'
 import { transport, AgentTurnError } from '../../api/client'
-import { qid, isBashBlocks, userRowText, usePromptQueue, reconcileQueue } from '../promptQueue'
+import { qid, isBashBlocks, promptAttachments, userRowText, usePromptQueue, reconcileQueue } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 import { createEmptyStateWorktree } from './emptyWorktree'
 import { nid } from './ids'
@@ -244,6 +245,7 @@ export async function sendPrompt(
       // 正文为空但有附图（纯图片 prompt）时按每张图给一个 `[image]` 标记，
       // 用户行才不是一条空白；wire 上发的仍是真 blocks，标记不外传。
       text: userRowText(t, blocks),
+      ...promptAttachments(t, blocks),
       ts: Date.now(),
       ...(opts?.fromShell || isBashBlocks(blocks) ? { isShell: true } : {}),
     }
@@ -280,7 +282,9 @@ export async function sendPrompt(
     const isCurrent = () => isAsyncScopeCurrent(get, sendScope) &&
       get().currentPromptId === promptId && get().lastSentPromptId === userId
     try {
-      const receipt = await transport.prompt(sentBlocks, { promptId, sessionId: live.sessionId })
+      const receipt = await transport.prompt(sentBlocks, {
+        promptId, sessionId: live.sessionId, questionTimeoutSecs: questionTimeout(),
+      })
       if (isCurrent() && get().turnStartedAt != null) {
         set({
           promptAcceptedAt: Date.now(),

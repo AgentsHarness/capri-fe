@@ -32,7 +32,7 @@ describe('useUiStore overlay', () => {
     expect(useUiStore.getState().overlay).toEqual({ kind: 'goal-panel' })
     useUiStore.getState().toggleOverlay({ kind: 'goal-panel' })
     expect(useUiStore.getState().overlay).toBeNull()
-    useUiStore.getState().toggleOverlay({ kind: 'usage' })
+    useUiStore.getState().toggleOverlay({ kind: 'session-usage' })
     useUiStore.getState().toggleOverlay({ kind: 'settings' })
     expect(useUiStore.getState().overlay).toEqual({ kind: 'settings' })
   })

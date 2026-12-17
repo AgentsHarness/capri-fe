@@ -11,7 +11,8 @@ import { LiteToolFill } from '../scrollback/LiteToolFill'
 import { toolEntryLitePending, toolEntryNeedsFill } from '../../store/chat/historyFill'
 import { ToolDetail } from '../scrollback/ToolDetail'
 import { Markdown } from '../ui/Markdown'
-import { ZoomableImage } from '../ui/ImageLightbox'
+import { FileReferences } from '../ui/FileReferences'
+import { ZoomableImage, type InlineImage } from '../ui/ImageLightbox'
 import { SmoothStreamText } from '../ui/SmoothStreamText'
 import { Ansi } from '../ui/Ansi'
 import { useFePrefs } from '../../store/historyPins'
@@ -25,6 +26,7 @@ export function ViewerBody({
   entry: ScrollEntry
   now?: number
 }) {
+  const codex = useCodexTheme()
   const smoothStream = useFePrefs((s) => s.fePrefs.streamTextSmooth)
   if (entry.kind === 'tool' && entry.raw) {
     if (toolEntryLitePending(entry)) {
@@ -65,9 +67,13 @@ export function ViewerBody({
   if (entry.kind === 'user') {
     return (
       <div className="space-y-3">
-        <div className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-gn-fg font-ui">
-          {entry.text || <span className="text-gn-muted">(empty)</span>}
-        </div>
+        {!(codex && entry.imageOnly && entry.images?.length) && (
+          <div className="whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-gn-fg font-ui">
+            {codex && !entry.isShell && entry.text.includes('@')
+              ? <FileReferences text={entry.text} paths={entry.filePaths} />
+              : entry.text || <span className="text-gn-muted">(empty)</span>}
+          </div>
+        )}
         {entry.images?.length ? <ViewerImages images={entry.images} /> : null}
       </div>
     )
@@ -99,6 +105,7 @@ export function ViewerBody({
     return (
       <div className="space-y-3">
         <Markdown
+          workspaceFiles
           source={entry.text}
           streaming={!!entry.streaming}
           smoothStream={smoothStream}
@@ -274,10 +281,11 @@ function imageMeta(img: { data: string; mimeType?: string }): string {
 function ViewerImages({
   images,
 }: {
-  images: Array<{ data: string; mimeType?: string }>
+  images: InlineImage[]
 }) {
+  const codex = useCodexTheme()
   return (
-    <div className="space-y-4">
+    <div className="gn-viewer-images space-y-4">
       {images.map((img, i) => (
         <figure key={i} className="space-y-1">
           <ZoomableImage
@@ -287,7 +295,7 @@ function ViewerImages({
             className="max-h-[75vh] w-auto max-w-full rounded border border-gn-prompt-border object-contain"
           />
           <figcaption className="font-mono text-[11px] text-gn-muted">
-            {imageMeta(img)}
+            {codex && img.name && img.name + ' · '}{imageMeta(img)}
           </figcaption>
         </figure>
       ))}

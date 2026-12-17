@@ -18,7 +18,6 @@ export type Overlay =
   | { kind: 'session-info' }
   | { kind: 'context' }
   | { kind: 'session-usage' }
-  | { kind: 'usage' }
   | { kind: 'plan-viewer' }
   | { kind: 'rewind'; scope: string }
   | { kind: 'branches'; scope: string; tab: 'tree' | 'list'; sessionId: string }
@@ -36,6 +35,8 @@ export type OverlayKind = Overlay['kind']
 type UiState = {
   /** Mutually exclusive modal/detail-panel slot; null = none open. */
   overlay: Overlay | null
+  /** usage-info tab 之间切换时置真：同一窗口换内容，不重播弹窗入场动画。 */
+  overlayQuiet: boolean
   /** Sticky running-tasks bar under the top bar. */
   tasksBarOpen: boolean
   /** Composer inline queue strip expanded. */
@@ -48,6 +49,8 @@ type UiState = {
   showTimestamps: boolean
 
   openOverlay: (overlay: Overlay) => void
+  /** 同族 tab 切换：换 overlay 但不重播弹窗入场动画。 */
+  switchOverlay: (overlay: Overlay) => void
   /** Close the overlay; with `kind`, only when that kind is the open one. */
   closeOverlay: (kind?: OverlayKind) => void
   toggleOverlay: (overlay: Overlay) => void
@@ -61,18 +64,21 @@ type UiState = {
 
 export const useUiStore = create<UiState>((set, get) => ({
   overlay: null,
+  overlayQuiet: false,
   tasksBarOpen: false,
   queuePanelOpen: true,
   cancelPanelOpen: false,
   sidebarCollapsed: false,
   showTimestamps: true,
 
-  openOverlay: (overlay) => set({ overlay }),
+  openOverlay: (overlay) => set({ overlay, overlayQuiet: false }),
+  switchOverlay: (overlay) => set({ overlay, overlayQuiet: true }),
   closeOverlay: (kind) =>
-    set((s) => (kind == null || s.overlay?.kind === kind ? { overlay: null } : s)),
+    set((s) => (kind == null || s.overlay?.kind === kind ? { overlay: null, overlayQuiet: false } : s)),
   toggleOverlay: (overlay) =>
     set((s) => ({
       overlay: s.overlay?.kind === overlay.kind ? null : overlay,
+      overlayQuiet: false,
     })),
   setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),

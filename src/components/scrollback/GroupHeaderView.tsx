@@ -1,3 +1,4 @@
+import { CircleAlert } from 'lucide-react'
 import { memo, useState } from 'react'
 import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
@@ -103,14 +104,14 @@ export const GroupHeaderView = memo(function GroupHeaderView({
         className="flex w-full items-center gap-1.5 text-left py-0 text-[13px] leading-[1.35]"
       >
         <Bullet
-          color={bullet.color}
+          color={codex && row.label.failed ? 'var(--color-gn-muted)' : bullet.color}
           animated={bullet.animated && !caret}
           glyph={glyph}
         />
         <span
           className="min-w-0 truncate font-bold leading-[1.35]"
           style={{
-            color: row.label.failed
+            color: row.label.failed && !codex
               ? Accents.error
               : row.label.running
                 ? Accents.running
@@ -119,6 +120,9 @@ export const GroupHeaderView = memo(function GroupHeaderView({
         >
           {row.label.text}
         </span>
+        {codex && row.label.failed && (
+          <CircleAlert size={13} className="shrink-0 text-gn-red" aria-label="部分工具调用失败" />
+        )}
         {/* 官方 density 预览：聚合头右侧的彩色 diffstat（`+1 -1`）。
             增删都为 0（纯新建空文件）时不摆一对 0。 */}
         {row.label.diffstat &&

@@ -1,0 +1,60 @@
+import { memo, useEffect, useMemo, useState } from 'react'
+import { usePreviewUrl } from '../../hooks/usePreviewUrl'
+
+const pageSize = 256 * 1024
+
+// Resolve UTF-8 boundaries without decoding the entire file into one string.
+async function textPage(file: Blob, index: number) {
+  const start = index * pageSize
+  const bytes = new Uint8Array(await file.slice(start, start + pageSize + 3).arrayBuffer())
+  const boundary = (i: number) => {
+    while (i < bytes.length && (bytes[i] & 0xc0) === 0x80) i++
+    return i
+  }
+  return new TextDecoder().decode(bytes.subarray(boundary(0), boundary(pageSize)))
+}
+
+function TextPreview({ file }: { file: Blob }) {
+  const [page, setPage] = useState(0)
+  const [text, setText] = useState<string>()
+  const pages = Math.ceil(file.size / pageSize)
+  useEffect(() => {
+    let active = true
+    textPage(file, page).then(value => {
+      if (active) setText(value || '空文件')
+    }).catch(() => {
+      if (active) setText('无法预览，请下载后查看。')
+    })
+    return () => { active = false }
+  }, [file, page])
+  return (
+    <>
+      {pages > 1 && (
+        <div className="sticky top-0 flex items-center justify-center gap-4 bg-gn-bg-base py-2 text-[13px]">
+          <button disabled={!page} onClick={() => setPage(page - 1)}>上一页</button>
+          <span>{page + 1} / {pages}</span>
+          <button disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>下一页</button>
+        </div>
+      )}
+      <pre key={page} className="max-h-[58dvh] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[13px] leading-relaxed">{text ?? '正在读取…'}</pre>
+    </>
+  )
+}
+
+export const FilePreview = memo(function FilePreview({ file, name }: { file: Blob; name: string }) {
+  const source = useMemo(() => {
+    if (file.type === 'text/html') {
+      const policy = '<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'
+      return new Blob([policy, file], { type: 'text/html' })
+    }
+    if (file.type.startsWith('image/') || file.type === 'application/pdf') return file
+  }, [file])
+  const url = usePreviewUrl(source)
+  if (file.type === 'text/plain') return <TextPreview file={file} />
+  if (!source) return <p className="p-5 text-gn-muted">此格式暂时无法预览，请下载后查看。</p>
+  if (!url) return null
+  if (file.type.startsWith('image/')) {
+    return <img className="mx-auto max-h-[65dvh] max-w-full object-contain" src={url} alt={name} />
+  }
+  return <iframe title={name} sandbox={file.type === 'text/html' ? '' : undefined} className="h-[62dvh] w-full bg-white" src={url} />
+})

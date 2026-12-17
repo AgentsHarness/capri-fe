@@ -4,7 +4,8 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { Composer } from './Composer'
 import { useChatStore } from '../../store/chat'
 import { workspaceScope } from '../../store/chat/workspace'
-import { runtimeFollowUp, setRuntimeFollowUp } from '../../store/chat/runtimes'
+import { usePins } from '../../store/historyPins'
+import { watchNativePreferences } from '../../store/chat/nativePreferences'
 import { useUiStore } from '../../store/ui'
 import { useThemeStore } from '../../store/theme'
 import { usePromptQueue } from '../../store/promptQueue'
@@ -14,6 +15,7 @@ import { transport } from '../../api/client'
 
 vi.mock('../../api/client', () => ({
   transport: {
+    prefsOrigin: () => '',
     prompt: vi.fn(async () => {}),
     newSession: vi.fn(),
     runtimeModels: vi.fn(async () => ({ availableModels: [] })),
@@ -64,7 +66,7 @@ describe('会话被其他客户端占用', () => {
     vi.mocked(transport[source]).mockRejectedValueOnce(Object.assign(new Error('locked'), { code: 'session_in_use' }))
     render(<Composer />)
     expect(transport[source]).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: source === 'runtimeModels' ? '选择模型' : '选择权限' }))
+    fireEvent.click(screen.getByRole('button', { name: source === 'runtimeModels' ? '选择模型' : '查看权限' }))
     await screen.findByText('占用中')
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByText(/重试/)).toBeNull()
@@ -76,6 +78,26 @@ describe('会话被其他客户端占用', () => {
     expect(screen.queryByText('占用中')).toBeNull()
   })
 
+  it('回放权限直接可见，忙时能打开菜单查看，空闲后才能修改', async () => {
+    const scope = workspaceScope(useChatStore.getState())
+    const modes = { permission: 'read-only', plan: true, options: [
+      { value: 'read-only', name: 'Read Only' }, { value: 'workspace-write', name: 'Workspace Write' },
+    ] }
+    useChatStore.setState({ runtimeModeSnapshot: { scope, permission: modes.permission, plan: true }, conn: 'busy' })
+    vi.mocked(transport.runtimeModes).mockResolvedValueOnce(modes).mockResolvedValueOnce(modes)
+    render(<Composer />)
+    expect(transport.runtimeModes).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'plan·read-only' }))
+    expect(await screen.findByText('当前回合结束后可切换权限')).toBeVisible()
+    expect((await screen.findByText('Read Only')).closest('button')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Workspace Write').closest('button')).toBeDisabled()
+    act(() => useChatStore.setState({ conn: 'ready' }))
+    await waitFor(() => expect(screen.getByText('Workspace Write').closest('button')).toBeEnabled())
+    act(() => useChatStore.setState({ sessionId: 'other' }))
+    expect(screen.queryByRole('dialog', { name: '会话权限' })).toBeNull()
+    expect(screen.getByRole('button', { name: '查看权限' })).toBeEnabled()
+  })
+
   it('普通权限错误仍可重试，之前会话的迟到冲突不会锁住当前会话', async () => {
     let reject!: (error: Error) => void
     vi.mocked(transport.runtimeModels).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
@@ -83,7 +105,7 @@ describe('会话被其他客户端占用', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
     vi.mocked(transport.runtimeModes).mockRejectedValueOnce(Object.assign(new Error('conflict'), { httpStatus: 409 }))
     act(() => useChatStore.setState({ sessionId: 'free' }))
-    fireEvent.click(screen.getByRole('button', { name: '选择权限' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看权限' }))
     await act(async () => reject(Object.assign(new Error('locked'), { code: 'session_in_use' })))
     expect(await screen.findByRole('button', { name: '权限 · 重试' })).toBeEnabled()
     expect(screen.getByRole('textbox')).toBeEnabled()
@@ -117,7 +139,7 @@ describe('Composer 插话会话隔离', () => {
   it('Pi 的 Ctrl+L 只引导本条，下一次 Enter 仍按队列设置发送', () => {
     const sessionId = `pi_${'a'.repeat(32)}`
     useChatStore.setState({ ...connectedRuntime('pi', { steer: true, followUp: true, hostQueue: true }), sessionId, currentPromptId: 'running' })
-    applyUiSettings({ follow_up_behavior: 'queue' })
+    usePins.getState().setFePrefs({ steerFollowUps: false })
     render(<Composer />)
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: '先看这里' } })
@@ -127,10 +149,10 @@ describe('Composer 插话会话隔离', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     const [first, second] = usePromptQueue.getState().queue
     expect(transport.prompt).toHaveBeenNthCalledWith(1, [{ type: 'text', text: '先看这里' }], {
-      sessionId, promptId: first.id, steer: true,
+      sessionId, questionTimeoutSecs: 1800, promptId: first.id, steer: true,
     })
     expect(transport.prompt).toHaveBeenNthCalledWith(2, [{ type: 'text', text: '稍后处理' }], {
-      sessionId, promptId: second.id,
+      sessionId, questionTimeoutSecs: 1800, promptId: second.id,
     })
     expect(transport.interject).not.toHaveBeenCalled()
     expect(useChatStore.getState().currentPromptId).toBe('running')
@@ -142,7 +164,7 @@ describe('Composer 插话会话隔离', () => {
     const sessionId = `example_${'b'.repeat(32)}`
     const runtime = { id: 'example', name: 'Example', available: true, capabilities: { followUp: true, steer: true } }
     useChatStore.setState({ sessionId, runtimes: [runtime] })
-    applyUiSettings({ follow_up_behavior: 'steer' })
+    usePins.getState().setFePrefs({ steerFollowUps: true })
     render(<Composer />)
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: '引导' } })
@@ -157,7 +179,7 @@ describe('Composer 插话会话隔离', () => {
     expect(transport.interject).not.toHaveBeenCalled()
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(transport.prompt).toHaveBeenLastCalledWith([{ type: 'text', text: '保留' }],
-      { sessionId, promptId: expect.any(String) })
+      { sessionId, questionTimeoutSecs: 1800, promptId: expect.any(String) })
   })
 
   it('仅支持引导时 Enter 使用实际能力，未握手时保留草稿', () => {
@@ -597,12 +619,9 @@ describe('Composer 立即发送拦截确认', () => {
   })
 })
 
-/**
- * 队首去向徽标：点击切换 [ui].follow_up_behavior（steer ↔ queue）。
- * 子组件 QueueStrip 只测了「点击会调 onToggleMode」，Composer 里这个
- * 回调自身的 RPC 往返与失败提示此前没有覆盖。
- */
 describe('Composer 队首模式切换（follow_up_behavior）', () => {
+  let stopSync: () => void
+  afterEach(() => stopSync())
   const promptRow = {
     id: 'q1',
     text: 'queued one',
@@ -626,6 +645,9 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
       xaiRequests: [],
     })
     useUiStore.setState({ overlay: null, queuePanelOpen: true })
+    usePins.getState().setFePrefs({ steerFollowUps: false })
+    Object.assign(transport.providers.grok, { settings: async () => ({ ui: {} }) })
+    stopSync = watchNativePreferences(useChatStore)
     usePromptQueue.setState({
       queue: [promptRow],
       sending: false, snapshotReady: true, sessionId: 'test-sess-1',
@@ -636,16 +658,14 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
     useChatStore.setState(connectedRuntime('pi', { followUp: true, steer: true, hostQueue: true }))
     usePromptQueue.setState({ queue: [{ ...promptRow, behavior: 'followUp' as const }], steerAvailable: true })
     render(<Composer />)
-    const state = useChatStore.getState()
-    act(() => setRuntimeFollowUp({ ...state, sessionId: undefined, runtimeChoice: 'other' }, 'steer'))
     expect(screen.getByRole('button', { name: '下条：队列' })).toBeEnabled()
-    act(() => setRuntimeFollowUp(state, 'steer'))
+    act(() => usePins.getState().setFePrefs({ steerFollowUps: true }))
     fireEvent.click(screen.getByRole('button', { name: '下条：引导' }))
-    expect(runtimeFollowUp(state)).toBe('queue')
+    expect(usePins.getState().fePrefs.steerFollowUps).toBe(false)
     expect(usePromptQueue.getState().queue).toMatchObject([{ id: 'q1', behavior: 'followUp' }])
   })
 
-  it('当前是 queue → 点击发送 steer，并用应答回写 ui 设置', async () => {
+  it('切到引导后仅同步原生队列行为', async () => {
     const updateSettings = vi.fn(async () => ({ ui: { follow_up_behavior: 'steer' } }))
     Object.assign(transport.providers.grok, { updateSettings })
 
@@ -658,9 +678,10 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
   })
 
   it('当前是 steer → 点击切回 queue', async () => {
-    const updateSettings = vi.fn(async () => ({ ui: { follow_up_behavior: 'queue' } }))
+    const updateSettings = vi.fn(async (ui: Record<string, unknown>) => ({ ui }))
     Object.assign(transport.providers.grok, { updateSettings })
-    applyUiSettings({ follow_up_behavior: 'steer' })
+    usePins.getState().setFePrefs({ steerFollowUps: true })
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ follow_up_behavior: 'steer' }))
 
     render(<Composer />)
     fireEvent.click(screen.getByRole('button', { name: '引导' }))
@@ -668,6 +689,26 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
     await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
       follow_up_behavior: 'queue',
     }))
+  })
+
+  it('快速切换时按顺序写入 Grok，显示偏好只在前端生效', async () => {
+    const writes: unknown[] = []
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    Object.assign(transport.providers.grok, {
+      updateSettings: async (ui: Record<string, unknown>) => {
+        writes.push(ui)
+        await pending
+        return { ui }
+      },
+    })
+    const { setFePrefs } = usePins.getState()
+    setFePrefs({ toolDensityRank: 0, pageFlipOnSend: false, steerFollowUps: true })
+    await waitFor(() => expect(writes).toEqual([{ follow_up_behavior: 'steer' }]))
+    setFePrefs({ steerFollowUps: false })
+    expect(writes).toHaveLength(1)
+    release()
+    await waitFor(() => expect(writes).toEqual([{ follow_up_behavior: 'steer' }, { follow_up_behavior: 'queue' }]))
   })
 
   it('updateSettings 失败 → 弹 toast 且不抛错', async () => {
@@ -679,28 +720,7 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
     render(<Composer />)
     fireEvent.click(screen.getByRole('button', { name: '队列' }))
 
-    await waitFor(() => expect(pushToast).toHaveBeenCalledWith('settings rpc failed'))
-  })
-
-  it('非 Error 抛出物转成字符串提示', async () => {
-    const updateSettings = vi.fn(async () => {
-      throw 'plain boom'
-    })
-    Object.assign(transport.providers.grok, { updateSettings })
-
-    render(<Composer />)
-    fireEvent.click(screen.getByRole('button', { name: '队列' }))
-
-    await waitFor(() => expect(pushToast).toHaveBeenCalledWith('plain boom'))
-  })
-
-  it('应答缺 ui 字段时不抛错', async () => {
-    const updateSettings = vi.fn(async () => ({}))
-    Object.assign(transport.providers.grok, { updateSettings })
-
-    render(<Composer />)
-    fireEvent.click(screen.getByRole('button', { name: '队列' }))
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled())
+    await waitFor(() => expect(pushToast).toHaveBeenCalledWith(expect.stringContaining('settings rpc failed')))
   })
 })
 

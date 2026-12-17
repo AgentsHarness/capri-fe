@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useCodexTheme } from '../../store/theme'
 import { chooseRuntime, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
 import { pushToast } from '../../store/toast'
 import { sessionGroupKey } from '../../store/historyGroups'
@@ -21,7 +22,7 @@ import { usePins } from '../../store/historyPins'
 import { openShareGuest } from '../../lib/shareGuestTarget'
 import { Spinner } from '../ui/Spinner'
 import { AgentIcon } from '../ui/AgentIcon'
-import { MENU_W } from './sessionListShared'
+import { sessionMenuWidth } from './sessionListShared'
 import type { MenuState } from './useSessionListMenu'
 import type { SessionRow } from '../../store/chat/sessionRows'
 
@@ -57,6 +58,7 @@ export function SessionListMenu({
   deleting,
   confirmDelete,
 }: SessionListMenuProps) {
+  const codex = useCodexTheme()
   const sessionId = useChatStore((s) => s.sessionId)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
   const hostName = useChatStore((s) => s.hostName)
@@ -81,8 +83,8 @@ export function SessionListMenu({
           >
             <div
               ref={menuRef}
-              className="absolute overflow-hidden gn-menu"
-              style={{ left: menuPos?.x ?? menu.x, top: menuPos?.y ?? menu.y, width: MENU_W }}
+              className="absolute max-w-[calc(100vw-16px)] overflow-hidden gn-menu"
+              style={{ left: menuPos?.x ?? menu.x, top: menuPos?.y ?? menu.y, width: sessionMenuWidth(codex) }}
               onMouseDown={(e) => e.stopPropagation()}
               role="menu"
               aria-label={menu.kind === 'agents' ? '选择 Agent' : '会话操作'}

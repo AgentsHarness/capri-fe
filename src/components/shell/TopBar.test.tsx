@@ -516,9 +516,9 @@ describe('TopBar', () => {
     act(() => useChatStore.setState({ sessionId: undefined, runtimes: undefined }))
   })
 
-  it('桌面操作按钮：mcp / git / ext / usage / settings', () => {
+  it('桌面操作按钮：mcp / git / ext / settings', () => {
     resetChat({ conn: 'ready', sessionId: 's1', workspace: { version: 1, gitRead: true, gitWrite: true },
-      runtimes: [runtimeInfo('grok', { 'grok.mcp': true, 'grok.hooks': true, 'grok.hooks.manage': true, billing: true, 'grok.billing': true })] })
+      runtimes: [runtimeInfo('grok', { 'grok.mcp': true, 'grok.hooks': true, 'grok.hooks.manage': true })] })
     const onOpenMcp = vi.fn()
     const onOpenGit = vi.fn()
     render(<TopBar onOpenMcp={onOpenMcp} onOpenGit={onOpenGit} />)
@@ -528,15 +528,13 @@ describe('TopBar', () => {
     expect(onOpenGit).toHaveBeenCalled()
     fireEvent.click(screen.getByTitle('扩展（/hooks /plugins /skills /workflows）'))
     expect(useUiStore.getState().overlay).toEqual({ kind: 'extensions', tab: 'hooks' })
-    fireEvent.click(screen.getByTitle('usage — token 用量聚合（按模型/时间窗口）'))
-    expect(useUiStore.getState().overlay).toEqual({ kind: 'usage' })
     fireEvent.click(screen.getByTitle('设置（F2）'))
     expect(useUiStore.getState().overlay).toEqual({ kind: 'settings' })
   })
 
   it('桌面操作按钮：对应面板打开时共用选中高亮；再点关闭', () => {
     resetChat({ conn: 'ready', sessionId: 's1', workspace: { version: 1, gitRead: true, gitWrite: true },
-      runtimes: [runtimeInfo('grok', { 'grok.mcp': true, 'grok.hooks': true, 'grok.hooks.manage': true, billing: true, 'grok.billing': true })] })
+      runtimes: [runtimeInfo('grok', { 'grok.mcp': true, 'grok.hooks': true, 'grok.hooks.manage': true })] })
     render(<TopBar onOpenMcp={() => {}} onOpenGit={() => {}} mcpOpen gitOpen />)
     for (const title of [
       'MCP 服务器状态',
@@ -548,10 +546,6 @@ describe('TopBar', () => {
       [
         '扩展（/hooks /plugins /skills /workflows）',
         { kind: 'extensions', tab: 'hooks' },
-      ],
-      [
-        'usage — token 用量聚合（按模型/时间窗口）',
-        { kind: 'usage' },
       ],
       ['设置（F2）', { kind: 'settings' }],
     ] as const) {
@@ -700,10 +694,8 @@ describe('TopBar', () => {
     expect(useThemeStore.getState().preference).toBe('tokyonight')
     // 菜单已关闭（onSelect 收起）
     expect(screen.queryByText('more')).toBeNull()
-    // 再次打开并点击 usage
     fireEvent.click(screen.getByTitle('更多操作：theme / mcp / git / ext / settings'))
     const menu2 = screen.getByText('more').parentElement!
-    fireEvent.click(within(menu2).getAllByText('usage')[0])
-    expect(useUiStore.getState().overlay).toEqual({ kind: 'usage' })
+    expect(within(menu2).queryByText('usage')).toBeNull()
   })
 })

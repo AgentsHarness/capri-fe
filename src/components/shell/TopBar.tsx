@@ -1,9 +1,7 @@
-import { reportAllowed } from '../../store/chat/metrics'
 import { useMemo, useRef, useState } from 'react'
 import { useCodexTheme } from '../../store/theme'
 import { buildSessionRowIndex } from '../../store/chat/sessionRows'
 import {
-  Activity,
   Boxes,
   ChevronDown,
   ChevronUp,
@@ -89,8 +87,6 @@ export function TopBar({
   const closeHistory = useChatStore((s) => s.closeHistory)
   const extensionsOpen = useUiStore((s) => s.overlay?.kind === 'extensions')
   const settingsOpen = useUiStore((s) => s.overlay?.kind === 'settings')
-  const canReport = useChatStore(reportAllowed)
-  const usageOpen = useUiStore((s) => s.overlay?.kind === 'usage')
   const openOverlay = useUiStore((s) => s.openOverlay)
   const closeOverlay = useUiStore((s) => s.closeOverlay)
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
@@ -107,8 +103,9 @@ export function TopBar({
   const historyPanel = useAnchoredPanel({
     open: historyOpen,
     anchorRef: historyAnchorRef,
-    maxWidth: 320,
-    vwFraction: 0.84,
+    maxWidth: codex ? 360 : 320,
+    vwFraction: codex ? 0.94 : 0.84,
+    gap: codex ? 8 : 4,
   })
   const morePanel = useAnchoredPanel({
     open: moreOpen,
@@ -249,16 +246,6 @@ export function TopBar({
             <Puzzle size={13} strokeWidth={2} aria-hidden />
             <span className={codex ? 'sr-only' : undefined}>ext</span>
           </button>}
-          {canReport && <button
-            type="button"
-            onClick={() => (usageOpen ? closeOverlay() : openOverlay({ kind: 'usage' }))}
-            aria-pressed={usageOpen}
-            className={chromeBtnClass(usageOpen)}
-            title="usage — token 用量聚合（按模型/时间窗口）"
-          >
-            <Activity size={13} strokeWidth={2} aria-hidden />
-            <span className={codex ? 'sr-only' : undefined}>usage</span>
-          </button>}
           <button
             type="button"
             onClick={() => (settingsOpen ? closeOverlay() : openOverlay({ kind: 'settings' }))}
@@ -331,7 +318,7 @@ export function TopBar({
                   underneath. */}
               {historyPanel && (
               <div
-                className="fixed z-40 flex max-h-[70vh] flex-col overflow-hidden gn-menu isolate"
+                className="gn-history-menu fixed z-40 flex max-h-[70vh] flex-col overflow-hidden gn-menu isolate"
                 style={{
                   left: historyPanel.left,
                   top: historyPanel.top,
@@ -341,7 +328,7 @@ export function TopBar({
               >
                 {/* py-1.5（非 py-2）：给 labeled 大按钮留高度的同时，
                     头部总高保持 37px 不变。 */}
-                <div className="flex min-h-[37px] shrink-0 items-center gap-2 border-b border-gn-prompt-border px-3 py-1.5">
+                <div className="gn-history-toolbar flex min-h-[37px] shrink-0 items-center gap-2 border-b border-gn-prompt-border px-3 py-1.5">
                   <SessionListHeader
                     alignRight
                     labeled
@@ -363,7 +350,7 @@ export function TopBar({
                 {/* 与桌面侧栏同一个列表：关原生锚定，重排位置交给
                     SessionHistoryList 的 useScrollAnchor（取消待办不挪视口）。 */}
                 <div
-                  className="gn-no-scrollbar min-h-0 overflow-y-auto touch-pan-y overscroll-contain"
+                  className="gn-history-scroll gn-no-scrollbar min-h-0 overflow-y-auto touch-pan-y overscroll-contain"
                   style={{ overflowAnchor: 'none' }}
                 >
                   {historySearchOpen && historySearchActive ? null : <SessionHistoryList />}
@@ -469,18 +456,6 @@ export function TopBar({
                 >
                   <Puzzle size={14} strokeWidth={2} aria-hidden />
                   {codex ? '扩展' : 'ext'}
-                </button>}
-                {canReport && <button
-                  type="button"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    openOverlay({ kind: 'usage' })
-                  }}
-                  className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-                  title="usage — token 用量聚合（按模型/时间窗口）"
-                >
-                  <Activity size={14} strokeWidth={2} aria-hidden />
-                  {codex ? '用量' : 'usage'}
                 </button>}
                 <button
                   type="button"

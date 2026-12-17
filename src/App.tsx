@@ -30,7 +30,6 @@ import { SessionActionDialog } from './components/session/SessionActionDialog'
 import { SessionInfoModal } from './components/session/SessionInfoModal'
 import { ContextModal } from './components/session/ContextModal'
 import { SessionUsageModal } from './components/session/SessionUsageModal'
-import { UsageModal } from './components/session/UsageModal'
 import { RewindPicker } from './components/session/RewindPicker'
 import { ContentSearchModal } from './components/session/ContentSearchModal'
 import { HostKeyModal } from './components/panels/host/HostKeyModal'
@@ -557,7 +556,6 @@ function AppShell({
       <SessionBranches />
       <ContextModal />
       <SessionUsageModal />
-      <UsageModal key={`usage-${privateScope}`} />
       <RewindPicker />
       <ContentSearchModal />
       <ToastStack />

@@ -63,7 +63,7 @@ export function BlockViewer() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         // 图片放大预览叠在本弹窗上：这一下 Esc 只关预览。
-        if (hasOpenLightbox()) return
+        if (hasOpenLightbox() || document.querySelector('dialog[open]')) return
         e.preventDefault()
         e.stopPropagation()
         closeViewer()

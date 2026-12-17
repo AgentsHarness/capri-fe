@@ -203,7 +203,7 @@ export interface ChatTimelineState {
    */
   pendingOptimisticUserId?: string
   /**
-   * id of the user row created by the most recent send() — page_flip_on_send
+   * id of the user row created by the most recent send() — pageFlipOnSend
    * (Scrollback) scrolls this row to the top of the viewport.
    */
   lastSentPromptId?: string

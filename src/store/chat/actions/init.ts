@@ -10,7 +10,7 @@ import {
   clearPeerSessionLoad,
 } from '../globals'
 import {
-  applyToolDensityFromCache,
+  applyDensityDefaults,
   loadGlobalModeFlags,
   loadPlanModes,
   MODE_FLAGS_KEY,
@@ -20,7 +20,8 @@ import {
 } from '../modePersist'
 import { applyModeFlags } from '../modeApply'
 import { isPlanPermissionSignal, permissionOf } from '../modeView'
-import { onUiSettingsChange, onUiSettingsReady } from '../../settings'
+import { watchNativePreferences } from '../nativePreferences'
+import { densityForRank } from '../../settings'
 import {
   armSubagentTurnSettleFallback,
   clearSubagentSettleTimer,
@@ -248,11 +249,12 @@ export function initChat(
         hostName: 'Localhost',
       })
     }
-    // Live density flip: rematerialize tool rows when the density arrives
-    // (history often replays before GET /api/extensions/grok/settings) or when the user
-    // changes it in /settings.
-    onUiSettingsReady(() => applyToolDensityFromCache(set))
-    const unsubUi = onUiSettingsChange(() => applyToolDensityFromCache(set))
+    const stopNativePreferences = watchNativePreferences(api)
+    const unsubDensity = usePins.subscribe((next, prev) => {
+      const before = densityForRank(prev.fePrefs.toolDensityRank)
+      const after = densityForRank(next.fePrefs.toolDensityRank)
+      if (before !== after) applyDensityDefaults(set, before, after)
+    })
     // 置顶/待办偏好从 hub 拉取并合并（localStorage 是离线缓存；host
     // 报过的 HUB_URL 是持久层，见 historyPins.ts）。无 hub 地址时跳过。
     // 延迟到宏任务：StrictMode 的 effect 双调用（setup → cleanup →
@@ -304,7 +306,8 @@ export function initChat(
       clearTimeout(pinsSyncTimer)
       unsub()
       unsubMode()
-      unsubUi()
+      unsubDensity()
+      stopNativePreferences()
       clearContinueSessionTimer()
       clearPeerSessionLoad()
       get().stopTopTaskPolling()

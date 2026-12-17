@@ -1,3 +1,4 @@
+import { imageBlock, promptTextBlock } from './promptAttachments'
 import type { ContentBlock } from '../api/types'
 import { expandChips, type PasteChip } from '../components/composer/pasteChips'
 
@@ -10,12 +11,13 @@ import { expandChips, type PasteChip } from '../components/composer/pasteChips'
 export function buildComposerBlocks(
   textValue: string,
   chipList: PasteChip[],
+  paths: string[] = [],
 ): { expandedText: string; blocks: ContentBlock[] } {
   const expandedText = expandChips(textValue, chipList)
-  const blocks: ContentBlock[] = [{ type: 'text', text: expandedText }]
+  const blocks: ContentBlock[] = [promptTextBlock(expandedText, paths)]
   for (const c of chipList) {
     if (c.image) {
-      blocks.push({ type: 'image', data: c.image.data, mimeType: c.image.mimeType })
+      blocks.push(imageBlock(c.image.data, c.image.mimeType, c.image.name))
     }
   }
   return { expandedText, blocks }

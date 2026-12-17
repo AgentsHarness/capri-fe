@@ -15,7 +15,7 @@ import {
 import type { ChatState, SetState } from './types'
 
 vi.mock('../../api/client', () => ({
-  transport: { providers: { grok: { setMode: vi.fn() } } },
+  transport: { onEvent: () => () => {}, providers: { grok: { setMode: vi.fn() } } },
 }))
 
 function makeStore(initial: Partial<ChatState> = {}) {

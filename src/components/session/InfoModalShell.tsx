@@ -1,4 +1,5 @@
 import { useCodexTheme } from '../../store/theme'
+import { useUiStore } from '../../store/ui'
 import { X } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { UsageInfoTabs, type UsageInfoTabId } from './UsageInfoTabs'
@@ -28,10 +29,11 @@ export function InfoModalFrame({
   children: ReactNode
 }) {
   const codex = useCodexTheme()
+  const quiet = useUiStore((s) => s.overlayQuiet)
   if (!open) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
+      className={`fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4${quiet ? ' gn-modal-quiet' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}

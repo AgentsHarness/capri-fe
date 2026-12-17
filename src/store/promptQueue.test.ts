@@ -79,6 +79,7 @@ describe('队列基础操作', () => {
     expect(st.sessionId).toBe('sess-1')
     // prompt RPC 本身就是入队：带上行 id（= promptId）供 agent 侧对齐
     expect(transport.prompt).toHaveBeenCalledWith(blocks, {
+      questionTimeoutSecs: 1800,
       sessionId: 'sess-1',
       promptId: st.queue[0]?.id,
     })
@@ -98,6 +99,7 @@ describe('队列基础操作', () => {
     expect(st.queue[0]?.id).toBe('pid-1')
     expect(st.deletedRows.has('pid-1')).toBe(false)
     expect(transport.prompt).toHaveBeenCalledWith(blocks, {
+      questionTimeoutSecs: 1800,
       sessionId: 's1',
       promptId: 'pid-1',
     })

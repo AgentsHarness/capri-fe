@@ -1,3 +1,4 @@
+import { pickedPaths, promptTextBlock } from '../lib/promptAttachments'
 import type { ContentBlock } from '../api/types/core'
 import type { QueuedPrompt, QueueAdoption } from './promptQueue'
 
@@ -68,7 +69,8 @@ function findStringField(root: unknown, keys: readonly string[]): string | undef
 /** 重建 text 块时保住原块的 `_meta`（bash 标记 / displayText 等）。 */
 export function textBlockWithMeta(prev: ContentBlock | undefined, text: string): ContentBlock {
   const meta = (prev as { _meta?: Record<string, unknown> } | undefined)?._meta
-  return meta ? { type: 'text', text, _meta: meta } : { type: 'text', text }
+  const paths = prev && pickedPaths([prev])
+  return promptTextBlock(text, paths ?? [], meta)
 }
 
 // Preserve the original block sequence and metadata for an unchanged row.

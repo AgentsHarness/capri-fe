@@ -566,6 +566,7 @@ export type SessionState = {
   context?: ContextUsage
   currentModelId?: string
   reasoningEffort?: string
+  runtimeMode?: ModePatch
 }
 
 export type SessionStateResponse = {
@@ -713,6 +714,7 @@ export type WorkspaceCapabilities = {
   mkdir: boolean
   pathSearch: boolean
   contentSearch: boolean
+  filePreview?: boolean
   gitRead: boolean
   gitWrite: boolean
   gitSync: boolean

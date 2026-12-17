@@ -1,3 +1,4 @@
+import { usePins } from './historyPins'
 import type { SettingsSource } from './chat/runtimeFeatures'
 import { transport } from '../api/client'
 import {
@@ -127,15 +128,12 @@ const DENSITY_IDS: readonly ToolCallDensity[] = TOOL_CALL_DENSITY_CHOICES.map(
   (c) => c.id,
 )
 
-/**
- * `[ui] tool_call_density` — the TUI `/density` level. Unknown / missing
- * values fall back to the TUI default (`compact-all-grouped`); the retired
- * `group_tool_verbs` / `collapsed_edit_blocks` migration is the TUI's job,
- * so the FE reads the level verbatim rather than re-deriving it.
- */
+export function densityForRank(rank?: number): ToolCallDensity {
+  return rank === undefined ? TOOL_CALL_DENSITY_DEFAULT : DENSITY_IDS[rank] ?? TOOL_CALL_DENSITY_DEFAULT
+}
+
 export function toolCallDensity(): ToolCallDensity {
-  const v = uiSettings().tool_call_density
-  return DENSITY_IDS.find((id) => id === v) ?? TOOL_CALL_DENSITY_DEFAULT
+  return densityForRank(usePins.getState().fePrefs.toolDensityRank)
 }
 
 /** Level index, 0 = detailed … 4 = compact-all-grouped. Higher = groups more. */

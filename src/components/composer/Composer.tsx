@@ -1,19 +1,14 @@
 import { useShallow } from 'zustand/react/shallow'
 import { cancelBeforeSend, queueAccess } from '../../store/chat/queueAccess'
 import { turnIsLive } from '../../store/chat/turnStatus'
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
-import { onRuntimeFollowUpChange, sessionCapability, setRuntimeFollowUp } from '../../store/chat/runtimes'
+import { useFePrefs, usePins } from '../../store/historyPins'
+import { sessionCapability } from '../../store/chat/runtimes'
 import { sessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { pushToast } from '../../store/toast'
 import { blockSessionSend } from '../../store/chat/send'
 import { usePromptQueue } from '../../store/promptQueue'
-import {
-  applyUiSettings,
-  onUiSettingsChange,
-  onUiSettingsReady,
-} from '../../store/settings'
-import { extensionScope, feature } from '../../store/chat/extensions'
 import type { ContentBlock } from '../../api/types'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { literalSlashPadding, inputOption } from '../../store/chat/extensions'
@@ -146,41 +141,15 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   }, [newSessionPending, send, sendLocal])
   /** TUI FollowUps state — turn-end suggestion chips (x.ai/follow_ups). */
   const followUps = useChatStore((s) => s.followUps)
-  // ── 队首去向徽标（follow_up_behavior 对齐）──
-  const [, forceQueueBadgeRender] = useReducer((x: number) => x + 1, 0)
-  useEffect(() => onRuntimeFollowUpChange(forceQueueBadgeRender), [])
-  useEffect(() => {
-    onUiSettingsReady(() => forceQueueBadgeRender())
-    return onUiSettingsChange(() => forceQueueBadgeRender())
-  }, [])
   const steerAvailable = usePromptQueue(s => s.steerAvailable)
-  const access = useChatStore(useShallow(s => queueAccess(s, steerAvailable)))
+  const preferSteer = useFePrefs(s => s.fePrefs.steerFollowUps)
+  const access = useChatStore(useShallow(s => queueAccess(s, steerAvailable, preferSteer)))
+  const toggleFollowUpBehavior = () => {
+    const { setFePrefs, fePrefs } = usePins.getState()
+    setFePrefs({ steerFollowUps: !fePrefs.steerFollowUps })
+  }
   const headSteer = busy && (access.nativePreference ? access.preference === 'steer' : access.useSteer)
 
-  const [togglingFollowUp, setTogglingFollowUp] = useState(false)
-  const toggleFollowUpBehavior = useCallback(async () => {
-    if (togglingFollowUp) return
-    const st = useChatStore.getState()
-    const current = queueAccess(st, usePromptQueue.getState().steerAvailable)
-    if (!current.toggle) return
-    const next = current.preference === 'steer' ? 'queue' : 'steer'
-    if (!current.nativePreference) {
-      setRuntimeFollowUp(st, next)
-      return
-    }
-    const settings = feature(st, 'updateSettings')
-    if (!settings) return
-    const target = extensionScope(st)
-    setTogglingFollowUp(true)
-    try {
-      const res = await settings.write({ follow_up_behavior: next })
-      if (target === extensionScope(useChatStore.getState())) applyUiSettings(res.ui ?? {})
-    } catch (e) {
-      if (target === extensionScope(useChatStore.getState())) pushToast(e instanceof Error ? e.message : String(e))
-    } finally {
-      setTogglingFollowUp(false)
-    }
-  }, [togglingFollowUp])
 
   const gutterPx = useScrollbarGutter()
 
@@ -297,7 +266,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   }
 
   const promptContent = () => {
-    const content = buildBlocks(literalSlashPayload(text, literalSlashPadding(useChatStore.getState())), chips)
+    const content = buildBlocks(literalSlashPayload(text, literalSlashPadding(useChatStore.getState())), chips, atState.picked)
     // ACP inspects the first text block after trimming it. Keep literal text
     // intact in the second block, including on the busy/queue path.
     if (isSlashLiteral(text) && inputOption(useChatStore.getState(), 'literalSlashBlock')) {
@@ -603,7 +572,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     setChips,
     setShellMode,
     setPendingCaret,
-    buildBlocks,
+    buildBlocks: (text, chips) => buildBlocks(text, chips, atState.picked),
     onSubmit,
     sendNow,
     consumeDraftForSend,
@@ -686,8 +655,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           }}
           sendingId={queueSendingId ?? undefined}
           headSteer={headSteer}
-          onToggleMode={access.toggle ? () => void toggleFollowUpBehavior() : undefined}
-          togglingMode={togglingFollowUp}
+          onToggleMode={access.toggle ? toggleFollowUpBehavior : undefined}
           readonly={queueReadonly}
         />
         {/* 排队消息正文的编辑弹窗（store 的 editIndex 打开它）。 */}

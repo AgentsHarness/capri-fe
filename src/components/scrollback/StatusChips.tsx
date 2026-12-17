@@ -8,7 +8,6 @@ import {
   liteFillSummary,
 } from '../../store/chat/historyFill'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
-import { contextUrgencyColor } from '../../theme/contextColor'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
 import { mcpTone } from '../../store/chat/mcpStatus'
@@ -23,88 +22,8 @@ import { KillTaskAction } from './KillTaskAction'
 import { fmtTok, fmtElapsedCompact, filterRunningEntries, subagentMeta, type RunningEntry } from '../../format'
 import { ScheduledTasksSection } from './ScheduledTasksSection'
 import type { TodoItem } from '../../store/chat'
-/**
- * Context length chip — TUI context_bar "used / total" line, top-right.
- * Color follows the TUI urgency breakpoints (blend toward warning/error as
- * usage climbs). Hidden until the host reports a non-zero window.
- *
- * Hovered mirrors TUI context_bar: the tokens swap for a progress bar
- * filling the same width plus the 5-col percentage.
- * Clicked opens the /context modal (useUiStore overlay — same surface the
- * `/context` slash command drives) for the full breakdown.
- */
-export function ContextChip({
-  used,
-  size,
-  agentPct,
-  thresholdPct,
-  readonly = false,
-}: {
-  used?: number
-  size?: number
-  /** 访客（只读）：渲染成静态文本，不打开 /context 面板（该面板未挂载）。 */
-  readonly?: boolean
-  /** agent 自报的已用百分比（session_status.context_window.used_percentage）。
-   *  有则以它为准：size 可能来自模型目录（猜测值），百分比是 agent 口径。 */
-  agentPct?: number
-  /** agent 的自动压缩阈值（session_status.context_window.auto_compact_threshold_percent）。 */
-  thresholdPct?: number
-}) {
-  const [hovered, setHovered] = useState(false)
-  const openContext = useUiStore((s) => s.openOverlay)
-  if (used == null || size == null || size <= 0) return null
-  // TUI usage_percentage: clamped to 100 (used can transiently exceed the
-  // window before auto-compact; the TUI never renders >100%). agent 自报值
-  // 优先，缺失才按 used/size 推算。
-  const pct = Math.min(100, agentPct != null && agentPct >= 0 ? agentPct : (used / size) * 100)
-  // TUI default_breakpoints gradient (fg→accent_user→warning→error).
-  const color = contextUrgencyColor(pct)
-  // TUI context_bar: the default "used / total" string drives the hover
-  // bar width (bar + gap + 5-col percentage keeps the line width stable).
-  // Our compact fmtTok strings can be as short as "500/1M" (6 chars), which
-  // would yield a zero-width bar — floor it so the bar is always visible.
-  const defaultStr = `${fmtTok(used)}/${fmtTok(size)}`
-  const barWidth = Math.max(6, defaultStr.length - 6)
-  // Bar keeps the width the default "used / total" string would have taken
-  // (TUI progress_bar_spans): filled cells in the urgency color, remaining
-  // track in a dim shade, so both the used and the total parts stay visible.
-  const pctStr = `${pct.toFixed(1)}%`.padStart(5, ' ')
-  if (readonly) {
-    return (
-      <span
-        className="shrink-0 whitespace-nowrap px-1 py-0.5 text-left font-mono text-[12px] leading-none tabular-nums"
-        style={{ color }}
-        title={`上下文 ${Math.round(pct)}% (${fmtTok(used)} / ${fmtTok(size)})`}
-      >
-        {defaultStr}
-      </span>
-    )
-  }
-  return (
-    <button
-      type="button"
-      onClick={() => openContext({ kind: 'context' })}
-      className={`shrink-0 cursor-pointer whitespace-nowrap rounded px-1 py-0.5 text-left font-mono text-[12px] leading-none tabular-nums hover:bg-gn-bg-highlight`}
-      style={{ color }}
-      title={`上下文 ${Math.round(pct)}% (${fmtTok(used)} / ${fmtTok(size)})${
-        thresholdPct != null ? ` · 自动压缩阈值 ${Math.round(thresholdPct)}%` : ''
-      } · 点击查看 /context 明细`}
-      aria-label={`上下文 ${Math.round(pct)}% · 打开 /context 明细`}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
-      {hovered ? (
-        <span className="inline-flex items-center gap-1.5">
-          {/* Bar + gap + 5-col percentage keeps the chip width stable. */}
-          <ProgressBar pct={pct} cols={barWidth} />
-          <span className="text-gn-fg2">{pctStr}</span>
-        </span>
-      ) : (
-        defaultStr
-      )}
-    </button>
-  )
-}
+
+export { ContextChip } from './ContextChip'
 
 /** Capri 会话费用优先，旧版回退到 session_status。低于半美分时隐藏。 */
 export function SessionCostChip() {

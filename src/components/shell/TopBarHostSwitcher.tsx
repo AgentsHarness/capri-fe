@@ -307,7 +307,7 @@ export function TopBarHostSwitcher({
                             setOpenHosts(false)
                             setPerformanceOpen(true)
                           }}
-                          className="absolute right-8 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-gn-cyan hover:bg-gn-bg-base hover:text-gn-fg"
+                          className="absolute right-8 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-gn-muted hover:text-gn-fg focus-visible:outline-2 focus-visible:outline-gn-muted"
                         >
                           <Gauge size={15} aria-hidden />
                         </button>

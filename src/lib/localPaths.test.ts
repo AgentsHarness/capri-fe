@@ -1,6 +1,20 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { isRootedLocalPath, joinLocalPath, parentOfLocalPath } from './localPaths'
+import { isRootedLocalPath, joinLocalPath, parentOfLocalPath, workspaceFilePath } from './localPaths'
+
+describe('workspaceFilePath', () => {
+  it('从 URL、用户目录及带行号的文件链接提取工作区相对路径', () => {
+    expect(workspaceFilePath('file:///C:/Repo/out/a%20b.png', 'c:\\repo')).toBe('out/a b.png')
+    expect(workspaceFilePath('~/repo/测试.md#L2', '/home/u/repo', '/home/u')).toBe('测试.md')
+    expect(workspaceFilePath('./lib/a.ts:3:5', '/repo')).toBe('lib/a.ts')
+  })
+
+  it('拒绝越界、远端文件地址、Git 元数据以及无效转义', () => {
+    for (const path of ['/repo2/a', 'file://other/repo/a', '%2e%2e/x', '.git/config', 'broken%']) {
+      expect(workspaceFilePath(path, '/repo')).toBeUndefined()
+    }
+  })
+})
 
 describe('isRootedLocalPath', () => {
   it('根 / ~ / 盘符 / UNC 算有起点', () => {

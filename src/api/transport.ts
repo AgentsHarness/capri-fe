@@ -124,10 +124,10 @@ export type ExtensionsPayload = {
 
 
 /**
- * `[ui] tool_call_density` levels, most to least detailed（读取 / 搜索 /
+ * 会话中工具调用的显示密度，从详细到紧凑（读取 / 搜索 /
  * 列目录这类探查工具在每一档都折成 `Explored …` 组）：
- *  - detailed：编辑带 diff，命令带输出；编辑段、命令段逐条显示；
- *  - compact-shells（diff focus）：编辑带 diff，命令收成一行；
+ *  - detailed：显示编辑差异和命令输出；编辑段、命令段逐条显示；
+ *  - compact-shells（diff focus）：显示编辑差异，命令收成一行；
  *  - compact-ungrouped（balanced）：编辑与命令都收成一行，探查类成组；
  *  - compact-grouped（grouped）：编辑段、命令段各自成组，不互相并组；
  *  - compact-all-grouped（compact，默认）：所有连续工具调用合成一组。
@@ -141,10 +141,7 @@ export type ToolCallDensity =
 
 export const TOOL_CALL_DENSITY_DEFAULT: ToolCallDensity = 'compact-all-grouped'
 
-/**
- * TUI `/density` 五档（顺序 = 从最详细到最紧凑）。label / desc 与 TUI 的
- * /density 菜单同一口径：该档的编辑 / 命令展开与分组范围。
- */
+/** 档位序号存入前端偏好，顺序从详细到紧凑。 */
 export const TOOL_CALL_DENSITY_CHOICES: {
   id: ToolCallDensity
   label: string
@@ -152,27 +149,27 @@ export const TOOL_CALL_DENSITY_CHOICES: {
 }[] = [
   {
     id: 'detailed',
-    label: 'detail',
-    desc: '编辑带 diff，命令带输出',
+    label: '详细',
+    desc: '显示编辑差异和命令输出',
   },
   {
     id: 'compact-shells',
-    label: 'diff focus',
-    desc: '编辑带 diff，命令收成一行',
+    label: '突出差异',
+    desc: '显示编辑差异，命令收成一行',
   },
   {
     id: 'compact-ungrouped',
-    label: 'balanced',
-    desc: '编辑与命令都收成一行，不分组',
+    label: '均衡',
+    desc: '每次编辑和命令各占一行',
   },
   {
     id: 'compact-grouped',
-    label: 'grouped',
-    desc: '编辑段与命令段各自成组',
+    label: '分类合并',
+    desc: '连续的编辑和命令按类型分组',
   },
   {
     id: 'compact-all-grouped',
-    label: 'compact（默认）',
+    label: '紧凑（默认）',
     desc: '所有连续工具调用合并成一组',
   },
 ]
@@ -182,7 +179,7 @@ export const TOOL_CALL_DENSITY_CHOICES: {
  * TOML path (e.g. `subagents.toggle`). The host filters custom-model
  * definitions (`[model]` / `[model.<id>]`) out of the payload. `toolset`
  * carries [toolset.ask_user_question].timeout_enabled / timeout_secs (the
- * 「会话与权限」pane's editable pair) plus any raw [toolset] scalars.
+ * native question timeout) plus any raw toolset scalars.
  */
 export type SettingsPayload = {
   /** Any other config.toml table, keyed by its TOML path. */
@@ -203,19 +200,12 @@ export type SettingsPayload = {
   }
 }
 
-/** POST /api/extensions/grok/settings body — FE-consumed [ui] + [toolset.ask_user_question]
- *  scalars (host allowlists both). `collapsed_edit_blocks` 已退役：编辑行
- *  是否折成一行由 `tool_call_density` 档位决定。 */
 export type SettingsPatch = {
-  page_flip_on_send?: boolean
   remember_tool_approvals?: boolean
   permission_mode?: 'ask' | 'auto' | 'always-approve'
   /** TUI [ui].follow_up_behavior — 'steer' lets the agent promote queued
    *  follow-ups into mid-turn interjections at safe gaps. */
   follow_up_behavior?: 'queue' | 'steer'
-  /** TUI [ui].tool_call_density — how much of each tool call the transcript
-   *  shows; also gates the FE's grouping / edit-expansion defaults. */
-  tool_call_density?: ToolCallDensity
   toolset?: {
     ask_user_question?: {
       timeout_enabled?: boolean

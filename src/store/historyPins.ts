@@ -99,6 +99,11 @@ export type FePrefs = {
   thoughtLines: number
   /** 默认折叠的新工具块结束后展开预览的停留时长（0–5000ms，默认 1000）。 */
   groupHoldMs: number
+  toolDensityRank?: number
+  pageFlipOnSend?: boolean
+  steerFollowUps?: boolean
+  questionTimeoutEnabled?: boolean
+  questionTimeoutSecs?: number
 }
 
 /** entries 投影出的内存态（组件只认这份，不感知条目模型）。 */
@@ -130,6 +135,7 @@ function defaultLiteReplay(): boolean {
  */
 function project(entries: PrefsEntries): PrefsView {
   const v = projectEntries(entries)
+  const { toolDensityRank, pageFlipOnSend, steerFollowUps, questionTimeoutEnabled, questionTimeoutSecs } = v.fePrefs
   const todos: Record<string, TodoStatus> = {}
   for (const [id, status] of Object.entries(v.todos)) {
     if (status === 'todo' || status === 'completed') todos[id] = status
@@ -139,6 +145,12 @@ function project(entries: PrefsEntries): PrefsView {
     pinnedSessions: new Set(v.pinnedSessions),
     todos,
     fePrefs: {
+      toolDensityRank: typeof toolDensityRank === 'number' ? toolDensityRank : undefined,
+      pageFlipOnSend: pageFlipOnSend !== false,
+      steerFollowUps: typeof steerFollowUps === 'boolean' ? steerFollowUps : undefined,
+      questionTimeoutEnabled: typeof questionTimeoutEnabled === 'boolean' ? questionTimeoutEnabled : undefined,
+      questionTimeoutSecs: typeof questionTimeoutSecs === 'number' && Number.isInteger(questionTimeoutSecs)
+        && questionTimeoutSecs >= 1 && questionTimeoutSecs <= 86400 ? questionTimeoutSecs : undefined,
       liteReplay:
         typeof v.fePrefs.liteReplay === 'boolean' ? v.fePrefs.liteReplay : defaultLiteReplay(),
       autoTodoNewSession: v.fePrefs.autoTodoNewSession === true,
@@ -500,6 +512,13 @@ if (typeof window !== 'undefined') {
       }
     }
   })
+}
+
+export const DEFAULT_QUESTION_TIMEOUT = 1800
+
+export function questionTimeout(): number {
+  const prefs = usePins.getState().fePrefs
+  return prefs.questionTimeoutEnabled === false ? 0 : prefs.questionTimeoutSecs ?? DEFAULT_QUESTION_TIMEOUT
 }
 
 // ── FE 前端偏好访问 ───────────────────────────────────────────────────

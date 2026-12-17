@@ -8,7 +8,7 @@ import {
 } from 'react'
 import type { ScrollEntry } from '../../api/types'
 import { useChatStore } from '../../store/chat'
-import { uiBool } from '../../store/settings'
+import { usePins } from '../../store/historyPins'
 import { cancelSmoothScroll, smoothScrollTop } from '../../lib/smoothScroll'
 import {
   PIN_RELEASE_EVENT,
@@ -212,7 +212,7 @@ export function useFollowScroll(
     return () => window.removeEventListener(PIN_RELEASE_EVENT, onRelease)
   }, [releasePin])
   // 发送消息（新的 user 行落到末尾，含 `!` 直执行）→ 视口跳回最新位置。
-  // TUI [ui] page_flip_on_send（默认 true）：把刚发的 prompt 钉到可读区
+  // 发送后翻页（默认 true）：把刚发的 prompt 钉到可读区
   // 顶部（workspace bar 下沿），响应从新的一页开始；false 时直接回到底部。
   // 只看 id 变化，历史 prepend / 流式 flush 不触发；回放追加的 user 行
   // （id ≠ lastSentPromptId）走普通回底。`!` 直执行在 TUI 里是 synthetic
@@ -237,7 +237,7 @@ export function useFollowScroll(
     const flip =
       !last.isShell &&
       last.id === lastSentPromptId &&
-      uiBool('page_flip_on_send', true)
+      usePins.getState().fePrefs.pageFlipOnSend !== false
     const box = boxRef.current
     if (flip && box) {
       const el = box.querySelector(

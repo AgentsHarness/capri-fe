@@ -7,7 +7,7 @@ import {
   subagentToolItem,
   subagentViewAppend,
 } from './subagentView'
-import { applyUiSettings } from '../settings'
+import { usePins } from '../historyPins'
 import { extractToolDetail } from '../../scrollback/toolDetail'
 
 type ThoughtEvent = Extract<AcpEvent, { type: 'thought' }>
@@ -362,15 +362,15 @@ describe('subagentToolItem — 密度默认与 finishedAt', () => {
   })
 
   beforeEach(() => {
-    applyUiSettings({ tool_call_density: 'compact-all-grouped' })
+    usePins.getState().setFePrefs({ toolDensityRank: 4 })
   })
 
   afterEach(() => {
-    applyUiSettings({ tool_call_density: 'compact-all-grouped' })
+    usePins.getState().setFePrefs({ toolDensityRank: 4 })
   })
 
   it('detailed：编辑/命令展开，探查类保持折叠', () => {
-    applyUiSettings({ tool_call_density: 'detailed' })
+    usePins.getState().setFePrefs({ toolDensityRank: 0 })
     const running = subagentToolItem(call() as never)
     expect(running).toMatchObject({
       expanded: true,

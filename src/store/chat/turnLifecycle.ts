@@ -12,7 +12,7 @@ import {
   sealThought,
 } from './stream'
 import { isTurnEndLine, tailHasRetryBanner, turnIsLive, turnMarker } from './turnStatus'
-import { isBashBlocks, userRowText } from '../promptQueue'
+import { isBashBlocks, promptAttachments, userRowText } from '../promptQueue'
 import { historyReplayActive } from './globals'
 import type { StreamBufKind } from './stream'
 
@@ -153,6 +153,7 @@ export function adoptTurn(
     // 纯图片行的权威正文是空的（agent 的 queue text 只拼 text blocks）——
     // 用每张图的标记兜底，收养出来的用户行才不是一条空白。
     text: userRowText(adopted.text, adopted.blocks),
+    ...promptAttachments(adopted.text, adopted.blocks),
     // 排队的 direct-bash 命令出队开跑：$ 前缀只能从本地那份 blocks 认
     // （广播正文不带块 `_meta`）。
     ...(isBashBlocks(adopted.blocks) ? { isShell: true } : {}),
@@ -167,7 +168,7 @@ export function adoptTurn(
     lastCompletedTurn: undefined,
     pendingOptimisticUserId: userId,
     // 队列出队开跑 = TUI queue drain 的 follow_new_turn(Some(prompt), flip)：
-    // 新回合从队首 prompt 起翻一页，[ui] page_flip_on_send 照常生效。
+    // 队首消息开始新回合时也应用通用设置里的「发送后翻页」。
     lastSentPromptId: userId,
     conn: 'busy',
     phaseText: 'Waiting for response…',

@@ -76,6 +76,11 @@ export type FePrefsDoc = {
   uiMotion?: boolean
   /** 思考活动区可见行数（1–20）；缺省 4。 */
   thoughtLines?: number
+  toolDensityRank?: number
+  pageFlipOnSend?: boolean
+  steerFollowUps?: boolean
+  questionTimeoutEnabled?: boolean
+  questionTimeoutSecs?: number
 }
 
 

@@ -4,6 +4,7 @@ import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import { feature } from '../extensions'
 import { runtimeCatalog, viewRuntime } from '../runtimes'
+import { restoreModeOnHello } from '../runtimeModes'
 import { acceptHost } from '../hostProtocol'
 import { resetSessionState } from '../reset'
 import {
@@ -169,6 +170,7 @@ export function handleConnEvent(
             conn: ev.bootError ? 'error' : busy ? 'busy' : 'ready',
             phaseText: ev.bootError ? '' : compacting ? 'Compacting…' : busy ? get().phaseText : '就绪',
           })
+          restoreModeOnHello(get, set, row?.runtimeMode)
           const cwd = get().cwd
           if (cwd) void get().refreshGitInfo()
           if (!get().historyLoading && cwd) {
@@ -244,6 +246,7 @@ export function handleConnEvent(
           ...restorePlanMode(ev.sessionId),
           ...modeSnap,
         })
+        restoreModeOnHello(get, set, row?.runtimeMode)
         // 已有会话权限快照时，进程初始的 ask 不应再次触发全局权限写入。
         if (!modeSnap?.permissionMode && feature(get(), 'mode')) void maybeReseedPermissionMode(set, get, {
           saved: permSaved,

@@ -10,7 +10,7 @@ import { SessionAgentFilter } from './SessionAgentFilter'
 import type { SessionRow } from '../../store/chat/sessionRows'
 import { SessionStateIcon } from './SessionStateIcon'
 import { SessionRowView } from './SessionRowView'
-import { LOAD_MORE_STEP, MENU_W, type ListSection } from './sessionListShared'
+import { LOAD_MORE_STEP, sessionMenuAnchor, type ListSection } from './sessionListShared'
 import type { MenuAnchor } from './useSessionListMenu'
 
 type SessionSectionProps = {
@@ -120,7 +120,7 @@ export function SessionSection({
                     { x: e.clientX, y: e.clientY, flipY: e.clientY },
                   )
                 }}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 text-left hover:bg-gn-bg-highlight"
+                className="gn-group-toggle flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 text-left hover:bg-gn-bg-highlight"
                 title={isWorkspace ? g.cwd : g.label}
               >
                 {/* flex + items-center：图标与文字同轴。 */}
@@ -171,13 +171,12 @@ export function SessionSection({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    const r = e.currentTarget.getBoundingClientRect()
                     onOpenMenu(
                       { kind: 'group', cwd: g.cwd! },
-                      { x: r.right - MENU_W, y: r.bottom + 4, flipY: r.top - 4 },
+                      sessionMenuAnchor(e.currentTarget, codex),
                     )
                   }}
-                  className="mr-3 flex shrink-0 items-center justify-center rounded px-1.5 py-1 text-gn-muted hover:text-gn-fg lg:hidden"
+                  className="gn-history-more mr-3 flex shrink-0 items-center justify-center rounded px-1.5 py-1 text-gn-muted hover:text-gn-fg lg:hidden"
                   title="更多操作"
                   aria-label="更多操作"
                 >
@@ -207,7 +206,7 @@ export function SessionSection({
                   )
                 })}
                 {filteredSessions.length > defaultShown && (
-                  <div className="flex">
+                  <div className="gn-group-pages flex">
                     {shown > defaultShown && (
                       <button
                         type="button"

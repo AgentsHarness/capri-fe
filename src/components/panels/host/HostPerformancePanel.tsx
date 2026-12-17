@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Cpu, MemoryStick } from 'lucide-react'
+import { Cpu, MemoryStick, Server } from 'lucide-react'
 import { transport } from '../../../api/client'
 import type { HostPerformance } from '../../../api/rpc/hosts'
 import type { HostInfo } from '../../../api/types'
@@ -53,12 +53,12 @@ function PerformanceReadings({ data }: { data: HostPerformance }) {
             {[data.capri, ...data.agents].map((row) => (
               <tr key={row.pid} className="border-t border-gn-prompt-border/40">
                 <th scope="row" className="py-2 pr-1 text-left font-sans font-medium">
-                  {row === data.capri ? row.name : (
-                    <span className="inline-flex items-center gap-1.5" title={row.name}>
-                      <AgentIcon name={row.name} />
-                      <span className="sr-only sm:not-sr-only">{row.name}</span>
-                    </span>
-                  )}
+                  <span className="inline-flex items-center gap-1.5" title={row.name}>
+                    {row === data.capri
+                      ? <Server size={14} aria-hidden className="shrink-0 text-gn-fg2" />
+                      : <AgentIcon name={row.name} />}
+                    <span>{row.name}</span>
+                  </span>
                 </th>
                 <td className="pl-1 text-gn-muted">{row.pid}</td>
                 <td className="pl-2">{percent(row.cpuPercent)}</td>

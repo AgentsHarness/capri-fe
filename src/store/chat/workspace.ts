@@ -38,6 +38,12 @@ export function workspaceCan(state: ChatState, feature: Feature): boolean {
   return workspaceMode(state) === 'host' && state.workspace?.[feature] === true
 }
 
+export function workspaceFileContext(state: ChatState) {
+  const { hostId, sessionId, cwd, homeDir } = state
+  if (!hostId || !sessionId || !cwd || state.historyLoading || !workspaceCan(state, 'filePreview')) return
+  return { hostId, sessionId, cwd, homeDir, scope: workspaceScope(state) }
+}
+
 export function canReferenceFiles(state: ChatState) {
   return !!workspaceCwd(state) && workspaceCan(state, 'pathSearch') && currentRuntime(state)?.capabilities.fileReferences === true
 }

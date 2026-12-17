@@ -26,6 +26,33 @@ export function joinLocalPath(base: string, rel: string): string {
   return b ? `${b}/${r}` : r
 }
 
+/** Markdown destinations are URL-encoded. Only send workspace-relative paths to the Host. */
+export function workspaceFilePath(src: string, cwd: string, homeDir?: string): string | undefined {
+  let path: string
+  try {
+    path = decodeURIComponent(src.split(/[?#]/, 1)[0]).replaceAll('\\', '/')
+  } catch {
+    return
+  }
+  if (/^file:/i.test(path)) {
+    if (!/^file:\/\/(?:localhost)?\//i.test(path)) return
+    path = path.replace(/^file:\/\/(?:localhost)?/i, '')
+  }
+  if (path.startsWith('~/') && homeDir) path = joinLocalPath(homeDir, path.slice(2)).replaceAll('\\', '/')
+  const root = cwd.replaceAll('\\', '/').replace(/\/+$/, '') + '/'
+  if (/^[a-z]:\//i.test(root)) {
+    path = path.replace(/^\/(?=[a-z]:\/)/i, '')
+    if (path.toLowerCase().startsWith(root.toLowerCase())) path = path.slice(root.length)
+  } else if (path.startsWith(root)) {
+    path = path.slice(root.length)
+  }
+  path = path.replace(/:\d+(?::\d+)?$/, '')
+  if (isRootedLocalPath(path) || /[:\0\r\n]/.test(path)) return
+  const parts = path.split('/').filter(part => part && part !== '.')
+  if (parts.some(part => part === '..' || part.toLowerCase() === '.git')) return
+  return parts.join('/') || undefined
+}
+
 /**
  * 路径的上级目录；已在根 / 盘根、或只有一段（相对）路径时返回 undefined
  * （上级按钮据此置灰）。返回的是「可以再交给 host 归一化」的字面形式，分隔符

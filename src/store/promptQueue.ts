@@ -1,7 +1,9 @@
+import { questionTimeout } from './historyPins'
 import { canUseImages } from './chat/modelCatalog'
 import { create } from 'zustand'
 import type { ContentBlock } from '../api/types'
 import { transport } from '../api/client'
+import { imageName, pickedPaths } from '../lib/promptAttachments'
 import { imageSrc } from './chat/format'
 import { pushToast } from './toast'
 import { AgentTurnError } from '../api/transport'
@@ -78,17 +80,25 @@ export function userRowText(text: string, blocks?: ContentBlock[]): string {
 }
 
 /** 队列行附带的图片（data URI + mime），顺序与 `imageMarkerLabels` 一致。 */
-export function queuedImages(
-  blocks: ContentBlock[],
-): { data: string; mimeType: string }[] {
-  const out: { data: string; mimeType: string }[] = []
+export function queuedImages(blocks: ContentBlock[]) {
+  const out: { data: string; mimeType: string; name?: string }[] = []
   for (const b of blocks) {
     if (b.type !== 'image') continue
     const img = b as { type: 'image'; data: string; mimeType: string }
     const src = imageSrc(img.data, img.mimeType)
-    if (src) out.push({ data: src, mimeType: img.mimeType || 'image/png' })
+    if (src) out.push({ data: src, mimeType: img.mimeType || 'image/png', name: imageName(b) })
   }
   return out
+}
+
+/** Show attachments immediately, including on hosts that never echo images. */
+export function promptAttachments(text: string, blocks: ContentBlock[] = []) {
+  const filePaths = pickedPaths(blocks)
+  const images = queuedImages(blocks).map(image => ({ ...image, pendingEcho: true }))
+  return {
+    ...(filePaths && { filePaths }),
+    ...(images.length && { images, imageOnly: !text.trim() }),
+  }
 }
 
 /** 只取 blocks 里的图片块（保持原顺序）——编辑弹窗的附图草稿就是它。 */
@@ -242,7 +252,9 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     deletedRows.delete(promptId)
     set(s => ({ queue: [...s.queue, entry], deletedRows }))
     const current = currentView(get())
-    void transport.prompt(item.blocks, { sessionId, promptId, ...(steer ? { steer: true } : {}) }).then(() => {
+    void transport.prompt(item.blocks, {
+      sessionId, promptId, questionTimeoutSecs: questionTimeout(), ...(steer ? { steer: true } : {}),
+    }).then(() => {
       // Native writes can be acknowledged before their notification arrives.
       if (current() && get().queue.includes(entry)) void reconcileQueue()
     }).catch((e: unknown) => {

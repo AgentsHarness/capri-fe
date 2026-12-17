@@ -15,7 +15,7 @@
  * 与聚合头数字），只是自己保持可见。展开组里 2 条中的 1 条，组不会解散，
  * 上下条目也不会重新分组。
  *
- * 密度（`[ui] tool_call_density`）决定哪些工具参与分组：
+ * 通用工具调用密度决定哪些工具参与分组：
  *  - detailed / compact-shells / compact-ungrouped：读取 / 搜索 / 列目录 /
  *    其他工具折成 `Explored …` 段，编辑与命令逐条显示。
  *  - compact-grouped：编辑段、命令段各自成组（`Edited report.py +1 -1`

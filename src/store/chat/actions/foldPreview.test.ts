@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ScrollEntry } from '../../../api/types'
 import { usePins } from '../../historyPins'
-import { applyUiSettings } from '../../settings'
 import type { ChatState, SetState } from '../types'
 import { viewerNavActions } from './viewerNav'
 
@@ -77,7 +76,7 @@ const entry = (state: ChatState, id: string) =>
 
 beforeEach(() => {
   fillEntryRange.mockClear()
-  applyUiSettings({ tool_call_density: 'compact-all-grouped' })
+  usePins.getState().setFePrefs({ toolDensityRank: 4 })
   const prev = usePins.getState().fePrefs
   usePins.setState({ fePrefs: { ...prev, groupHoldMs: 1000 } })
 })
@@ -115,7 +114,7 @@ describe('新块预览下的折叠手势', () => {
   })
 
   it('detailed 探查类默认折叠：← 仍按预览收成折叠', () => {
-    applyUiSettings({ tool_call_density: 'detailed' })
+    usePins.getState().setFePrefs({ toolDensityRank: 0 })
     const state = makeState([recentTool('t1')])
     state.selectedId = 't1'
     bind(state).setExpanded(false)
@@ -127,7 +126,7 @@ describe('新块预览下的折叠手势', () => {
   })
 
   it('diff focus 档：不入组的命令同样按预览时间窗折叠', () => {
-    applyUiSettings({ tool_call_density: 'compact-shells' })
+    usePins.getState().setFePrefs({ toolDensityRank: 1 })
     const state = makeState([command('c1', Date.now() - 100)])
     state.selectedId = 'c1'
     bind(state).toggleSelected()

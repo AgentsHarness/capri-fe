@@ -24,6 +24,7 @@ import { sessionModesPatch } from './modeApply'
 import { isKnownPermissionMode, normalizePermissionMode, type PermissionMode } from './modeView'
 import { applySessionModelState, parseConfigOptions } from './model'
 import { currentRuntime, soleRuntime } from './runtimes'
+import { runtimeModeSnapshot } from './runtimeModes'
 import { buildSessionRowIndex } from './sessionRows'
 import { hasLiveRunningWork } from './topTasks'
 export type PreparedSession = {
@@ -102,6 +103,7 @@ export async function continueSession(
     const saved = !state.guestIdentity && sameHost && row?.cwd === cwd ? row : undefined
     set({
       historyOpen: false,
+      runtimeModeSnapshot: undefined,
       compaction: undefined,
       modelCatalogScope: undefined, modelWriting: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
       currentModelId: saved?.currentModelId, modelName: saved?.currentModelId,
@@ -200,6 +202,9 @@ export async function continueSession(
       }
       if (get().permissionMode !== state.permissionMode) delete flags.permissionMode
       set({ sessionId, cwd, ...flags })
+      if (epoch === get().workspaceEpoch && get().runtimeModeRevision === state.runtimeModeRevision) {
+        set({ runtimeModeSnapshot: runtimeModeSnapshot(get(), loaded.modes) })
+      }
       if (loaded.models != null || loaded.modes != null || loaded.configOptions != null) {
         const modelSnap = applyLoadedModels(loaded.models, loaded.runtimeId)
         // configOptions 是本次 load/resume 的权威选择（模型 + 档位）；models

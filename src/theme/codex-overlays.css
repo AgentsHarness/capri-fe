@@ -292,6 +292,19 @@
   /* Inset rows leave a white gutter around the keyboard and pointer selection. */
   .gn-menu, .gn-guest-menu {
     padding: 5px;
+    /* Menu dividers share the label inset, with room for rounded hover states. */
+    > .border-t:empty { margin: 5px 9px; }
+    > .border-t:not(:empty) {
+      border: 0;
+      padding-top: 0;
+      &::before {
+        content: '';
+        display: block;
+        height: 1px;
+        margin: 5px 9px;
+        background: var(--color-gn-prompt-border);
+      }
+    }
     :is(button.w-full, [role='menuitem'], [role='menuitemradio']) {
       border-radius: 9px;
       min-height: 35px;
@@ -308,6 +321,79 @@
         .text-gn-magenta { color: var(--color-gn-fg); font-weight: 500; }
       }
     }
+  }
+  .gn-history-menu {
+    container-type: inline-size;
+    max-height: 76dvh;
+    padding: 0;
+    border-radius: 16px;
+    --history-inset: 12px;
+
+    .gn-history-toolbar {
+      margin-inline: var(--history-inset);
+      padding: 8px 0;
+      gap: 8px;
+      > span:first-child { margin-left: 4px; }
+      > [role='group'], > span:last-child { gap: 4px; }
+      button, [aria-label='刷新完成'] {
+        min-height: 32px;
+        padding-inline: 7px;
+        gap: 4px;
+        border-radius: 9px;
+        white-space: nowrap;
+        svg { width: 14px; height: 14px; stroke-width: 2; }
+      }
+    }
+    @container (width < 346px) {
+      .gn-history-toolbar > span:first-child { display: none; }
+    }
+    @container (width < 300px) {
+      .gn-history-toolbar button, .gn-history-toolbar [aria-label='刷新完成'] {
+        padding-inline: 4px;
+        gap: 2px;
+      }
+    }
+
+    /* A fixed inset on the scrollport keeps sticky headings clear of the rule. */
+    .gn-history-scroll:not(:empty) { margin-block: 8px; }
+    .gn-history-pages { margin-inline: var(--history-inset); padding-bottom: 2px; }
+    .gn-history-pages > div + div { margin-top: 8px; gap: 6px; }
+    .gn-history-pages button { min-height: 32px; }
+    .gn-group-heading {
+      gap: 8px;
+      min-height: 40px;
+      > button[aria-haspopup='menu'] { min-height: 32px; min-width: 32px; }
+    }
+    .gn-group-toggle { min-height: 38px; padding-inline: 6px; }
+    .gn-group-name { font-size: 14px; }
+    .gn-history-more {
+      margin: 0;
+      padding: 0;
+      width: 32px;
+      height: 32px;
+      &:hover { background: var(--color-gn-bg-hover); }
+      svg { width: 16px; height: 16px; }
+    }
+    [data-hkey] { min-height: 40px; padding: 4px 0 4px 8px; }
+  }
+
+  .gn-history-search {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin-inline: 12px;
+    padding: 10px 0 0;
+    border: 0;
+    .gn-session-search { flex-shrink: 0; }
+    .gn-session-search + div { min-height: 0; overflow-y: auto; margin-block: 8px; padding: 0; }
+    .gn-no-scrollbar { max-height: none; overflow: visible; }
+    button.w-full { border: 0; border-radius: 9px; padding: 8px; }
+  }
+  .gn-history .gn-history-search { padding-block: 5px 8px; }
+
+  .gn-host .gn-menu > .relative:has(> button.absolute + button.absolute) {
+    > button.w-full { padding-right: 74px; }
+    > button.absolute:has(+ button.absolute) { right: 38px; }
   }
   .gn-theme-menu { width: min(300px, 90vw); }
   .gn-more > button.w-full { min-height: 42px; }

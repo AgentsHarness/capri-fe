@@ -83,7 +83,6 @@ export const grokFeatures: RuntimeFeatures = {
     save: (id, effort) => rpc().setDefaultModel(id, effort),
   },
   historySearch: { key: 'grok.historySearch', search: searchHistory },
-  billing: { key: 'grok.billing', session: true, read: id => rpc().billing(id) },
   restart: { key: 'grok.restart', run: () => rpc().restartAgent() },
   mode: {
     key: 'grok.mode',

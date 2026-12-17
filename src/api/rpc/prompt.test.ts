@@ -60,6 +60,14 @@ describe('promptRpc.prompt 的幂等键', () => {
     })
   })
 
+  it.each([0, 60, 86400])('提问时限 %i 与引导、消息身份一起发送', async questionTimeoutSecs => {
+    const fetch = fetchMock()
+    await promptRpc.prompt.call(coreWith(fetch), BLOCKS, { promptId: 'p1', sessionId: 's1', steer: true, questionTimeoutSecs })
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).meta).toEqual({
+      promptId: 'p1', streamingBehavior: 'steer', questionTimeoutSecs,
+    })
+  })
+
   it('没有 promptId 也发键（每次调用新键）', async () => {
     const fetch = fetchMock()
     const core = coreWith(fetch)

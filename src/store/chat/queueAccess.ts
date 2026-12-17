@@ -1,18 +1,18 @@
 import { feature } from './extensions'
-import { queueCapabilities, runtimeFollowUp } from './runtimes'
+import { queueCapabilities } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import { sessionInUse, workspaceScope } from './workspace'
-import { uiString } from '../settings'
+import { usePins } from '../historyPins'
 import { pushToast } from '../toast'
 import type { ChatState } from './types'
 import type { QueuedPrompt } from '../promptQueue'
 
-export function queueAccess(s: ChatState, steerAvailable = true) {
+export function queueAccess(s: ChatState, steerAvailable = true, preferSteer = usePins.getState().fePrefs.steerFollowUps) {
   const caps = queueCapabilities(s)
   const ready = caps.status === 'ready' && !s.guestIdentity && !sessionInUse(s) && (s.conn === 'busy' || s.conn === 'ready')
   const writable = ready && !!s.sessionId && !s.historyLoading && !s.newSessionPending && !s.compaction && !s.modelWriting
   const steer = caps.steer && steerAvailable
-  const preference = runtimeFollowUp(s, uiString('follow_up_behavior'))
+  const preference = preferSteer ? 'steer' : 'queue'
   const useSteer = steer && (!caps.followUp || preference === 'steer')
   return {
     ...caps, writable, steer, preference, useSteer,

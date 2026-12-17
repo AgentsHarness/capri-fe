@@ -11,7 +11,6 @@ import {
   densityCollapsesCommands,
   densityCollapsesEdits,
   ensureUiSettings,
-  toolCallDensity,
   uiSettingsLoaded,
 } from '../settings'
 import { toolDefaultDisplay } from '../../scrollback/toolDefault'
@@ -303,7 +302,7 @@ export function resolveDisplayModeFlags(
 }
 
 /**
- * 编辑行默认是否折叠（一行 +N/−M）。只看 `[ui] tool_call_density`：
+ * 编辑行默认是否折叠（一行 +N/−M）。由通用设置里的工具调用密度决定：
  * detailed / diff focus 显示 diff，balanced 起收成一行。
  */
 export function collapsedEditBlocks(): boolean {
@@ -314,12 +313,6 @@ export function collapsedEditBlocks(): boolean {
 export function collapsedCommandBlocks(): boolean {
   return densityCollapsesCommands()
 }
-
-/**
- * 上次按密度重排时用的档位。启动时读缓存（GET /api/extensions/grok/settings 往往晚于历史
- * 回放），缓存到达后 `applyToolDensityFromCache` 再按实际档位重排。
- */
-let lastAppliedDensity = toolCallDensity()
 
 /** 工具行的窄类型（重排按 kind === 'tool' 过滤后使用）。 */
 type ToolRow = Extract<ChatState['entries'][number], { kind: 'tool' }>
@@ -388,14 +381,6 @@ export function applyDensityDefaults(
       expandedGroups: new Set(),
     }
   })
-}
-
-/** Rematerialize if the cached 密度 moved since last apply. */
-export function applyToolDensityFromCache(set: SetState): void {
-  const nextDensity = toolCallDensity()
-  const oldDensity = lastAppliedDensity
-  lastAppliedDensity = nextDensity
-  applyDensityDefaults(set, oldDensity, nextDensity)
 }
 
 /**

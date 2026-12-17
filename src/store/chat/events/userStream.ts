@@ -291,12 +291,6 @@ export function handleUserStreamEvent(
       case 'image': {
         // 多会话广播（host withSid 约定）：非当前会话忽略。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
-        // Image content block (agent_message_chunk / user_message_chunk).
-        // 1. Open assistant row → append (sealing any open thought, same
-        //    as text chunks);
-        // 2. else pending optimistic user row → merge there (user-sent
-        //    image echoed back — no duplicate row);
-        // 3. else standalone image entry.
         const src = imageSrc(ev.data, ev.mimeType)
         if (!src) break
         const sealed = sealThought(get())
@@ -316,18 +310,21 @@ export function handleUserStreamEvent(
           })
           break
         }
+        // Text echoes clear pendingOptimisticUserId before image blocks arrive.
+        // Match local previews once each, even for repeated identical files.
         const pendingId = get().pendingOptimisticUserId
-        if (pendingId) {
-          const idx = entries.findIndex((e) => e.id === pendingId && e.kind === 'user')
-          if (idx >= 0) {
+        const user = pendingId ? entries.find(e => e.id === pendingId) : entries.at(-1)
+        if (user?.kind === 'user' && ev.role !== 'assistant') {
+          const images = user.images ?? []
+          const match = images.findIndex(image => image.pendingEcho && image.data === src)
+          if (match >= 0 || pendingId) {
+            const next = images.slice()
+            if (match >= 0) next[match] = { ...img, name: images[match].name }
+            else next.push(img)
             set({
               ...sealed,
               openAssistantId: undefined,
-              entries: entries.map((e) =>
-                e.id === pendingId && e.kind === 'user'
-                  ? { ...e, images: [...(e.images ?? []), img] }
-                  : e,
-              ),
+              entries: entries.map(e => e === user ? { ...user, images: next } : e),
             })
             break
           }
@@ -340,6 +337,7 @@ export function handleUserStreamEvent(
             {
               id: nid(),
               kind: 'image',
+              role: ev.role,
               data: src,
               mimeType: ev.mimeType,
               ts: ev.ts ?? Date.now(),

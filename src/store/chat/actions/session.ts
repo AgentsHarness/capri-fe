@@ -2,6 +2,7 @@ import { feature } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, modelAccess, readModels, validChoice } from '../modelCatalog'
 import { confirmSelection } from '../runtimeModel'
+import { runtimeModeSnapshot } from '../runtimeModes'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
 import { workspaceCan, workspaceScope } from '../workspace'
 import { transport } from '../../../api/client'
@@ -530,7 +531,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         // loadHistory(S1) 在飞）——锚定时整体复位回合状态，杜绝
         // turnIsLive() 对新会话误判成忙（否则第一条消息会走 enqueue
         // 排队而不是直发，且可能被双 Enter 再次发送）。
-        const created = res as { cwd?: string; runtimeId?: string; models?: RuntimeModels; warning?: string }
+        const created = res as { cwd?: string; runtimeId?: string; models?: RuntimeModels; modes?: unknown; warning?: string }
         if (created.runtimeId && created.runtimeId !== runtimeId) throw new Error('会话运行时归属不匹配')
         const directory = created.cwd || startCwd
         const sessions = get().sessions
@@ -558,6 +559,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           lastCompletedTurn: undefined,
           liveStream: null,
         })
+        set({ runtimeModeSnapshot: runtimeModeSnapshot(get(), created.modes ?? runtimeMode) })
         if (usePins.getState().fePrefs.autoTodoNewSession) {
           usePins.getState().setTodoStatus(sid, 'todo')
         }

@@ -16,7 +16,6 @@ const TABS: { id: UsageInfoTabId; label: string; codexLabel: string }[] = [
  * Shared tab bar for the /context · /usage · /session-info modals.
  * Clicking a tab replaces the single useUiStore overlay, so the current
  * modal unmounts and the target mounts in the same commit.
- * Independent of the TopBar host-aggregate UsageModal.
  */
 export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
   const codex = useCodexTheme()
@@ -40,7 +39,7 @@ export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
             aria-selected={selected}
             onClick={() => {
               if (selected) return
-              useUiStore.getState().openOverlay({ kind: t.id })
+              useUiStore.getState().switchOverlay({ kind: t.id })
             }}
             className={`shrink-0 whitespace-nowrap rounded px-3 py-1.5 text-[12px] ${
               selected

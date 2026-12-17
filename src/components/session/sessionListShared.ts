@@ -3,8 +3,16 @@ import type { SessionRow } from '../../store/chat/sessionRows'
 /** 组内默认显示的普通会话行数（置顶/待办不占名额，超出折叠为"加载更多"）。 */
 export const WORKSPACE_ROWS_LIMIT = 4
 
-/** 行/分组操作菜单的宽度：⋮ 按它左移对齐按钮右缘，菜单本身也按它渲染。 */
-export const MENU_W = 176
+/** 目录、会话和筛选菜单共用宽度，锚点对齐触发按钮的右缘。 */
+export function sessionMenuWidth(codex: boolean) {
+  return codex ? 224 : 176
+}
+
+export function sessionMenuAnchor(trigger: HTMLButtonElement, codex: boolean) {
+  const rect = trigger.getBoundingClientRect()
+  const gap = codex ? 6 : 4
+  return { x: rect.right - sessionMenuWidth(codex), y: rect.bottom + gap, flipY: rect.top - gap }
+}
 
 /** 点击"加载更多"每次追加的行数，循环直到组内会话全部显示；
  *  展开超过默认基准（WORKSPACE_ROWS_LIMIT + 置顶/待办数）后出现

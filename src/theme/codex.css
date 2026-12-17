@@ -1,3 +1,5 @@
+@import "./codex-conversation.css";
+
 /* Codex Light shares the chat tree and persisted layout with the TUI themes. */
 :root[data-theme='codex'] {
   --font-ui: var(--font-prose);
@@ -74,8 +76,8 @@
   }
 
   .gn-history-pages {
-    margin: 6px 12px;
-    padding: 14px 0;
+    margin: 9px 12px 0;
+    padding: 10px 0 6px;
     border-top: 1px solid var(--color-gn-prompt-border);
 
     span { font-size: 12px; }
@@ -96,7 +98,7 @@
     grid-template-columns: auto 1fr auto;
     gap: 8px;
     height: auto;
-    padding: 12px 16px 6px;
+    padding: 12px 16px 10px;
     border: 0;
   }
 
@@ -109,6 +111,7 @@
 
   .gn-history-head > span:last-of-type {
     grid-area: 1 / 3;
+    gap: 6px;
 
     > * {
       width: 29px;
@@ -141,6 +144,7 @@
   .gn-history-head > [role='group'] {
     grid-column: 2 / -1;
     justify-self: end;
+    gap: 6px;
 
     button {
       border-radius: 7px;
@@ -149,27 +153,38 @@
     }
   }
 
-  [data-gkey] {
-    padding: 0 10px 8px;
-  }
+  [data-gkey] { padding-inline: 10px; }
+  [data-gkey] + [data-gkey] { margin-top: 5px; }
 
   .gn-group-heading {
-    margin-bottom: 3px;
+    gap: 6px;
     border: 0;
     background: var(--color-gn-bg-base);
+    &:has(.gn-group-toggle[aria-expanded='true']) { margin-bottom: 3px; }
+
+    > button[aria-haspopup='menu'] {
+      margin: 0;
+      min-height: 28px;
+      min-width: 28px;
+      max-width: 35%;
+      border-radius: 8px;
+      padding-inline: 7px;
+      font: 500 12px/1.4 var(--font-ui);
+      svg { width: 15px; height: 15px; }
+    }
   }
 
   .gn-history .gn-group-heading {
     background: var(--color-gn-bg-dark);
   }
 
-  .gn-group-heading > button[aria-expanded] {
+  .gn-group-toggle {
     min-height: 35px;
     padding-inline: 7px;
     border-radius: 9px;
   }
 
-  .gn-group-heading > button[aria-expanded]:hover {
+  .gn-group-toggle:hover {
     background: var(--color-gn-bg-hover);
   }
 
@@ -177,6 +192,12 @@
     font-size: 13px;
     letter-spacing: normal;
     font-weight: 500;
+  }
+
+  .gn-group-pages {
+    gap: 6px;
+    margin-block: 4px 8px;
+    button { min-height: 32px; font-size: 12px; border-radius: 8px; }
   }
 
   [data-hkey] {
@@ -196,15 +217,32 @@
     font-weight: 500;
   }
 
-  .gn-workspace-bar > div:first-child {
-    height: 32px;
+  .gn-workspace-bar {
+    /* Page flips and jumps align to this measured edge. Keep the space inside the bar. */
+    padding-bottom: 8px;
 
-    .font-mono {
-      font: 12px var(--font-ui);
-    }
+    > div:first-child {
+      height: 40px;
+      gap: 12px;
+      font-size: 13px;
 
-    > span {
-      color: var(--color-gn-muted);
+      .font-mono {
+        font: 500 13px/1.4 var(--font-ui);
+        font-variant-numeric: tabular-nums;
+      }
+
+      > span { color: var(--color-gn-muted); }
+      > .gn-workspace-path { order: -1; gap: 7px; color: var(--color-gn-fg2); }
+      .gn-workspace-path svg { color: var(--color-gn-muted); }
+      > .gn-no-scrollbar { gap: 10px; }
+      > .gn-no-scrollbar button { border-radius: 7px; }
+
+      @media (width < 40rem) {
+        height: 36px;
+        gap: 6px;
+        .font-mono { font-size: 12px; }
+        > .gn-no-scrollbar { gap: 4px; }
+      }
     }
   }
 
@@ -268,10 +306,6 @@
     overflow-wrap: anywhere;
   }
 
-  .gn-user-images {
-    padding-left: 0;
-  }
-
   .gn-user-view {
     position: static;
     display: flex;
@@ -307,18 +341,47 @@
     pointer-events: auto;
   }
 
+  /* Keep the gap in the measured band so the next message pushes the whole pin away. */
   [data-sticky-prompt] {
-    border-radius: 14px;
-    box-shadow: 0 4px 14px rgb(0 0 0 / 5%);
+    padding: 3px 8px 9px;
+    pointer-events: none;
+    background: linear-gradient(var(--color-gn-bg-base) 0 80%, transparent);
 
-    > button {
-      align-items: center;
-      padding-block: 9px;
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 0 -8px;
+      background: inherit;
     }
 
+    > button {
+      pointer-events: auto;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 14px;
+      border: 1px solid var(--color-gn-prompt-border);
+      border-radius: 18px;
+      background: rgb(255 255 255 / 94%);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 4px 16px rgb(20 30 45 / 8%), 0 1px 3px rgb(20 30 45 / 4%);
+      color: var(--color-gn-fg2);
+      font: 400 13px/20px var(--font-ui);
+
+      &:hover { filter: none; background: #fafafa; color: var(--color-gn-fg); }
+      &:focus-visible { outline: 2px solid var(--color-gn-selection); }
+    }
+
+    .gn-steer-time { align-self: center; }
     .gn-pt {
       position: static;
       width: auto;
+      color: var(--color-gn-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (width < 40rem) {
+      padding: 2px 0 8px;
+      > button { padding: 7px 11px; gap: 6px; }
     }
   }
 
@@ -342,6 +405,7 @@
     color: var(--color-gn-fg);
     font-size: 15px;
     line-height: 1.68;
+    word-break: normal;
     overflow-wrap: anywhere;
 
     :is(h1, h2, h3, h4, h5, h6, th) {
@@ -406,7 +470,7 @@
     padding-inline: 5px;
   }
 
-  #composer-input {
+  #composer-input, .gn-file-backdrop {
     min-width: 0;
     min-height: 44px;
     font-size: 15px;
@@ -455,7 +519,8 @@
   .gn-mode {
     order: -1;
     margin-right: auto;
-    max-width: min(42%, 160px);
+    /* The label shares the available footer width, even when the model is short. */
+    max-width: min(50cqi, 160px);
   }
 
   .gn-submit {
@@ -504,7 +569,7 @@
       border-radius: 18px;
     }
 
-    #composer-input {
+    #composer-input, .gn-file-backdrop {
       min-height: 32px;
       font-size: 16px;
     }

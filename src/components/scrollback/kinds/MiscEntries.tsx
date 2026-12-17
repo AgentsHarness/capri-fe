@@ -10,6 +10,8 @@ import { Accents } from '../../../theme/accents'
 import { Glyphs } from '../../../theme/glyphs'
 import { AnimatedCollapse } from '../../ui/AnimatedCollapse'
 import { Ansi } from '../../ui/Ansi'
+import { ImageAttachment } from '../../ui/ImageAttachment'
+import { useCodexTheme } from '../../../store/theme'
 import { ZoomableImage } from '../../ui/ImageLightbox'
 import { InlineAction } from '../../ui/InlineAction'
 import { Markdown } from '../../ui/Markdown'
@@ -26,6 +28,8 @@ export function ImageEntry({
   chrome: EntryChrome
 }) {
   const { shell, onOpenImage, galleryItem } = chrome
+  const codex = useCodexTheme()
+  const onOpen = onOpenImage ? () => onOpenImage(e.id) : undefined
   // Standalone image entry (no open assistant / user row to attach to):
   // uniform thumbnail (h-24) — consecutive image rows are wrapped by
   // Scrollback in one bottom-aligned gallery. Hover/selected frame is the
@@ -41,14 +45,14 @@ export function ImageEntry({
   // scrollback）父级宽度确定，保持按比例的缩略图。
   return (
     <EntryShell {...shell}>
-      <ZoomableImage
+      {codex ? <ImageAttachment image={e} onOpen={onOpen} /> : <ZoomableImage
         src={e.data}
         mimeType={e.mimeType}
-        onOpen={onOpenImage ? () => onOpenImage(e.id) : undefined}
+        onOpen={onOpen}
         className={`h-24 rounded border border-gn-prompt-border ${
           galleryItem ? 'w-24 object-cover' : 'max-w-[45%] object-contain'
         }`}
-      />
+      />}
     </EntryShell>
   )
 }

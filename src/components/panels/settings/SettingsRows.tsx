@@ -202,39 +202,3 @@ export function ToggleTabs({
 }
 
 export const settingSelectClass = 'min-h-8 max-w-full rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1 text-[12px] text-gn-fg outline-none sm:min-h-0'
-
-const FOLLOW_UP_CHOICES: { id: 'queue' | 'steer'; label: string }[] = [
-  { id: 'queue', label: '排队' },
-  { id: 'steer', label: '引导' },
-]
-
-export function FollowUpRow({
-  value,
-  disabled,
-  busy,
-  onPick,
-}: {
-  value: 'queue' | 'steer'
-  disabled?: boolean
-  busy?: boolean
-  onPick: (value: 'queue' | 'steer') => void
-}) {
-  return (
-    <SettingsGroup title="会话行为">
-      <SettingRow
-        label="忙时处理"
-        code="follow_up_behavior"
-        hint="排队会等当前回合结束后发送，引导会在当前回合中补充指令。"
-        stackOnMobile
-      >
-        <ChoiceTabs
-          choices={FOLLOW_UP_CHOICES}
-          value={value}
-          disabled={disabled}
-          busyId={busy ? value : undefined}
-          onPick={onPick}
-        />
-      </SettingRow>
-    </SettingsGroup>
-  )
-}

@@ -1,7 +1,8 @@
 import { feature, extension } from '../../store/chat/extensions'
 import { activeModel } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, type Ref } from 'react'
-import { GitBranch } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
+import { Folder, GitBranch } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
 import { sessionCapability } from '../../store/chat/runtimes'
@@ -46,6 +47,7 @@ export function WorkspaceBar({
    *  无障碍树。 */
   fadeHidden?: boolean
 }) {
+  const codex = useCodexTheme()
   const mcp = useChatStore(s => !!feature(s, 'mcp'))
   const controlGoal = useChatStore(s => extension(s, 'host.goal', true))
   const gitInfo = useChatStore((s) => s.gitInfo)
@@ -130,9 +132,10 @@ export function WorkspaceBar({
             repo when present. */}
         {cwd ? (
           <span
-            className="flex min-w-0 max-w-[32vw] shrink items-center truncate font-mono text-[13px] leading-none text-gn-gray-dim sm:max-w-[52vw]"
+            className="gn-workspace-path flex min-w-0 max-w-[32vw] shrink items-center truncate font-mono text-[13px] leading-none text-gn-gray-dim sm:max-w-[52vw]"
             title={cwd}
           >
+            {codex && <Folder size={15} strokeWidth={1.7} className="shrink-0" aria-hidden />}
             <span className="truncate sm:hidden">{baseCwd(cwd)}</span>
             <span className="hidden truncate sm:inline">{shortCwd(cwd, homeDir)}</span>
             {gitInfo?.isWorktree && gitInfo.mainRepo ? (

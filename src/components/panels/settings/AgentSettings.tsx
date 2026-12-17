@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { transport } from '../../../api/client'
 import type { RuntimeInfo, RuntimeModels } from '../../../api/rpc/runtimes'
@@ -8,18 +8,14 @@ import { contextWindowOptions, formatContextWindow, modelTitle } from '../../../
 import { applyCatalog, catalogOptions, modelAccess, validChoice } from '../../../store/chat/modelCatalog'
 import {
   currentRuntime,
-  onRuntimeFollowUpChange,
-  queueCapabilities,
   runtimeDefault,
-  runtimeFollowUp,
   setRuntimeDefault,
-  setRuntimeFollowUp,
 } from '../../../store/chat/runtimes'
 import { CustomModelsPanel } from '../models/CustomModelsPanel'
 import { AgentIcon } from '../../ui/AgentIcon'
 import { ModelSettingsTarget } from '../models/useModelAccess'
 import { NativeSettings } from './NativeSettings'
-import { FollowUpRow, SettingRow, SettingsGroup, settingSelectClass } from './SettingsRows'
+import { SettingRow, SettingsGroup, settingSelectClass } from './SettingsRows'
 
 export function AgentSettings({ agents, selectedId, onSelect }: {
   agents: RuntimeInfo[]
@@ -54,11 +50,8 @@ type Target = { scope: string; runtimeId: string }
 function AgentPreferences({ scope, runtimeId }: Target) {
   const view = settingsView(useChatStore.getState(), runtimeId)
   const models = modelAccess(view)
-  const queue = queueCapabilities(view)
   const native = !!feature(view, 'settings')
   const browserModel = models.preference && (models.preview || !!runtimeDefault(view.hostId, runtimeId))
-  const browserFollowUp = queue.toggle && !queue.nativePreference
-  const followUp = useSyncExternalStore(onRuntimeFollowUpChange, () => runtimeFollowUp(view))
   const [customOpen, setCustomOpen] = useState(false)
   const [revision, setRevision] = useState(0)
   const modelTarget = useMemo(() => ({
@@ -66,7 +59,7 @@ function AgentPreferences({ scope, runtimeId }: Target) {
     onChange: () => setRevision(n => n + 1),
   }), [runtimeId])
 
-  if (!native && !browserModel && !browserFollowUp && !models.config) {
+  if (!native && !browserModel && !models.config) {
     return <div className="px-4 py-5 text-center text-[12px] text-gn-muted">此 Agent 暂无可配置的选项</div>
   }
   return (
@@ -77,16 +70,6 @@ function AgentPreferences({ scope, runtimeId }: Target) {
           scope={scope}
           runtimeId={runtimeId}
           refresh={modelTarget.onChange}
-        />
-      )}
-      {browserFollowUp && (
-        <FollowUpRow
-          value={followUp}
-          onPick={next => {
-            const target = settingsView(useChatStore.getState(), runtimeId)
-            if (scope !== extensionScope(target)) return
-            setRuntimeFollowUp(target, next)
-          }}
         />
       )}
       {native && <NativeSettings runtimeId={runtimeId} scope={scope} />}

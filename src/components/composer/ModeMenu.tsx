@@ -18,6 +18,8 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
 
   return (
     <div
+      role="dialog"
+      aria-label="会话权限"
       className="pointer-events-auto fixed z-50 flex flex-col gn-modal-panel gn-mode-menu"
       style={{
         bottom: pos.bottom,
@@ -26,6 +28,14 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
         width: pos.width,
       }}
     >
+      {menu.error ? (
+        <div className="flex items-center gap-2 px-3 py-2 text-xs">
+          <span role="alert" className="min-w-0 flex-1 break-words text-gn-muted">{menu.error}</span>
+          <button type="button" className="shrink-0 rounded px-2 py-1 text-gn-cyan hover:bg-gn-bg-highlight" onClick={menu.retry}>重试</button>
+        </div>
+      ) : menu.notice && (
+        <div role="status" className="px-3 py-2 text-xs text-gn-muted">{menu.notice}</div>
+      )}
       {menu.hasPlan !== false && <>
       {/* MODE 分组标题 */}
       <div className="shrink-0 border-b border-gn-prompt-border px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gn-muted">
@@ -64,6 +74,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
       </div>
 
       </>}
+      {menu.options?.length !== 0 && <>
       {/* PERMISSION 分组标题 */}
       <div className="shrink-0 border-t border-b border-gn-prompt-border/40 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gn-muted">
         {codex ? '权限' : 'PERMISSION'}
@@ -108,6 +119,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
           )
         })}
       </div>
+      </>}
     </div>
   )
 }

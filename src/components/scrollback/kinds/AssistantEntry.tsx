@@ -139,6 +139,7 @@ export function AssistantEntry({
       <div className="gn-reply group relative min-w-0 sm:pr-9">
         <div ref={mdBoxRef} className="min-w-0">
           <Markdown
+            workspaceFiles
             source={displayText}
             streaming={streamActive}
             smoothStream={smoothStream}

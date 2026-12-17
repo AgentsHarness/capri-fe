@@ -9,7 +9,6 @@ import { useUiStore } from '../../store/ui'
 import { SessionStatsBar } from './SessionStatsBar'
 import { SessionUsageModal } from './SessionUsageModal'
 import { SessionInfoModal } from './SessionInfoModal'
-import { UsageModal } from './UsageModal'
 
 const { getState: get, setState: set } = useChatStore
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
@@ -37,13 +36,11 @@ it('replays the same 100 ms reads, live calls, terminal, compact, switch, reconn
     outputTokens: calls * 2, cachedReadTokens: 0, totalTokens: calls * 12, modelCalls: calls, usageSeq: calls })
   vi.spyOn(transport, 'sessionStats').mockImplementation(() => read('session-stats', snapshot()))
   vi.spyOn(transport, 'listSessions').mockImplementation(() => read('sessions', { sessions: rows }))
-  vi.spyOn(transport, 'usageReport').mockImplementation(() => read('usage-report', { sessions: 1, total: { ...snapshot(), totalTokens: 180, inputTokens: 150, outputTokens: 30, modelCalls: 15 } }))
-  vi.spyOn(transport.providers.grok, 'billing').mockImplementation(() => read('billing', {}))
   vi.spyOn(transport, 'sessionUsage').mockImplementation(() => read('session/usage', snapshot()))
   vi.spyOn(transport, 'sessionInfo').mockImplementation(() => read('session-info', { ...rows[1], busy: false, hostId: 'h', hostName: 'test' }))
   vi.spyOn(transport, 'sessionInfoExt').mockImplementation(() => read('session/info', { turns: 1 }))
   vi.spyOn(transport, 'status').mockImplementation(() => read('status', { ready: true, hostId: 'h' }))
-  const view = render(<><SessionStatsBar /><SessionUsageModal /><UsageModal /><SessionInfoModal /></>)
+  const view = render(<><SessionStatsBar /><SessionUsageModal /><SessionInfoModal /></>)
   await advance(60000)
   phase = 'live'
   act(() => set({ conn: 'busy', turnStartedAt: Date.now() }))
@@ -78,7 +75,7 @@ it('replays the same 100 ms reads, live calls, terminal, compact, switch, reconn
   await advance(1000)
   phase = 'panels'
   for (let i = 0; i < 3; i++) {
-    for (const kind of ['usage', 'session-usage', 'session-info'] as const) {
+    for (const kind of ['session-usage', 'session-info'] as const) {
       act(() => useUiStore.setState({ overlay: { kind } }))
       await advance(200)
       act(() => useUiStore.setState({ overlay: null }))
@@ -88,11 +85,11 @@ it('replays the same 100 ms reads, live calls, terminal, compact, switch, reconn
   expect(counts).toEqual(baseline ? {
     idle: { 'session-stats': 1 }, live: { 'session-stats': 12 }, end: { 'session-stats': 1 },
     compact: { 'session-stats': 1 }, switch: { 'session-stats': 2 }, reconnect: { 'session-stats': 1, sessions: 4 },
-    panels: { 'session/usage': 3, 'usage-report': 3, billing: 3, 'session-info': 3, 'session/info': 3, status: 3 },
+    panels: { 'session/usage': 3, 'session-info': 3, 'session/info': 3, status: 3 },
   } : {
     idle: { 'session-stats': 1 }, end: { 'session-stats': 1 },
     compact: { 'session-stats': 1 }, switch: { 'session-stats': 1 }, reconnect: { 'session-stats': 1, sessions: 2 },
-    panels: { 'session/usage': 1, 'usage-report': 1 },
+    panels: { 'session/usage': 1 },
   })
   expect(get().sessionId).toBe('b')
 })

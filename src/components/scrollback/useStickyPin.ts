@@ -8,7 +8,8 @@ import {
   type RefObject,
 } from 'react'
 import type { ScrollEntry } from '../../api/types'
-import { fallbackStickyBandH, pickStickyPin, type StickyUserPos } from '../../scrollback/stickyPin'
+import type { StickyUserPos } from '../../scrollback/stickyPin'
+import { useStickyBand } from './useStickyBand'
 
 type PinGeometry = {
   box: HTMLElement
@@ -65,26 +66,10 @@ export function useStickyPin(
   userById: Map<string, ScrollEntry>,
 ) {
   const userEls = useRef<Map<string, HTMLElement>>(new Map())
-  // 当前 sticky 钉选：entry 为渲染内容。
-  const [pinned, setPinned] = useState<ScrollEntry | null>(null)
+  const { pinnedId, bandRef, updateBand } = useStickyBand()
+  const pinned = pinnedId === null ? null : userById.get(pinnedId) ?? null
   // 目录 rail active tick — 独立于 sticky 阈值（可读区顶 = bar 下沿）。
   const [navActiveId, setNavActiveId] = useState<string | null>(null)
-  /** Rendered sticky band (live height + push translate). */
-  const stickyBandElRef = useRef<HTMLDivElement | null>(null)
-  const lastPushYRef = useRef(0)
-
-  const applyStickyPushY = (y: number) => {
-    if (lastPushYRef.current === y) {
-      const el = stickyBandElRef.current
-      if (el && y !== 0 && !el.style.transform) {
-        el.style.transform = `translateY(${y}px)`
-      }
-      return
-    }
-    lastPushYRef.current = y
-    const el = stickyBandElRef.current
-    if (el) el.style.transform = y ? `translateY(${y}px)` : ''
-  }
 
   /**
    * 一次量出 sticky 与目录 active 共用的几何：条目的内容坐标（top/bottom，
@@ -118,35 +103,15 @@ export function useStickyPin(
 
   const updatePinned = useCallback(() => {
     const geo = measureGeometry()
-    if (!geo) {
-      applyStickyPushY(0)
-      setPinned((prev) => (prev == null ? prev : null))
-      // 用户行全部卸载（切到空/短转录）：目录不能留着旧高亮。
-      setNavActiveId((prev) => (prev == null ? prev : null))
+    if (!geo || geo.scrollTop <= 0) {
+      updateBand([], 0)
+      setNavActiveId(geo?.users[0]?.id ?? null)
       return
     }
-    // TUI: scroll_offset == 0 → no pin；目录回到第一轮（或清空）。
-    if (geo.scrollTop <= 0) {
-      applyStickyPushY(0)
-      setPinned((prev) => (prev == null ? prev : null))
-      const navFirst = geo.users[0]?.id ?? null
-      setNavActiveId((prev) => (prev === navFirst ? prev : navFirst))
-      return
-    }
-    const stickyH =
-      stickyBandElRef.current?.offsetHeight || fallbackStickyBandH()
-
-    const pick = pickStickyPin(geo.users, geo.line, stickyH)
-    applyStickyPushY(pick.pushY)
-    const entry = pick.id != null ? userById.get(pick.id) : undefined
-    const next = entry ?? null
-    // 目录与 sticky 同一答案：钉住哪一轮，目录就高亮哪一轮。用户行横跨
-    // 参考线时「完全越过」与「最近」会各指一轮，屏幕上同时出现两个
-    // 「当前轮」——这一处直接让目录跟随钉选。
-    const navNext = resolveNavActiveId(geo, pick.id)
-    setNavActiveId((prev) => (prev === navNext ? prev : navNext))
-    setPinned((prev) => (prev?.id === next?.id ? prev : next))
-  }, [measureGeometry, userById])
+    // 悬浮条与目录使用同一帧的钉选结果，避免交接时高亮指向另一轮。
+    const id = updateBand(geo.users, geo.line)
+    setNavActiveId(resolveNavActiveId(geo, id))
+  }, [measureGeometry, updateBand])
 
   useEffect(() => {
     const onResize = () => updatePinned()
@@ -227,8 +192,7 @@ export function useStickyPin(
     userEls,
     pinned,
     navActiveId,
-    stickyBandElRef,
-    lastPushYRef,
+    bandRef,
     updatePinned,
     scheduleUpdatePinned,
     jumpToUserEntry,

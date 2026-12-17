@@ -1,5 +1,5 @@
 import { canUseImages } from '../../store/chat/modelCatalog'
-import type { ReactNode, RefObject } from 'react'
+import { useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, ImagePlus, Plus, X } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { StopTurnButton } from './StopTurnButton'
@@ -7,6 +7,9 @@ import { Glyphs } from '../../theme/glyphs'
 import { sessionCapability } from '../../store/chat/runtimes'
 import { useChatStore } from '../../store/chat'
 import { COMPOSER_BODY_PAD_LEFT_PX, IMAGE_THUMB_CLASS } from '../../theme/layout'
+import { FileBackdrop } from '../ui/FileReferences'
+import { ImageAttachment } from '../ui/ImageAttachment'
+import { ImageLightbox } from '../ui/ImageLightbox'
 import { IconGlyph } from '../ui/IconGlyph'
 import { SlashMenu } from './SlashMenu'
 import { FilePickerMenu } from './FilePickerMenu'
@@ -75,6 +78,7 @@ export function ComposerPrompt({
   children,
 }: ComposerPromptProps) {
   const codex = useCodexTheme()
+  const [previewImage, setPreviewImage] = useState<number | null>(null)
   const images = useChatStore(canUseImages)
   const canPickImage = !guest && images && (isTouch || codex)
   const canStop = useChatStore((s) => !s.historyLoading && !s.newSessionPending &&
@@ -98,6 +102,11 @@ export function ComposerPrompt({
     preview,
     previewLines,
   } = draft
+  const draftImages = useMemo(() => codex ? imageChips.map(({ image }) => ({
+    data: 'data:' + image.mimeType + ';base64,' + image.data,
+    name: image.name,
+    mimeType: image.mimeType,
+  })) : [], [codex, imageChips])
   const hasDraft = !!text.trim() || imageChips.length > 0
   const {
     slashOpen,
@@ -200,13 +209,25 @@ export function ComposerPrompt({
               Stashed
             </div>
           )}
-          {imageChips.length > 0 && (
+          {draftImages.length > 0 && (
+            <div className="gn-draft-images">
+              {draftImages.map((image, i) => (
+                <ImageAttachment key={imageChips[i].id} image={image} index={i}
+                  onOpen={() => setPreviewImage(i)}
+                  onRemove={() => setChips(cs => cs.filter(c => c.id !== imageChips[i].id))} />
+              ))}
+              {previewImage != null && draftImages[previewImage] && (
+                <ImageLightbox images={draftImages} index={previewImage} onClose={() => setPreviewImage(null)} />
+              )}
+            </div>
+          )}
+          {!codex && imageChips.length > 0 && (
             <div className="flex flex-wrap items-start gap-2 px-3 pt-2.5 pb-1">
               {imageChips.map((c) => (
                 <div key={c.id} className="group relative">
                   <img
-                    src={`data:${c.image!.mimeType};base64,${c.image!.data}`}
-                    alt={c.image!.name}
+                    src={`data:${c.image.mimeType};base64,${c.image.data}`}
+                    alt={c.image.name}
                     className={IMAGE_THUMB_CLASS}
                   />
                   <button
@@ -221,9 +242,9 @@ export function ComposerPrompt({
                   </button>
                   <div
                     className="w-20 truncate text-[9.5px] leading-tight text-gn-muted"
-                    title={c.image!.name}
+                    title={c.image.name}
                   >
-                    {c.image!.name}
+                    {c.image.name}
                   </div>
                 </div>
               ))}
@@ -259,6 +280,10 @@ export function ComposerPrompt({
                   <IconGlyph glyph={Glyphs.promptArrow} color={prefixColor} />
                 )}
               </span>
+            <div className={codex ? 'gn-editor' : 'contents'}>
+              {codex && !shellMode && text.includes('@') && (
+                <FileBackdrop editor={taRef} text={text} paths={at.picked} />
+              )}
               <textarea
                 id="composer-input"
                 ref={taRef}
@@ -380,6 +405,7 @@ export function ComposerPrompt({
                 spellCheck={false}
                 className="gn-no-scrollbar min-h-[20px] flex-1 resize-none bg-transparent font-ui text-[13.5px] leading-[1.55] text-gn-fg outline-none placeholder:text-gn-gray disabled:cursor-not-allowed touch-pan-y"
               />
+            </div>
               {slashLiteral && (
                 // 转义生效的即时回执：这行不会被当命令执行，Enter 原样发出。
                 <span className="mt-[3px] shrink-0 self-start rounded border border-gn-prompt-border-active px-1 font-mono text-[10px] leading-[14px] text-gn-muted">

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../api/client'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
-import { runtimeDefault, setRuntimeDefault, runtimeFollowUp, setRuntimeFollowUp } from '../store/chat/runtimes'
+import { runtimeDefault, setRuntimeDefault } from '../store/chat/runtimes'
 import { catalogKey } from '../store/chat/commandCatalog'
 import { filterSlashArgs, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
 
@@ -127,14 +127,10 @@ describe('runtime command routing', () => {
     }
   })
 
-  it('keeps model and queue preferences scoped to the selected device', () => {
-    const state = useChatStore.getState()
+  it('keeps model preferences scoped to the selected device', () => {
     setRuntimeDefault('test', 'pi', { modelId: 'demo/shared', reasoningEffort: 'off' })
-    setRuntimeFollowUp(state, 'steer')
     expect(runtimeDefault('test', 'pi')?.reasoningEffort).toBe('off')
     expect(runtimeDefault('another', 'pi')).toBeUndefined()
-    expect(runtimeFollowUp(state, 'queue')).toBe('steer')
-    expect(runtimeFollowUp({ ...state, hostId: 'another' }, 'queue')).toBe('queue')
     setRuntimeDefault('test', 'pi')
     expect(runtimeDefault('test', 'pi')).toBeUndefined()
   })

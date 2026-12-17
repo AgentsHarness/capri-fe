@@ -9,7 +9,6 @@ import { queueRpc } from './queue'
 import { searchRpc } from './search'
 import { goalRpc } from './goal'
 import { assistRpc } from './assist'
-import { usageRpc } from './usage'
 import { guestTokensRpc } from './guestTokens'
 import { usersRpc } from './users'
 
@@ -25,7 +24,6 @@ export const rpcMixins = {
   ...searchRpc,
   ...goalRpc,
   ...assistRpc,
-  ...usageRpc,
   ...guestTokensRpc,
   ...usersRpc,
 }

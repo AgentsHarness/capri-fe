@@ -18,6 +18,7 @@ export type RuntimeSelection = {
   currentModelId?: string
   modelImages?: boolean
   pendingMode?: { scope: string; patch: ModePatch }
+  runtimeModeSnapshot?: { scope: string; permission: string; plan?: boolean }
   modeWriting?: string
   runtimeModeRevision?: number
   modelWriting?: string
@@ -156,22 +157,4 @@ export function setRuntimeDefault(hostId: string, id: string, choice?: ModelChoi
   const key = KEY.runtimeModel + runtimeScope(hostId, id)
   if (choice) saveJSON(key, choice)
   else removeKey(key)
-}
-
-export function runtimeFollowUp(state: RuntimeView, fallback?: string): 'steer' | 'queue' {
-  if (queueCapabilities(state).nativePreference) return fallback === 'steer' ? 'steer' : 'queue'
-  const value = loadStr(KEY.runtimeFollowUp + runtimeScope(state.hostId, viewRuntime(state)))
-  return (value ?? fallback) === 'steer' ? 'steer' : 'queue'
-}
-
-const followUpListeners = new Set<() => void>()
-
-export function onRuntimeFollowUpChange(listener: () => void) {
-  followUpListeners.add(listener)
-  return () => { followUpListeners.delete(listener) }
-}
-
-export function setRuntimeFollowUp(state: RuntimeView, next: 'steer' | 'queue') {
-  saveStr(KEY.runtimeFollowUp + runtimeScope(state.hostId, viewRuntime(state)), next)
-  followUpListeners.forEach(listener => listener())
 }

@@ -14,7 +14,6 @@ import { SESSION_PATH } from '../types/session.generated'
 
 /** 只读 POST：不发键（避免把会话/历史/列表这类大响应写进幂等缓存）。 */
 const READ_ONLY = new Set([
-  '/api/extensions/grok/billing',
   '/api/extensions/grok/btw',
   '/api/extensions/grok/models/list',
   '/api/extensions/grok/fs/read-file',
@@ -47,6 +46,7 @@ const READ_ONLY = new Set([
   '/api/session/activity',
   '/api/session/commands',
   '/api/workspace/search',
+  '/api/workspace/file',
   '/api/workspace/git/status',
   '/api/workspace/git/diff',
   '/api/session-info',
@@ -68,7 +68,6 @@ const READ_ONLY = new Set([
   '/api/workspace/git/branches',
   '/api/extensions/grok/skills/list',
   '/api/task-output',
-  '/api/usage-report',
   '/api/extensions/grok/workflows/list',
 ])
 

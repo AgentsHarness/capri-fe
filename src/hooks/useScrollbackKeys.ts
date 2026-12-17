@@ -155,6 +155,7 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
   const guest = opts.guest === true
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('dialog[open]')) return
       // Ignore pure modifier chords (Ctrl-F also opens viewer — handled below)
       if (e.metaKey || e.altKey) return
 

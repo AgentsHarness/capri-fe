@@ -26,11 +26,11 @@ export function useWorkspaceBar() {
     // (e.g. the tasks bar is open when the session loads).
     report(el.getBoundingClientRect().height)
     const ro = new ResizeObserver((entries) => {
-      const h = entries[0]?.contentRect.height
-      if (h != null) report(h)
+      // Include the gap below the workspace controls in every sticky offset.
+      report(entries[0]?.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height)
     })
     wsBarRoRef.current = ro
-    ro.observe(el)
+    ro.observe(el, { box: 'border-box' })
   }, [])
   return { wsBarH, wsBarElRef, workspaceRef }
 }

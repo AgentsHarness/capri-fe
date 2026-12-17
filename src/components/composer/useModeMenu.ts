@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useWorkspaceMenu } from './useWorkspaceMenu'
 import { useRuntimeModes } from './useRuntimeModes'
 import { useChatStore } from '../../store/chat'
+import { useCodexTheme } from '../../store/theme'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
 import {
   inPlan,
@@ -11,6 +12,15 @@ import {
 } from '../../store/chat/modeView'
 
 export type PermId = PermissionModeId
+
+function presetLabel(id: string) {
+  switch (id) {
+    case 'read-only': return '只读'
+    case 'workspace-write': return '工作区可写'
+    case 'danger-full-access': return '完全访问'
+    default: return id
+  }
+}
 
 /**
  * 底栏模式标签的两种写法：TUI 全名（'always-approve'）与窄屏短名（'always'）。
@@ -64,6 +74,7 @@ export const PERMISSION_OPTIONS: PermOption[] = [
  * Plan 模式作为独立开关（可与任意权限叠加），权限模式为单选项。
  */
 export function useModeMenu() {
+  const codex = useCodexTheme()
   const [modeOpen, setModeOpen] = useWorkspaceMenu()
   const runtime = useRuntimeModes(modeOpen)
   const planMode = useChatStore((s) => s.planMode)
@@ -107,8 +118,11 @@ export function useModeMenu() {
     else void togglePlanMode()
   }
 
-  const selected = runtime.state?.permission
-  const caption = selected ? (runtime.state?.plan ? 'plan·' + selected : selected) : runtime.error ? '权限 · 重试' : runtime.deferred ? '选择权限' : '读取权限…'
+  const selected = runtime.selection?.permission
+  const plan = !!runtime.selection?.plan
+  const preset = codex && selected ? presetLabel(selected) : selected
+  const caption = preset ? (plan ? 'plan·' + preset : preset)
+    : runtime.error ? '权限 · 重试' : runtime.deferred ? '查看权限' : '读取权限…'
   const options = runtime.state?.options.map(o => ({ id: o.value, label: o.name, desc: o.description || '', unrestricted: o.unrestricted }))
   return {
     modeOpen,
@@ -119,10 +133,11 @@ export function useModeMenu() {
     native: runtime.enabled,
     error: runtime.error,
     retry: () => { setModeOpen(true); runtime.retry() },
-    disabled: runtime.enabled && (!runtime.write || !runtime.deferred && !runtime.state && !runtime.error),
+    disabled: runtime.enabled && (!!runtime.reason || (modeOpen && !runtime.state)),
+    notice: runtime.enabled ? runtime.reason ?? (!runtime.state ? '读取权限…' : undefined) : undefined,
     hasPlan: !runtime.enabled || runtime.state?.plan !== undefined,
     options: runtime.enabled ? options ?? [] : PERMISSION_OPTIONS,
-    inPlan: runtime.enabled ? !!runtime.state?.plan : planOn,
+    inPlan: runtime.enabled ? plan : planOn,
     currentModeLabel: runtime.enabled ? caption : currentModeLabel,
     currentModeShortLabel: runtime.enabled ? caption : currentModeShortLabel,
     currentPermId: runtime.enabled ? selected : currentPermId,
