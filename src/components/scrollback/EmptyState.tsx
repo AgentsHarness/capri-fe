@@ -1,6 +1,7 @@
 import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Folder, FolderOpen, FolderPlus } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { recentWorkspaceDirs } from '../../store/workspaceDirs'
 import { repoNameFromCwd } from '../../store/historyGroups'
@@ -63,6 +64,7 @@ function WorktreeIcon() {
  *  会话目录切到它上面（见 store/chat/send.ts）——与 TUI 的 worktree 模式
  *  一致。可选名称交给工作树提供者处理，Host 将其用作目录名前缀。 */
 export function EmptyStatePicker() {
+  const codex = useCodexTheme()
   const emptyCwd = useChatStore((s) => s.emptyCwd)
   const setEmptyCwd = useChatStore((s) => s.setEmptyCwd)
   const emptyWorktree = useChatStore((s) => s.emptyWorktree === true)
@@ -102,21 +104,18 @@ export function EmptyStatePicker() {
   }
 
   return (
-    <div className="flex h-full min-h-32 flex-col items-center justify-center px-4 pt-8 min-[481px]:pt-20">
-      <div className="flex w-full justify-center">
-        <div className="flex flex-col items-center">
-          <pre className="select-none whitespace-pre font-art text-[9px] leading-[1.05] text-gn-fg min-[481px]:text-[14px]">
-            {AGENTS_ART}
-          </pre>
-        </div>
-      </div>
-      <div className="flex w-full justify-center">
-        <div className="flex flex-col items-center">
-          <pre className="select-none whitespace-pre font-art text-[9px] leading-[1.05] text-gn-fg min-[481px]:text-[14px]">
-            {HERNESS_ART}
-          </pre>
-        </div>
-      </div>
+    <div className="gn-empty flex h-full min-h-32 flex-col items-center justify-center px-4 pt-8 min-[481px]:pt-20">
+      {codex ? (
+        <h2 className="text-center text-2xl font-semibold tracking-tight sm:text-[28px]">想做点什么？</h2>
+      ) : (
+        <>
+          {[AGENTS_ART, HERNESS_ART].map((art) => (
+            <pre key={art} className="select-none whitespace-pre font-art text-[9px] leading-[1.05] text-gn-fg min-[481px]:text-[14px]">
+              {art}
+            </pre>
+          ))}
+        </>
+      )}
       <div className="@container/agents mt-5 flex w-full flex-wrap items-center justify-center gap-1 text-[12px] text-gn-muted">
         {runtimes && runtimes.length > 1 ? runtimes.map((item) => (
           <button
@@ -129,7 +128,7 @@ export function EmptyStatePicker() {
             className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-transparent px-3 transition-colors hover:bg-gn-bg-highlight aria-pressed:border-gn-cyan/30 aria-pressed:bg-gn-cyan/10 aria-pressed:text-gn-cyan"
           >
             <AgentIcon id={item.id} size={16} />
-            <span className="sr-only @min-[28rem]/agents:not-sr-only">{item.name}</span>
+            <span className={codex ? undefined : 'sr-only @min-[28rem]/agents:not-sr-only'}>{item.name}</span>
           </button>
         )) : runtimes?.[0] ? (
           <span className="inline-flex items-center gap-1.5"><AgentIcon id={runtimes[0].id} />{runtimes[0].name}</span>

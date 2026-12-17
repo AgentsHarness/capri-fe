@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from 'react'
 import { Check, Circle, CircleCheck, MoreVertical, Pin } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { sessionGroupKey, sanitizeTitle } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
@@ -37,6 +38,7 @@ export function SessionRowView({
   cancelRename,
   onOpenMenu,
 }: SessionRowViewProps) {
+  const codex = useCodexTheme()
   const sessionId = useChatStore((st) => st.sessionId)
   const historyLoading = useChatStore((st) => st.historyLoading)
   const continueSession = useChatStore((st) => st.continueSession)
@@ -93,6 +95,7 @@ export function SessionRowView({
                     <div
                       key={s.sessionId}
                       data-hkey={s.sessionId}
+                      aria-current={active ? 'page' : undefined}
                       role="button"
                       tabIndex={0}
                       aria-disabled={historyLoading}
@@ -114,7 +117,7 @@ export function SessionRowView({
                         }
                       }}
                       className={`group flex w-full cursor-pointer select-none items-center gap-2 px-3 py-2 text-left hover:bg-gn-bg-highlight ${active ? 'bg-gn-bg-highlight' : ''}`}
-                      title={`${s.title || 'New Chat'} · ${stateLabel(key)}${s.cwd ? ` · ${s.cwd}` : ''}`}
+                      title={`${s.title || 'New Chat'} · ${stateLabel(key)}${s.cwd ? ` · ${s.cwd}` : ''}${codex && s.lastTurnSummary ? `\n${s.lastTurnSummary}` : ''}`}
                     >
                       {stateInLeading ? (
                         completed ? (
@@ -169,7 +172,7 @@ export function SessionRowView({
                             {stateInLeading ? markIcons : null}
                             {agentIcon}
                             <span
-                              className={`block min-w-0 flex-1 truncate text-[12px] ${s.title ? (active ? 'text-gn-cyan' : 'text-gn-fg') : 'text-gn-muted'}`}
+                              className={`gn-session-name block min-w-0 flex-1 truncate text-[12px] ${s.title ? (active ? 'text-gn-cyan' : 'text-gn-fg') : 'text-gn-muted'}`}
                             >
                               {s.title || 'New Chat'}
                             </span>
@@ -178,7 +181,7 @@ export function SessionRowView({
                         {/* 副行：最后一轮动作摘要（workspace-list 的
                             last_turn_summary，agent 生成）——比标题具体，
                             一眼看出上次干了什么；缺失时不显示。 */}
-                        {s.lastTurnSummary && (
+                        {!codex && s.lastTurnSummary && (
                           <span
                             className="block truncate font-mono text-[10px] text-gn-muted"
                             title={s.lastTurnSummary}
@@ -203,7 +206,7 @@ export function SessionRowView({
                           {s.sessionId.slice(0, 12)}
                         </span>
                       )}
-                      {active && (
+                      {active && !codex && (
                         <span className="shrink-0 text-[11px] text-gn-cyan">当前</span>
                       )}
                       {/* Row action trigger — mobile/touch: MoreVertical opens the same

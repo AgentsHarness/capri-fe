@@ -106,7 +106,7 @@ function StatDetail({
  * `pb-4` 等量。访客壳也用这个占位保持同样的底距。
  */
 export function SessionStatsSpacer() {
-  return <div className="pb-4 touch-pan-x overscroll-none" aria-hidden="true" />
+  return <div className="gn-stats-space pb-4 touch-pan-x overscroll-none" aria-hidden="true" />
 }
 
 /**
@@ -201,7 +201,7 @@ function SessionStatsBarBody() {
 
   return (
     <div
-      className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS} mt-1 pb-4 touch-pan-x overscroll-none`}
+      className={`gn-stats ${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS} mt-1 pb-4 touch-pan-x overscroll-none`}
       title={`回合 ${stats.turns} · 步 ${stats.steps} · LLM 总耗时 ${stats.llmDurationMs}ms${
         stats.toolDurationMs != null ? ` · 工具耗时 ${stats.toolDurationMs}ms` : ''
       }${

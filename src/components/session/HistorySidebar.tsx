@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus, SquarePen } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
 import { SessionHistoryList } from './SessionHistoryList'
@@ -34,6 +35,7 @@ import {
 export function HistorySidebar() {
   // A direct connection learns its host ID from hello. A mount request
   // started before hello is discarded by the host-scoped response guard.
+  const codex = useCodexTheme()
   const directHost = useChatStore((s) => s.mode === 'local' ? s.hostId : undefined)
   const refreshSessionLists = useChatStore((s) => s.refreshSessionLists)
   const resetToEmpty = useChatStore((s) => s.resetToEmpty)
@@ -58,7 +60,7 @@ export function HistorySidebar() {
 
   return (
     <aside
-      className={`relative hidden shrink-0 flex-col overflow-hidden bg-gn-bg-base lg:flex ${
+      className={`gn-history relative hidden shrink-0 flex-col overflow-hidden bg-gn-bg-base lg:flex ${
         resizing ? '' : 'transition-[width] duration-200 ease-out'
       }`}
       style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
@@ -75,7 +77,8 @@ export function HistorySidebar() {
           border-b, and removing this line lets the top edge sit flush with
           the borderless WorkspaceBar. py-2 + compact button matches the
           (taller) WorkspaceBar row height so the "会话 new" header lines up. */}
-      <div className="flex min-h-[37px] h-[37px] items-center gap-2 border-b border-gn-prompt-border px-3 py-0">
+      <div className="gn-history-head flex min-h-[37px] h-[37px] items-center gap-2 border-b border-gn-prompt-border px-3 py-0">
+        {codex && <div className="gn-brand">Capri</div>}
         <SessionListHeader
           searchOpen={searchOpen}
           onToggleSearch={() => setSearchOpen((v) => !v)}
@@ -83,11 +86,10 @@ export function HistorySidebar() {
         <button
           type="button"
           onClick={() => resetToEmpty()}
-          className="ml-auto flex items-center gap-1 rounded px-2 py-1 text-[12px] leading-none text-gn-cyan hover:bg-gn-bg-highlight hover:text-gn-fg"
+          className="gn-new-chat ml-auto flex items-center gap-1 rounded px-2 py-1 text-[12px] leading-none text-gn-cyan hover:bg-gn-bg-highlight hover:text-gn-fg"
           title="新建会话：先进入空状态，选择工作目录后开始"
         >
-          <Plus size={12} strokeWidth={2.5} />
-          new
+          {codex ? <><SquarePen size={16} />新对话</> : <><Plus size={12} strokeWidth={2.5} />new</>}
         </button>
       </div>
       {searchOpen && (

@@ -10,8 +10,6 @@
 
 import { useEffect, useRef } from 'react'
 import { useChatStore } from '../../store/chat'
-import { Glyphs } from '../../theme/glyphs'
-import { IconGlyph } from '../ui/IconGlyph'
 import { hasOpenLightbox } from '../../lib/lightboxState'
 import { mergeLiveText } from '../../scrollback/liveText'
 import { useSessionSpinner } from '../../hooks/sessionState'
@@ -20,7 +18,7 @@ import { useLiveTick } from '../../hooks/useLiveTick'
 import { taskViewToEntry } from '../../scrollback/bgTaskView'
 import { viewerChrome } from '../../scrollback/viewerChrome'
 import { subagentChrome } from './SubagentChrome'
-import { ViewerBody } from './BlockViewerBody'
+import { ViewerBody, ViewerCloseButton } from './BlockViewerBody'
 
 /** Poll interval for live bg_task stdout while the viewer is open. */
 const BG_TASK_POLL_MS = 1500
@@ -178,15 +176,7 @@ export function BlockViewer() {
                       {subChrome.elapsed}
                     </span>
                   ) : null}
-                  <button
-                    type="button"
-                    onClick={() => closeViewer()}
-                    className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-                    aria-label="Close viewer"
-                  >
-                    <IconGlyph glyph={Glyphs.ballotX} color="currentColor" />
-                    close
-                  </button>
+                  <ViewerCloseButton onClose={closeViewer} compact />
                 </div>
               </div>
               {subChrome.hasSecondRow ? (
@@ -221,15 +211,7 @@ export function BlockViewer() {
                   </div>
                 ) : null}
               </div>
-              <button
-                type="button"
-                onClick={() => closeViewer()}
-                className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg min-h-8"
-                aria-label="Close viewer"
-              >
-                <IconGlyph glyph={Glyphs.ballotX} color="currentColor" />
-                close
-              </button>
+              <ViewerCloseButton onClose={closeViewer} />
             </>
           )}
         </header>

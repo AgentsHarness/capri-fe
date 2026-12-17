@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { feature } from '../../store/chat/extensions'
@@ -25,6 +26,7 @@ import { CheckMarkIcon, TodoMark } from '../scrollback/todoMark'
  * such — a todo list is not a plan.
  */
 export function PlanViewerModal() {
+  const codex = useCodexTheme()
   const open = useUiStore((s) => s.overlay?.kind === 'plan-viewer')
   const close = useUiStore((s) => s.closeOverlay)
   const source = useChatStore(s => feature(s, 'plan'))
@@ -111,7 +113,7 @@ export function PlanViewerModal() {
         className="mt-8 flex max-h-[min(80vh,36rem)] w-full max-w-[640px] flex-col gn-modal-panel"
       >
         <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">/view-plan</span>
+          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '当前计划' : '/view-plan'}</span>
           {hasPlan && (
             <span className="font-mono text-[11px] text-gn-muted">plan.md</span>
           )}
@@ -141,7 +143,7 @@ export function PlanViewerModal() {
           </div>
         ) : !hasTodos ? (
           <div className="py-6 text-center text-[12px] text-gn-muted">
-            当前会话还没有 plan
+            {codex ? '当前会话还没有计划' : '当前会话还没有 plan'}
           </div>
         ) : (
           <>
@@ -188,11 +190,13 @@ export function PlanViewerModal() {
           </>
         )}
 
-        <footer className="gn-modal-footer text-right">
-          <span className="text-[11px] text-gn-gutter">
-            {hasPlan ? 'plan.md · 与 TUI /view-plan 一致' : 'plan 更新'}
-          </span>
-        </footer>
+        {!codex && (
+          <footer className="gn-modal-footer text-right">
+            <span className="text-[11px] text-gn-gutter">
+              {hasPlan ? 'plan.md · 与 TUI /view-plan 一致' : 'plan 更新'}
+            </span>
+          </footer>
+        )}
       </div>
     </div>
   )

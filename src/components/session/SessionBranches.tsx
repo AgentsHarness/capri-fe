@@ -29,7 +29,7 @@ export function SessionActions({ sessionId }: { sessionId?: string }) {
     else void st.compactSession()
   }
   return (
-    <div className="flex flex-wrap items-center gap-1 border-b border-gn-prompt-border px-2 py-1.5">
+    <div className="gn-session-actions flex flex-wrap items-center gap-1 border-b border-gn-prompt-border px-2 py-1.5">
       {tree && <button type="button" className={actionClass} onClick={() => openBranches('tree')}><GitBranch size={13} />分支树</button>}
       {rewind && <button type="button" className={actionClass} onClick={() => useChatStore.getState().openRewind()}>原地回退…</button>}
       {worktree && <button type="button" className={actionClass} onClick={() => run('worktree')} title="创建新工作树并复制未提交改动">复制到新工作树</button>}

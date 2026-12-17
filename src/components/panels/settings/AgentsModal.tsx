@@ -134,6 +134,7 @@ function TabButton({
   return (
     <button
       type="button"
+      aria-pressed={current === id}
       className={
         current === id
           ? 'text-[13px] font-bold text-gn-fg'

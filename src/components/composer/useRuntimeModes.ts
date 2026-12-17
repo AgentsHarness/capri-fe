@@ -3,10 +3,13 @@ import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.g
 import { useChatStore } from '../../store/chat'
 import { changeRuntimeMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
 import { markSessionInUse, workspaceScope } from '../../store/chat/workspace'
+import { viewRuntime } from '../../store/chat/runtimes'
 import { turnIsLive } from '../../store/chat/turnStatus'
 import { pushToast } from '../../store/toast'
 
-export function useRuntimeModes() {
+export function useRuntimeModes(open: boolean) {
+  const runtimeId = useChatStore(viewRuntime)
+  const deferred = !open && (runtimeId === 'codex' || runtimeId === 'dsh')
   const scope = useChatStore(workspaceScope)
   const enabled = useChatStore(s => modeAccess(s).enabled)
   const read = useChatStore(s => modeAccess(s).read && !s.modeWriting)
@@ -17,7 +20,7 @@ export function useRuntimeModes() {
   const [retry, setRetry] = useState(0)
   const [snapshot, setSnapshot] = useState<{ scope: string; state?: RuntimeModes; error?: string }>()
   useEffect(() => {
-    if (!read) return
+    if (!read || deferred) return
     let active = true
     const current = () => active && workspaceScope(useChatStore.getState()) === scope
     void readRuntimeModes(useChatStore.getState()).then(state => {
@@ -27,7 +30,7 @@ export function useRuntimeModes() {
       setSnapshot({ scope, error: error instanceof Error ? error.message : '读取权限失败' })
     })
     return () => { active = false }
-  }, [scope, read, live, revision, retry])
+  }, [scope, read, deferred, live, revision, retry])
 
   const current = snapshot?.scope === scope ? snapshot : undefined
   const state = current?.state && { ...current.state, ...pending }
@@ -41,5 +44,5 @@ export function useRuntimeModes() {
       pushToast(error instanceof Error ? error.message : '切换权限失败')
     }
   }
-  return { enabled, write, state, apply, error: current?.error, retry: () => setRetry(n => n + 1) }
+  return { enabled, deferred, write, state, apply, error: current?.error, retry: () => setRetry(n => n + 1) }
 }

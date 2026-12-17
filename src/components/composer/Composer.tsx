@@ -689,7 +689,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           onToggleMode={access.toggle ? () => void toggleFollowUpBehavior() : undefined}
           togglingMode={togglingFollowUp}
           readonly={queueReadonly}
-          canClear={access.clear}
         />
         {/* 排队消息正文的编辑弹窗（store 的 editIndex 打开它）。 */}
         <QueueEditModal />
@@ -735,6 +734,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           </div>
         )}
         <ComposerPrompt
+          onSubmit={() => void onSubmit()}
           guest={guest}
           isTouch={isTouch}
           promptFocused={promptFocused}

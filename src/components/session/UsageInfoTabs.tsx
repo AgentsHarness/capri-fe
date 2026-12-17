@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { useUiStore } from '../../store/ui'
 import { useChatStore } from '../../store/chat'
 import { sessionCapability } from '../../store/chat/runtimes'
@@ -5,10 +6,10 @@ import { sessionCapability } from '../../store/chat/runtimes'
 /** TUI usage-info modal tabs（/context /usage /session-info 同一弹窗族）。 */
 export type UsageInfoTabId = 'context' | 'session-usage' | 'session-info'
 
-const TABS: { id: UsageInfoTabId; label: string }[] = [
-  { id: 'context', label: 'Context usage' },
-  { id: 'session-usage', label: 'Session usage' },
-  { id: 'session-info', label: 'Session info' },
+const TABS: { id: UsageInfoTabId; label: string; codexLabel: string }[] = [
+  { id: 'context', label: 'Context usage', codexLabel: '上下文用量' },
+  { id: 'session-usage', label: 'Session usage', codexLabel: '会话用量' },
+  { id: 'session-info', label: 'Session info', codexLabel: '会话信息' },
 ]
 
 /**
@@ -18,6 +19,7 @@ const TABS: { id: UsageInfoTabId; label: string }[] = [
  * Independent of the TopBar host-aggregate UsageModal.
  */
 export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
+  const codex = useCodexTheme()
   const info = useChatStore((s) => sessionCapability(s, 'sessionInfo'))
   const context = useChatStore((s) => sessionCapability(s, 'contextUsage'))
   const usage = useChatStore((s) => sessionCapability(s, 'sessionUsage'))
@@ -46,7 +48,7 @@ export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
                 : 'text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg'
             }`}
           >
-            {t.label}
+            {codex ? t.codexLabel : t.label}
           </button>
         )
       })}

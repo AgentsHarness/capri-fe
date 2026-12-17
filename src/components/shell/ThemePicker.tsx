@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { ChevronDown, Palette } from 'lucide-react'
-import { THEMES, useThemeStore } from '../../store/theme'
+import { Check, ChevronDown, Palette } from 'lucide-react'
+import { THEMES, useCodexTheme, useThemeStore } from '../../store/theme'
 import type { ThemeId } from '../../theme/tokens'
 import { chromeBtnClass } from '../../theme/layout'
 
@@ -21,6 +21,7 @@ const OPTIONS: { id: ThemeId; label: string; hint: string }[] = [
  */
 export function ThemeOptions({ onSelect }: { onSelect?: (id: ThemeId) => void }) {
   const preference = useThemeStore((s) => s.preference)
+  const codex = useCodexTheme()
   const setTheme = useThemeStore((s) => s.setTheme)
 
   return (
@@ -34,12 +35,13 @@ export function ThemeOptions({ onSelect }: { onSelect?: (id: ThemeId) => void })
         return (
           <button
             key={opt.id}
+            aria-pressed={active}
             type="button"
             onClick={() => {
               setTheme(opt.id)
               onSelect?.(opt.id)
             }}
-            className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] hover:bg-gn-bg-highlight ${ active ? 'bg-gn-bg-highlight/60' : '' }`}
+            className={`gn-theme-option flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] hover:bg-gn-bg-highlight ${ active ? 'bg-gn-bg-highlight/60' : '' }`}
           >
             {swatch ? (
               <span
@@ -56,10 +58,11 @@ export function ThemeOptions({ onSelect }: { onSelect?: (id: ThemeId) => void })
             <div className="min-w-0 flex-1">
               <div className={`truncate ${active ? 'text-gn-magenta' : 'text-gn-fg'}`}>
                 {opt.label}
-                {active && ' ·'}
+                {active && !codex && ' ·'}
               </div>
               <div className="truncate text-[10px] text-gn-muted">{opt.hint}</div>
             </div>
+            {active && codex && <Check size={16} aria-hidden />}
           </button>
         )
       })}
@@ -101,9 +104,9 @@ export function ThemePicker() {
             aria-label="close theme menu"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute right-0 top-full z-40 mt-1 w-64 max-w-[90vw] gn-menu">
+          <div className="absolute right-0 top-full z-40 mt-1 w-64 max-w-[90vw] max-h-[75dvh] overflow-y-auto! gn-menu gn-theme-menu">
             <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">
-              theme
+              {resolved === 'codex' ? '主题' : 'theme'}
             </div>
             <ThemeOptions onSelect={() => setOpen(false)} />
           </div>

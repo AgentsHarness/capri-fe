@@ -311,7 +311,7 @@ export function SessionListMenu({
                   type="button"
                   disabled={deleting}
                   onClick={() => void confirmDelete()}
-                  className="inline-flex min-h-8 items-center gap-1.5 rounded bg-gn-diff-del-bg px-3 py-1 text-[12px] font-semibold text-gn-red hover:bg-gn-red/15 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="gn-danger inline-flex min-h-8 items-center gap-1.5 rounded bg-gn-diff-del-bg px-3 py-1 text-[12px] font-semibold text-gn-red hover:bg-gn-red/15 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {deleting ? <Spinner size={11} /> : null}
                   删除

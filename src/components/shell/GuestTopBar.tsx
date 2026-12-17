@@ -112,7 +112,7 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
                 <>
                   <div className="fixed inset-0 z-40" onMouseDown={() => setOpen(false)} />
                   <div
-                    className="absolute left-0 top-full z-50 mt-1 max-h-[60vh] w-[min(24rem,92vw)] overflow-y-auto rounded-md border border-gn-prompt-border bg-gn-bg-base py-1 shadow-xl"
+                    className="gn-guest-menu absolute left-0 top-full z-50 mt-1 max-h-[60vh] w-[min(24rem,92vw)] overflow-y-auto rounded-md border border-gn-prompt-border bg-gn-bg-base py-1 shadow-xl"
                     role="listbox"
                     aria-label="可访问的会话"
                   >

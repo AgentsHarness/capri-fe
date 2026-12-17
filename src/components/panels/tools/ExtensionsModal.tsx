@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../../store/theme'
 import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
@@ -14,6 +15,10 @@ import type { ExtensionsTab } from '../../../store/chat/typesPublic'
 import { Glyphs } from '../../../theme/glyphs'
 import { IconGlyph } from '../../ui/IconGlyph'
 import { Spinner } from '../../ui/Spinner'
+
+const TAB_NAMES = { hooks: '钩子', plugins: '插件', skills: '技能', workflows: '工作流' }
+const FILTER_NAMES = { all: '全部', enabled: '已启用', disabled: '已禁用' }
+
 const TABS = [
   { id: 'hooks', label: 'hooks' },
   { id: 'plugins', label: 'plugins' },
@@ -220,6 +225,7 @@ export function ExtensionsModal() {
 }
 
 function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
+  const codex = useCodexTheme()
   const close = useUiStore((s) => s.closeOverlay)
   const panelRef = useRef<HTMLDivElement>(null)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -349,7 +355,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
         className="mt-8 w-full max-w-[560px] gn-modal-panel"
       >
         <header className="gn-modal-header">
-          <span className="text-[13px] font-bold text-gn-fg">extensions</span>
+          <span className="text-[13px] font-bold text-gn-fg">{codex ? '扩展' : 'extensions'}</span>
           <button type="button" disabled={loading || !!hookBusyName || !!skillBusyName} onClick={refresh}
             className="ml-3 text-[11px] text-gn-cyan disabled:opacity-50">刷新</button>
           <button
@@ -364,11 +370,12 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
         </header>
 
         {/* Tab bar — 窄屏可横向滚动，避免 tab 溢出弹窗 */}
-        <div className="gn-no-scrollbar flex gap-1 overflow-x-auto border-b border-gn-prompt-border px-2 pt-2">
+        <div role="group" className="gn-extension-tabs gn-no-scrollbar flex gap-1 overflow-x-auto border-b border-gn-prompt-border px-2 pt-2">
           {TABS.filter(t => tabs.split(',').includes(t.id)).map((t) => (
             <button
               key={t.id}
               type="button"
+              aria-pressed={tab === t.id}
               onClick={() => {
                 useUiStore.getState().openOverlay({ kind: 'extensions', tab: t.id })
                 setHookToggleError(undefined)
@@ -379,7 +386,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
                   : 'text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg'
               }`}
             >
-              {t.label}
+              {codex ? TAB_NAMES[t.id] : t.label}
             </button>
           ))}
         </div>
@@ -388,7 +395,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
             Workflows 始终显示全部条目。
             hooks tab 专属：重载按钮右对齐（ml-auto）与过滤条同行。 */}
         {tab !== 'workflows' && (
-          <div className="flex items-center gap-1 border-b border-gn-prompt-border/50 px-3 py-1.5">
+          <div className="gn-filters flex items-center gap-1 border-b border-gn-prompt-border/50 px-3 py-1.5">
             {STATUS_FILTERS.map((f) => (
               <button
                 key={f.id}
@@ -397,7 +404,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
                 className={`rounded px-2 py-0.5 text-[10.5px] ${ statusFilter === f.id ? 'bg-gn-bg-highlight text-gn-fg' : 'text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg' }`}
                 aria-pressed={statusFilter === f.id}
               >
-                {f.label}
+                {codex ? FILTER_NAMES[f.id] : f.label}
               </button>
             ))}
             {tab === 'hooks' && writable ? (
@@ -413,7 +420,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
                   title="x.ai/hooks/action reload — 重新扫描 ~/.grok/hooks，无需重启"
                 >
                   {reloadBusy ? <Spinner size={10} /> : null}
-                  {reloadBusy ? '重载中…' : '重载 hooks（热加载）'}
+                  {reloadBusy ? '重载中…' : codex ? '重载钩子' : '重载 hooks（热加载）'}
                 </button>
               </span>
             ) : null}

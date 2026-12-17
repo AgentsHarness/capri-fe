@@ -78,7 +78,7 @@ export function RuntimeSettings({ config, setConfig, environment, waitingForRest
 
   const pi = status?.runtimes.find(row => row.id === 'pi')
   return (
-    <fieldset disabled={saving} className="min-w-0 rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+    <fieldset id="runtimes" disabled={saving} className="min-w-0 rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
       <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
         <Cpu size={16} className="text-gn-magenta" />
         <h2 className="flex-1 text-[14px] font-medium text-gn-fg">Agent 运行时</h2>

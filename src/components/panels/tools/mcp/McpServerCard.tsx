@@ -1,3 +1,4 @@
+import { ConfirmButton } from '../../../ui/ConfirmButton'
 import { feature } from '../../../../store/chat/extensions'
 import { useChatStore } from '../../../../store/chat'
 import {
@@ -65,7 +66,7 @@ function McpFlags({ row }: { row: McpRow }) {
 
 function statusDot(status?: string): string {
   const tone = mcpTone(status)
-  if (tone === 'ok') return 'bg-gn-green shadow-[0_0_6px_rgba(158,206,106,.5)]'
+  if (tone === 'ok') return 'bg-gn-green gn-mcp-online shadow-[0_0_6px_rgba(158,206,106,.5)]'
   if (tone === 'auth') return 'bg-gn-orange'
   if (tone === 'error') return 'bg-gn-red'
   if (tone === 'unknown') return 'bg-gn-gutter'
@@ -116,7 +117,7 @@ export function McpServerCard({
               return (
                 <div
                   key={s.name}
-                  className={`group rounded-lg border transition-all ${
+                  className={`gn-mcp-card group rounded-lg border transition-all ${
                     enabled
                       ? 'border-gn-prompt-border/70 bg-gn-bg-dark/40 hover:border-gn-prompt-border'
                       : 'border-gn-prompt-border/40 bg-gn-bg-dark/20 opacity-80'
@@ -250,16 +251,18 @@ export function McpServerCard({
                         {isBusy('auth') ? '…' : '认证'}
                       </button>}
 
-                      {manage && <button
+                      {manage && <ConfirmButton
                         type="button"
                         disabled={busy != null || toolBusy != null}
-                        onClick={() => onRemoveServer(s.name)}
+                        action="删除服务器"
+                        message={`删除 MCP 服务器「${s.name}」？此操作不可恢复。`}
+                        onConfirm={() => onRemoveServer(s.name)}
                         className="rounded border border-gn-prompt-border/60 bg-gn-bg-base/60 p-1 text-gn-muted transition-colors hover:border-gn-red/50 hover:bg-gn-diff-del-bg/30 hover:text-gn-red disabled:opacity-50"
                         title="删除该服务器"
                       >
                         {isBusy('remove') ? '…' : <Trash2 size={13} aria-hidden />}
                         <span className="sr-only">删除</span>
-                      </button>}
+                      </ConfirmButton>}
                     </div>
                   </div>
 

@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
@@ -83,6 +84,7 @@ function formatPlanFeedback(
 }
 
 export function PlanApproval() {
+  const codex = useCodexTheme()
   const xaiRequests = useChatStore((s) => s.xaiRequests)
   const respondXai = useChatStore((s) => s.respondXai)
   const dismissXai = useChatStore((s) => s.dismissXai)
@@ -356,7 +358,7 @@ export function PlanApproval() {
           <span className="shrink-0 text-gn-yellow animate-pulse" aria-hidden>
             <IconGlyph glyph={Glyphs.diamondFilled} color="currentColor" />
           </span>
-          <span className="text-[13px] font-bold text-gn-yellow">plan approval</span>
+          <span className="text-[13px] font-bold text-gn-yellow">{codex ? '计划审批' : 'plan approval'}</span>
           <span className="min-w-0 truncate text-[11.5px] text-gn-muted">
             批准后退出计划模式并开始实施
           </span>
@@ -579,7 +581,7 @@ export function PlanApproval() {
             </div>
           ) : (
             <div className="rounded-md border border-dashed border-gn-prompt-border/70 bg-gn-bg-dark/60 px-3 py-2.5 text-[12px] text-gn-muted">
-              No plan written — approve or request changes
+              {codex ? '暂无计划正文，可以批准或请求修改。' : 'No plan written — approve or request changes'}
             </div>
           )}
 
@@ -668,7 +670,7 @@ export function PlanApproval() {
               }}
               className={`inline-flex min-h-8 items-center gap-1.5 rounded border px-3 py-1 text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 hasPendingRevision
-                  ? 'border-gn-yellow/50 bg-gn-bg-highlight font-semibold text-gn-fg ring-1 ring-gn-yellow/30 hover:bg-gn-bg-hover'
+                  ? 'gn-primary border-gn-yellow/50 bg-gn-bg-highlight font-semibold text-gn-fg ring-1 ring-gn-yellow/30 hover:bg-gn-bg-hover'
                   : 'border-gn-prompt-border/80 bg-gn-bg-base text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg'
               }`}
               title={
@@ -687,7 +689,7 @@ export function PlanApproval() {
               className={`inline-flex min-h-8 items-center gap-1.5 rounded border px-3.5 py-1 text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                 hasPendingRevision
                   ? 'border-gn-prompt-border/80 bg-gn-bg-base text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg'
-                  : 'border-gn-yellow/50 bg-gn-bg-highlight font-semibold text-gn-fg ring-1 ring-gn-yellow/30 hover:bg-gn-bg-hover'
+                  : 'gn-primary border-gn-yellow/50 bg-gn-bg-highlight font-semibold text-gn-fg ring-1 ring-gn-yellow/30 hover:bg-gn-bg-hover'
               }`}
             >
               {submitting === 'approve' ? <Spinner /> : null}

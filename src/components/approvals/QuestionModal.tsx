@@ -615,7 +615,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
               type="button"
               onClick={() => submitAccepted()}
               disabled={submitting !== null || expired || (permission && !selected[activeTab]?.size)}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded bg-gn-bg-highlight px-4 py-1 text-[12.5px] font-semibold text-gn-fg transition-colors hover:bg-gn-bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="gn-primary inline-flex min-h-8 items-center gap-1.5 rounded bg-gn-bg-highlight px-4 py-1 text-[12.5px] font-semibold text-gn-fg transition-colors hover:bg-gn-bg-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               {submitting === 'submit' ? <Spinner /> : null}
               提交

@@ -1,5 +1,7 @@
 import { reportAllowed } from '../../store/chat/metrics'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { useCodexTheme } from '../../store/theme'
+import { buildSessionRowIndex } from '../../store/chat/sessionRows'
 import {
   Activity,
   Boxes,
@@ -33,6 +35,18 @@ import { LayerErrNotice } from './LayerErrNotice'
 import { SubscribersPanel } from '../panels/host/SubscribersPanel'
 import { TopBarHostSwitcher } from './TopBarHostSwitcher'
 
+function SessionTitle() {
+  const id = useChatStore((s) => s.sessionId)
+  const title = useChatStore((s) => s.sessionTitle)
+  const sessions = useChatStore((s) => s.sessions)
+  const workspaces = useChatStore((s) => s.workspaces)
+  const label = useMemo(() => {
+    if (!id) return '新对话'
+    return title?.trim() || buildSessionRowIndex(sessions, workspaces).get(id)?.title || '未命名会话'
+  }, [id, title, sessions, workspaces])
+  return <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-gn-fg" title={label}>{label}</h1>
+}
+
 /**
  * Minimal top chrome — closer to TUI status (gray on bg_base) than a fat web header.
  * Host switcher pre-wired for multi-host; git branch + session actions
@@ -59,6 +73,7 @@ export function TopBar({
    */
   onEnterGuest?: () => void
 }) {
+  const codex = useCodexTheme()
   const canViewGit = useChatStore((s) => workspaceCan(s, 'gitRead'))
   const mcp = useChatStore(s => !!feature(s, 'mcp'))
   const extensions = useChatStore(s => (['hooks', 'plugins', 'skills', 'workflows'] as const).find(tab => canManageExtensions(s, tab)))
@@ -127,7 +142,7 @@ export function TopBar({
   // context on this chrome, absolute z-40 children still lose to later
   // siblings and chat text "shows through" the history panel.
   return (
-    <header className="relative z-40 w-full min-w-0 max-w-[100vw] select-none border-b border-gn-prompt-border bg-gn-bg-base touch-pan-x overscroll-none">
+    <header className="gn-topbar relative z-40 w-full min-w-0 max-w-[100vw] select-none border-b border-gn-prompt-border bg-gn-bg-base touch-pan-x overscroll-none">
       {/* Main row: host switcher + subscribers + actions. 始终单行、宽度
           不超过视口：窄屏时由 host 名称截断让位，new/history/更多 永不
           换行。层错误 / 警告在窄屏（< lg）由下方独立块占第二行，lg 起
@@ -156,6 +171,7 @@ export function TopBar({
             <path d="M2.4 5h1.4M2.4 8h1.4" />
           </svg>
         </button>
+        {codex && isDesktop && <SessionTitle />}
         <TopBarHostSwitcher onEnterGuest={onEnterGuest} onLogout={onLogout} />
 
         {/* Hub 在线 FE 订阅数：紧跟 host 块右侧。数字来自 hub 的 hello /
@@ -190,10 +206,10 @@ export function TopBar({
           />
         )}
 
-        <div className="min-w-0 flex-1" />
+        {(!codex || !isDesktop) && <div className="min-w-0 flex-1" />}
 
         {/* Desktop-only inline actions — on mobile they fold into the ⋮ menu below. */}
-        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+        <div className="gn-top-actions hidden shrink-0 items-center gap-2 lg:flex">
           <ThemePicker />
           {mcp && onOpenMcp && (
             <button
@@ -204,7 +220,7 @@ export function TopBar({
               title="MCP 服务器状态"
             >
               <Boxes size={13} strokeWidth={2} aria-hidden />
-              mcp
+              <span className={codex ? 'sr-only' : undefined}>mcp</span>
             </button>
           )}
           {canViewGit && onOpenGit && (
@@ -216,7 +232,7 @@ export function TopBar({
               title={gitTitle}
             >
               <GitBranch size={13} strokeWidth={2} aria-hidden />
-              git
+              <span className={codex ? 'sr-only' : undefined}>git</span>
             </button>
           )}
           {extensions && <button
@@ -231,7 +247,7 @@ export function TopBar({
             title="扩展（/hooks /plugins /skills /workflows）"
           >
             <Puzzle size={13} strokeWidth={2} aria-hidden />
-            ext
+            <span className={codex ? 'sr-only' : undefined}>ext</span>
           </button>}
           {canReport && <button
             type="button"
@@ -241,7 +257,7 @@ export function TopBar({
             title="usage — token 用量聚合（按模型/时间窗口）"
           >
             <Activity size={13} strokeWidth={2} aria-hidden />
-            usage
+            <span className={codex ? 'sr-only' : undefined}>usage</span>
           </button>}
           <button
             type="button"
@@ -251,7 +267,7 @@ export function TopBar({
             title="设置（F2）"
           >
             <Settings size={13} strokeWidth={2} aria-hidden />
-            settings
+            <span className={codex ? 'sr-only' : undefined}>settings</span>
           </button>
           {logoutInChrome && (
             <button
@@ -261,7 +277,7 @@ export function TopBar({
               title="退出登录（清掉本机保存的 Hub 密钥；各台 Host 的近路钥匙保留）"
             >
               <LogOut size={13} strokeWidth={2} aria-hidden />
-              退出
+              <span className={codex ? 'sr-only' : undefined}>退出</span>
             </button>
           )}
         </div>
@@ -275,7 +291,7 @@ export function TopBar({
             title="新建会话（先进入空状态选择工作目录）"
           >
             <Plus size={13} strokeWidth={2} aria-hidden />
-            new
+            {codex ? '新对话' : 'new'}
           </button>
         </div>
         {/* Mobile-only history trigger — desktop history lives in the persistent left sidebar. */}
@@ -288,7 +304,7 @@ export function TopBar({
             title="加载历史会话"
           >
             <History size={13} strokeWidth={2} aria-hidden />
-            history
+            {codex ? '历史' : 'history'}
           </button>
           {historyOpen && (
             <>
@@ -381,11 +397,11 @@ export function TopBar({
               />
               {morePanel && (
               <div
-                className="fixed z-40 max-h-[70vh] overflow-y-auto gn-menu touch-pan-y overscroll-contain"
+                className="fixed z-40 gn-more max-h-[70dvh] overflow-y-auto! gn-menu touch-pan-y overscroll-contain"
                 style={{ left: morePanel.left, top: morePanel.top, width: morePanel.width }}
               >
                 <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">
-                  more
+                  {codex ? '更多' : 'more'}
                 </div>
                 {/* theme — inline accordion, same options as the desktop picker. */}
                 <button
@@ -395,7 +411,7 @@ export function TopBar({
                   title={themeExpanded ? '收起主题选项' : '展开主题选项'}
                 >
                   <Palette size={14} strokeWidth={2} aria-hidden />
-                  <span className="min-w-0 flex-1">theme</span>
+                  <span className="min-w-0 flex-1">{codex ? '主题' : 'theme'}</span>
                   <span className="shrink-0 text-gn-gutter" aria-hidden>
                     {themeExpanded ? (
                       <ChevronUp size={13} strokeWidth={2} />
@@ -425,7 +441,7 @@ export function TopBar({
                     title="MCP 服务器状态"
                   >
                     <Boxes size={14} strokeWidth={2} aria-hidden />
-                    mcp
+                    {codex ? 'MCP' : 'mcp'}
                   </button>
                 )}
                 {canViewGit && onOpenGit && (
@@ -439,7 +455,7 @@ export function TopBar({
                     title={gitTitle}
                   >
                     <GitBranch size={14} strokeWidth={2} aria-hidden />
-                    git
+                    {codex ? 'Git' : 'git'}
                   </button>
                 )}
                 {extensions && <button
@@ -452,7 +468,7 @@ export function TopBar({
                   title="扩展（/hooks /plugins /skills /workflows）"
                 >
                   <Puzzle size={14} strokeWidth={2} aria-hidden />
-                  ext
+                  {codex ? '扩展' : 'ext'}
                 </button>}
                 {canReport && <button
                   type="button"
@@ -464,7 +480,7 @@ export function TopBar({
                   title="usage — token 用量聚合（按模型/时间窗口）"
                 >
                   <Activity size={14} strokeWidth={2} aria-hidden />
-                  usage
+                  {codex ? '用量' : 'usage'}
                 </button>}
                 <button
                   type="button"
@@ -476,7 +492,7 @@ export function TopBar({
                   title="设置（F2）"
                 >
                   <Settings size={14} strokeWidth={2} aria-hidden />
-                  settings
+                  {codex ? '设置' : 'settings'}
                 </button>
                 {logoutInChrome && (
                   <button

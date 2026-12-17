@@ -7,7 +7,7 @@ import { loadBool, saveBool } from '../lib/storage'
 import { resolveEffort } from '../lib/modelEffort'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
-import { THEMES, useThemeStore } from '../store/theme'
+import { canShowCodexDialog, THEMES, useThemeStore } from '../store/theme'
 import type { ThemeId } from '../theme/tokens'
 import type { ContentBlock } from '../api/types'
 import type { Extension } from '../store/chat/extensions'
@@ -101,14 +101,7 @@ export function registerModelMenuOpener(fn: (() => void) | null): void {
 }
 
 /** /theme no-arg cycle order (concrete themes then auto). */
-const THEME_ORDER: ThemeId[] = [
-  'groknight',
-  'grokday',
-  'tokyonight',
-  'rosepine-moon',
-  'oscura-midnight',
-  'auto',
-]
+const THEME_ORDER: ThemeId[] = [...THEMES.map((theme) => theme.id), 'auto']
 
 /** ── second-level argument candidates (TUI `suggest_args` builders) ─── */
 
@@ -179,15 +172,13 @@ function themeItems(): SlashArgItem[] {
       description: '跟随系统外观',
     },
   ]
-  for (const id of THEME_ORDER) {
-    if (id === 'auto') continue
-    const meta = THEMES.find((t) => t.id === id)
+  for (const { id, name } of THEMES) {
     const active = !autoActive && ts.resolved === id
     items.push({
       display: `${id}${active ? ' (active)' : ''}`,
-      matchText: `${id} ${meta?.name ?? ''}`.trim(),
+      matchText: `${id} ${name}`,
       insertText: id,
-      description: meta?.name ?? '',
+      description: name,
     })
   }
   return items
@@ -272,7 +263,10 @@ export const slashCommands: SlashCommand[] = [
         return
       }
       const title = st.sessionTitle?.trim() || st.sessionId.slice(0, 8)
-      // deleteSession has no built-in confirm — guard here (TUI asks too).
+      if (canShowCodexDialog()) {
+        useUiStore.getState().openOverlay({ kind: 'session-action', action: 'delete', scope: workspaceScope(st), title })
+        return
+      }
       if (!window.confirm(`确定删除会话「${title}」？删除后不可恢复。`)) return
       void st.deleteSession(st.sessionId, st.cwd)
     },
@@ -305,6 +299,10 @@ export const slashCommands: SlashCommand[] = [
       }
       let title = args.trim()
       if (!title) {
+        if (canShowCodexDialog()) {
+          useUiStore.getState().openOverlay({ kind: 'session-action', action: 'rename', scope: workspaceScope(st), title: st.sessionTitle ?? '' })
+          return
+        }
         title = (window.prompt('新的会话标题', st.sessionTitle ?? '') ?? '').trim()
         if (!title) return
       }

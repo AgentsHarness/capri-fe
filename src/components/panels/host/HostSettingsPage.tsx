@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Check,
+  Cpu,
   Eye,
   EyeOff,
   Globe,
@@ -12,6 +13,7 @@ import {
   Shield,
   Unlink,
 } from 'lucide-react'
+import { useCodexTheme } from '../../../store/theme'
 import { Spinner } from '../../ui/Spinner'
 import { ToastStack } from '../../ui/ToastStack'
 import { SESSION_PATH } from '../../../api/types/session.generated'
@@ -45,7 +47,16 @@ function formatDuration(sec?: number): string {
   return `${hours} 小时 ${mins} 分`
 }
 
+const hostSections = [
+  { id: 'service', label: '本机服务', icon: Radio },
+  { id: 'hub', label: 'Hub 中继连接', icon: Globe },
+  { id: 'proxy', label: '出网代理', icon: Shield },
+  { id: 'runtimes', label: 'Agent 运行时', icon: Cpu },
+  { id: 'preferences', label: '系统偏好', icon: Power },
+]
+
 export function HostSettingsPage() {
+  const codex = useCodexTheme()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
@@ -276,11 +287,21 @@ export function HostSettingsPage() {
   }
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-gn-bg-base text-gn-fg font-ui select-none">
+    <div className="gn-host-settings flex h-screen flex-col overflow-hidden bg-gn-bg-base text-gn-fg font-ui select-none">
+      {codex && (
+        <nav aria-label="系统设置分类">
+          <span>Capri</span>
+          {hostSections.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView()}>
+              <Icon size={16} aria-hidden />{label}
+            </button>
+          ))}
+        </nav>
+      )}
       <main className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-6 py-8 space-y-8">
         <h1 className="text-[15px] font-medium text-gn-fg">Capri 系统设置</h1>
         {/* 1. 本机配置 */}
-        <section className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <section id="service" className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
           <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
             <Radio size={16} className="text-gn-blue" />
             <h2 className="text-[14px] font-medium text-gn-fg">本机服务 (Host)</h2>
@@ -376,7 +397,7 @@ export function HostSettingsPage() {
         </section>
 
         {/* 2. Hub 中继连接 */}
-        <section className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <section id="hub" className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-gn-prompt-border pb-3">
             <div className="flex items-center gap-2">
               <Globe size={16} className="text-gn-green" />
@@ -521,7 +542,7 @@ export function HostSettingsPage() {
         </section>
 
         {/* 3. 出网代理 */}
-        <section className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <section id="proxy" className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
           <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
             <Shield size={16} className="text-gn-yellow" />
             <h2 className="text-[14px] font-medium text-gn-fg">出网代理 (Proxy)</h2>
@@ -589,7 +610,7 @@ export function HostSettingsPage() {
           environment={runtimeEnv} waitingForRestart={waitingForRestart} onRestart={onRestart} saving={saving} />
 
         {/* 5. 系统偏好 */}
-        <section className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <section id="preferences" className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
           <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
             <Power size={16} className="text-gn-plan" />
             <h2 className="text-[14px] font-medium text-gn-fg">系统偏好</h2>

@@ -442,7 +442,7 @@ export function DiffReviewModal() {
         )}
 
         {req ? (
-          <footer className="gn-modal-footer flex flex-wrap items-center gap-2">
+          <footer className="gn-diff-actions gn-modal-footer flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -476,7 +476,7 @@ export function DiffReviewModal() {
               type="button"
               onClick={() => void submit()}
               disabled={!allDecided || submitting !== null}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded bg-gn-bg-highlight px-4 py-1.5 text-[12.5px] font-semibold text-gn-fg hover:bg-gn-bg-hover disabled:cursor-not-allowed disabled:opacity-40"
+              className="gn-primary inline-flex min-h-9 items-center gap-1.5 rounded bg-gn-bg-highlight px-4 py-1.5 text-[12.5px] font-semibold text-gn-fg hover:bg-gn-bg-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               {submitting === 'submit' ? <Spinner /> : null}
               提交审查

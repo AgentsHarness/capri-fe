@@ -270,7 +270,7 @@ export function QueueEditModal() {
             type="button"
             disabled={blank}
             onClick={() => usePromptQueue.getState().saveEdit()}
-            className="min-h-9 rounded px-4 py-1.5 text-[12.5px] text-gn-cyan hover:bg-gn-cyan/10 active:bg-gn-cyan/20 disabled:cursor-not-allowed disabled:opacity-50"
+            className="gn-primary min-h-9 rounded px-4 py-1.5 text-[12.5px] text-gn-cyan hover:bg-gn-cyan/10 active:bg-gn-cyan/20 disabled:cursor-not-allowed disabled:opacity-50"
           >
             保存
           </button>

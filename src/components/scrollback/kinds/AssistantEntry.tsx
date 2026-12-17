@@ -136,7 +136,7 @@ export function AssistantEntry({
       {/* Reserve the short-form time's width (TUI ts_reserved=10 cols; sm:
           only — the time itself is hidden on mobile) so text never runs
           under it; the hover expansion still overlays content by design. */}
-      <div className="group relative min-w-0 sm:pr-9">
+      <div className="gn-reply group relative min-w-0 sm:pr-9">
         <div ref={mdBoxRef} className="min-w-0">
           <Markdown
             source={displayText}

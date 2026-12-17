@@ -86,7 +86,7 @@ export function UserSteerTime({
   // 引导 / 时间在这一格里垂直居中。时间自己 pointer-events-auto，hover 才扩得开。
   return (
     <div
-      className="pointer-events-none absolute right-2 top-[11px] z-[1] flex h-[1.35em] items-center gap-1"
+      className="gn-steer-time pointer-events-none absolute right-2 top-[11px] z-[1] flex h-[1.35em] items-center gap-1"
     >
       <span
         className="inline-block rounded px-1 py-[2px] text-[11px] font-medium leading-none select-none"

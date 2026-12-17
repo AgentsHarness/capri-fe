@@ -1,6 +1,8 @@
 import { canUseImages } from '../../store/chat/modelCatalog'
 import type { ReactNode, RefObject } from 'react'
-import { ImagePlus, X } from 'lucide-react'
+import { ArrowUp, ImagePlus, Plus, X } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
+import { StopTurnButton } from './StopTurnButton'
 import { Glyphs } from '../../theme/glyphs'
 import { sessionCapability } from '../../store/chat/runtimes'
 import { useChatStore } from '../../store/chat'
@@ -32,6 +34,7 @@ type ComposerPromptProps = {
   draft: ComposerDraft
   slash: SlashState
   at: AtPickerState
+  onSubmit: () => void
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void
   onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void
   detectAtToken: (text: string, caret: number) => void
@@ -59,6 +62,7 @@ export function ComposerPrompt({
   draft,
   slash,
   at,
+  onSubmit,
   onKeyDown,
   onPaste,
   detectAtToken,
@@ -70,7 +74,11 @@ export function ComposerPrompt({
   recallHistory,
   children,
 }: ComposerPromptProps) {
+  const codex = useCodexTheme()
   const images = useChatStore(canUseImages)
+  const canPickImage = !guest && images && (isTouch || codex)
+  const canStop = useChatStore((s) => !s.historyLoading && !s.newSessionPending &&
+    (s.conn === 'busy' || (s.conn === 'ready' && !!s.compaction)))
   const {
     text,
     setText,
@@ -90,6 +98,7 @@ export function ComposerPrompt({
     preview,
     previewLines,
   } = draft
+  const hasDraft = !!text.trim() || imageChips.length > 0
   const {
     slashOpen,
     slashSelClamped,
@@ -113,7 +122,7 @@ export function ComposerPrompt({
   return (
         <div
           ref={composerChromeRef}
-          className="relative rounded-[6px] border pt-[4px] pb-[4px] font-ui transition-colors"
+          className="gn-composer relative rounded-[6px] border pt-[4px] pb-[4px] font-ui transition-colors"
           style={{ borderColor }}
           data-prompt-focused={promptFocused ? '1' : '0'}
           onMouseDown={(e) => {
@@ -225,15 +234,15 @@ export function ComposerPrompt({
               ICON_COL_INSET - 1 for the ❯ box to land exactly on the
               scrollback icon track (matches the turn-status spinner). */}
           <div
-            className="flex min-w-0 items-start gap-1.5 py-1 pr-3"
+            className="gn-input-row flex min-w-0 items-start gap-1.5 py-1 pr-3"
             style={{
-              paddingLeft: COMPOSER_BODY_PAD_LEFT_PX - 1,
+              paddingLeft: codex ? undefined : COMPOSER_BODY_PAD_LEFT_PX - 1,
               // Unfocused dim (blend_area 0.66 toward bg) for content only
-              opacity: promptFocused ? 1 : 0.72,
+              opacity: codex || promptFocused ? 1 : 0.72,
             }}
           >
               <span
-                className="mt-[2px] shrink-0"
+                className={codex && !shellMode ? 'hidden' : 'mt-[2px] shrink-0'}
                 style={{
                   color: shellMode
                     ? 'var(--color-gn-cyan)'
@@ -364,12 +373,9 @@ export function ComposerPrompt({
                     ? '访客模式'
                     : shellMode
                       ? '发送命令给 agent（! 前缀）'
-                      : // 占位提示只看真实焦点（focused），不看 store 的
-                        // focusMode：后者默认就是 'prompt' 且失焦不清，
-                        // 用它判断会导致「Build anything」几乎永远不显示。
-                        focused
-                        ? ''
-                        : 'Build anything'
+                      : codex
+                        ? '和 Capri 一起工作'
+                        : focused ? '' : 'Build anything'
                 }
                 spellCheck={false}
                 className="gn-no-scrollbar min-h-[20px] flex-1 resize-none bg-transparent font-ui text-[13.5px] leading-[1.55] text-gn-fg outline-none placeholder:text-gn-gray disabled:cursor-not-allowed touch-pan-y"
@@ -380,10 +386,7 @@ export function ComposerPrompt({
                   原文发送
                 </span>
               )}
-              {/* 触控端选图入口：移动端系统剪贴板基本不携带图片数据
-                  （粘贴拿不到 file），手机相册/相机只能靠文件选择器进入。
-                  桌面端不渲染——那里粘贴与拖拽都直接可用。 */}
-              {isTouch && !guest && images && (
+              {!codex && canPickImage && (
                 <button
                   type="button"
                   onClick={() => imgPickRef.current?.click()}
@@ -399,7 +402,7 @@ export function ComposerPrompt({
           {/* 选图入口的文件输入：同 QueueEditModal 的读文件路径
               （fileToDataUrl → insertImageChips）。清空 value 让同一张图
               可以被重复选择。 */}
-          {isTouch && !guest && images && (
+          {canPickImage && (
             <input
               ref={imgPickRef}
               type="file"
@@ -420,7 +423,37 @@ export function ComposerPrompt({
             />
           )}
 
-          {children}
+          <div className="gn-composer-tools contents">
+            {codex && canPickImage && (
+              <button
+                type="button"
+                onClick={() => imgPickRef.current?.click()}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-gn-bg-highlight"
+                aria-label="选择图片"
+                title="添加图片"
+              >
+                <Plus size={19} aria-hidden />
+              </button>
+            )}
+            {children}
+            {codex && !guest && (
+              <>
+                {canStop && <StopTurnButton />}
+                {(!canStop || hasDraft) && (
+                  <button
+                    type="button"
+                    className="gn-submit"
+                    title="发送消息"
+                    aria-label="发送消息"
+                    disabled={!hasDraft}
+                    onClick={onSubmit}
+                  >
+                    <ArrowUp size={18} strokeWidth={2.3} aria-hidden />
+                  </button>
+                )}
+              </>
+            )}
+          </div>
           {/* Paste preview overlay (TUI render_preview_overlay) — floats
               above the prompt frame while the caret is on/after a text
               chip: first/last 3 lines with a ⋮ separator + expand hint.

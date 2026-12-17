@@ -9,6 +9,7 @@ import 'katex/dist/katex.min.css'
 import type { Components } from 'react-markdown'
 import type { Mermaid } from 'mermaid'
 import { useThemeStore } from '../../store/theme'
+import { getTheme } from '../../theme/palettes'
 import { normalizeMathDelimiters } from '../../lib/mathDelimiters'
 import { ZoomableImage } from './ImageLightbox'
 import { SmoothStreamText } from './SmoothStreamText'
@@ -117,7 +118,7 @@ function downloadUrl(url: string, filename: string) {
 
 function MermaidDiagram({ source }: { source: string }) {
   const resolvedTheme = useThemeStore((s) => s.resolved)
-  const mermaidTheme = resolvedTheme === 'grokday' ? 'default' : 'dark'
+  const mermaidTheme = getTheme(resolvedTheme).polarity === 'light' ? 'default' : 'dark'
   const [status, setStatus] = useState<MermaidStatus>({ kind: 'rendering' })
 
   useEffect(() => {

@@ -20,17 +20,8 @@ type ThemeState = {
 
 function loadPreference(): ThemeId {
   const v = loadStr(STORAGE_KEY)
-  if (
-    v === 'groknight' ||
-    v === 'grokday' ||
-    v === 'tokyonight' ||
-    v === 'rosepine-moon' ||
-    v === 'oscura-midnight' ||
-    v === 'auto'
-  ) {
-    return v
-  }
-  return 'groknight'
+  if (v === 'auto') return v
+  return THEMES.find((theme) => theme.id === v)?.id ?? 'groknight'
 }
 
 function apply(preference: ThemeId): Exclude<ThemeId, 'auto'> {
@@ -86,5 +77,15 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     }
   },
 }))
+
+export function useCodexTheme() {
+  return useThemeStore((state) => state.resolved === 'codex')
+}
+
+export function canShowCodexDialog() {
+  return useThemeStore.getState().resolved === 'codex'
+    && typeof HTMLDialogElement !== 'undefined'
+    && typeof HTMLDialogElement.prototype.showModal === 'function'
+}
 
 export { THEMES }

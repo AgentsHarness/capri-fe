@@ -98,7 +98,7 @@ export function SessionSearchBox({
 
   return (
     <div className="border-b border-gn-prompt-border/60 px-2 py-1.5">
-      <div className="flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1">
+      <div className="gn-session-search flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1">
         <Search size={12} className="shrink-0 text-gn-muted" />
         <input
           ref={inputRef}

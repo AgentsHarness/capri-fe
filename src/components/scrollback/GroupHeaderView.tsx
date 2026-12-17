@@ -1,4 +1,5 @@
 import { memo, useState } from 'react'
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { accentOpts } from '../../scrollback/accentOpts'
 import { displayRowToEntry } from '../../scrollback/displayRow'
@@ -51,6 +52,7 @@ export const GroupHeaderView = memo(function GroupHeaderView({
   enter = false,
   selectRow,
 }: GroupHeaderViewProps) {
+  const codex = useCodexTheme()
   const storeSelectEntry = useChatStore((s) => s.selectEntry)
   const selectEntry = selectRow ?? storeSelectEntry
   const e = displayRowToEntry(row)
@@ -79,12 +81,12 @@ export const GroupHeaderView = memo(function GroupHeaderView({
   const opts = accentOpts(e, selected, pendingFreeze, now, hovered)
   const bullet = resolveBullet(opts)
   // › when collapsed group is selected/hovered
-  const caret =
-    !row.span.expanded && (selected || hovered) ? Glyphs.chevron : null
+  const showCaret = codex || selected || hovered
+  const caret = !row.span.expanded && showCaret ? Glyphs.chevron : null
   // Expanded verb header uses ⌄ on hover (TUI point_down)
   const glyph =
     caret ||
-    (row.span.expanded && (selected || hovered)
+    (row.span.expanded && showCaret
       ? Glyphs.chevronDown
       : Glyphs.diamondDotted)
 
@@ -92,6 +94,7 @@ export const GroupHeaderView = memo(function GroupHeaderView({
     <EntryShell {...shell}>
       <button
         type="button"
+        aria-expanded={row.span.expanded}
         onClick={(ev) => {
           ev.stopPropagation()
           selectEntry(row.id)

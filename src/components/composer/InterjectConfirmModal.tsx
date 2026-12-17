@@ -84,7 +84,7 @@ export function InterjectConfirmModal({
             <button
               type="button"
               onClick={onConfirm}
-              className="rounded border border-gn-amber/40 bg-gn-amber/20 px-3 py-1.5 text-[12px] font-semibold text-gn-amber transition-colors hover:bg-gn-amber/30"
+              className="gn-interrupt rounded border border-gn-amber/40 bg-gn-amber/20 px-3 py-1.5 text-[12px] font-semibold text-gn-amber transition-colors hover:bg-gn-amber/30"
             >
               仍要立即发送
             </button>

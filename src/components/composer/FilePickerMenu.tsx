@@ -32,7 +32,7 @@ export function FilePickerMenu({
   const showList = query.length > 0
 
   return (
-    <div className="absolute bottom-full left-0 right-0 z-40 mb-1 gn-popover">
+    <div className="absolute bottom-full left-0 right-0 z-40 mb-1 gn-popover gn-suggestions">
       <div className="flex items-center justify-between gap-2 border-b border-gn-prompt-border px-3 py-1.5">
         <span className="text-[11px] font-bold text-gn-fg2">文件</span>
         {/* 位置/返回数放表头右侧（与斜杠菜单同一处），服务端还有更多时带上

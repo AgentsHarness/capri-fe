@@ -3,6 +3,7 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import { SettingsModal } from './SettingsModal'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
+import { useThemeStore } from '../../../store/theme'
 import { usePins } from '../../../store/historyPins'
 import { useToastStore } from '../../../store/toast'
 import { loadDefaultSelectedPermission } from '../../../lib/defaultSelectedPermission'
@@ -114,6 +115,29 @@ beforeEach(() => {
 })
 
 describe('SettingsModal', () => {
+  it('按可用分类搜索，清空搜索时保持设置打开，回车可切换到匹配的分类', () => {
+    const { preference, setTheme } = useThemeStore.getState()
+    setTheme('codex')
+    openModal()
+    const view = render(<SettingsModal role="user" />)
+    try {
+      const search = screen.getByRole('searchbox')
+      fireEvent.change(search, { target: { value: '访客' } })
+      expect(screen.queryAllByRole('tab')).toHaveLength(0)
+      fireEvent.keyDown(search, { key: 'Escape' })
+      expect(screen.getAllByRole('tab')).toHaveLength(4)
+      fireEvent.change(search, { target: { value: '  CoDeX  ' } })
+      fireEvent.keyDown(search, { key: 'Enter' })
+      expect(document.activeElement).toBe(tab('外观与显示'))
+      fireEvent.change(screen.getByRole('combobox', { name: '界面主题' }), { target: { value: 'groknight' } })
+      expect(useThemeStore.getState().preference).toBe('groknight')
+      expect(tab('外观与显示').getAttribute('aria-selected')).toBe('true')
+    } finally {
+      view.unmount()
+      setTheme(preference)
+    }
+  })
+
   it('未打开 → null；F2 打开', () => {
     const { container } = render(<SettingsModal />)
     expect(container.firstChild).toBeNull()
@@ -553,8 +577,6 @@ describe('SettingsModal', () => {
     expect(pill('拒绝').className).toContain('text-gn-green')
     expect(pill('始终允许（所有会话）').className).not.toContain('text-gn-green')
     expect(loadDefaultSelectedPermission()).toBe('reject')
-    // 文案讲清审批默认选项
-    expect(screen.getByText(/审批弹窗里默认选中哪一行/)).not.toBeNull()
     // 其它两个选项也在
     expect(pill('始终允许本命令')).not.toBeNull()
     expect(pill('仅允许一次')).not.toBeNull()

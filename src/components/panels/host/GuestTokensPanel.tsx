@@ -144,7 +144,7 @@ export function GuestTokensPanel() {
                 pushToast('访客令牌已创建', { type: 'success' })
               })
             }
-            className="inline-flex min-h-9 items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[12.5px] font-medium text-gn-fg hover:bg-gn-bg-highlight/80 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 sm:px-2.5 sm:text-[11.5px]"
+            className="gn-primary inline-flex min-h-9 items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[12.5px] font-medium text-gn-fg hover:bg-gn-bg-highlight/80 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 sm:px-2.5 sm:text-[11.5px]"
           >
             {busy === 'create' ? <Spinner size={11} /> : null}
             创建
@@ -293,7 +293,7 @@ export function GuestTokensPanel() {
                         pushToast('令牌已更新', { type: 'success' })
                       })
                     }
-                    className="inline-flex min-h-9 items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[12.5px] font-medium text-gn-fg hover:bg-gn-bg-highlight/80 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 sm:px-2.5 sm:text-[11.5px]"
+                    className="gn-primary inline-flex min-h-9 items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[12.5px] font-medium text-gn-fg hover:bg-gn-bg-highlight/80 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 sm:px-2.5 sm:text-[11.5px]"
                   >
                     {busy === `edit:${t.id}` ? <Spinner size={11} /> : null}
                     保存

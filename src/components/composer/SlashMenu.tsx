@@ -81,7 +81,7 @@ export function SlashMenu({
   }, [selected, rows])
 
   return (
-    <div className="absolute bottom-full left-0 right-0 z-40 mb-1 gn-popover">
+    <div className="absolute bottom-full left-0 right-0 z-40 mb-1 gn-popover gn-suggestions">
       <div className="flex items-center justify-between gap-2 border-b border-gn-prompt-border px-3 py-1.5">
         <span className="shrink-0 truncate text-[11px] font-bold text-gn-fg2">
           {args ? `参数 · /${argCommand?.name ?? ''}` : '命令'}

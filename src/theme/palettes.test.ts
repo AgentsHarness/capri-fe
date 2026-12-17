@@ -3,13 +3,14 @@ import { THEMES, getTheme, resolveThemeId } from './palettes'
 import { tokensToCssVars, applyTokens } from './tokens'
 
 describe('THEMES 注册表', () => {
-  it('五个主题，首个为 groknight（默认）', () => {
+  it('注册主题，首个为 groknight（默认）', () => {
     expect(THEMES.map((t) => t.id)).toEqual([
       'groknight',
       'grokday',
       'tokyonight',
       'rosepine-moon',
       'oscura-midnight',
+      'codex',
     ])
     expect(THEMES[0].polarity).toBe('dark')
     expect(THEMES[1].polarity).toBe('light')

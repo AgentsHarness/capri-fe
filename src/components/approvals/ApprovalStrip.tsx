@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
 import { sameInteraction } from '../../api/interaction'
@@ -24,8 +25,6 @@ type Option = {
 
 /**
  * Permission strip — maps to TUI PermissionView sitting above the prompt.
- * Numbered options 1–N, diamond cue for "waiting on you".
- *
  * Keyboard model (card owns the keyboard while open, TUI PermissionView):
  *   ↑/↓ or j/k      move the selection (clamped)
  *   Tab/Shift+Tab   walk the options, wrapping
@@ -48,6 +47,7 @@ type Option = {
  * from the previous mouse-only version.
  */
 export function ApprovalStrip() {
+  const codex = useCodexTheme()
   const pending = useChatStore((s) => s.pending)
   const respond = useChatStore((s) => s.respondPermission)
   const resetPermissions = useChatStore((s) => s.resetPermissions)
@@ -598,7 +598,7 @@ export function ApprovalStrip() {
             >
               <IconGlyph glyph={Glyphs.diamondFilled} color="currentColor" />
             </span>
-            <span className="text-[13px] font-bold text-gn-yellow">waiting on you</span>
+            <span className="text-[13px] font-bold text-gn-yellow">{codex ? '等待审批' : 'waiting on you'}</span>
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
@@ -640,7 +640,7 @@ export function ApprovalStrip() {
                 title="拒绝并取消该请求（可附带给 agent 的反馈）"
               >
                 <IconGlyph glyph={Glyphs.ballotX} color="currentColor" />
-                <span>reject</span>
+                <span>{codex ? '拒绝' : 'reject'}</span>
               </button>
             </div>
           </header>
@@ -667,7 +667,7 @@ export function ApprovalStrip() {
                 </div>
                 {collapsible && !expanded && (
                   <div className="mt-1.5 flex items-center justify-between border-t border-gn-prompt-border/40 pt-1 text-[11px] text-gn-muted">
-                    <span>… <span className="gn-kbd hidden sm:inline-flex">Ctrl-F</span><span className="hidden sm:inline"> to expand</span></span>
+                    <span>… <span className="gn-kbd hidden sm:inline-flex">Ctrl-F</span><span className="hidden sm:inline">{codex ? ' 展开' : ' to expand'}</span></span>
                     <span className="font-mono text-[10px] text-gn-gutter">
                       +{commandLines.length - (PERMISSION_COLLAPSED_ROWS - 1)} 行
                     </span>
@@ -811,7 +811,7 @@ export function ApprovalStrip() {
                     }}
                     className={`flex min-h-10 w-full items-center gap-2.5 rounded-md border px-3 py-1.5 text-left text-[12.5px] transition-all outline-none ${
                       i === sel
-                        ? "bg-gn-bg-highlight border-gn-yellow/50 text-gn-fg ring-1 ring-inset ring-gn-yellow/30 shadow-sm"
+                        ? "gn-permission-current bg-gn-bg-highlight border-gn-yellow/50 text-gn-fg ring-1 ring-inset ring-gn-yellow/30 shadow-sm"
                         : "bg-gn-bg-base border-gn-prompt-border/60 text-gn-fg2 hover:bg-gn-bg-highlight/60 hover:border-gn-prompt-border"
                     }`}
                   >
@@ -837,7 +837,7 @@ export function ApprovalStrip() {
                     </span>
                     {isAlwaysOption(opt) && (
                       <span className="shrink-0 rounded bg-gn-cyan/15 border border-gn-cyan/30 px-1.5 py-0.5 font-mono text-[10.5px] text-gn-cyan">
-                        always
+                        {codex ? '始终允许' : 'always'}
                       </span>
                     )}
                     {i === sel && (

@@ -28,7 +28,6 @@ type QueueStripProps = {
    * 编辑、删除按钮，也不接受拖拽排序——那些都是写操作。
    */
   readonly?: boolean
-  canClear?: boolean
 }
 
 /**
@@ -49,7 +48,6 @@ export function QueueStrip({
   togglingMode,
   sendingId,
   readonly = false,
-  canClear = false,
 }: QueueStripProps) {
   // 行内 `[image N]` 标记点开的全屏预览（null = 关闭）。
   const [preview, setPreview] = useState<{ images: InlineImage[]; index: number } | null>(
@@ -79,30 +77,17 @@ export function QueueStrip({
       className="select-none pb-2 pr-0.5 font-ui text-[13.5px] leading-[1.4]"
       style={{ paddingLeft: COMPOSER_BODY_PAD_LEFT_PX }}
     >
-      {(canClear || (hosted && onToggleMode)) && !readonly ? (
+      {hosted && onToggleMode && !readonly ? (
         <div className="mb-1 flex items-center gap-3 text-xs text-gn-gray">
-          {hosted && onToggleMode ? (
-            <button
-              type="button"
-              disabled={togglingMode}
-              onClick={onToggleMode}
-              title="切换下一条消息的发送方式，已排队的消息不变"
-              className="rounded px-1 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-fg"
-            >
-              下条：{headSteer ? '引导' : '队列'}
-            </button>
-          ) : null}
-          {canClear ? (
-            <button
-              type="button"
-              title="清空尚未送达的引导和排队消息，不中止当前回合"
-              disabled={!ready || queue.some(row => row.optimistic || row.uncertain || row.pending)}
-              onClick={() => usePromptQueue.getState().clear()}
-              className="ml-auto rounded px-1.5 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-red disabled:opacity-40"
-            >
-              清空队列
-            </button>
-          ) : null}
+          <button
+            type="button"
+            disabled={togglingMode}
+            onClick={onToggleMode}
+            title="切换下一条消息的发送方式，已排队的消息不变"
+            className="rounded px-1 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-fg"
+          >
+            下条：{headSteer ? '引导' : '队列'}
+          </button>
         </div>
       ) : null}
       {/* 行距固定 gap-1：条目变多时滚动，不压缩行间距；启用 touch-pan-y 优化触屏手势 */}

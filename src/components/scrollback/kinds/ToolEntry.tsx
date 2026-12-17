@@ -1,3 +1,6 @@
+import { FilePenLine, FileSearch, SquareTerminal, Wrench } from 'lucide-react'
+import { useCodexTheme } from '../../../store/theme'
+import { toolFamily } from '../../../theme/toolFamily'
 import type { ScrollEntry } from '../../../api/types'
 import { toolHeaderExtra } from '../../../scrollback/toolHeaderExtra'
 import { entryFailed, entryRunning, toolDisplayMode } from '../../../scrollback/entryState'
@@ -10,6 +13,13 @@ import { LiteToolFill } from '../LiteToolFill'
 import { toolEntryLitePending, toolEntryNeedsFill } from '../../../store/chat/historyFill'
 import { HeaderWithView } from '../ViewButton'
 import type { EntryChrome } from '../chrome'
+
+const toolIcons = {
+  execute: SquareTerminal,
+  edit: FilePenLine,
+  never: FileSearch,
+  standard: Wrench,
+}
 
 export function ToolEntry({
   e,
@@ -31,6 +41,8 @@ export function ToolEntry({
   } = chrome
   // TUI 三态：collapsed = 仅行头；truncated = 行内截断预览（原 expanded
   // 布尔的行内形态）；expanded = 行内全量正文（TUI Expanded）。
+  const codex = useCodexTheme()
+  const ToolIcon = toolIcons[toolFamily(e.kindName)]
   const mode = toolDisplayMode(e)
   const showBody = mode !== 'collapsed'
   // lite 投影裁掉了正文、还没补回来 → 整行只显示占位（不渲染裁过的 body）。
@@ -79,6 +91,7 @@ export function ToolEntry({
           color={bullet.color}
           animated={bullet.animated && !caret}
           glyph={bulletGlyph}
+          icon={codex && !caret ? <ToolIcon size={14} className={bullet.animated ? 'animate-pulse' : undefined} /> : undefined}
         />
         {bare ? (
           // TUI SentMessageToolCallBlock: one bold sentence, no noun/target split.

@@ -389,7 +389,7 @@ export function MemoryModal() {
                 </div>
               ) : null}
               <div className="flex items-center gap-2 px-4 py-2.5">
-                <div className="relative flex-1">
+                <div className="gn-memory-search relative flex-1">
                   <Search
                     size={13}
                     className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gn-muted"
@@ -435,7 +435,7 @@ export function MemoryModal() {
               </div>
             </div>
 
-            <div className="grid min-h-0 flex-1 gap-3 p-3 sm:p-4 md:grid-cols-[minmax(240px,2fr)_minmax(0,3fr)]">
+            <div className="gn-memory-layout grid min-h-0 flex-1 gap-3 p-3 sm:p-4 md:grid-cols-[minmax(240px,2fr)_minmax(0,3fr)]">
               <div
                 className={`min-h-0 flex-1 flex-col ${detailOnly ? 'hidden md:flex' : 'flex'}`}
               >

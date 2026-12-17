@@ -166,7 +166,7 @@ export function AddServerPanel({
                   type="button"
                   disabled={adding}
                   onClick={() => onSubmit()}
-                  className="inline-flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-highlight px-3 py-1 text-[11px] font-medium text-gn-fg hover:bg-gn-bg-hover hover:border-gn-prompt-border-active disabled:cursor-not-allowed disabled:opacity-50"
+                  className="gn-primary inline-flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-highlight px-3 py-1 text-[11px] font-medium text-gn-fg hover:bg-gn-bg-hover hover:border-gn-prompt-border-active disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {adding ? <Spinner size={11} /> : null}
                   {adding ? '添加中…' : '添加'}
@@ -286,7 +286,7 @@ export function CallToolPanel({
                   disabled={calling || paused}
                   title={paused ? '等待当前会话空闲' : undefined}
                   onClick={() => onSubmit()}
-                  className="inline-flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-highlight px-3 py-1 text-[11px] font-medium text-gn-fg hover:bg-gn-bg-hover hover:border-gn-prompt-border-active disabled:cursor-not-allowed disabled:opacity-50"
+                  className="gn-primary inline-flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-highlight px-3 py-1 text-[11px] font-medium text-gn-fg hover:bg-gn-bg-hover hover:border-gn-prompt-border-active disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {calling ? <Spinner size={11} /> : null}
                   {calling ? '调用中…' : '调用'}
@@ -400,7 +400,7 @@ export function ReadResourcePanel({
                   type="button"
                   disabled={reading}
                   onClick={() => onSubmit()}
-                  className="inline-flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-highlight px-3 py-1 text-[11px] font-medium text-gn-fg hover:bg-gn-bg-hover hover:border-gn-prompt-border-active disabled:cursor-not-allowed disabled:opacity-50"
+                  className="gn-primary inline-flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-highlight px-3 py-1 text-[11px] font-medium text-gn-fg hover:bg-gn-bg-hover hover:border-gn-prompt-border-active disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {reading ? <Spinner size={11} /> : null}
                   {reading ? '读取中…' : '读取'}

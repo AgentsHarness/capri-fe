@@ -46,7 +46,7 @@ export function GitNotRepoState({
                     await transport.gitInit?.(target)
                   })
                 }
-                className="flex items-center justify-center gap-1.5 rounded-lg bg-gn-green/20 border border-gn-green/40 px-4 py-2.5 text-[12.5px] font-medium text-gn-green hover:bg-gn-green/30 disabled:cursor-not-allowed disabled:opacity-40 shadow-sm sm:py-2"
+                className="gn-primary flex items-center justify-center gap-1.5 rounded-lg bg-gn-green/20 border border-gn-green/40 px-4 py-2.5 text-[12.5px] font-medium text-gn-green hover:bg-gn-green/30 disabled:cursor-not-allowed disabled:opacity-40 shadow-sm sm:py-2"
               >
                 {busyOp === 'init' ? <Spinner size={15} /> : <Plus size={15} />}
                 初始化 Git 仓库 (git init)

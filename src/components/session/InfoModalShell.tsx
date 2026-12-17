@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { X } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { UsageInfoTabs, type UsageInfoTabId } from './UsageInfoTabs'
@@ -26,6 +27,7 @@ export function InfoModalFrame({
   onClose: () => void
   children: ReactNode
 }) {
+  const codex = useCodexTheme()
   if (!open) return null
   return (
     <div
@@ -41,10 +43,10 @@ export function InfoModalFrame({
         ref={panelRef}
         tabIndex={-1}
         className="mt-8 flex max-h-[calc(100dvh-4rem)] w-full flex-col gn-modal-panel"
-        style={{ maxWidth }}
+        style={{ maxWidth: codex ? 540 : maxWidth }}
       >
         <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">{title}</span>
+          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '会话详情' : title}</span>
           <button
             type="button"
             onClick={() => onClose()}

@@ -131,7 +131,7 @@ export function CancelPanel() {
   if (!open) return null
 
   return (
-    <div className="border-t border-gn-prompt-border bg-gn-bg-dark py-2.5">
+    <div className="gn-cancel-panel border-t border-gn-prompt-border bg-gn-bg-dark py-2.5">
       <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
         <div className="mb-1.5 flex items-center gap-2 text-[12px]">
           <span className="text-gn-yellow" aria-hidden>

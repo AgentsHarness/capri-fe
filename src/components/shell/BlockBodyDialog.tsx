@@ -3,10 +3,8 @@ import { useChatStore } from '../../store/chat'
 import type { ScrollEntry } from '../../api/types'
 import { hasOpenLightbox } from '../../lib/lightboxState'
 import { useStickToBottom } from '../../hooks/useStickToBottom'
-import { Glyphs } from '../../theme/glyphs'
-import { IconGlyph } from '../ui/IconGlyph'
 import { viewerChrome } from '../../scrollback/viewerChrome'
-import { ViewerBody } from './BlockViewerBody'
+import { ViewerBody, ViewerCloseButton } from './BlockViewerBody'
 
 /**
  * 单条目全文弹窗（子代理迷你时间线「查看」复用）：与主 BlockViewer 同一套
@@ -64,15 +62,7 @@ export function BlockBodyDialog({ entry, onClose }: { entry: ScrollEntry; onClos
               </div>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg min-h-8"
-            aria-label="Close viewer"
-          >
-            <IconGlyph glyph={Glyphs.ballotX} color="currentColor" />
-            close
-          </button>
+          <ViewerCloseButton onClose={onClose} />
         </header>
 
         {/* Full content — no truncation (mini 条目不含 subagent，外层滚动)。 */}

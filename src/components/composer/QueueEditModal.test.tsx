@@ -322,7 +322,7 @@ describe('QueueEditModal', () => {
 })
 
 describe('Host 托管队列操作', () => {
-  it('原生引导只允许清空，follow-up 可编辑正文但不能替换附图', () => {
+  it('原生引导不可编辑，follow-up 可编辑正文但不能替换附图', () => {
     useChatStore.setState(connectedRuntime('pi', { hostQueue: true, steer: true, queueInterject: true, queueEdit: true, queueClear: true }))
     const notes = [
       row('s', 'steer', { behavior: 'steer', version: 1 }),
@@ -333,9 +333,10 @@ describe('Host 托管队列操作', () => {
     applyQueueChanged({ hostQueue: true, entries: notes }, 'sess-1')
     const sendQueuedItem = vi.fn()
     const { container } = render(<>
-      <QueueStrip access={queueAccess(useChatStore.getState())} nav={makeNav()} sendQueuedItem={sendQueuedItem} headSteer canClear />
+      <QueueStrip access={queueAccess(useChatStore.getState())} nav={makeNav()} sendQueuedItem={sendQueuedItem} headSteer />
       <QueueEditModal />
     </>)
+    expect(screen.queryByRole('button', { name: '清空队列' })).toBeNull()
     const [steer, follow] = container.querySelectorAll('[data-queue-idx]')
     expect(steer.querySelector('button')).toBeNull()
     fireEvent.doubleClick(screen.getByText('steer'))
@@ -349,15 +350,14 @@ describe('Host 托管队列操作', () => {
     fireEvent.keyDown(ta(), { key: 'Enter' })
     expect(transport.queueEdit).toHaveBeenCalledWith({ id: 'f', newText: 'changed', expectedVersion: 1 }, 'sess-1')
     act(() => { applyQueueChanged({ hostQueue: true, entries: [notes[0], { ...notes[1], text: 'changed', version: 2 }] }) })
-    fireEvent.click(screen.getByRole('button', { name: '清空队列' }))
-    expect(transport.queueClear).toHaveBeenCalledWith('sess-1')
     expect(q().queue.map(row => row.id)).toEqual(['s', 'f'])
   })
 
-  it('访客和未获清空能力的视图不暴露清空按钮', () => {
+  it('具备 queueClear 能力时也不显示清空队列按钮', () => {
     usePromptQueue.setState({ queue: [row('f', 'follow', { behavior: 'followUp', version: 2 })] })
     const props = { access: queueAccess(useChatStore.getState()), nav: makeNav(), sendQueuedItem: vi.fn(), headSteer: false }
-    const { rerender } = render(<QueueStrip {...props} canClear={false} />)
+    expect(props.access.clear).toBe(true)
+    const { rerender } = render(<QueueStrip {...props} />)
     expect(screen.queryByRole('button', { name: '清空队列' })).toBeNull()
     rerender(<QueueStrip {...props} readonly />)
     expect(screen.queryAllByRole('button')).toHaveLength(0)

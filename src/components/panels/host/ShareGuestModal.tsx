@@ -326,7 +326,7 @@ export function ShareGuestModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-8 rounded bg-gn-bg-highlight px-3 py-1 text-[12px] font-semibold text-gn-fg hover:bg-gn-bg-highlight/80"
+              className="gn-primary min-h-8 rounded bg-gn-bg-highlight px-3 py-1 text-[12px] font-semibold text-gn-fg hover:bg-gn-bg-highlight/80"
             >
               完成
             </button>
@@ -343,7 +343,7 @@ export function ShareGuestModal({
                 type="button"
                 disabled={busy || tokens == null}
                 onClick={() => void confirm()}
-                className="inline-flex min-h-8 items-center gap-1 rounded bg-gn-cyan/15 px-3 py-1 text-[12px] font-semibold text-gn-cyan hover:bg-gn-cyan/25 disabled:cursor-not-allowed disabled:opacity-50"
+                className="gn-primary inline-flex min-h-8 items-center gap-1 rounded bg-gn-cyan/15 px-3 py-1 text-[12px] font-semibold text-gn-cyan hover:bg-gn-cyan/25 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {busy ? (
                   <Spinner size={12} />

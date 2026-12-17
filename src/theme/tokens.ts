@@ -1,5 +1,5 @@
 /**
- * Theme tokens shared by all Grok Build TUI themes.
+ * Theme tokens shared by all interface themes.
  * CSS custom properties use the `--color-gn-*` names already wired into Tailwind.
  */
 
@@ -9,6 +9,7 @@ export type ThemeId =
   | 'tokyonight'
   | 'rosepine-moon'
   | 'oscura-midnight'
+  | 'codex'
   | 'auto'
 
 export type ThemeTokens = {

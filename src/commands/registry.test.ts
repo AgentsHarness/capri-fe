@@ -298,7 +298,7 @@ describe('mergedSlashCommands', () => {
       { name: '  ', description: 'blank' },
     ])
     const merged = mergedSlashCommands()
-    expect(merged.filter(c => !slashCommands.includes(c)).map(c => c.name)).toEqual(['clone', 'clear-queue', 'deploy'])
+    expect(merged.filter(c => !slashCommands.includes(c)).map(c => c.name)).toEqual(['clone', 'deploy'])
     const deploy = merged.find((c) => c.name === 'deploy')
     expect(deploy).toMatchObject({ name: 'deploy', description: 'Deploy app', argHint: '[env]', source: 'agent' })
     expect(merged.filter((c) => c.name === 'model')).toHaveLength(1)

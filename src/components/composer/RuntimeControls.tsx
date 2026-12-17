@@ -37,9 +37,10 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const saved = preference && runtimeDefault(state.hostId, runtimeId)
   const models = modelRows(state)
   const canRead = !guest && access
-  // 空对话由 modelPreview 决定能否预读默认模型，与权限菜单类型无关。
+  // 浏览原生历史时，打开菜单才请求需要启动 Agent 的模型目录。
+  const deferPreview = !modelOpen && (runtimeId === 'codex' || runtimeId === 'dsh' || (runtimeId === 'grok' && !sessionId))
   useEffect(() => {
-    if (!canRead || loadingSession || writing) {
+    if (!canRead || deferPreview || loadingSession || writing) {
       setLoading(false)
       return
     }
@@ -51,7 +52,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       if (active) pushToast(error instanceof Error ? error.message : '读取模型失败')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [canRead, scope, revision, retry, loadingSession, writing])
+  }, [canRead, deferPreview, scope, revision, retry, loadingSession, writing])
 
   useEffect(() => {
     registerModelMenuOpener(() => {
@@ -90,6 +91,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const restored = !!sessionId && sessionId === state.sessionId && canRead
   const showSelection = loaded || restored
   const placeholder = !canRead ? '模型'
+    : deferPreview && !loaded ? '选择模型'
     : loading || loadingSession || writing ? '读取模型…'
     : !loaded ? '读取模型失败 · 重试'
     : models.length ? '默认模型' : '未找到可用模型 · 重试'
@@ -106,7 +108,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
         style={{ color: inline?.color }}
         onClick={() => {
           inline?.closeMode()
-          if (!loading && !models.length) setRetry((n) => n + 1)
+          if (!deferPreview && !loading && !models.length) setRetry((n) => n + 1)
           setModelOpen((open) => !open)
         }}>
         <span ref={inline?.nameRef} className="min-w-0 truncate">{caption}</span>

@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { useMetricScope, useMetricRead } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
@@ -19,6 +20,7 @@ const USD_TICKS_PER_USD = 1e10
  * lifetime (since session start, or since the last /resume).
  */
 export function SessionUsageModal() {
+  const codex = useCodexTheme()
   const scope = useMetricScope('sessionUsage')
   const requested = useUiStore((s) => s.overlay?.kind === 'session-usage')
   const open = requested && !!scope
@@ -93,10 +95,10 @@ export function SessionUsageModal() {
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="mt-8 w-full max-w-[480px] gn-modal-panel"
+        className="mt-8 w-full max-w-[480px] gn-modal-panel gn-session-usage"
       >
         <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">/usage</span>
+          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '会话详情' : '/usage'}</span>
           <button
             type="button"
             onClick={() => close()}
@@ -145,34 +147,35 @@ export function SessionUsageModal() {
 }
 
 function SessionUsageBody({ data }: { data: SessionUsageData }) {
+  const codex = useCodexTheme()
   const cached = data.cachedReadTokens
   const reasoning = data.reasoningTokens
   const models = data.modelUsage ? Object.entries(data.modelUsage) : []
   const rows: Array<{ label: string; value: string }> = [
     {
-      label: 'input tokens',
+      label: codex ? '输入 Token' : 'input tokens',
       value: `${fmtCount(data.inputTokens)}${cached != null ? ` (${fmtCount(cached)} cached)` : ''}`,
     },
     {
-      label: 'output tokens',
+      label: codex ? '输出 Token' : 'output tokens',
       value: `${fmtCount(data.outputTokens)}${reasoning != null ? ` (${fmtCount(reasoning)} reasoning)` : ''}`,
     },
-    { label: 'total tokens', value: fmtCount(data.totalTokens) },
+    { label: codex ? '总计 Token' : 'total tokens', value: fmtCount(data.totalTokens) },
     {
-      label: 'model calls',
+      label: codex ? '模型调用' : 'model calls',
       value: `${fmtCount(data.modelCalls)}${data.apiDurationMs ? ` · API time: ${formatTurnDuration(data.apiDurationMs)}` : ''}`,
     },
-    { label: 'cost', value: fmtCost(data) },
+    { label: codex ? '费用' : 'cost', value: fmtCost(data) },
   ]
-  if (data.numTurns != null) rows.push({ label: 'user turns', value: fmtCount(data.numTurns) })
+  if (data.numTurns != null) rows.push({ label: codex ? '用户回合' : 'user turns', value: fmtCount(data.numTurns) })
   if (data.cacheCreationTokens != null) {
-    rows.splice(1, 0, { label: 'cache write', value: fmtCount(data.cacheCreationTokens) })
+    rows.splice(1, 0, { label: codex ? '缓存写入' : 'cache write', value: fmtCount(data.cacheCreationTokens) })
   }
 
   return (
     <>
       <div className="px-4 pb-1 pt-3 text-[10px] uppercase tracking-wider text-gn-gutter">
-        Session usage
+        {codex ? '用量明细' : 'Session usage'}
       </div>
       {rows.map((r, i) => (
         <div
@@ -190,7 +193,7 @@ function SessionUsageBody({ data }: { data: SessionUsageData }) {
       {models.length > 1 && (
         <div className="px-4 py-2">
           <div className="mb-1 text-[10px] uppercase tracking-wider text-gn-gutter">
-            by model
+            {codex ? '按模型' : 'by model'}
           </div>
           {models.map(([model, m]) => (
             <div

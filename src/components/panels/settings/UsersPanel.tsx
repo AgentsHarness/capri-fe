@@ -1,3 +1,4 @@
+import { ConfirmButton } from '../../ui/ConfirmButton'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { transport } from '../../../api/client'
@@ -100,7 +101,7 @@ export function UsersPanel() {
                 showIssue('用户已创建', issue)
               })
             }
-            className="inline-flex min-h-9 items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[12.5px] font-medium text-gn-fg hover:bg-gn-bg-highlight/80 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 sm:px-2.5 sm:text-[11.5px]"
+            className="gn-primary inline-flex min-h-9 items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[12.5px] font-medium text-gn-fg hover:bg-gn-bg-highlight/80 disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 sm:px-2.5 sm:text-[11.5px]"
           >
             {busy === 'create' ? <Spinner size={11} /> : null}
             创建
@@ -167,11 +168,12 @@ export function UsersPanel() {
               ) : null}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <button
+              <ConfirmButton
                 type="button"
                 disabled={busy != null}
-                onClick={() => {
-                  if (!window.confirm(`重置「${u.label}」的 token？旧 token 会立即失效。`)) return
+                action="重置 token"
+                message={`重置「${u.label}」的 token？旧 token 会立即失效。`}
+                onConfirm={() => {
                   void run(`reset-${u.id}`, async () => {
                     const issue = await transport.resetUserToken(u.id)
                     showIssue('token 已重置', issue)
@@ -181,12 +183,13 @@ export function UsersPanel() {
               >
                 {busy === `reset-${u.id}` ? <Spinner size={11} /> : <RotateCcw size={12} strokeWidth={2.5} aria-hidden />}
                 重置 token
-              </button>
-              <button
+              </ConfirmButton>
+              <ConfirmButton
                 type="button"
                 disabled={busy != null}
-                onClick={() => {
-                  if (!window.confirm(`删除用户「${u.label}」？其名下 host 会被解除配对，操作不可恢复。`)) return
+                action="删除用户"
+                message={`删除用户「${u.label}」？其名下 host 会被解除配对，操作不可恢复。`}
+                onConfirm={() => {
                   void run(`delete-${u.id}`, async () => {
                     await transport.deleteUser(u.id)
                     setUsers((prev) => (prev ?? []).filter((x) => x.id !== u.id))
@@ -197,7 +200,7 @@ export function UsersPanel() {
               >
                 {busy === `delete-${u.id}` ? <Spinner size={11} /> : <Trash2 size={12} strokeWidth={2.5} aria-hidden />}
                 删除
-              </button>
+              </ConfirmButton>
             </div>
           </div>
         ))

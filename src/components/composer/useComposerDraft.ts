@@ -23,6 +23,7 @@ import {
 } from './pasteChips'
 import { buildComposerBlocks } from '../../lib/composerBlocks'
 import { useChatStore } from '../../store/chat'
+import { useCodexTheme } from '../../store/theme'
 
 type ComposerDraftOptions = {
   taRef: RefObject<HTMLTextAreaElement | null>
@@ -37,6 +38,7 @@ type ComposerDraftOptions = {
 export type ComposerDraft = ReturnType<typeof useComposerDraft>
 
 export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions) {
+  const codex = useCodexTheme()
   const focusMode = useChatStore((s) => s.focusMode)
   const [text, setText] = useState('')
   const [chips, setChips] = useState<PasteChip[]>([])
@@ -259,7 +261,7 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
     remeasure()
     window.addEventListener('resize', remeasure)
     return () => window.removeEventListener('resize', remeasure)
-  }, [text, chips, taRef])
+  }, [text, chips, taRef, codex])
 
   // Restore the caret after a programmatic text edit (chip insert/expand).
   // Runs once per pending request (deps on pendingCaret) — the request is

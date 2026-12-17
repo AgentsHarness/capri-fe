@@ -1,14 +1,11 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ChevronRight, X } from 'lucide-react'
+import { ArrowLeft, Bot, ChevronRight, Search, Settings, Sun, UserRound, Users, X } from 'lucide-react'
+import { THEMES, useCodexTheme, useThemeStore } from '../../../store/theme'
 import { transport } from '../../../api/client'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
-import {
-  GROUP_HOLD_MAX_MS,
-  GROUP_HOLD_MIN_MS,
-} from '../../../scrollback/groupHold'
 import { ChoiceTabs, SettingRow, SettingsGroup, ToggleTabs, settingSelectClass } from './SettingsRows'
 import { AgentSettings } from './AgentSettings'
 import { GuestTokensPanel } from '../host/GuestTokensPanel'
@@ -28,6 +25,34 @@ type Category = {
   label: string
   /** 移动端顶部 Tab 标签（精炼短文案，占满一屏无需横向滑动）。 */
   shortLabel: string
+}
+
+const categoryDetails = {
+  general: {
+    icon: Settings,
+    description: '设置新对话的行为和审批偏好',
+    keywords: '会话行为 新对话自动待办 审批默认选项',
+  },
+  display: {
+    icon: Sun,
+    description: '调整主题、侧边栏和对话的显示方式',
+    keywords: '界面主题 侧边栏 目录分组名 全路径 滚动区与动画 工具 新块预览停留 新块淡入 出字平滑 展开/弹窗动画 思考活动区行数 精简回放',
+  },
+  agent: {
+    icon: Bot,
+    description: '选择 Agent 并配置它的默认行为',
+    keywords: '默认模型 权限默认 记住工具审批 提问超时 超时秒数 忙时处理 排队 引导 推理强度 上下文窗口 工具调用密度 发送后翻页',
+  },
+  account: {
+    icon: UserRound,
+    description: '查看访问身份和管理令牌',
+    keywords: '账户 用户 身份 令牌 token',
+  },
+  share: {
+    icon: Users,
+    description: '管理用户和访客的会话访问权限',
+    keywords: '用户 访客 权限 链接 令牌 token',
+  },
 }
 
 /** 工具结束后、并入折叠组前的停留时长选项（ms）。 */
@@ -53,6 +78,9 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
 
 /** Browser and host preferences are available independently of native settings. */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
+  const codex = useCodexTheme()
+  const [query, setQuery] = useState('')
+  const mode = useChatStore((s) => s.mode)
   const open = useUiStore((s) => s.overlay?.kind === 'settings')
   const openSettings = useUiStore((s) => s.openOverlay)
   const close = useUiStore((s) => s.closeOverlay)
@@ -104,9 +132,19 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   }, [open])
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setQuery('')
+      return
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.isComposing) {
+        if (document.querySelector('dialog.gn-confirm[open]')) return
+        if (e.target instanceof HTMLInputElement && e.target.type === 'search' && e.target.value) {
+          e.preventDefault()
+          e.stopPropagation()
+          setQuery('')
+          return
+        }
         e.preventDefault()
         e.stopPropagation()
         close()
@@ -132,12 +170,23 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   // 分类按数据动态增减；选中项找不到时落回首项。
   const current: Category = cats.find((c) => c.key === active) ?? cats[0]
 
+  const filter = codex ? query.trim().toLowerCase() : ''
+  const visibleCats = cats.filter(({ key, label }) => {
+    const details = categoryDetails[key]
+    if (key === 'display' && THEMES.some(theme => theme.name.toLowerCase().includes(filter))) return true
+    return [label, details.description, details.keywords].some(text => text.toLowerCase().includes(filter))
+  })
+  const selectCategory = (key: CategoryKey) => {
+    setActive(key)
+    setQuery('')
+  }
+
   // 左栏 ↑↓（窄屏折成横条时 ←→）在分类间移动选中与焦点。
   const onNavKeyDown = (e: ReactKeyboardEvent) => {
     if (!NAV_MOVE_KEYS.has(e.key)) return
-    const i = cats.findIndex((c) => c.key === current.key)
+    const i = visibleCats.findIndex((c) => c.key === (e.target as HTMLElement).dataset.cat)
     if (i === -1) return
-    const last = cats.length - 1
+    const last = visibleCats.length - 1
     const step =
       e.key === 'ArrowDown' || e.key === 'ArrowRight'
         ? 1
@@ -146,8 +195,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
           : e.key === 'Home'
             ? -i
             : last - i
-    const next = cats[Math.min(last, Math.max(0, i + step))]
-    if (next.key === current.key) return
+    const next = visibleCats[Math.min(last, Math.max(0, i + step))]
     e.preventDefault()
     e.stopPropagation()
     setActive(next.key)
@@ -167,8 +215,15 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
       case 'account':
         return <AccountPanel />
       case 'share':
+        if (codex && mode === 'local') {
+          return (
+            <SettingsGroup title="本机直连">
+              <p className="py-4 text-sm text-gn-muted">连接 Hub 后，可在这里管理用户并创建访客分享链接。</p>
+            </SettingsGroup>
+          )
+        }
         return (
-          <div>
+          <div className="gn-sharing">
             <UsersPanel />
             <GuestTokensPanel />
           </div>
@@ -178,7 +233,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-stretch justify-center gn-modal-dim sm:items-start sm:p-4"
+      className="gn-settings-overlay fixed inset-0 z-50 flex items-stretch justify-center gn-modal-dim sm:items-start sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="settings"
@@ -191,86 +246,119 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
         tabIndex={-1}
         className="gn-settings-panel gn-modal-panel flex h-full w-full max-h-none flex-col overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:mt-8 sm:mb-4 sm:h-auto sm:max-h-[80vh] sm:max-w-[860px] sm:pt-0"
       >
-        <header className="gn-modal-header">
-          <span className="text-[15px] font-bold text-gn-fg sm:text-[13px]">
-            <span className="sm:hidden">设置</span>
-            <span className="hidden sm:inline">settings</span>
-          </span>
-          <ChevronRight
-            size={12}
-            className="hidden shrink-0 text-gn-gutter sm:block"
-            aria-hidden
-          />
-          <span className="hidden truncate text-[12px] text-gn-fg2 sm:inline">
-            {current.label}
-          </span>
-          <div className="ml-auto flex min-w-0 items-center gap-2">
-            <span
-              className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap font-mono text-[10.5px] text-gn-gutter"
-              title={`FE v${__APP_VERSION__}${hubVersion ? ` · Hub ${hubVersion}` : ''}`}
-            >
-              <span className="hidden sm:inline">FE</span>
-              <span>v{__APP_VERSION__}</span>
-              {hubVersion ? (
-                <>
-                  <span aria-hidden>·</span>
-                  <span className="truncate">Hub {hubVersion}</span>
-                </>
-              ) : null}
+        {!codex && (
+          <header className="gn-modal-header">
+            <span className="text-[15px] font-bold text-gn-fg sm:text-[13px]">
+              <span className="sm:hidden">设置</span>
+              <span className="hidden sm:inline">settings</span>
             </span>
-            <button
-              type="button"
-              onClick={() => close()}
-              className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg sm:min-h-0 sm:min-w-0"
-              aria-label="关闭"
-              title="关闭 (Esc)"
-            >
-              <X size={16} className="sm:h-3.5 sm:w-3.5" aria-hidden />
-            </button>
-          </div>
-        </header>
+            <ChevronRight
+              size={12}
+              className="hidden shrink-0 text-gn-gutter sm:block"
+              aria-hidden
+            />
+            <span className="hidden truncate text-[12px] text-gn-fg2 sm:inline">
+              {current.label}
+            </span>
+            <div className="ml-auto flex min-w-0 items-center gap-2">
+              <span
+                className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap font-mono text-[10.5px] text-gn-gutter"
+                title={`FE v${__APP_VERSION__}${hubVersion ? ` · Hub ${hubVersion}` : ''}`}
+              >
+                <span className="hidden sm:inline">FE</span>
+                <span>v{__APP_VERSION__}</span>
+                {hubVersion ? (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span className="truncate">Hub {hubVersion}</span>
+                  </>
+                ) : null}
+              </span>
+              <button
+                type="button"
+                onClick={() => close()}
+                className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg sm:min-h-0 sm:min-w-0"
+                aria-label="关闭"
+                title="关闭 (Esc)"
+              >
+                <X size={16} className="sm:h-3.5 sm:w-3.5" aria-hidden />
+              </button>
+            </div>
+          </header>
+        )}
 
         {/* 顶栏之下：移动端为顶部 Tab 栏（等宽短标签 + 下划线选中，无需横向滑动），桌面端为左侧边栏。 */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col sm:flex-row">
-          <nav
-            ref={navRef}
-            role="tablist"
-            aria-label="设置分类"
-            onKeyDown={onNavKeyDown}
-            className="gn-no-scrollbar shrink-0 overflow-x-auto px-2 sm:w-[186px] sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-gn-prompt-border/60 sm:bg-transparent sm:p-2"
-          >
-            <div className="flex w-full gap-1 sm:min-w-0 sm:flex-col sm:gap-0.5">
-              {cats.map((c) => {
-                const on = c.key === current.key
-                return (
-                  <button
-                    key={c.key}
-                    type="button"
-                    role="tab"
-                    data-cat={c.key}
-                    aria-label={c.label}
-                    aria-selected={on}
-                    onClick={() => setActive(c.key)}
-                    className={`relative flex min-h-10 min-w-0 flex-1 items-center justify-center truncate px-1 text-center text-[12.5px] transition-colors focus:outline-none sm:min-h-0 sm:w-full sm:flex-none sm:justify-start sm:rounded sm:px-2 sm:py-1.5 sm:text-left sm:text-[12px] ${
-                      on
-                        ? 'font-medium text-gn-fg sm:bg-gn-bg-highlight'
-                        : 'text-gn-muted hover:text-gn-fg2 sm:hover:bg-gn-bg-highlight/60'
-                    }`}
-                    title={c.label}
-                  >
-                    <span className="sm:hidden">{c.shortLabel}</span>
-                    <span className="hidden sm:inline">{c.label}</span>
-                    <span
-                      aria-hidden
-                      className={`absolute inset-x-3 bottom-0 h-0.5 rounded-full transition-colors sm:hidden ${
-                        on ? 'bg-gn-green' : 'bg-transparent'
+        <div className="gn-settings-layout flex min-h-0 min-w-0 flex-1 flex-col sm:flex-row">
+          <div className="gn-settings-sidebar contents">
+            {codex && (
+              <>
+                <button type="button" className="gn-settings-back" onClick={() => close()} title="返回应用 (Esc)">
+                  <ArrowLeft size={17} aria-hidden />返回应用
+                </button>
+                <label className="gn-settings-search">
+                  <Search size={16} aria-hidden />
+                  <input
+                    type="search"
+                    aria-label="搜索设置分类"
+                    placeholder="搜索设置"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing || !visibleCats.length) return
+                      if (event.key === 'Enter') selectCategory(visibleCats[0].key)
+                      if (event.key === 'ArrowDown' || event.key === 'Enter') {
+                        event.preventDefault()
+                        navRef.current?.querySelector<HTMLButtonElement>('[role="tab"]')?.focus()
+                      }
+                    }}
+                  />
+                </label>
+                {visibleCats.length === 0 && <p role="status" className="px-2 text-sm text-gn-muted">未找到相关设置</p>}
+              </>
+            )}
+            <nav
+              ref={navRef}
+              role="tablist"
+              aria-label="设置分类"
+              onKeyDown={onNavKeyDown}
+              className="gn-no-scrollbar shrink-0 overflow-x-auto px-2 sm:w-[186px] sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-gn-prompt-border/60 sm:bg-transparent sm:p-2"
+            >
+              <div className="flex w-full gap-1 sm:min-w-0 sm:flex-col sm:gap-0.5">
+                {visibleCats.map((c) => {
+                  const Icon = categoryDetails[c.key].icon
+                  const on = c.key === current.key
+                  return (
+                    <button
+                      key={c.key}
+                      type="button"
+                      role="tab"
+                      data-cat={c.key}
+                      aria-label={c.label}
+                      aria-selected={on}
+                      onClick={() => selectCategory(c.key)}
+                      className={`relative flex min-h-10 min-w-0 flex-1 items-center justify-center truncate px-1 text-center text-[12.5px] transition-colors focus:outline-none sm:min-h-0 sm:w-full sm:flex-none sm:justify-start sm:rounded sm:px-2 sm:py-1.5 sm:text-left sm:text-[12px] ${
+                        on
+                          ? 'font-medium text-gn-fg sm:bg-gn-bg-highlight'
+                          : 'text-gn-muted hover:text-gn-fg2 sm:hover:bg-gn-bg-highlight/60'
                       }`}
-                    />
-                  </button>
-                )
-              })}
-            </div>
-          </nav>
+                      title={c.label}
+                    >
+                      {codex && <Icon size={16} aria-hidden className="hidden sm:block" />}
+                      <span className="sm:hidden">{c.shortLabel}</span>
+                      <span className="hidden sm:inline">{c.label}</span>
+                      <span
+                        aria-hidden
+                        className={`absolute inset-x-3 bottom-0 h-0.5 rounded-full transition-colors sm:hidden ${
+                          on ? 'bg-gn-green' : 'bg-transparent'
+                        }`}
+                      />
+                    </button>
+                  )
+                })}
+              </div>
+            </nav>
+            {codex && <div className="gn-settings-version">Capri v{__APP_VERSION__}{hubVersion && ` · Hub ${hubVersion}`}</div>}
+          </div>
 
           <div
             key={current.key}
@@ -278,7 +366,15 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
             aria-label={current.label}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3 touch-pan-y sm:pb-0"
           >
-            {pane()}
+            <div className="gn-settings-content contents">
+              {codex && (
+                <header>
+                  <h1>{current.label}</h1>
+                  <p>{categoryDetails[current.key].description}</p>
+                </header>
+              )}
+              {pane()}
+            </div>
           </div>
         </div>
       </div>
@@ -305,7 +401,7 @@ function GeneralSettings() {
         <SettingRow
           label="新对话自动待办"
           code="auto_todo_new_session"
-          hint="开：新建会话后自动标记为待办；关：新会话默认为普通状态。"
+          hint="自动将新建的对话加入待办列表。"
         >
           <ToggleTabs
             on={autoTodoNewSession}
@@ -316,10 +412,11 @@ function GeneralSettings() {
         <SettingRow
           label="审批默认选项"
           code="default_selected_permission"
-          hint="审批弹窗里默认选中哪一行。"
+          hint="打开审批弹窗时，自动选中这一项。"
           stackOnMobile
         >
           <ChoiceTabs
+            ariaLabel="审批默认选项"
             choices={DEFAULT_SELECTED_PERMISSION_UI}
             value={defaultSelectedPermission}
             onPick={(id) => {
@@ -335,6 +432,8 @@ function GeneralSettings() {
 
 /** 「外观与显示」分类：侧边栏分组名 + 转录/滚动显示。 */
 function DisplaySettings() {
+  const preference = useThemeStore((s) => s.preference)
+  const setTheme = useThemeStore((s) => s.setTheme)
   const workspaceFullPath = useFePrefs((s) => s.fePrefs.workspaceFullPath)
   const entryFadeIn = useFePrefs((s) => s.fePrefs.entryFadeIn)
   const streamTextSmooth = useFePrefs((s) => s.fePrefs.streamTextSmooth)
@@ -346,14 +445,31 @@ function DisplaySettings() {
   const setFePrefs = useFePrefs((s) => s.setFePrefs)
   return (
     <section>
+      <SettingsGroup title="主题">
+        <SettingRow label="界面主题" hint="保存在当前浏览器，切换后立即生效。">
+          <select
+            className={settingSelectClass}
+            aria-label="界面主题"
+            value={preference}
+            onChange={(event) => {
+              const theme = THEMES.find((item) => item.id === event.target.value)
+              setTheme(theme?.id ?? 'auto')
+            }}
+          >
+            <option value="auto">跟随系统</option>
+            {THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
+          </select>
+        </SettingRow>
+      </SettingsGroup>
       <SettingsGroup title="侧边栏">
         <SettingRow
           label="目录分组名"
           code="workspace_full_path"
-          hint="侧边栏工作区分组的显示方式。短名：父目录-目录名（如 ccwork-acp-host）；全路径：完整工作目录。"
+          hint="短名显示父目录和目录名，全路径显示完整的工作目录。"
           stackOnMobile
         >
           <ChoiceTabs
+            ariaLabel="目录分组名"
             choices={WORKSPACE_GROUP_NAME_CHOICES}
             value={workspaceFullPath ? 'full' : 'short'}
             onPick={(id) => setFePrefs({ workspaceFullPath: id === 'full' })}
@@ -364,7 +480,7 @@ function DisplaySettings() {
         <SettingRow
           label="新块预览停留"
           code="group_hold_ms"
-          hint={`默认折叠的新工具块运行中会展开预览；结束后再保留的时长（${GROUP_HOLD_MIN_MS}–${GROUP_HOLD_MAX_MS}ms，0 = 不预览）。是否入组都适用；默认展开的工具不受影响。`}
+          hint="工具运行结束后，预览会停留多久再折叠。设为 0 可关闭预览。"
         >
           <select
             aria-label="新块预览停留时长"
@@ -385,7 +501,7 @@ function DisplaySettings() {
         <SettingRow
           label="新块淡入"
           code="entry_fade_in"
-          hint="实时输出时，新出现的滚动区块以半透明状态平滑淡入；关 = 直接出现。"
+          hint="新消息和工具调用出现时逐渐淡入。"
         >
           <ToggleTabs
             on={entryFadeIn}
@@ -396,7 +512,7 @@ function DisplaySettings() {
         <SettingRow
           label="出字平滑"
           code="stream_text_smooth"
-          hint="流式思考和回答的新增文字以半透明状态渐显，避免一段一段蹦出；关 = 收到即显示。"
+          hint="让思考过程和回答中的新文字逐渐显示。"
         >
           <ToggleTabs
             on={streamTextSmooth}
@@ -407,7 +523,7 @@ function DisplaySettings() {
         <SettingRow
           label="展开/弹窗动画"
           code="ui_motion"
-          hint="滚动区条目的展开/收起、弹窗打开时播放过渡动画；关 = 直接切换或出现。子代理滚动区同样生效。"
+          hint="展开或收起内容、打开弹窗时播放过渡动画。"
         >
           <ToggleTabs
             on={uiMotion}
@@ -442,7 +558,7 @@ function DisplaySettings() {
         <SettingRow
           label="精简回放"
           code="lite_replay"
-          hint="仅经 Hub 中转时生效。开：先拉精简时间线再补全文，切会话更快。关：整页全量。直连本机始终全量。"
+          hint="通过 Hub 连接时先加载精简时间线，再补全内容。直连时始终加载全文。"
         >
           <ToggleTabs
             on={liteReplay}
@@ -450,7 +566,7 @@ function DisplaySettings() {
             title={
               viaRelay
                 ? '走 hub 中转时是否精简回放，改动即时生效'
-                : '当前直连 host，始终拉全量；'
+                : '当前直连 Host，始终加载全文。'
             }
             onClick={() => setFePrefs({ liteReplay: !liteReplay })}
           />

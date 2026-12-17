@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../../store/theme'
 import {
   ArrowDown,
   ArrowUp,
@@ -66,10 +67,11 @@ export function GitPanelHeader({
   toggleUnpushed,
   unpushed,
 }: GitPanelHeaderProps) {
+  const codex = useCodexTheme()
   return (
     <>
         <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-gn-prompt-border bg-gn-bg-base px-3 py-1.5 sm:px-4">
-          <span className="text-[14px] font-bold text-gn-fg">git</span>
+          <span className="text-[14px] font-bold text-gn-fg">{codex ? 'Git' : 'git'}</span>
 
           {readOnly && <span className="text-[11px] text-gn-muted">只读</span>}
           {!canBrowseRefs && !notRepo && branch && (
@@ -155,8 +157,10 @@ export function GitPanelHeader({
           ) : null}
 
           {!notRepo && rowCount > 0 && (
-            <span className="hidden font-mono text-[11px] text-gn-muted md:inline">
-              {stagedCount} staged · {modifiedCount} modified · {untrackedCount} untracked
+            <span className="hidden min-w-0 truncate font-mono text-[11px] text-gn-muted md:inline">
+              {codex
+                ? `已暂存 ${stagedCount} · 已修改 ${modifiedCount} · 未跟踪 ${untrackedCount}`
+                : `${stagedCount} staged · ${modifiedCount} modified · ${untrackedCount} untracked`}
             </span>
           )}
 

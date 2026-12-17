@@ -1,3 +1,7 @@
+import { X } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
+import { Glyphs } from '../../theme/glyphs'
+import { IconGlyph } from '../ui/IconGlyph'
 import { useChatStore, planTodos } from '../../store/chat'
 import type { ScrollEntry } from '../../api/types'
 import { fmtBytes } from '../../format'
@@ -288,5 +292,25 @@ function ViewerImages({
         </figure>
       ))}
     </div>
+  )
+}
+
+export function ViewerCloseButton({ onClose, compact }: { onClose: () => void; compact?: boolean }) {
+  const codex = useCodexTheme()
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-2 py-1 text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg data-compact:min-h-0"
+      data-compact={compact || undefined}
+      aria-label={codex ? '关闭预览' : 'Close viewer'}
+    >
+      {codex ? <X size={17} aria-hidden /> : (
+        <>
+          <IconGlyph glyph={Glyphs.ballotX} color="currentColor" />
+          close
+        </>
+      )}
+    </button>
   )
 }

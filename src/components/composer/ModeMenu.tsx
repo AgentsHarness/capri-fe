@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { useState } from 'react'
 import { PERMISSION_OPTIONS, type useModeMenu } from './useModeMenu'
 
@@ -11,12 +12,13 @@ type ModeMenuProps = {
  * 分为 MODE（Plan 独立开关）与 PERMISSION（权限单选）两组，行样式与交互完全统一。
  */
 export function ModeMenu({ pos, menu }: ModeMenuProps) {
+  const codex = useCodexTheme()
   const [confirm, setConfirm] = useState<string>()
   const { currentPermId, inPlan, switchPerm, togglePlan } = menu
 
   return (
     <div
-      className="pointer-events-auto fixed z-50 flex flex-col gn-modal-panel"
+      className="pointer-events-auto fixed z-50 flex flex-col gn-modal-panel gn-mode-menu"
       style={{
         bottom: pos.bottom,
         right: pos.right,
@@ -27,7 +29,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
       {menu.hasPlan !== false && <>
       {/* MODE 分组标题 */}
       <div className="shrink-0 border-b border-gn-prompt-border px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gn-muted">
-        MODE
+        {codex ? '模式' : 'MODE'}
       </div>
 
       {/* Plan 模式独立开关行（样式与下方列表完全统一） */}
@@ -35,6 +37,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
         <button
           type="button"
           disabled={menu.disabled}
+          aria-pressed={inPlan}
           onClick={() => { setConfirm(undefined); togglePlan() }}
           className={`block w-full cursor-pointer px-3 py-2 text-left transition-colors hover:bg-gn-bg-highlight/80 ${
             inPlan ? 'bg-gn-bg-highlight/60' : ''
@@ -63,7 +66,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
       </>}
       {/* PERMISSION 分组标题 */}
       <div className="shrink-0 border-t border-b border-gn-prompt-border/40 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gn-muted">
-        PERMISSION
+        {codex ? '权限' : 'PERMISSION'}
       </div>
 
       {/* 权限单选列表 */}
@@ -73,6 +76,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
           return (
             <button
               key={item.id}
+              aria-pressed={active}
               type="button"
               disabled={menu.disabled}
               onClick={() => {

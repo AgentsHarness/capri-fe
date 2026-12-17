@@ -88,7 +88,7 @@ export function WorkspaceBar({
   // z-30 above scrollback sticky user prompt (z-10) so todo/goal
   // dropdowns aren't covered when the sticky header is pinned.
   return (
-    <div ref={topRef} className="sticky top-0 z-30 shrink-0 bg-gn-bg-base">
+    <div ref={topRef} className="gn-workspace-bar sticky top-0 z-30 shrink-0 bg-gn-bg-base">
       {/* Content column matches scrollback/composer (mx-auto max-w-[960px]).
           Mobile: single row (h-[37px], nowrap) with base cwd and compact chips;
           overflow chips scroll horizontally with no-scrollbar instead of

@@ -17,6 +17,8 @@ import {
 } from '../../theme/glyphs'
 import { COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
 import { Spinner } from '../ui/Spinner'
+import { useCodexTheme } from '../../store/theme'
+import { StopTurnButton } from './StopTurnButton'
 import { guestWaitingLabel, guestWaitingSince as guestWaitingSinceOf } from './guestStatus'
 import { currentActivity, HOOK_REVEAL_DELAY_MS } from './activity'
 import { SILENCE_PROBE_AFTER_MS, probeHostHeartbeat } from '../../store/chat/actions/hosts'
@@ -34,6 +36,7 @@ const HEARTBEAT_REPROBE_MS = 1_000
 
 /** Composer 回合状态行：busy 活动 / 回放 / 建会话 / 访客等待 / 空闲回执。 */
 export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
+  const codex = useCodexTheme()
   const canBackground = useChatStore(s => activityAccess(s).background)
   const conn = useChatStore((s) => s.conn)
   const historyLoading = useChatStore((s) => s.historyLoading)
@@ -128,8 +131,6 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
 
   /** 「转入后台」请求在飞：图标换成转圈，避免重复发同一笔。 */
   const [bgSending, setBgSending] = useState(false)
-  /** 取消回合请求在飞（状态行的 `[stop]`）：图标换转圈并锁住重复点击。 */
-  const [cancelling, setCancelling] = useState(false)
 
   // ── TUI turn status line (turn_status.rs) ──
   // `⠧ Thinking…  1m20s ⇣12k [stop]` while busy; hidden when idle —
@@ -297,6 +298,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
     )
     return () => window.clearInterval(t)
   }, [statusVisible, historyLoading, newSessionPending])
+  const spinner = codex ? <Spinner size={13} /> : SPINNER_FRAMES[spinnerFrame]
   // TUI MONITOR_PULSE_DIVISOR = 2 × SPINNER_DIVISOR: the idle cue's
   // `○ ◎ ◉ ◎` breath runs at half the active spinner's cadence.
   const pulseFrame =
@@ -352,7 +354,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
               // 挂起到创建收口后自动补发（见 submitCurrent / pendingSendsRef）。
               <>
                 <span className="inline-flex w-[1.25em] shrink-0 items-center justify-center leading-none text-gn-muted">
-                  {SPINNER_FRAMES[spinnerFrame]}
+                  {spinner}
                 </span>
                 <span className="truncate text-gn-gray-dim">正在创建会话…</span>
                 <span className="flex-1" />
@@ -362,7 +364,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
               // 窗口）的状态行内容，加载完毕立即切换真实状态。
               <>
                 <span className="inline-flex w-[1.25em] shrink-0 items-center justify-center leading-none text-gn-muted">
-                  {SPINNER_FRAMES[spinnerFrame]}
+                  {spinner}
                 </span>
                 <span className="truncate text-gn-gray-dim">回放中…</span>
                 <span className="flex-1" />
@@ -392,7 +394,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
             ) : (
               <>
                 <span className="inline-flex w-[1.25em] shrink-0 items-center justify-center leading-none text-gn-muted">
-                  {SPINNER_FRAMES[spinnerFrame]}
+                  {spinner}
                 </span>
                 {busy || localLive ? (
                   // Busy arm: activity label (colored per activity type) +
@@ -525,23 +527,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
                     {bgSending ? <Spinner size={12} /> : <ArrowDownToLine size={12} aria-hidden />}
                   </button>
                 )}
-                {(busy || (compacting && conn === 'ready')) && !guest && (
-                  <button
-                    type="button"
-                    disabled={cancelling}
-                    onClick={() => {
-                      setCancelling(true)
-                      // requestCancelTurn 在「有偏好 / 无子代理」时直接发
-                      // cancel 请求，有子代理时只打开面板——两种都等它返回。
-                      void Promise.resolve(useChatStore.getState().requestCancelTurn()).finally(
-                        () => setCancelling(false),
-                      )
-                    }}
-                    className="rounded px-1.5 py-[2px] text-gn-gray hover:bg-gn-bg-highlight hover:text-gn-red min-h-6 sm:min-h-0 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {cancelling ? <Spinner size={11} /> : '[stop]'}
-                  </button>
-                )}
+                {!codex && !guest && (busy || (compacting && conn === 'ready')) && <StopTurnButton />}
               </>
             )}
           </div>

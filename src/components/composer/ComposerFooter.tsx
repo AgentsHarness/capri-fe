@@ -1,5 +1,6 @@
 import { useMemo, useRef } from 'react'
 import { LockKeyhole } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { currentRuntime, viewRuntime } from '../../store/chat/runtimes'
 import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS, COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
@@ -59,6 +60,7 @@ export function ComposerFooter({
   currentModeShortLabel,
   inPlan,
 }: ComposerFooterProps) {
+  const codex = useCodexTheme()
   const conn = useChatStore((s) => s.conn)
   const runtimeId = useChatStore(viewRuntime)
   const showModes = useChatStore(canCycleMode) || modeMenu.native
@@ -69,9 +71,11 @@ export function ComposerFooter({
   const statusText = useChatStore((s) => s.idleStatusLine())
 
   // Caption opacity: focused 0.6 / unfocused 0.4 of text_secondary (chrome_caption_style)
-  const captionColor = promptFocused
-    ? 'color-mix(in srgb, var(--color-gn-fg2) 60%, var(--color-gn-bg-base))'
-    : 'color-mix(in srgb, var(--color-gn-fg2) 40%, var(--color-gn-bg-base))'
+  const captionColor = codex
+    ? 'var(--color-gn-fg2)'
+    : promptFocused
+      ? 'color-mix(in srgb, var(--color-gn-fg2) 60%, var(--color-gn-bg-base))'
+      : 'color-mix(in srgb, var(--color-gn-fg2) 40%, var(--color-gn-bg-base))'
   const sepColor = promptFocused
     ? 'var(--color-gn-gray-dim)'
     : 'color-mix(in srgb, var(--color-gn-gray-dim) 60%, var(--color-gn-bg-base))'
@@ -184,10 +188,12 @@ export function ComposerFooter({
 
 
             {/* 模式按钮（点击弹出弹窗，在弹窗内提供 Plan 独立开关与权限模式切换） */}
-            <span ref={modeRef} className="relative z-30 inline-flex shrink-0 items-center">
-              <span style={{ color: sepColor }} className="px-1">
-                {Glyphs.middleDot}
-              </span>
+            <span ref={modeRef} className="gn-mode relative z-30 inline-flex shrink-0 items-center">
+              {!codex && (
+                <span style={{ color: sepColor }} className="px-1">
+                  {Glyphs.middleDot}
+                </span>
+              )}
               <button
                 ref={modeBtnRef}
                 type="button"

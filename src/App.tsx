@@ -26,6 +26,7 @@ import { SettingsModal } from './components/panels/settings/SettingsModal'
 import { GitPanel } from './components/panels/git/GitPanel'
 import { BlockViewer } from './components/shell/BlockViewer'
 import { SessionBranches } from './components/session/SessionBranches'
+import { SessionActionDialog } from './components/session/SessionActionDialog'
 import { SessionInfoModal } from './components/session/SessionInfoModal'
 import { ContextModal } from './components/session/ContextModal'
 import { SessionUsageModal } from './components/session/SessionUsageModal'
@@ -515,7 +516,7 @@ function AppShell({
   }, [])
 
   return (
-    <div className="flex h-full h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none bg-gn-bg-base text-gn-fg font-ui transition-colors duration-150">
+    <div className="gn-app flex h-full h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none bg-gn-bg-base text-gn-fg font-ui transition-colors duration-150">
       <TopBar
         onOpenMcp={mcpOpen ? closeMcp : openMcp}
         onOpenGit={() => setGitOpen((v) => !v)}
@@ -524,7 +525,7 @@ function AppShell({
         onLogout={onLogout}
         onEnterGuest={onEnterGuest}
       />
-      <div className="flex min-h-0 flex-1">
+      <div className="gn-workspace flex min-h-0 flex-1">
         {/* Persistent desktop history sidebar; mobile history lives in the TopBar dropdown. */}
         <HistorySidebar />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -548,14 +549,15 @@ function AppShell({
       {interactive && <QuestionModal />}
       {interactive && <FolderTrustCard />}
       {(interactive || readOnlyDiff) && <DiffReviewModal />}
-      <RuntimePanels key={privateScope} mcpOpen={mcpOpen} closeMcp={closeMcp} />
-      <SettingsModal key={privateScope} role={role} />
+      <RuntimePanels key={`runtime-${privateScope}`} mcpOpen={mcpOpen} closeMcp={closeMcp} />
+      <SettingsModal key={`settings-${privateScope}`} role={role} />
       <GitPanel open={gitOpen} onClose={() => setGitOpen(false)} />
+      <SessionActionDialog />
       <SessionInfoModal />
       <SessionBranches />
       <ContextModal />
       <SessionUsageModal />
-      <UsageModal key={privateScope} />
+      <UsageModal key={`usage-${privateScope}`} />
       <RewindPicker />
       <ContentSearchModal />
       <ToastStack />

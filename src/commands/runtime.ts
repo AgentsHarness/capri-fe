@@ -1,5 +1,4 @@
 import { extension, extensionScope, feature } from '../store/chat/extensions'
-import { queueAccess } from '../store/chat/queueAccess'
 import type { ContentBlock } from '../api/types'
 import { useChatStore } from '../store/chat'
 import { branchAccess, canCycleMode, commandAccess } from '../store/chat/commandAccess'
@@ -8,7 +7,6 @@ import { activeModel, modelAccess, modelBusy } from '../store/chat/modelCatalog'
 import { runtimeFeatures } from '../store/chat/runtimeFeatures'
 import { currentRuntime, sessionCapability, sessionCommand } from '../store/chat/runtimes'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../store/chat/workspace'
-import { usePromptQueue } from '../store/promptQueue'
 import { useUiStore } from '../store/ui'
 import type { SlashCommand } from './registry'
 
@@ -74,14 +72,6 @@ function localCommands(registered: SlashCommand[]) {
   })
   if (history.clone) visible.push({ name: 'clone', description: '完整复制当前分支，共用目录', run: () => useChatStore.getState().forkSession() })
   if (history.tree) visible.push({ name: 'tree', description: '查看会话分支树', run: () => openBranches('tree') })
-  const scope = workspaceScope(s)
-  if (access.session && queueAccess(s).clear) visible.push({
-    name: 'clear-queue', description: '清空等待中的消息', run: async () => {
-      if (workspaceScope(useChatStore.getState()) !== scope) return
-      const queue = usePromptQueue.getState()
-      if (queue.sessionId === s.sessionId) queue.clear()
-    },
-  })
   return visible
 }
 

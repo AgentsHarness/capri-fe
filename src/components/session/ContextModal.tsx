@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
@@ -23,6 +24,7 @@ import { InfoModalFrame, InfoModalState } from './InfoModalShell'
  * the context chip and /session-info.
  */
 export function ContextModal() {
+  const codex = useCodexTheme()
   const scope = useMetricScope('contextUsage')
   const requested = useUiStore((s) => s.overlay?.kind === 'context')
   const open = requested && !!scope
@@ -170,20 +172,20 @@ export function ContextModal() {
     color: string
     detail?: string
   }> = ctx?.aggregateOnly ? [] : [
-    { label: 'System prompt', tokens: systemTokens, color: 'var(--color-gn-gray)' },
-    { label: 'Messages', tokens: messageTokens, color: 'var(--color-gn-fg)' },
+    { label: codex ? '系统提示词' : 'System prompt', tokens: systemTokens, color: 'var(--color-gn-gray)' },
+    { label: codex ? '消息' : 'Messages', tokens: messageTokens, color: 'var(--color-gn-fg)' },
   ]
   if (overheadTokens > 0) {
     legendRows.push({
-      label: ctx?.aggregateOnly ? 'Used' : 'Reasoning & overhead',
+      label: ctx?.aggregateOnly ? (codex ? '已用' : 'Used') : (codex ? '推理与额外开销' : 'Reasoning & overhead'),
       tokens: overheadTokens,
       color: 'var(--color-gn-accent-verify)',
     })
   }
-  legendRows.push({ label: 'Free', tokens: freeTokens, color: 'var(--color-gn-gray-dim)' })
+  legendRows.push({ label: codex ? '剩余' : 'Free', tokens: freeTokens, color: 'var(--color-gn-gray-dim)' })
   const infoRows: Array<{ label: string; tokens: number; color: string; detail?: string }> = [
     {
-      label: 'Tool definitions',
+      label: codex ? '工具定义' : 'Tool definitions',
       tokens: ctx?.toolDefinitionsTokens ?? 0,
       color: 'var(--color-gn-accent-skill)',
       detail:

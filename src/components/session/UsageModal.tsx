@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { feature, extensionScope } from '../../store/chat/extensions'
 import { useMetricScope, useMetricRead } from './useMetricRead'
@@ -10,6 +11,7 @@ import { fmtTok } from '../../format'
 
 /** Host-wide report and optional provider quota have independent failure paths. */
 export function UsageModal() {
+  const codex = useCodexTheme()
   const scope = useMetricScope()
   const requested = useUiStore((s) => s.overlay?.kind === 'usage')
   const open = requested && !!scope
@@ -160,7 +162,7 @@ export function UsageModal() {
         className="mt-8 w-full max-w-[620px] gn-modal-panel"
       >
         <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">/usage</span>
+          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '用量统计' : '/usage'}</span>
           <button
             type="button"
             onClick={() => {
@@ -186,7 +188,7 @@ export function UsageModal() {
 
         <div className="max-h-[70vh] overflow-y-auto">
           {/* ── billing credits ─────────────────────────────────────── */}
-          {billingSid && <Section title="credits">
+          {billingSid && <Section title={codex ? '账户额度' : 'credits'}>
             {billingLoading ? (
               <div className="px-4 py-3 text-[12px] text-gn-muted">加载中…</div>
             ) : billingError ? (
@@ -207,17 +209,18 @@ export function UsageModal() {
 
           {/* ── token 用量聚合 ──────────────────────────────────────── */}
           <Section
-            title="usage"
+            title={codex ? 'Token 用量' : 'usage'}
             hint={usage?.usageIsIncomplete ? '部分会话或用量记录不可用，可能少计' : undefined}
           >
             {/* 时间窗口 segmented control */}
-            <div className="flex flex-wrap items-center gap-1 px-4 pt-3">
+            <div className="gn-filters flex flex-wrap items-center gap-1 px-4 pt-3">
               <span className="mr-1 text-[10px] uppercase tracking-wider text-gn-gutter">窗口</span>
               {WINDOWS.map((w) => (
                 <button
                   key={w.key}
                   type="button"
                   disabled={usageLoading}
+                  aria-pressed={windowKey === w.key}
                   onClick={() => switchWindow(w.key)}
                   className={`rounded px-2 py-0.5 text-[11px] disabled:opacity-50 ${ windowKey === w.key ? 'bg-gn-bg-highlight text-gn-fg' : 'text-gn-muted hover:text-gn-fg' }`}
                 >

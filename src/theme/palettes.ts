@@ -205,6 +205,43 @@ const oscura: ThemeTokens = {
   mdCode: hex(125, 207, 223),
 }
 
+const codex: ThemeTokens = {
+  bg: '#ffffff',
+  bgBase: '#ffffff',
+  bgDark: '#f9f9fa',
+  bgHighlight: '#ededee',
+  bgCode: '#f5f5f6',
+  bgHover: '#f2f2f3',
+  bgVisual: '#e5f1ff',
+  fg: '#1d2024',
+  fg2: '#41454a',
+  muted: '#6c7178',
+  gray: '#60656c',
+  grayDim: '#83888f',
+  gutter: '#787e86',
+  magenta: '#275fa7',
+  blue: '#1966bd',
+  cyan: '#255e96',
+  green: '#187346',
+  green1: '#137467',
+  orange: '#a15210',
+  yellow: '#906300',
+  red: '#bd343e',
+  teal: '#08736d',
+  purple: '#7446ad',
+  plan: '#8f5c12',
+  promptBorder: '#e4e5e7',
+  promptBorderActive: '#cdd0d4',
+  selection: '#adc5df',
+  hoverBorder: '#e9eaec',
+  diffDelBg: '#ffebec',
+  diffDelFg: '#a52b36',
+  diffInsBg: '#e5f6eb',
+  diffInsFg: '#16663f',
+  link: '#1466b8',
+  mdCode: '#24282d',
+}
+
 export const THEMES: ThemeMeta[] = [
   {
     id: 'groknight',
@@ -240,6 +277,13 @@ export const THEMES: ThemeMeta[] = [
     description: 'Deep purple-tinted black',
     polarity: 'dark',
     tokens: oscura,
+  },
+  {
+    id: 'codex',
+    name: 'Codex Light',
+    description: '浅色对话界面 · 圆角气泡与简洁侧栏',
+    polarity: 'light',
+    tokens: codex,
   },
 ]
 

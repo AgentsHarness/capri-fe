@@ -263,7 +263,7 @@ export function RenameHostModal({
             type="button"
             disabled={!value.trim() || submitting}
             onClick={submit}
-            className="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] text-gn-cyan hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
+            className="gn-primary inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] text-gn-cyan hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
           >
             {submitting ? <Spinner size={11} /> : null}
             {submitting ? '保存中…' : '保存'}
@@ -314,7 +314,7 @@ export function DeleteHostModal({
             type="button"
             disabled={submitting}
             onClick={submit}
-            className="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] text-gn-red hover:bg-gn-diff-del-bg disabled:cursor-not-allowed disabled:opacity-40"
+            className="gn-danger inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] text-gn-red hover:bg-gn-diff-del-bg disabled:cursor-not-allowed disabled:opacity-40"
           >
             {submitting ? <Spinner size={11} /> : null}
             {submitting ? '删除中…' : '删除'}
@@ -502,7 +502,7 @@ export function RestartAgentModal({
             type="button"
             disabled={submitting}
             onClick={submit}
-            className="inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] text-gn-cyan hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
+            className="gn-primary inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-[12px] text-gn-cyan hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
           >
             {submitting ? <Spinner size={11} /> : null}
             {submitting ? '重启中…' : '重启'}

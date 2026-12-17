@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { buildSessionRowIndex, type SessionRow } from '../../store/chat/sessionRows'
 import {
@@ -31,6 +32,7 @@ import { SessionListMenu } from './SessionListMenu'
 import { useSessionListMenu } from './useSessionListMenu'
 
 export function SessionHistoryList() {
+  const codex = useCodexTheme()
   const sessions = useChatStore((s) => s.sessions)
   const workspaces = useChatStore((s) => s.workspaces)
   const workspaceLoading = useChatStore((s) => s.workspaceLoading)
@@ -492,7 +494,7 @@ export function SessionHistoryList() {
           （当前模式高亮）。顺序默认且固定为钉住顺序，不再在底部提供选择。
           切换偏好持久化到 localStorage。仅 workspace 形态且有数据时显示。 */}
       {listMode === 'workspace' && sections.length > 0 && (
-        <div className="py-1.5">
+        <div className="gn-history-pages py-1.5">
           <div className="flex items-center justify-center">
             <span className="text-[10.5px] tabular-nums text-gn-gutter">
               {workspaceListMode === 'recent'
@@ -508,7 +510,7 @@ export function SessionHistoryList() {
               className={`flex flex-1 cursor-pointer items-center justify-center px-1 py-0.5 text-[10.5px] disabled:cursor-default disabled:opacity-60 ${ workspaceListMode === 'full' ? 'bg-gn-bg-highlight text-gn-cyan' : 'text-gn-muted hover:text-gn-fg' }`}
               title="显示全部历史会话（更早的也会出现）"
             >
-              切换全量
+              {codex ? '全部' : '切换全量'}
             </button>
             {workspaceListMode === 'recent' && workspaceRecentHasMore && (
               <button
@@ -533,7 +535,7 @@ export function SessionHistoryList() {
               className={`flex flex-1 cursor-pointer items-center justify-center px-1 py-0.5 text-[10.5px] disabled:cursor-default disabled:opacity-60 ${ workspaceListMode === 'recent' ? 'bg-gn-bg-highlight text-gn-cyan' : 'text-gn-muted hover:text-gn-fg' }`}
               title="只显示最近加载的会话，可逐页加载更多"
             >
-              切换最近
+              {codex ? '最近' : '切换最近'}
             </button>
           </div>
         </div>

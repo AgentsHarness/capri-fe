@@ -6,6 +6,7 @@ import { useChatStore } from '../../store/chat'
 import { workspaceScope } from '../../store/chat/workspace'
 import { runtimeFollowUp, setRuntimeFollowUp } from '../../store/chat/runtimes'
 import { useUiStore } from '../../store/ui'
+import { useThemeStore } from '../../store/theme'
 import { usePromptQueue } from '../../store/promptQueue'
 import { pushToast } from '../../store/toast'
 import { applyUiSettings } from '../../store/settings'
@@ -62,6 +63,8 @@ describe('会话被其他客户端占用', () => {
   it.each(['runtimeModels', 'runtimeModes'] as const)('从 %s 获知占用后收起输入栏，切换会话后恢复', async (source) => {
     vi.mocked(transport[source]).mockRejectedValueOnce(Object.assign(new Error('locked'), { code: 'session_in_use' }))
     render(<Composer />)
+    expect(transport[source]).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: source === 'runtimeModels' ? '选择模型' : '选择权限' }))
     await screen.findByText('占用中')
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByText(/重试/)).toBeNull()
@@ -77,8 +80,10 @@ describe('会话被其他客户端占用', () => {
     let reject!: (error: Error) => void
     vi.mocked(transport.runtimeModels).mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
     render(<Composer />)
+    fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
     vi.mocked(transport.runtimeModes).mockRejectedValueOnce(Object.assign(new Error('conflict'), { httpStatus: 409 }))
     act(() => useChatStore.setState({ sessionId: 'free' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择权限' }))
     await act(async () => reject(Object.assign(new Error('locked'), { code: 'session_in_use' })))
     expect(await screen.findByRole('button', { name: '权限 · 重试' })).toBeEnabled()
     expect(screen.getByRole('textbox')).toBeEnabled()
@@ -299,6 +304,31 @@ describe('Composer 切换会话中发送不吞内容', () => {
     expect(pushToast).not.toHaveBeenCalled()
     expect(textarea.value).toBe('')
     expect(transport.prompt).toHaveBeenCalled()
+  })
+
+  it('切换到 Codex 主题后，发送按钮保留切换中的草稿并在会话就绪后只发送一次', async () => {
+    const previous = useThemeStore.getState().preference
+    const { unmount } = render(<Composer />)
+    try {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '保留这条草稿' } })
+      act(() => {
+        useChatStore.setState({ historyLoading: true })
+        useThemeStore.getState().setTheme('codex')
+      })
+      const send = screen.getByRole('button', { name: '发送消息' })
+      fireEvent.click(send)
+      expect(transport.prompt).not.toHaveBeenCalled()
+      expect(screen.getByRole('textbox')).toHaveValue('保留这条草稿')
+
+      act(() => useChatStore.setState({ historyLoading: false }))
+      await act(async () => { fireEvent.click(send) })
+      expect(transport.prompt).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(transport.prompt).mock.calls[0][0]).toEqual([{ type: 'text', text: '保留这条草稿' }])
+      expect(screen.getByRole('textbox')).toHaveValue('')
+    } finally {
+      unmount()
+      useThemeStore.getState().setTheme(previous)
+    }
   })
 
   describe('触控/移动端焦点守卫与视觉状态', () => {

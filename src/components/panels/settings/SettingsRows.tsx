@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useCodexTheme } from '../../../store/theme'
 import { Spinner } from '../../ui/Spinner'
 
 /** 分类内的小节标题 + 行组。 */
@@ -12,7 +13,7 @@ export function SettingsGroup({
   children: ReactNode
 }) {
   return (
-    <div className="border-b border-gn-prompt-border/50 py-1 last:border-b-0">
+    <div className="gn-settings-group border-b border-gn-prompt-border/50 py-1 last:border-b-0">
       <div className="flex items-baseline gap-1.5 border-b border-gn-prompt-border/30 bg-gn-bg-base px-3 pt-2 pb-1.5 sm:border-0 sm:bg-transparent sm:px-4 sm:pt-1.5 sm:pb-0.5">
         <span className="text-[11px] font-medium tracking-wide text-gn-fg2 sm:text-[10.5px]">
           {title}
@@ -48,7 +49,7 @@ export function SettingRow({
 }) {
   return (
     <div
-      className={`border-b border-gn-prompt-border/40 px-3 py-3 last:border-b-0 sm:px-4 sm:py-2.5 ${
+      className={`gn-setting-row border-b border-gn-prompt-border/40 px-3 py-3 last:border-b-0 sm:px-4 sm:py-2.5 ${
         stackOnMobile
           ? 'flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-6'
           : 'flex items-start justify-between gap-3 sm:gap-6'
@@ -97,6 +98,23 @@ export function ChoiceTabs<T extends string>({
   ariaLabel?: string
   onPick: (id: T) => void
 }) {
+  const codex = useCodexTheme()
+  if (codex && choices.length > 2) {
+    return (
+      <select
+        aria-label={ariaLabel}
+        className={settingSelectClass}
+        value={value}
+        disabled={disabled || busyId != null}
+        onChange={(event) => {
+          const choice = choices.find((item) => item.id === event.target.value)
+          if (choice && choice.id !== value) onPick(choice.id)
+        }}
+      >
+        {choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+      </select>
+    )
+  }
   return (
     <div
       role="radiogroup"
@@ -151,6 +169,24 @@ export function ToggleTabs({
   title: string
   onClick: () => void
 }) {
+  const codex = useCodexTheme()
+  if (codex) {
+    return (
+      <button
+        type="button"
+        className="gn-setting-switch"
+        role="switch"
+        aria-label={title}
+        aria-checked={on}
+        aria-busy={busy}
+        disabled={disabled || busy}
+        title={title}
+        onClick={onClick}
+      >
+        <span>{busy && <Spinner size={12} />}</span>
+      </button>
+    )
+  }
   return (
     <ChoiceTabs
       choices={ON_OFF_CHOICES}

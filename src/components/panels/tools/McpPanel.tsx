@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../../store/theme'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Plus, RefreshCw, Search, Sliders, Terminal, Wrench, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
@@ -33,6 +34,7 @@ export function McpPanel({
   open: boolean
   onClose: () => void
 }) {
+  const codex = useCodexTheme()
   const manage = useChatStore(s => !!feature(s, 'manageMcp'))
   const sessionList = useChatStore(s => !!feature(s, 'mcp')?.session)
   const call = useChatStore(s => feature(s, 'mcpCall'))
@@ -117,6 +119,7 @@ export function McpPanel({
     void refreshList()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (document.querySelector('dialog.gn-confirm[open]')) return
         e.preventDefault()
         e.stopPropagation()
         onClose()
@@ -241,7 +244,6 @@ export function McpPanel({
 
   const removeServer = (name: string) => {
     if (busy || toolBusy) return
-    if (!window.confirm(`删除 MCP 服务器「${name}」？此操作不可恢复。`)) return
     void runAction(name, 'remove', async () => {
       await mcpRemove(name)
       setList((prev) => prev.filter((s) => s.name !== name))
@@ -460,9 +462,9 @@ export function McpPanel({
           <div className="flex items-center gap-2.5">
             <div className="flex items-center gap-1.5">
               <Wrench size={15} className="text-gn-blue" aria-hidden />
-              <span className="text-[13px] font-bold tracking-tight text-gn-fg">MCP servers</span>
+              <span className="text-[13px] font-bold tracking-tight text-gn-fg">{codex ? 'MCP 服务器' : 'MCP servers'}</span>
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-gn-muted">
+            <div className="gn-mcp-count flex items-center gap-1.5 text-[11px] text-gn-muted">
               <span className="rounded bg-gn-bg-highlight px-1.5 py-0.5 font-medium text-gn-fg2">
                 {rows.length} 个服务器
               </span>
@@ -483,7 +485,7 @@ export function McpPanel({
               title="重新读取 host 的 MCP 配置"
             >
               <RefreshCw size={12} className={listLoading ? 'animate-spin' : ''} aria-hidden />
-              <span>{listLoading ? '刷新中…' : '刷新列表'}</span>
+              <span className="gn-mcp-refresh">{listLoading ? '刷新中…' : '刷新列表'}</span>
             </button>
             <button
               type="button"
@@ -615,11 +617,12 @@ export function McpPanel({
         </div>
 
         {/* ── 底部调试与添加工具栏 ───────────────────────────── */}
-        <footer className="gn-modal-footer flex flex-col gap-2 bg-gn-bg-dark/40">
+        <footer className="gn-mcp-footer gn-modal-footer flex flex-col gap-2 bg-gn-bg-dark/40">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {manage && <button
                 type="button"
+                aria-expanded={addOpen}
                 onClick={() => {
                   setAddOpen((v) => {
                     const next = !v

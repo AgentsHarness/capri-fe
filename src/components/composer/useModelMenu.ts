@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useWorkspaceMenu } from './useWorkspaceMenu'
 import { useChatStore } from '../../store/chat'
 import { contextWindowOptions } from '../../store/chat/model'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
@@ -19,7 +20,7 @@ export function useModelMenu() {
   const models = useChatStore((s) => s.models)
   const setModel = useChatStore((s) => s.setModel)
 
-  const [modelOpen, setModelOpen] = useState(false)
+  const [modelOpen, setModelOpen] = useWorkspaceMenu()
   // 仅在确认成功后保存到本浏览器。
   const [setAsDefault, setSetAsDefault] = useState(false)
   const modelRef = useRef<HTMLSpanElement>(null)

@@ -61,7 +61,7 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
 
   return (
     <div
-      className="pointer-events-auto fixed z-50 flex flex-col gn-modal-panel"
+      className="pointer-events-auto fixed z-50 flex flex-col gn-modal-panel gn-model-menu"
       style={{
         bottom: pos.bottom,
         right: pos.right,
@@ -100,6 +100,7 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
           return (
             <div
               key={m.modelId}
+              data-active={active}
               className={`border-b border-gn-prompt-border/40 px-3 py-1.5 ${
                 active ? 'bg-gn-bg-highlight/60' : ''
               }`}
@@ -170,6 +171,7 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
                     return (
                       <button
                         key={w}
+                        aria-pressed={on}
                         disabled={readOnly}
                         type="button"
                         onClick={() =>

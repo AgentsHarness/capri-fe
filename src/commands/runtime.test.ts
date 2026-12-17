@@ -70,10 +70,10 @@ describe('runtime command routing', () => {
     expect(useChatStore.getState().currentModelId).toBe('other/demo')
   })
 
-  it('routes clear and compact to the selected session and never starts compact while busy', async () => {
+  it('hides clear-queue and routes compact to the selected session without starting while busy', async () => {
     applyQueueChanged({ hostQueue: true, entries: [{ id: 'q', text: 'queued', behavior: 'followUp' }] }, sessionId)
-    await matchSlash('/clear-queue')!.cmd.run('')
-    expect(transport.queueClear).toHaveBeenCalledWith(sessionId)
+    expect(matchSlash('/clear-queue')).toBeNull()
+    expect(transport.queueClear).not.toHaveBeenCalled()
     await useChatStore.getState().compactSession('keep names')
     expect(transport.compactSession).toHaveBeenCalledWith(sessionId, 'keep names')
     useChatStore.setState({ conn: 'busy' })

@@ -55,7 +55,7 @@ export function StickyPrompt({
             title="点击跳转到此消息开头"
           >
             <Bullet
-              className="mt-[1.5px]"
+              className={pinnedUser.isShell || pinnedUser.isCron ? 'mt-[1.5px]' : 'mt-[1.5px] gn-prompt-arrow'}
               glyph={pinnedUser.isShell ? '$' : Glyphs.promptArrow}
               icon={pinnedUser.isCron ? <RotateCw size={13} strokeWidth={2} /> : undefined}
               color={
@@ -66,7 +66,7 @@ export function StickyPrompt({
                     : 'var(--color-gn-accent-user)'
               }
             />
-            <div className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+            <div className="gn-sticky-text min-w-0 flex-1 whitespace-pre-wrap break-words">
               {collapseUserText(pinnedUser.text, USER_COLLAPSED_MAX_LINES).text}
             </div>
             <UserSteerTime

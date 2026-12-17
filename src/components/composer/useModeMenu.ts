@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { workspaceScope } from '../../store/chat/workspace'
+import { useRef } from 'react'
+import { useWorkspaceMenu } from './useWorkspaceMenu'
 import { useRuntimeModes } from './useRuntimeModes'
 import { useChatStore } from '../../store/chat'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
@@ -64,18 +64,16 @@ export const PERMISSION_OPTIONS: PermOption[] = [
  * Plan 模式作为独立开关（可与任意权限叠加），权限模式为单选项。
  */
 export function useModeMenu() {
-  const runtime = useRuntimeModes()
-  const scope = useChatStore(workspaceScope)
+  const [modeOpen, setModeOpen] = useWorkspaceMenu()
+  const runtime = useRuntimeModes(modeOpen)
   const planMode = useChatStore((s) => s.planMode)
   const permissionMode = useChatStore((s) => s.permissionMode)
   const selectMode = useChatStore((s) => s.selectMode)
   const togglePlanMode = useChatStore((s) => s.togglePlanMode)
 
-  const [modeOpen, setModeOpen] = useState(false)
   const modeRef = useRef<HTMLSpanElement>(null)
   const modeBtnRef = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => { setModeOpen(false) }, [scope])
   const mode = { planMode, permissionMode }
   const planOn = inPlan(mode)
   const currentPermId = permissionModeId(permissionOf(mode))
@@ -110,7 +108,7 @@ export function useModeMenu() {
   }
 
   const selected = runtime.state?.permission
-  const caption = selected ? (runtime.state?.plan ? 'plan·' + selected : selected) : runtime.error ? '权限 · 重试' : '读取权限…'
+  const caption = selected ? (runtime.state?.plan ? 'plan·' + selected : selected) : runtime.error ? '权限 · 重试' : runtime.deferred ? '选择权限' : '读取权限…'
   const options = runtime.state?.options.map(o => ({ id: o.value, label: o.name, desc: o.description || '', unrestricted: o.unrestricted }))
   return {
     modeOpen,
@@ -120,8 +118,8 @@ export function useModeMenu() {
     modeMenuPos,
     native: runtime.enabled,
     error: runtime.error,
-    retry: runtime.retry,
-    disabled: runtime.enabled && (!runtime.write || !runtime.state && !runtime.error),
+    retry: () => { setModeOpen(true); runtime.retry() },
+    disabled: runtime.enabled && (!runtime.write || !runtime.deferred && !runtime.state && !runtime.error),
     hasPlan: !runtime.enabled || runtime.state?.plan !== undefined,
     options: runtime.enabled ? options ?? [] : PERMISSION_OPTIONS,
     inPlan: runtime.enabled ? !!runtime.state?.plan : planOn,

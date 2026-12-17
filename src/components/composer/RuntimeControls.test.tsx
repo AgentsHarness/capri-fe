@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 
 vi.mock('../../api/client', () => ({
   transport: {
     runtimeModels: vi.fn(),
+    runtimeModes: vi.fn(),
     setModel: vi.fn(async () => ({})),
     onEvent: vi.fn(() => () => {}),
   },
@@ -12,6 +13,7 @@ vi.mock('../../api/client', () => ({
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
 import { chooseRuntime } from '../../store/chat/runtimes'
+import { useModeMenu } from './useModeMenu'
 import { RuntimeControls } from './RuntimeControls'
 
 const CATALOG = {
@@ -45,6 +47,29 @@ beforeEach(() => {
 })
 
 describe('RuntimeControls', () => {
+  it.each(['codex', 'dsh'])('%s 浏览历史只在展开对应菜单时请求模型和权限', async (runtimeId) => {
+    const runtime = useChatStore.getState().runtimes![0]
+    const sessionId = runtimeId + '_0123456789abcdef0123456789abcdef'
+    useChatStore.setState({ sessionId, runtimeChoice: runtimeId, sessions: [{ sessionId, runtimeId }],
+      runtimes: [{ ...runtime, id: runtimeId, capabilities: { ...runtime.capabilities, sessionModes: true } }] })
+    vi.mocked(transport.runtimeModes).mockReset().mockResolvedValue({ permission: 'ask', options: [] })
+    const modes = renderHook(() => useModeMenu())
+    render(<RuntimeControls runtimeId={runtimeId} sessionId={sessionId} guest={false} />)
+    expect(transport.runtimeModels).not.toHaveBeenCalled()
+    expect(transport.runtimeModes).not.toHaveBeenCalled()
+    expect(modes.result.current.disabled).toBe(false)
+    act(() => modes.result.current.setModeOpen(true))
+    await waitFor(() => expect(modes.result.current.currentPermId).toBe('ask'))
+    expect(transport.runtimeModes).toHaveBeenCalledWith(runtimeId, sessionId)
+    expect(transport.runtimeModels).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+    await waitFor(() => expect(transport.runtimeModels).toHaveBeenCalledWith(runtimeId, sessionId))
+    act(() => useChatStore.setState({ sessionId: undefined }))
+    expect(modes.result.current.modeOpen).toBe(false)
+    expect(transport.runtimeModels).toHaveBeenCalledTimes(1)
+    expect(transport.runtimeModes).toHaveBeenCalledTimes(1)
+  })
+
   it('目录加载前回显当前会话的模型和档位，切换到空会话或其他设备时不串用', () => {
     useChatStore.setState({ sessionId: 's1', historyLoading: true, currentModelId: 'p/model', modelName: 'Restored', reasoningEffort: 'high' })
     const card = <RuntimeControls runtimeId="pi" sessionId="s1" guest={false} />
@@ -91,7 +116,7 @@ describe('RuntimeControls', () => {
     expect(transport.setModel).toHaveBeenCalledWith('p/other/flash', 'off', 's1')
   })
 
-  it('新对话从 Grok Build 切到 Pi，无需打开菜单就选中各自的默认模型和档位', async () => {
+  it('空白 Grok 对话打开菜单时才读模型，切换到 Pi 后自动预读', async () => {
     const pi = useChatStore.getState().runtimes![0]
     const grok = { ...pi, id: 'grok', name: 'Grok Build' }
     useChatStore.setState({ sessionId: undefined, runtimeChoice: 'grok', runtimes: [grok, pi] })
@@ -100,8 +125,11 @@ describe('RuntimeControls', () => {
       availableModels: [...CATALOG.availableModels, { modelId: 'workbuddy/flash', name: 'Flash', reasoningEfforts: ['max'] }],
     })
     const view = render(<RuntimeControls runtimeId="grok" guest={false} />)
-    expect(screen.queryByText('选择模型')).toBeNull()
-    expect(await screen.findByRole('button', { name: /Flash.*max/ })).toBeEnabled()
+    expect(transport.runtimeModels).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
+    const picker = await screen.findByRole('button', { name: /Flash.*max/ })
+    expect(picker).toBeEnabled()
+    fireEvent.click(picker)
     expect(useChatStore.getState().currentModelId).toBe('workbuddy/flash')
     act(() => useChatStore.setState(s => chooseRuntime(s, 'pi')))
     view.rerender(<RuntimeControls runtimeId="pi" guest={false} />)

@@ -108,7 +108,7 @@ export function ImageLightbox({
       role="dialog"
       aria-modal="true"
       aria-label={`图片预览 ${i + 1}/${images.length}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 select-none"
+      className="gn-lightbox fixed inset-0 z-50 flex items-center justify-center bg-black/85 select-none"
       onClick={onClose}
     >
       <img

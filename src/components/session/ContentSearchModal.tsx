@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
@@ -87,6 +88,7 @@ export function ContentSearchModal() {
 }
 
 function WorkspaceSearch() {
+  const codex = useCodexTheme()
   const open = useUiStore((s) => s.overlay?.kind === 'content-search')
   const prefill = useUiStore((s) =>
     s.overlay?.kind === 'content-search' ? s.overlay.prefill : '',
@@ -217,8 +219,8 @@ function WorkspaceSearch() {
     >
       <div className="mt-8 flex w-full max-w-[680px] flex-col overflow-hidden gn-modal-panel">
         <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">/search</span>
-          <span className="text-[11px] text-gn-muted">搜索工作区文件内容</span>
+          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '搜索工作区文件内容' : '/search'}</span>
+          {!codex && <span className="text-[11px] text-gn-muted">搜索工作区文件内容</span>}
           <button
             type="button"
             onClick={() => closeContentSearch()}
@@ -230,7 +232,7 @@ function WorkspaceSearch() {
           </button>
         </header>
 
-        <div className="flex items-center gap-2 border-b border-gn-prompt-border px-4 py-2">
+        <div className="gn-content-search flex items-center gap-2 border-b border-gn-prompt-border px-4 py-2">
           <Search size={13} className="shrink-0 text-gn-muted" />
           <input
             ref={inputRef}

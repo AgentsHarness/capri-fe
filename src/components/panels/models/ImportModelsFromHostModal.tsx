@@ -411,7 +411,7 @@ export function ImportModelsFromHostModal({
               aria-label={`导入所选模型 (${selected.size})`}
               disabled={saving || selected.size === 0}
               onClick={() => void handleImport()}
-              className="flex items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[11.5px] font-semibold text-gn-fg hover:bg-gn-bg-hover disabled:cursor-not-allowed disabled:opacity-40 sm:px-3.5 sm:text-[12px]"
+              className="gn-primary flex items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[11.5px] font-semibold text-gn-fg hover:bg-gn-bg-hover disabled:cursor-not-allowed disabled:opacity-40 sm:px-3.5 sm:text-[12px]"
             >
               {saving ? (
                 <>

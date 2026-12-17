@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../../store/theme'
 import { feature } from '../../../store/chat/extensions'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -70,6 +71,7 @@ function canStop(status: string): boolean {
 }
 
 export function WorkflowPanel() {
+  const codex = useCodexTheme()
   const open = useUiStore((s) => s.overlay?.kind === 'workflow-panel')
   const close = useUiStore((s) => s.closeOverlay)
   const runs = useChatStore((s) => s.workflowRuns)
@@ -180,11 +182,11 @@ export function WorkflowPanel() {
         className="mt-8 w-full max-w-[560px] gn-modal-panel"
       >
         <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">/workflows</span>
+          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '工作流' : '/workflows'}</span>
           <span className="min-w-0 truncate text-[11px] text-gn-muted">
             {detailRun
               ? `运行详情 · ${detailRun.name}`
-              : `工作流运行面板 · ${list.length}`}
+              : `${codex ? '运行记录' : '工作流运行面板'} · ${list.length}`}
           </span>
           {detailRun && (
             <button

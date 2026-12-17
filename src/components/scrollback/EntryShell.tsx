@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { ScrollEntry } from '../../api/types'
+import { useCodexTheme } from '../../store/theme'
 import { AccentRail } from '../ui/AccentRail'
 import { IconGlyph } from '../ui/IconGlyph'
 import { SelectionBox } from '../ui/SelectionBox'
@@ -72,9 +73,8 @@ export function EntryShell({
   /** 新出现的块播放半透明淡入（主 scrollback 的实时 append）。 */
   enter?: boolean
 }) {
-  // Accent color follows hover/selected; height follows content only.
-  const opts = accentOpts(e, selected, pendingFreeze, now, hovered, inGroup)
-  const paint = resolveAccent(opts)
+  const codex = useCodexTheme()
+  const paint = codex ? null : resolveAccent(accentOpts(e, selected, pendingFreeze, now, hovered, inGroup))
 
   const collapsed = !entryExpanded(e)
   // Selected collapsed tool/thought: full bg_dark
@@ -112,6 +112,8 @@ export function EntryShell({
   return (
     <div
       data-entry-id={e.id}
+      data-entry-kind={e.kind}
+      data-frameless={noFrame || undefined}
       data-dense={dense ? '1' : undefined}
       data-streaming={'streaming' in e && e.streaming ? '1' : undefined}
       role="option"
@@ -128,11 +130,11 @@ export function EntryShell({
       onMouseLeave={() => onHover(false)}
       // Tracks: accent + gap + content. Selection compact height === entry;
       // accent is self-stretch max-h-full so it never exceeds the frame.
-      className={`relative grid ${mt} ${mb} ${py}${enter ? ' gn-entry-enter' : ''}`}
+      className={`gn-entry relative ${codex ? '' : 'grid'} ${mt} ${mb} ${py}${enter ? ' gn-entry-enter' : ''}`}
       style={{
         gridTemplateColumns: `${ACCENT_W_PX}px 1fr`,
         columnGap: ACCENT_GAP_PX,
-        backgroundColor: bandBg
+        backgroundColor: bandBg && !codex
           ? bandBg
           : selectedBg
             ? 'var(--color-gn-bg-dark)'
@@ -141,12 +143,12 @@ export function EntryShell({
               : undefined,
       }}
     >
-      {showFrame && !noFrame && (
+      {!codex && showFrame && !noFrame && (
         // Taller frame (OUTSET_Y) wraps the block; accent centers in 选区.
         <SelectionBox variant={frameVariant} />
       )}
-      <AccentRail paint={paint} />
-      <div className={`min-w-0 ${contentPy}`}>{children}</div>
+      {paint && <AccentRail paint={paint} />}
+      <div className={`gn-entry-body min-w-0 ${contentPy}`}>{children}</div>
     </div>
   )
 }

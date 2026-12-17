@@ -65,7 +65,7 @@ export function UserEntry({
       : 'var(--color-gn-accent-user)'
   return (
     <EntryShell {...shell} bandBg={band}>
-      <div className="relative">
+      <div className="gn-user-content relative">
       <button
         type="button"
         onClick={(ev) => {
@@ -73,7 +73,7 @@ export function UserEntry({
           shell.onSelect()
           if (foldable) toggleUser(e.id)
         }}
-        className="group relative flex w-full min-w-0 select-text items-start gap-1.5 py-[11px] text-left font-ui text-[13.5px] leading-[1.35]"
+        className="gn-user-message group relative flex w-full min-w-0 select-text items-start gap-1.5 py-[11px] text-left font-ui text-[13.5px] leading-[1.35]"
         title={
           isShell
             ? 'shell command · click fold · 查看 / enter view'
@@ -93,9 +93,9 @@ export function UserEntry({
           color={prefixColor}
           glyph={prefixGlyph}
           icon={e.isCron ? <RotateCw size={13} strokeWidth={2} /> : undefined}
-          className={`mt-[1.5px] ${isShell ? 'font-mono' : ''}`}
+          className={`mt-[1.5px] ${isShell ? 'font-mono' : !e.isCron ? 'gn-prompt-arrow' : ''}`}
         />
-        <div className="min-w-0 flex-1 text-gn-fg">
+        <div className="gn-user-text min-w-0 flex-1 text-gn-fg">
           <AnimatedCollapse open>
             {lines.map((line, i) => (
               <div key={i} className="whitespace-pre-wrap break-words">
@@ -130,13 +130,13 @@ export function UserEntry({
         visible={showView}
         compact
         onOpen={() => openViewer(e.id)}
-        className="absolute right-1 bottom-2 z-[1]"
+        className="gn-user-view absolute right-1 bottom-2 z-[1]"
       />
       </div>
       {/* User-sent images (echoed back / attached): thumbnails under the
           prompt text, aligned with the text column (icon col + gap). */}
       {e.images?.length ? (
-        <div className="pb-2 pl-[22px]">
+        <div className="gn-user-images pb-2 pl-[22px]">
           <InlineImages
             images={e.images}
             size="user"

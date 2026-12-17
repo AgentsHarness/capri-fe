@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../store/theme'
 import { feature } from '../../store/chat/extensions'
 import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -21,6 +22,7 @@ type AgentExt = Omit<SessionInfoExt, 'context'> & {
 
 /** The roster and hello supply the summary. Load agent details on demand. */
 export function SessionInfoModal() {
+  const codex = useCodexTheme()
   const scope = useMetricScope('sessionInfo')
   const requested = useUiStore((s) => s.overlay?.kind === 'session-info')
   const open = requested && !!scope
@@ -164,13 +166,13 @@ export function SessionInfoModal() {
   // xai_grok_sandbox::profile_name()，host 端点与 x.ai 快照均不暴露 → Web
   // 端无数据源，不渲染该行。
   const rows: Array<{ label: string; value: React.ReactNode; mono?: boolean }> = [
-    ...(data?.title ? [{ label: 'title', value: data.title }] : []),
-    ...(data?.runtimeId ? [{ label: 'runtime', value: <><AgentIcon id={data.runtimeId} /> {data.runtimeId}</> }] : []),
-    ...(shellVersion ? [{ label: 'shell version', value: shellVersion, mono: true }] : []),
+    ...(data?.title ? [{ label: codex ? '标题' : 'title', value: data.title }] : []),
+    ...(data?.runtimeId ? [{ label: codex ? '运行时' : 'runtime', value: <><AgentIcon id={data.runtimeId} /> {data.runtimeId}</> }] : []),
+    ...(shellVersion ? [{ label: codex ? 'Shell 版本' : 'shell version', value: shellVersion, mono: true }] : []),
     ...(sid
       ? [
           {
-            label: 'session id',
+            label: codex ? '会话 ID' : 'session id',
             value: (
               <span className="flex min-w-0 items-center gap-2">
                 <span className="truncate">{sid}</span>
@@ -194,12 +196,12 @@ export function SessionInfoModal() {
         ]
       : []),
     ...(ext?.conversationId
-      ? [{ label: 'conversation id', value: ext.conversationId, mono: true }]
+      ? [{ label: codex ? '对话 ID' : 'conversation id', value: ext.conversationId, mono: true }]
       : []),
     ...(cwd
       ? [
           {
-            label: 'working directory',
+            label: codex ? '工作目录' : 'working directory',
             value: (
               <span className="block truncate" title={cwd}>
                 {shortCwd(cwd, data?.homeDir)}
@@ -209,18 +211,18 @@ export function SessionInfoModal() {
           },
         ]
       : []),
-    ...(modelText ? [{ label: 'model', value: modelText }] : []),
+    ...(modelText ? [{ label: codex ? '模型' : 'model', value: modelText }] : []),
     ...(ext && ext.showModelFingerprint && ext.modelFingerprint
-      ? [{ label: 'model hash', value: ext.modelFingerprint, mono: true }]
+      ? [{ label: codex ? '模型哈希' : 'model hash', value: ext.modelFingerprint, mono: true }]
       : []),
-    ...(ext?.apiBackend ? [{ label: 'api backend', value: ext.apiBackend }] : []),
+    ...(ext?.apiBackend ? [{ label: codex ? 'API 后端' : 'api backend', value: ext.apiBackend }] : []),
     ...(ext && (ext.turnIndex ?? ext.turns) != null
-      ? [{ label: 'turn', value: String(ext.turnIndex ?? ext.turns), mono: true }]
+      ? [{ label: codex ? '回合' : 'turn', value: String(ext.turnIndex ?? ext.turns), mono: true }]
       : []),
     ...(ctxSize > 0 || ctxUsed != null
       ? [
           {
-            label: 'context',
+            label: codex ? '上下文' : 'context',
             value: (
               <span style={pct != null ? { color: contextUrgencyColor(pct) } : undefined}>
                 {ctxUsed != null ? fmtTok(ctxUsed) : '—'} / {ctxSize > 0 ? fmtTok(ctxSize) : '—'}
@@ -232,12 +234,12 @@ export function SessionInfoModal() {
         ]
       : []),
     ...(data?.hostName || data?.hostId
-      ? [{ label: 'host', value: [data.hostName, data.hostId].filter(Boolean).join(' · ') }]
+      ? [{ label: codex ? '主机' : 'host', value: [data.hostName, data.hostId].filter(Boolean).join(' · ') }]
       : []),
     ...(data?.gitBranch
       ? [
           {
-            label: 'git branch',
+            label: codex ? 'Git 分支' : 'git branch',
             value: data.gitIsWorktree ? `${data.gitBranch} (worktree)` : data.gitBranch,
             mono: true,
           },

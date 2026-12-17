@@ -55,13 +55,13 @@ describe('useThemeStore', () => {
     }
   })
 
-  it('init 从 localStorage 读取偏好并订阅系统变化', () => {
-    window.localStorage.setItem('capri-fe.theme', 'rosepine-moon')
+  it.each(['rosepine-moon', 'codex'])('init 从 localStorage 恢复 %s', (theme) => {
+    window.localStorage.setItem('capri-fe.theme', theme)
     const restore = stubMatchMedia(true)
     try {
       const off = useThemeStore.getState().init()
-      expect(useThemeStore.getState().preference).toBe('rosepine-moon')
-      expect(useThemeStore.getState().resolved).toBe('rosepine-moon')
+      expect(useThemeStore.getState().preference).toBe(theme)
+      expect(useThemeStore.getState().resolved).toBe(theme)
       off()
     } finally {
       restore()

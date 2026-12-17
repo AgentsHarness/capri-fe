@@ -207,7 +207,7 @@ export function DirectoryPickerModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div tabIndex={-1} className="mt-8 w-full max-w-[480px] gn-modal-panel">
+      <div tabIndex={-1} className="mt-8 w-full max-w-[480px] gn-modal-panel gn-directory">
         <header className="gn-modal-header">
           <span className="text-[13px] font-bold text-gn-fg">选择工作目录</span>
           <button
@@ -309,7 +309,7 @@ export function DirectoryPickerModal({
           )}
           {newError && <div className="mt-1.5 text-[11px] text-gn-red">{newError}</div>}
 
-          <div className="mt-3 max-h-[280px] overflow-y-auto rounded border border-gn-prompt-border/60">
+          <div className="gn-folders mt-3 max-h-[280px] overflow-y-auto rounded border border-gn-prompt-border/60">
             {loading ? (
               <div className="flex items-center justify-center gap-1.5 px-3 py-6 text-[11px] text-gn-muted">
                 <LoaderCircle size={12} className="animate-spin" aria-hidden />
@@ -375,7 +375,7 @@ export function DirectoryPickerModal({
                 onClick={() => void choose()}
                 disabled={!canPick}
                 title={knownInvalid ? '路径不可用：先按回车确认或修正路径' : '把当前目录作为工作目录'}
-                className="inline-flex items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[11px] text-gn-cyan hover:bg-gn-bg-dark disabled:cursor-not-allowed disabled:opacity-40"
+                className="gn-primary inline-flex items-center gap-1 rounded bg-gn-bg-highlight px-3 py-1 text-[11px] text-gn-cyan hover:bg-gn-bg-dark disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {choosing ? <LoaderCircle size={12} className="animate-spin" aria-hidden /> : null}
                 选择此目录

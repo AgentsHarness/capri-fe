@@ -179,6 +179,7 @@ export function NativeSettings({ runtimeId, scope }: { runtimeId: string; scope:
           stackOnMobile
         >
           <ChoiceTabs
+            ariaLabel="权限默认"
             choices={PERM_CHOICES}
             value={perm}
             disabled={disabled}
@@ -212,6 +213,7 @@ export function NativeSettings({ runtimeId, scope }: { runtimeId: string; scope:
           stackOnMobile
         >
           <ChoiceTabs
+            ariaLabel="工具调用密度"
             choices={DENSITY_CHOICES}
             value={density}
             disabled={disabled}

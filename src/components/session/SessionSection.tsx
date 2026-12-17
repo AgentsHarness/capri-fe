@@ -1,5 +1,6 @@
 import { type RefObject, useEffect } from 'react'
-import { ChevronDown, ChevronRight, MoreVertical, Pin } from 'lucide-react'
+import { ChevronDown, ChevronRight, Folder, FolderOpen, MoreVertical, Pin } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { sessionGroupKey, sessionRuntimeId } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
@@ -51,7 +52,11 @@ export function SessionSection({
 }: SessionSectionProps) {
   const sessionId = useChatStore((st) => st.sessionId)
   const pinnedWorkspaces = usePins((st) => st.pinnedWorkspaces)
+  const codex = useCodexTheme()
   const isWorkspace = g.kind === 'workspace'
+  const GroupIcon = codex && isWorkspace
+    ? (isCollapsed ? Folder : FolderOpen)
+    : (isCollapsed ? ChevronRight : ChevronDown)
   const runtimes = useChatStore((st) => st.runtimes)
   const hostId = useChatStore(st => st.selectedHostId ?? st.hostId)
   const filterKey = JSON.stringify([hostId, g.key])
@@ -98,8 +103,7 @@ export function SessionSection({
                 it cleanly (no bleed-through). Wrapper owns sticky + solid
                 fill; button only handles interaction. */}
             <div
-              className="sticky top-0 z-20 flex items-center border-b border-gn-prompt-border bg-gn-bg-base"
-              style={{ backgroundColor: 'var(--color-gn-bg-base)' }}
+              className="gn-group-heading sticky top-0 z-20 flex items-center border-b border-gn-prompt-border bg-gn-bg-base"
             >
               <button
                 type="button"
@@ -121,14 +125,10 @@ export function SessionSection({
               >
                 {/* flex + items-center：图标与文字同轴。 */}
                 <span className="flex shrink-0 items-center text-gn-gutter" aria-hidden>
-                  {isCollapsed ? (
-                    <ChevronRight size={12} strokeWidth={2.5} />
-                  ) : (
-                    <ChevronDown size={12} strokeWidth={2.5} />
-                  )}
+                  <GroupIcon size={codex ? 16 : 12} strokeWidth={codex ? 1.8 : 2.5} />
                 </span>
                 <span
-                  className={`flex min-w-0 items-center gap-1 text-[10.5px] font-medium tracking-wide ${sectionAccent}`}
+                  className={`gn-group-name flex min-w-0 items-center gap-1 text-[10.5px] font-medium tracking-wide ${sectionAccent}`}
                 >
                   {isWorkspace && g.cwd && pinnedWorkspaces.has(g.cwd) && (
                     <span

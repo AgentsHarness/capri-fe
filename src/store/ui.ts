@@ -14,6 +14,7 @@ import type { ExtensionsTab } from './chat/typesPublic'
  * rule for every modal/panel).
  */
 export type Overlay =
+  | { kind: 'session-action'; action: 'delete' | 'rename'; scope: string; title: string }
   | { kind: 'session-info' }
   | { kind: 'context' }
   | { kind: 'session-usage' }

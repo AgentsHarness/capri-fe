@@ -124,7 +124,7 @@ export function AccessTokenGate({
             type="button"
             disabled={!value.trim() || submitting}
             onClick={submit}
-            className="flex-1 rounded px-3 py-2 text-[13px] text-gn-cyan hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
+            className="gn-primary flex-1 rounded px-3 py-2 text-[13px] text-gn-cyan hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
           >
             {submitting ? '验证中…' : guest ? '进入访客视图' : '进入'}
           </button>

@@ -149,7 +149,7 @@ export function TopBarHostSwitcher({
         : ''
 
   return (
-        <div className="relative min-w-0 shrink">
+        <div className="gn-host relative min-w-0 shrink">
           {mode === 'local' ? (
             // 本地模式：锁定本机 —— 静态 Localhost 标签，不可点击、无下拉。
             <div

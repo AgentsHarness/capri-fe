@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@import "./theme/codex.css";
+@import "./theme/codex-overlays.css";
+@import "./theme/codex-settings.css";
 
 /*
  * Semantic color tokens (defaults = GrokNight).
@@ -418,17 +421,17 @@ body.gn-queue-dragging {
 .gn-md pre code.hljs .hljs-doctag,
 .gn-md pre code.hljs .hljs-selector-tag,
 .gn-md pre code.hljs .hljs-meta .hljs-keyword {
-  color: #bb9af7; /* tokyo-night keyword */
+  color: var(--syntax-keyword, #bb9af7); /* tokyo-night keyword */
 }
 .gn-md pre code.hljs .hljs-string,
 .gn-md pre code.hljs .hljs-regexp,
 .gn-md pre code.hljs .hljs-addition,
 .gn-md pre code.hljs .hljs-char.escape_ {
-  color: #9ece6a; /* tokyo-night string */
+  color: var(--syntax-string, #9ece6a); /* tokyo-night string */
 }
 .gn-md pre code.hljs .hljs-comment,
 .gn-md pre code.hljs .hljs-quote {
-  color: #565f89; /* tokyo-night comment */
+  color: var(--syntax-comment, #565f89); /* tokyo-night comment */
   font-style: italic;
 }
 .gn-md pre code.hljs .hljs-title,
@@ -438,18 +441,18 @@ body.gn-queue-dragging {
 .gn-md pre code.hljs .hljs-name,
 .gn-md pre code.hljs .hljs-selector-id,
 .gn-md pre code.hljs .hljs-selector-class {
-  color: #7aa2f7; /* tokyo-night function / entity name */
+  color: var(--syntax-title, #7aa2f7); /* tokyo-night function / entity name */
 }
 .gn-md pre code.hljs .hljs-number,
 .gn-md pre code.hljs .hljs-literal,
 .gn-md pre code.hljs .hljs-symbol,
 .gn-md pre code.hljs .hljs-meta {
-  color: #ff9e64; /* tokyo-night number / constant */
+  color: var(--syntax-number, #ff9e64); /* tokyo-night number / constant */
 }
 .gn-md pre code.hljs .hljs-type,
 .gn-md pre code.hljs .hljs-built_in,
 .gn-md pre code.hljs .hljs-title.class_ {
-  color: #2ac3de; /* tokyo-night type */
+  color: var(--syntax-type, #2ac3de); /* tokyo-night type */
 }
 .gn-md pre code.hljs .hljs-attr,
 .gn-md pre code.hljs .hljs-attribute,
@@ -458,7 +461,7 @@ body.gn-queue-dragging {
 .gn-md pre code.hljs .hljs-template-variable,
 .gn-md pre code.hljs .hljs-selector-attr,
 .gn-md pre code.hljs .hljs-selector-pseudo {
-  color: #7dcfff; /* tokyo-night cyan (attribute / property) */
+  color: var(--syntax-attr, #7dcfff); /* tokyo-night cyan (attribute / property) */
 }
 .gn-md pre code.hljs .hljs-params,
 .gn-md pre code.hljs .hljs-constant,
@@ -468,10 +471,10 @@ body.gn-queue-dragging {
 }
 .gn-md pre code.hljs .hljs-operator,
 .gn-md pre code.hljs .hljs-punctuation {
-  color: #89ddff; /* tokyo-night operator */
+  color: var(--syntax-operator, #89ddff); /* tokyo-night operator */
 }
 .gn-md pre code.hljs .hljs-deletion {
-  color: #f7768e; /* tokyo-night red */
+  color: var(--syntax-deletion, #f7768e); /* tokyo-night red */
 }
 .gn-md pre code.hljs .hljs-emphasis {
   font-style: italic;

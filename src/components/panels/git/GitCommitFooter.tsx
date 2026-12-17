@@ -1,3 +1,4 @@
+import { useCodexTheme } from '../../../store/theme'
 import { GitCommit } from 'lucide-react'
 import { transport } from '../../../api/client'
 import { Spinner } from '../../ui/Spinner'
@@ -38,6 +39,7 @@ export function GitCommitFooter({
   onStashClick,
   runOp,
 }: GitCommitFooterProps) {
+  const codex = useCodexTheme()
   return (
           <footer
             className={`gn-modal-footer flex-col gap-2 bg-gn-bg-base px-3 py-2.5 sm:px-4 ${
@@ -82,7 +84,7 @@ export function GitCommitFooter({
                     onChange={(e) => setAmend(e.target.checked)}
                     className="accent-gn-green"
                   />
-                  amend
+                  {codex ? '修订上次提交' : 'amend'}
                 </label>
 
                 <button
@@ -100,15 +102,15 @@ export function GitCommitFooter({
                       if (ok) setCommitMsg('')
                     })
                   }}
-                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded border border-gn-green/40 bg-gn-green/20 px-3 py-1 text-[12px] font-medium text-gn-green hover:bg-gn-green/30 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0"
+                  className="gn-primary inline-flex min-h-8 shrink-0 items-center gap-1 rounded border border-gn-green/40 bg-gn-green/20 px-3 py-1 text-[12px] font-medium text-gn-green hover:bg-gn-green/30 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0"
                   title={
                     stagedCount === 0 && !amend
-                      ? '请先暂存文件，或勾选 amend'
+                      ? (codex ? '请先暂存文件，或勾选修订上次提交' : '请先暂存文件，或勾选 amend')
                       : '提交暂存区的更改'
                   }
                 >
                   {busyOp === 'commit' ? <Spinner size={11} /> : null}
-                  commit
+                  {codex ? '提交' : 'commit'}
                 </button>
 
                 {canSync && <button
@@ -120,7 +122,7 @@ export function GitCommitFooter({
                 >
                   {busy ? <Spinner size={12} /> : <GitCommit size={12} />}
                   <span className="sm:hidden">推送</span>
-                  <span className="hidden sm:inline">commit & push</span>
+                  <span className="hidden sm:inline">{codex ? '提交并推送' : 'commit & push'}</span>
                 </button>}
 
                 <button
@@ -131,7 +133,7 @@ export function GitCommitFooter({
                   title="git stash — 暂存全部未提交更改"
                 >
                   {busyOp === 'stash' ? <Spinner size={11} /> : null}
-                  stash
+                  {codex ? '贮藏' : 'stash'}
                 </button>
               </div>
             </div>
