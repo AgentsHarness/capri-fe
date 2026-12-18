@@ -294,6 +294,7 @@ export type ScrollEntry =
   | {
       id: string
       kind: 'btw'
+      sideId?: string
       /**
        * 原始问题（TUI BtwBlock.question）——折叠头一行 "/btw <question>"。
        * 独立 kind 而非复用 assistant：btw 答案不该被 /copy 抄走、也

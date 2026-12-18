@@ -11,6 +11,7 @@ import { transport } from './api/client'
 import { AccessTokenGate } from './components/shell/AccessTokenGate'
 import { TopBar } from './components/shell/TopBar'
 import { HistorySidebar } from './components/session/HistorySidebar'
+import { MessageFilesProvider } from './components/scrollback/MessageFiles'
 import { Scrollback } from './components/scrollback/Scrollback'
 import { upgradeMessage } from './api/hostProtocol'
 import { Composer } from './components/composer/Composer'
@@ -530,7 +531,9 @@ function AppShell({
         <HistorySidebar />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Workspace + git — sticky scrollback header (TUI status-bar left). */}
-          <Scrollback onOpenMcp={openMcp} />
+          <MessageFilesProvider>
+            <Scrollback onOpenMcp={openMcp} />
+          </MessageFilesProvider>
           {/* Composer + strips stay in flow at the bottom of main — no
               overlay, so no bottom padding hacks. The composer wrapper is
               intentionally not a scroll container (its floating panels —

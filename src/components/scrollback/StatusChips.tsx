@@ -1,7 +1,7 @@
 import { feature } from '../../store/chat/extensions'
 import { activityAccess } from '../../store/chat/activity'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Diamond, LoaderCircle, X } from 'lucide-react'
+import { ArrowUpRight, Clock, Diamond, LoaderCircle, X } from 'lucide-react'
 import { SPINNER_FRAMES } from '../../theme/glyphs'
 import {
   fillAllLiteTurns,
@@ -599,18 +599,21 @@ function kindLabel(e: RunningEntry): string {
  * running entries + restored top-strip tasks (topTasks).
  */
 export function RunningChip({
+  extraCount = 0,
   entries,
   topTasks = [],
   open,
   onToggle,
 }: {
+  extraCount?: number
   entries: ScrollEntry[]
   topTasks: TopTask[]
   open: boolean
   onToggle: () => void
 }) {
-  const count = filterRunningEntries(entries).length + topTasks.length
-  const spinnerFrame = useSessionSpinner(count > 0)
+  const running = filterRunningEntries(entries).length + topTasks.length
+  const count = running + extraCount
+  const spinnerFrame = useSessionSpinner(running > 0)
   if (count === 0) return null
 
   return (
@@ -620,14 +623,10 @@ export function RunningChip({
       aria-expanded={open}
       aria-controls="running-tasks-bar"
       className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums text-gn-accent-running hover:bg-gn-bg-highlight ${ open ? 'bg-gn-bg-highlight' : '' }`}
-      title={
-        open
-          ? '隐藏运行中的任务列表'
-          : '显示运行中的后台任务 / 子代理'
-      }
+      title={open ? '收起任务与日程' : '展开任务与日程'}
     >
       <span className="mr-1 inline-block" aria-hidden>
-        {SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length]}
+        {running ? SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length] : <Clock size={12} />}
       </span>
       {count}
     </button>
@@ -756,11 +755,13 @@ export function DetachedChip({ readonly = false }: { readonly?: boolean }) {
  * under the status bar.
  */
 export function RunningTasksBar({
+  children,
   entries,
   topTasks,
   open,
   readonly = false,
 }: {
+  children?: React.ReactNode
   entries: ScrollEntry[]
   topTasks: TopTask[]
   open: boolean
@@ -778,7 +779,7 @@ export function RunningTasksBar({
   const [cancellingId, setCancellingId] = useState<string | null>(null)
   const openViewer = useChatStore((s) => s.openViewer)
   const openTaskViewer = useChatStore((s) => s.openTaskViewer)
-  if (!open || (count === 0 && scheduledTasks.length === 0)) return null
+  if (!open || (count === 0 && scheduledTasks.length === 0 && !children)) return null
 
   return (
     <div
@@ -897,6 +898,7 @@ export function RunningTasksBar({
           </>
         )}
         <ScheduledTasksSection readonly={readonly} />
+        {children}
       </div>
     </div>
   )

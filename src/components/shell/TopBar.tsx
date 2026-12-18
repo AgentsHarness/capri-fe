@@ -15,13 +15,11 @@ import {
   Plus,
   Puzzle,
   Settings,
-  SlidersHorizontal,
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { workspaceCan } from '../../store/chat/workspace'
 import { feature } from '../../store/chat/extensions'
 import { canManageExtensions } from '../../store/chat/commandAccess'
-import { hasActions, openNative } from '../../store/chat/native'
 import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
 import { useMinWidth } from '../../hooks/useMinWidth'
@@ -90,8 +88,6 @@ export function TopBar({
   const openHistory = useChatStore((s) => s.openHistory)
   const closeHistory = useChatStore((s) => s.closeHistory)
   const extensionsOpen = useUiStore((s) => s.overlay?.kind === 'extensions')
-  const nativeOpen = useUiStore(s => s.overlay?.kind === 'native')
-  const native = useChatStore(s => hasActions(s))
   const settingsOpen = useUiStore((s) => s.overlay?.kind === 'settings')
   const magpieOpen = useUiStore((s) => s.overlay?.kind === 'magpie')
   const magpieHost = useChatStore((s) => s.mode === 'hub' ? s.selectedHostId : s.hostId)
@@ -242,11 +238,6 @@ export function TopBar({
               <span className={codex ? 'sr-only' : undefined}>git</span>
             </button>
           )}
-          {native && <button type="button" className={chromeBtnClass(nativeOpen)} aria-pressed={nativeOpen}
-            aria-haspopup="dialog" title="Agent 操作" onClick={() => nativeOpen ? closeOverlay('native') : openNative()}>
-            <SlidersHorizontal size={13} strokeWidth={2} aria-hidden />
-            <span className={codex ? 'sr-only' : undefined}>操作</span>
-          </button>}
           {extensions && <button
             type="button"
             onClick={() =>
@@ -471,11 +462,6 @@ export function TopBar({
                     {codex ? 'Git' : 'git'}
                   </button>
                 )}
-                {native && <button type="button" aria-haspopup="dialog"
-                  onClick={() => { setMoreOpen(false); openNative() }}
-                  className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg">
-                  <SlidersHorizontal size={14} strokeWidth={2} aria-hidden />Agent 操作
-                </button>}
                 {extensions && <button
                   type="button"
                   onClick={() => {

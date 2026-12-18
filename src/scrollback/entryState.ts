@@ -102,8 +102,8 @@ export function entryFoldable(e: ScrollEntry): boolean {
   // Recap body (TUI SessionEventBlock::is_foldable) and the memory-capture
   // debug block (TUI MemoryCaptureBlock, collapsed by default).
   if (e.kind === 'session_event') return !!e.recap || !!e.memoryCapture
-  // 有待展开的内容（答案或错误）才可折叠；请求进行中无正文可看。
-  if (e.kind === 'btw') return !e.streaming && (!!e.answer || !!e.error)
+  // DSH replay fetches the answer on first expansion, using its side session ID.
+  if (e.kind === 'btw') return !!e.sideId || (!e.streaming && (!!e.answer || !!e.error))
   if (e.kind === 'user') return userIsFoldable(e.text)
   if (e.kind === 'group_header') return true
   return false

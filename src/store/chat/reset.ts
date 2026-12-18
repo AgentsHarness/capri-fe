@@ -59,6 +59,7 @@ export function resetSessionState(
     // 操作反馈是上一个会话的回执（切模式 / 重命名 / 删除…），idleStatusLine
     // 优先读它；不随复位清空会让旧会话的回执永久顶掉新会话的相位文案。
     statusText: '',
+    retrying: undefined,
     // 复位作废在飞的建会话 POST（过期响应的 finally 有 generation 守卫，
     // 不会再把标志顶回）：composer 锁定随复位解除，避免残留卡死。
     newSessionPending: false,

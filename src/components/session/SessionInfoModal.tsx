@@ -9,6 +9,10 @@ import { transport } from '../../api/client'
 import type { SessionInfoDetail, SessionInfoExt } from '../../api/types'
 import { fmtTok, shortCwd } from '../../format'
 import { contextUrgencyColor } from '../../theme/contextColor'
+import { native } from '../../api/rpc/native'
+import { nativeScope } from '../../store/chat/native'
+import { ExistingShares } from '../scrollback/ExistingTasks'
+import { ThreadMemory } from './ThreadMemory'
 import { SessionActions } from './SessionBranches'
 import { AgentIcon } from '../ui/AgentIcon'
 import { InfoModalFrame, InfoModalState } from './InfoModalShell'
@@ -25,6 +29,8 @@ export function SessionInfoModal() {
   const codex = useCodexTheme()
   const scope = useMetricScope('sessionInfo')
   const requested = useUiStore((s) => s.overlay?.kind === 'session-info')
+  const memory = useUiStore(s => s.overlay?.kind === 'session-info' && !!s.overlay.memory)
+  const memoryScope = useChatStore(s => requested ? nativeScope(s, native.threadMemory) : undefined)
   const open = requested && !!scope
   const close = useUiStore((s) => s.closeOverlay)
   const [loading, setLoading] = useState(false)
@@ -265,6 +271,8 @@ export function SessionInfoModal() {
         onRetry={() => void fetchInfo()}
       >
         <SessionActions sessionId={sid} />
+        {open && <ExistingShares />}
+        {memoryScope && <ThreadMemory key={memoryScope} initialOpen={memory} />}
         {!hasDetails && sid && <button className="px-4 py-2 text-xs text-gn-cyan" onClick={() => void fetchInfo(true)}>查看运行时明细</button>}
         {rows.map((r, i) => (
           <div

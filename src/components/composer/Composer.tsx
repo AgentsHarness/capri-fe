@@ -43,6 +43,7 @@ import { ComposerFooter, SessionInUseNotice } from './ComposerFooter'
 import { EmptyStatePicker } from '../scrollback/EmptyState'
 import { ComposerPrompt } from './ComposerPrompt'
 import { ModeSwitchBanner } from './ModeSwitchBanner'
+import { CodexQueue } from './CodexQueue'
 import { QueueStrip } from './QueueStrip'
 import { QueueEditModal } from './QueueEditModal'
 import { InterjectConfirmModal } from './InterjectConfirmModal'
@@ -614,6 +615,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
         {/* 内联发送队列（无弹窗）：排队消息正文 + 行内操作。访客以只读态
             挂载——正文与附图可见，发送/编辑/删除/拖拽/队首模式都收起
             （顶栏 +N 芯片照常展开/收起这一块）。 */}
+        {!guest && <CodexQueue />}
         <QueueStrip
           nav={queueNav}
           access={access}

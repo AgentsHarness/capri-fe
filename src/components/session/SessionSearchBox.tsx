@@ -1,3 +1,6 @@
+import { native } from '../../api/rpc/native'
+import { nativeScope } from '../../store/chat/native'
+import { ThreadHits } from './ThreadHits'
 import { feature, extensionScope } from '../../store/chat/extensions'
 import { currentRuntime } from '../../store/chat/runtimes'
 import { transport } from '../../api/client'
@@ -33,6 +36,9 @@ export function SessionSearchBox({
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<SearchResult>()
   const scope = useChatStore(extensionScope)
+  const thread = useChatStore(s => nativeScope(s, native.searchThread))
+  const [selection, setSelection] = useState<string>()
+  const currentOnly = !!thread && thread === selection
   const fullText = useChatStore(s => feature(s, 'historySearch'))
   const searchRuntime = useChatStore(s => {
     const runtime = currentRuntime(s)
@@ -48,7 +54,7 @@ export function SessionSearchBox({
   const found = new Map<string, SessionSearchHit>()
   const rows = buildSessionRowIndex(sessions ?? [], workspaces ?? [])
   const needle = trimmed.toLowerCase()
-  if (active) for (const row of rows.values()) {
+  if (active && !currentOnly) for (const row of rows.values()) {
     const { sessionId, title, lastTurnSummary, cwd, updatedAt } = row
     if (![title, lastTurnSummary, cwd].some(value => value?.toLowerCase().includes(needle))) continue
     found.set(sessionId, { sessionId, cwd, summary: title || lastTurnSummary || '', updatedAt: updatedAt ?? '' })
@@ -71,7 +77,7 @@ export function SessionSearchBox({
   // Abort the previous reader even if the Host already sent some previews.
   useEffect(() => {
     setResult(undefined)
-    if (!active || (!fullText && !searchRuntime)) {
+    if (currentOnly || !active || (!fullText && !searchRuntime)) {
       return
     }
     const controller = new AbortController()
@@ -93,7 +99,7 @@ export function SessionSearchBox({
       })()
     }, DEBOUNCE_MS)
     return () => { controller.abort(); window.clearTimeout(t) }
-  }, [active, trimmed, fullText, searchRuntime, scope])
+  }, [active, trimmed, fullText, searchRuntime, scope, currentOnly])
 
   /** Open a hit — reset the search so the grouped list takes back over. */
   const openHit = (h: SessionSearchHit) => {
@@ -105,6 +111,11 @@ export function SessionSearchBox({
 
   return (
     <div className="gn-history-search border-b border-gn-prompt-border/60 px-2 py-1.5">
+      {thread && <div className="mb-1 flex gap-1 text-xs">
+        {['全部会话', '当前会话'].map((label, i) => <button key={label} type="button" aria-pressed={currentOnly === !!i}
+          className="rounded px-2 py-1.5 text-gn-muted aria-pressed:bg-gn-bg-highlight aria-pressed:text-gn-fg"
+          onClick={() => { setSelection(i ? thread : undefined); inputRef.current?.focus() }}>{label}</button>)}
+      </div>}
       <div className="gn-session-search flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1">
         <Search size={12} className="shrink-0 text-gn-muted" />
         <input
@@ -120,7 +131,7 @@ export function SessionSearchBox({
               inputRef.current?.blur()
             }
           }}
-          placeholder={fullText || searchRuntime ? '搜索标题、目录及当前 Agent 的会话全文…' : '搜索已加载的标题与目录…'}
+          placeholder={currentOnly ? '查找当前会话中的消息…' : fullText || searchRuntime ? '搜索标题、目录及当前 Agent 的会话全文…' : '搜索已加载的标题与目录…'}
           spellCheck={false}
           className="min-w-0 flex-1 bg-transparent text-[12px] text-gn-fg outline-none placeholder:text-gn-gutter"
         />
@@ -135,7 +146,8 @@ export function SessionSearchBox({
           </button>
         )}
       </div>
-      {active && (
+      {active && currentOnly && <ThreadHits key={thread + trimmed} query={trimmed} scope={thread} onClose={onRequestClose} />}
+      {active && !currentOnly && (
         <div className="pt-1">
           {loading && hits.length === 0 ? (
             <div className="py-3 text-center text-[12px] text-gn-muted">

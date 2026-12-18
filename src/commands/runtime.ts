@@ -18,6 +18,7 @@ export function openBranches(tab: 'list' | 'tree' = 'list') {
 
 function available(rule: NonNullable<SlashCommand['extension']>, state = useChatStore.getState()) {
   if (!extension(state, rule.key, rule.manage)) return false
+  if (rule.manage && (rule.key === 'dsh.schedule' || rule.key === 'dsh.sidechat') && !workspaceCan(state, 'mkdir')) return false
   return rule.when === 'mode' ? canCycleMode(state) : commandAccess(state)[rule.when]
 }
 

@@ -2,13 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { ImageOff, LoaderCircle, RotateCw } from 'lucide-react'
 import { transport } from '../../api/client'
-import { codexImage } from '../../api/rpc/native/codex'
+import { native } from '../../api/rpc/native'
 import { nativeMedia, type NativeFile } from '../../lib/nativeMedia'
 import { workspaceFilePath } from '../../lib/localPaths'
 import { useChatStore } from '../../store/chat'
-import { extensionScope } from '../../store/chat/extensions'
-import { nativeAllowed, runNative } from '../../store/chat/native'
-import { commandAccess } from '../../store/chat/commandAccess'
+import { nativeScope, runNative } from '../../store/chat/native'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { usePreviewUrl } from '../../hooks/usePreviewUrl'
 import { ZoomableImage } from './ImageLightbox'
@@ -40,11 +38,11 @@ function LocalImage({ src, alt }: { src: string; alt?: string }) {
 }
 
 export function GeneratedImage({ image }: { image: Record<string, string> }) {
-  const scope = useChatStore(s => commandAccess(s).session && nativeAllowed(s, codexImage) ? extensionScope(s) : undefined)
+  const scope = useChatStore(s => nativeScope(s, native.codexImage))
   const { turnId, itemId, index, sourceKey } = image
   const read = useCallback(async (signal: AbortSignal) => {
     if (!scope) return
-    const result = await runNative(scope, codexImage, { turnId, itemId, index, sourceKey }, signal)
+    const result = await runNative(scope, native.codexImage, { turnId, itemId, index: Number(index), sourceKey }, signal)
     const file = nativeMedia(result)?.files[0]
     if (!file?.blob.type.startsWith('image/')) throw new Error('无法读取生成的图片')
     return file

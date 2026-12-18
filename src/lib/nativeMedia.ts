@@ -1,33 +1,9 @@
 import { isJsonObject } from '../api/rpc/core'
-import type { ActionDraft, NativeAction } from '../api/rpc/native/forms'
-import { SESSION_PATH } from '../api/types/session.generated'
-import { base64, fromBase64, pcmBytes, readPCM, wave } from './agentAudio'
+import { fromBase64, readPCM, wave } from './agentAudio'
 
 const preview = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/mp4'])
 const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a' }
 export type NativeFile = { name: string; blob: Blob }
-
-// Keep text visible while offering the actual file for download. A range can
-// be truncated by Grok's byte budget even when the user omitted a length.
-export function fileReadResult(action: Pick<NativeAction, 'path' | 'action'>, draft: ActionDraft, result: unknown) {
-  if (typeof draft.path !== 'string' || !isJsonObject(result)) return result
-  const grok = action.path === SESSION_PATH.GrokFSReadFile
-  if (!grok && !(action.path === SESSION_PATH.CodexFiles && action.action === 'read')) return result
-  const key = grok ? 'contentBase64' : 'dataBase64'
-  const encoded = result[key]
-  const blob = typeof encoded !== 'string' && typeof result.content === 'string'
-    ? new Blob([result.content], { type: 'application/octet-stream' }) : undefined
-  const bytes = typeof encoded === 'string' ? Math.floor(encoded.replace(/={1,2}$/, '').length * 3 / 4) : blob?.size
-  if (bytes == null) return result
-  const partial = grok && (Number(draft.offset) > 0 || (result.size != null && bytes !== result.size))
-  const name = draft.path.trim() + (partial ? '.part' : '')
-  if (blob) return { ...result, media: [{ name, blob }] }
-  const mime = !partial && typeof result.type === 'string' ? result.type : 'application/octet-stream'
-  const metadata = { ...result }
-  delete metadata[key]
-  if (metadata.content === '') delete metadata.content
-  return { ...metadata, media: [{ name, mime, base64: encoded }] }
-}
 
 export function codexImageRef(ref: unknown): Record<string, string> | undefined {
   if (!isJsonObject(ref)) return
@@ -36,29 +12,6 @@ export function codexImageRef(ref: unknown): Record<string, string> | undefined 
       typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 4294967295 ||
       (sourceKey != null && typeof sourceKey !== 'string')) return
   return { turnId, itemId, index: String(index), ...(sourceKey && { sourceKey }) }
-}
-
-// Only inspect native image slots. Tool output can contain arbitrary JSON.
-export function codexImageRefs(value: unknown): Record<string, string>[] {
-  const images: Record<string, string>[] = []
-  if (!isJsonObject(value) || !Array.isArray(value.data)) return images
-  function add(ref: unknown) {
-    const image = codexImageRef(ref)
-    if (image) images.push(image)
-  }
-  for (const row of value.data) {
-    if (!isJsonObject(row)) continue
-    for (const item of Array.isArray(row.items) ? row.items : [row.item]) {
-      if (!isJsonObject(item)) continue
-      if (item.type === 'imageGeneration') add(item.imageRef)
-      if (item.type === 'userMessage' && Array.isArray(item.content)) {
-        for (const block of item.content) {
-          if (isJsonObject(block) && block.type === 'image') add(block.imageRef)
-        }
-      }
-    }
-  }
-  return images
 }
 
 function file(value: unknown): NativeFile | undefined {
@@ -109,21 +62,4 @@ export function nativeMedia(value: unknown): { files: NativeFile[]; metadata?: u
     files.push({ name: 'speech.wav', blob: new Blob([wav], { type: 'audio/wav' }) })
   }
   if (files.length) return { files, metadata: Object.keys(fields).length ? fields : undefined }
-}
-
-// A 90 s recording including base64 framing fits in the 5 MiB session request.
-export const asrSampleRate = 16000
-export const maxSamples = asrSampleRate * 90
-
-export async function transcribeFile(file: File) {
-  if (file.size > 12 * 1024 * 1024) throw new Error('请选择 12 MiB 以内的 WAV 文件')
-  const decoder = new OfflineAudioContext(1, 1, asrSampleRate)
-  const audio = await decoder.decodeAudioData(await file.arrayBuffer())
-  if (audio.length > maxSamples) throw new Error('转写录音限 90 秒')
-  const mono = new Float32Array(audio.length)
-  for (let c = 0; c < audio.numberOfChannels; c++) {
-    const data = audio.getChannelData(c)
-    for (let i = 0; i < data.length; i++) mono[i] += data[i] / audio.numberOfChannels
-  }
-  return base64(wave([pcmBytes(mono)], asrSampleRate))
 }

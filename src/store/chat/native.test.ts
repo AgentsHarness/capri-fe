@@ -1,10 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { actionBody, initialDraft } from '../../api/rpc/native/forms'
+import { native as actions } from '../../api/rpc/native'
 import { matchSlash } from '../../commands/registry'
+import { entryFoldable } from '../../scrollback/entryState'
 import { connectedRuntime } from '../../test/runtime'
 import { useUiStore } from '../ui'
 import { extensionScope } from './extensions'
-import { availableActions, hasActions, nativeBusy, runNative } from './native'
+import { nativeAllowed, nativeBusy, runNative } from './native'
+import { findThreadEntry, type ThreadHit } from './threadSearch'
+import { sideText } from './sideQuestion'
 import { useChatStore } from './store'
 
 const { native } = vi.hoisted(() => ({ native: vi.fn() }))
@@ -23,28 +26,14 @@ beforeEach(() => {
 })
 
 it('prefills a scoped DSH operation without submitting or carrying hidden branch values', async () => {
-  for (const [name, args, body] of [
-    ['/loop', '5m test 🔍', { kind: 'every', seconds: 300, target: 'current', prompt: 'test 🔍', title: 'test 🔍' }],
-    ['/btw', ' side question ', { text: 'side question' }],
-  ] as const) {
-    await matchSlash(name)!.cmd.run(args)
-    const dialog = useUiStore.getState().overlay
-    if (dialog?.kind !== 'native' || !dialog.prefill) throw new Error('missing command draft')
-    expect(dialog.scope).toBe(extensionScope(get()))
-    const entry = availableActions(get()).find(section => section.name === dialog.section)?.actions.find(a => a.action === dialog.prefill?.action)
-    if (!entry) throw new Error('unavailable operation')
-    const draft = { ...initialDraft(entry, target), ...dialog.prefill.draft, weekdays: 'invalid', destination: 'another' }
-    expect(actionBody(entry, draft, target, 'dsh')).toEqual({ ...body, ...target, runtimeId: 'dsh', action: 'create' })
-    useUiStore.getState().closeOverlay()
-  }
+  await matchSlash('/loop')!.cmd.run('5m test 🔍')
+  expect(useUiStore.getState().overlay).toEqual({ kind: 'schedule', scope: extensionScope(get()), seconds: 300, prompt: 'test 🔍' })
   expect(native).not.toHaveBeenCalled()
 })
 
 it('rejects stale operation results and scopes both reads and edits to a connected owner', async () => {
   const scope = extensionScope(get())
-  const actions = availableActions(get()).flatMap(group => group.actions)
-  const create = actions.find(item => item.key === 'dsh.schedule.manage' && item.action === 'create')!
-  const list = actions.find(item => item.key === 'dsh.schedule')!
+  const { newSchedule: create, schedules: list } = actions
   set({ conn: 'busy' })
   expect(nativeBusy(get(), create)).toBe(false)
   native.mockImplementationOnce(async () => {
@@ -54,10 +43,61 @@ it('rejects stale operation results and scopes both reads and edits to a connect
   await expect(runNative(scope, list, {})).rejects.toThrow()
   await expect(runNative(scope, list, {})).rejects.toThrow()
   set({ workspace: { version: 1, mkdir: false } })
-  expect(availableActions(get()).flatMap(section => section.actions)).not.toContain(create)
+  expect(nativeAllowed(get(), create)).toBe(false)
   await expect(runNative(extensionScope(get()), create, {})).rejects.toThrow()
   set({ guestIdentity: {} as never })
-  expect(hasActions(get())).toBe(false)
+  expect(nativeAllowed(get(), list)).toBe(false)
   await expect(runNative(extensionScope(get()), list, {})).rejects.toThrow()
   expect(native).toHaveBeenCalledTimes(1)
+})
+
+it('lets an unloaded historical side reply expand while an unanswered Grok question stays open', () => {
+  const entry = { id: 'question', kind: 'btw' as const, question: 'history' }
+  expect(entryFoldable({ ...entry, sideId: 'saved' })).toBe(true)
+  expect(entryFoldable({ ...entry, streaming: true })).toBe(false)
+})
+
+it('keeps runtime context and tool output out of the side reply, including a cancelled reply', () => {
+  const events = [
+    { type: 'turn/end', data: { reason: { kind: 'aborted' } } },
+    { type: 'tool/result', data: { content: [{ type: 'text', text: 'raw' }] } },
+    { type: 'user/message', data: { source: { kind: 'skill-catalog' }, content: [{ type: 'text', text: 'hidden' }] } },
+    { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'question' }] } },
+  ]
+  expect(sideText(events)).toEqual({ question: 'question', answer: '已停止' })
+  const answer = { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'visible' }] } } }
+  expect(sideText([answer, ...events.slice(1)])).toEqual({ question: 'question', answer: 'visible' })
+})
+
+it('attaches a side question to its own row and leaves the parent turn active', async () => {
+  set({ conn: 'busy', currentPromptId: 'parent' })
+  native.mockResolvedValueOnce({ id: 'child' })
+  await matchSlash('/btw')!.cmd.run(' side question ')
+  expect(get().entries).toMatchObject([{ kind: 'btw', question: 'side question', streaming: true, sideId: 'child' }])
+  expect(get().currentPromptId).toBe('parent')
+})
+
+it('locates the exact turn for a repeated occurrence, waiting for older history if needed', () => {
+  const hit: ThreadHit = { turnId: 't', itemId: 'item', branchEntryId: 'first', snippet: 'needle', snippetMatchRange: { start: 0, end: 6 } }
+  const entries: ReturnType<typeof get>['entries'] = [
+    { id: 'u1', kind: 'user', text: 'needle' },
+    { id: 'a1', kind: 'assistant', text: 'first answer', branchEntryId: 'first' },
+    { id: 'u2', kind: 'user', text: 'needle' },
+    { id: 'a2', kind: 'assistant', text: 'second answer', branchEntryId: 'second' },
+  ]
+  expect(findThreadEntry(entries.slice(2), hit, false)).toBeUndefined()
+  expect(findThreadEntry(entries, hit, true)).toBe('u1')
+  expect(findThreadEntry(entries, { ...hit, branchEntryId: 'second' }, true)).toBe('u2')
+  expect(findThreadEntry(entries, { ...hit, branchEntryId: undefined }, true)).toBeUndefined()
+})
+
+it('accepts Pi retry signals only for the active session and clears the stop target', () => {
+  set({ ...connectedRuntime('pi', { 'pi.session': true, 'pi.session.manage': true }),
+    sessions: [{ ...target, runtimeId: 'pi' }], conn: 'busy', retrying: undefined })
+  get().handleEvent({ type: 'status', sessionId: 'other', retrying: true, text: '' })
+  expect(get().retrying).toBeUndefined()
+  get().handleEvent({ type: 'status', sessionId: target.sessionId, retrying: true, text: '' })
+  expect(get().retrying).toBe(true)
+  get().handleEvent({ type: 'status', sessionId: target.sessionId, retrying: false, text: '' })
+  expect(get().retrying).toBe(false)
 })

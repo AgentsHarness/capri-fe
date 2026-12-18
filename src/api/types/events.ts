@@ -220,6 +220,7 @@ type ExplicitEvent =
       type: 'status'
       text: string
       notice?: boolean
+      retrying?: boolean
       sessionId?: string
       /** 该状态的恢复动作（host 侧标注；如进程退出/通道损坏 → 重启 agent）。 */
       action?: 'restart-agent'

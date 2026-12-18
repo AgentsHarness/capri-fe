@@ -107,6 +107,7 @@ export interface ChatConnState {
    * 空闲态覆盖在 `phaseText` 之上显示；不参与回合阶段的判定。
    */
   statusText: string
+  retrying?: boolean
   /**
    * 状态行空闲态要显示的那一条：操作反馈优先（它是用户刚做的动作的
    * 回执），没有回执才显示连接/阶段文案。busy 态不用它——那里由活动
@@ -831,7 +832,6 @@ export interface ChatUiState {
   toggleThought: (id: string) => void; pinCollapsed: (id: string) => void
   /** Expand/collapse long user prompts (←/→ / click). */
   toggleUser: (id: string) => void
-  /** 折叠/展开 btw 侧问区块（←/→ / click；条目默认展开，见 askBtw）。 */
   toggleBtw: (id: string) => void
   /** 折叠/展开 session_event（recap 正文）。 */
   toggleSessionEvent: (id: string) => void

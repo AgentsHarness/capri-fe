@@ -1,8 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Ellipsis, GitFork, Maximize2, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Ellipsis, GitFork, Maximize2 } from 'lucide-react'
 import { useAnchoredMenu } from '../../../hooks/useAnchoredMenu'
 import { useCodexTheme } from '../../../store/theme'
-import { hasActions, openNative } from '../../../store/chat/native'
 import { MessageCopyButton, MessageFooter } from '../MessageFooter'
 import { Spinner } from '../../ui/Spinner'
 import type { ScrollEntry } from '../../../api/types'
@@ -13,29 +12,11 @@ import { useFePrefs } from '../../../store/historyPins'
 import { mergeLiveText } from '../../../scrollback/liveText'
 import { Markdown } from '../../ui/Markdown'
 import { EntryShell } from '../EntryShell'
+import { MessageFiles } from '../MessageFiles'
 import { InlineImages } from '../InlineImages'
 import { PromptTime } from '../PromptTime'
-import { TextAction, ViewButton } from '../ViewButton'
+import { ViewButton } from '../ViewButton'
 import type { EntryChrome } from '../chrome'
-
-function FeedbackButton() {
-  const section = useChatStore(state => {
-    if (hasActions(state, '消息反馈', 'rate')) return '消息反馈'
-    if (hasActions(state, '诊断与反馈', 'upload')) return '诊断与反馈'
-    if (hasActions(state, '反馈', 'list')) return '反馈'
-  })
-  if (!section) return null
-  const label = section === '消息反馈' ? '消息反馈' : '会话反馈'
-  return (
-    <button type="button" className="gn-message-action" aria-label={label} title={label} aria-haspopup="dialog"
-      onClick={() => openNative(section, section === '诊断与反馈' ? { action: 'upload', draft: {} } : undefined)}>
-      <span className="relative size-4" aria-hidden>
-        <ThumbsUp className="absolute top-0 left-0" size={10} />
-        <ThumbsDown className="absolute right-0 bottom-0" size={10} />
-      </span>
-    </button>
-  )
-}
 
 function MoreActions({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -113,7 +94,6 @@ export function AssistantEntry({
     </button>
   )
   const copy = <MessageCopyButton text={displayText} markdown={mdBoxRef} />
-  const speak = sessionActions && <TextAction action="speak" text={displayText} iconOnly={codex} />
   return (
     <EntryShell {...shell}>
       {/* Reserve the short-form time's width (TUI ts_reserved=10 cols; sm:
@@ -139,11 +119,10 @@ export function AssistantEntry({
             />
           </div>
         ) : null}
+        {!inMini && <MessageFiles id={e.id} />}
         {codex && showActions && (
           <MessageFooter ts={e.ts}>
             {displayText && copy}
-            {sessionActions && <FeedbackButton />}
-            {speak}
             {fork ? (
               <MoreActions>
                 <button type="button" onClick={view}><Maximize2 size={14} aria-hidden />查看全文</button>
@@ -156,7 +135,6 @@ export function AssistantEntry({
           <div className="mt-1.5 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
             <ViewButton visible compact onOpen={view} />
             {copy}
-            {speak}
             {fork}
           </div>
         )}

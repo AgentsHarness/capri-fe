@@ -1,3 +1,5 @@
+import { useTaskRows } from './useTaskRows'
+import { SideQuestions } from './SideQuestions'
 import { feature, extension } from '../../store/chat/extensions'
 import { activeModel } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, type Ref } from 'react'
@@ -72,20 +74,22 @@ export function WorkspaceBar({
   const setTasksBarOpen = useUiStore((s) => s.setTasksBarOpen)
   const prevCount = useRef(0)
   const prevScheduled = useRef(0)
+  const { tasks, dialog } = useTaskRows()
+  const scheduledCount = scheduledTasks.length + tasks.length
   const runningCount = filterRunningEntries(entries).length + topTasks.length
   useEffect(() => {
     if (runningCount > 0 && prevCount.current === 0) {
       setTasksBarOpen(true)
     }
-    if (scheduledTasks.length > 0 && prevScheduled.current === 0) {
+    if (scheduledCount > 0 && prevScheduled.current === 0) {
       setTasksBarOpen(true)
     }
-    if (runningCount === 0 && scheduledTasks.length === 0) {
+    if (runningCount === 0 && scheduledCount === 0) {
       setTasksBarOpen(false)
     }
     prevCount.current = runningCount
-    prevScheduled.current = scheduledTasks.length
-  }, [runningCount, scheduledTasks.length, setTasksBarOpen])
+    prevScheduled.current = scheduledCount
+  }, [runningCount, scheduledCount, setTasksBarOpen])
 
   // z-30 above scrollback sticky user prompt (z-10) so todo/goal
   // dropdowns aren't covered when the sticky header is pinned.
@@ -156,6 +160,7 @@ export function WorkspaceBar({
           {/* ⠋N toggles sticky task list · goal · ⠋ MCP · context · queue · todo · credits
               (TUI status.push order: bg_tasks → goal → mcp → context → queue → badge → credits) */}
           <RunningChip
+            extraCount={scheduledCount}
             entries={entries}
             topTasks={topTasks}
             open={tasksOpen}
@@ -196,7 +201,11 @@ export function WorkspaceBar({
           topTasks={topTasks}
           open={tasksOpen}
           readonly={guest}
-        />
+        >
+          {tasks.length > 0 && tasks}
+        </RunningTasksBar>
+        {dialog}
+        {!guest && <SideQuestions />}
       </div>
     </div>
   )

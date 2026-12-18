@@ -11,6 +11,7 @@ import {
 import { entryExpanded } from '../../../scrollback/entryState'
 import { Glyphs } from '../../../theme/glyphs'
 import { Bullet, EntryShell } from '../EntryShell'
+import { MessageFiles } from '../MessageFiles'
 import { InlineImages } from '../InlineImages'
 import { MessageCopyButton, MessageFooter } from '../MessageFooter'
 import { UserSteerTime } from '../PromptTime'
@@ -164,6 +165,7 @@ export function UserEntry({
           />
         </div>
       ) : null}
+      {!inMini && <MessageFiles id={e.id} />}
       {codex && (
         <MessageFooter ts={e.ts}>
           <ViewButton visible={showView} iconOnly onOpen={() => openViewer(e.id)} />

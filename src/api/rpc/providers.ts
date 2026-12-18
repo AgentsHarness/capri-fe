@@ -7,21 +7,10 @@ import { memoryRpc } from './grok/memory'
 import { modesRpc } from './grok/modes'
 import { sessionsRpc } from './grok/sessions'
 import { toolsRpc } from './grok/tools'
-import { nativeRpc, type ActionSection } from './native/forms'
-import { grokActions } from './native/grok'
-import { codexActions } from './native/codex'
-import { dshActions } from './native/dsh'
-import { piActions } from './native/pi'
-
-export const nativeSections = {
-  grok: grokActions,
-  codex: codexActions,
-  dsh: dshActions,
-  pi: piActions,
-} satisfies Record<string, ActionSection[]>
+import { nativeRpc } from './native'
 
 const grokRpc = {
-  native: nativeRpc('grok', nativeSections.grok),
+  native: nativeRpc('grok'),
   ...actionsRpc,
   ...agentsRpc,
   ...memoryRpc,
@@ -41,8 +30,8 @@ function bindRpc<T extends Record<string, (this: TransportCore, ...args: never[]
 export function providerClients(core: TransportCore) {
   return {
     grok: bindRpc(core, grokRpc),
-    dsh: bindRpc(core, { ...dshRpc, ...dshCatalogRpc, native: nativeRpc('dsh', nativeSections.dsh) }),
-    pi: bindRpc(core, { ...piCatalogRpc, native: nativeRpc('pi', nativeSections.pi) }),
-    codex: bindRpc(core, { ...codexCatalogRpc, native: nativeRpc('codex', nativeSections.codex) }),
+    dsh: bindRpc(core, { ...dshRpc, ...dshCatalogRpc, native: nativeRpc('dsh') }),
+    pi: bindRpc(core, { ...piCatalogRpc, native: nativeRpc('pi') }),
+    codex: bindRpc(core, { ...codexCatalogRpc, native: nativeRpc('codex') }),
   }
 }

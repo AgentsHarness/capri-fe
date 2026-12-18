@@ -64,6 +64,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
   const openAssistantId = useChatStore((s) => s.openAssistantId)
   const runningHook = useChatStore((s) => s.runningHook)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
+  const retrying = useChatStore(s => s.retrying)
   const busy = conn === 'busy'
   const compacting = useChatStore((s) => !!s.compaction)
   // 这条请求是否绕 hub 中继。直连本机（纯 local / 本机近路）没有
@@ -423,7 +424,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
                         ? // 心跳停了：直播大概率已经断了，只是 hub 还没宣告。
                           // 说清"没在等模型"，避免用户一直干等。
                           'Host 连接中断，正在重连…'
-                        : activity?.label ??
+                        : retrying ? '等待自动重试…' : activity?.label ??
                           (localLive && !busy
                             ? '回合进行中'
                             : // 已发出但 host 还没回 200：hub 中继要等 host 受理，

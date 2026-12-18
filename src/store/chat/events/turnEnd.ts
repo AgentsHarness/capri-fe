@@ -297,6 +297,7 @@ export function handleTurnEndEvent(
               Date.now(),
             ),
             turnStartedAt: undefined,
+            retrying: undefined,
             currentPromptId: undefined,
             promptAcceptedAt: undefined,
             xaiRequests: [], // host answered every pending x.ai request already
@@ -380,6 +381,7 @@ export function handleTurnEndEvent(
                 ? 'agent 连接异常，可重启 agent'
                 : ev.message,
             turnStartedAt: undefined,
+            retrying: undefined,
             currentPromptId: undefined,
             promptAcceptedAt: undefined,
             entries: [
@@ -413,6 +415,7 @@ export function handleTurnEndEvent(
           conn: 'error',
           statusText: '',
           turnStartedAt: undefined,
+          retrying: undefined,
           currentPromptId: undefined,
           promptAcceptedAt: undefined,
         })
@@ -421,6 +424,10 @@ export function handleTurnEndEvent(
       case 'status': {
         // 多会话广播（host withSid 约定）：非当前会话的 status 直接忽略。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
+        if (ev.sessionId && typeof ev.retrying === 'boolean') {
+          set({ retrying: ev.retrying })
+          break
+        }
         if (ev.sessionId && ev.notice) {
           pushToast(ev.text, { type: 'info' })
           break

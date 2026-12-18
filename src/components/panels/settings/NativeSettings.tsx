@@ -171,7 +171,7 @@ export function NativeSettings({ runtimeId, scope }: { runtimeId: string; scope:
         </SettingRow>
       </SettingsGroup>}
       {extensionGranted(currentRuntime(view), 'grok.changes') && <SettingsGroup title="代码审查">
-        <SettingRow label="补丁跟踪" code="hunk_tracker_mode" hint="重启 Grok 后生效。可在 Agent 操作中逐项审查补丁。" stackOnMobile>
+        <SettingRow label="补丁跟踪" code="hunk_tracker_mode" hint="重启 Grok 后生效。可在 Git 变更中查看本会话的改动。" stackOnMobile>
           <ChoiceTabs ariaLabel="补丁跟踪" choices={TRACKING_CHOICES} value={mode} disabled={disabled}
             busyId={savingKey === 'hunk_tracker_mode' ? mode : undefined}
             onPick={id => void onPatch({ hunk_tracker_mode: id })} />

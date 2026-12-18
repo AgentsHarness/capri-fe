@@ -1,6 +1,6 @@
 import { openAgentsModal } from '../components/panels/settings/AgentsModal'
+import { useUiStore } from '../store/ui'
 import { useChatStore } from '../store/chat'
-import { openNative } from '../store/chat/native'
 import type { SlashCommand } from './registry'
 
 let mcpPanelOpener: (() => void) | null = null
@@ -29,7 +29,7 @@ export const catalogCommands: SlashCommand[] = [
   },
   {
     name: 'memory', description: '查看或管理 Codex 记忆',
-    extension: { key: 'codex.memory', when: 'session' }, run: () => openNative('记忆'),
+    extension: { key: 'codex.memory', when: 'session' }, run: () => useUiStore.getState().openOverlay({ kind: 'session-info', memory: true }),
   },
   {
     name: 'skills', description: '浏览和调用当前会话的技能',

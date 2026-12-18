@@ -21,17 +21,3 @@ function proposal(item: unknown): Recommendation | undefined {
 export function readRecommendation(text: string) {
   try { return proposal(JSON.parse(text)) } catch { return undefined }
 }
-
-// Model output describes a proposal. Only the session's native projection can
-// supply its ID. Identical proposals in different turns need an explicit pick.
-export function matchRecommendation(card: Recommendation, result: unknown) {
-  const matches = Array.isArray(result) ? result.filter(isJsonObject).filter(row => {
-    const entry = proposal(row)
-    return entry && entry.title === card.title && entry.brief === card.brief && entry.plugin === card.plugin &&
-      entry.slot === card.slot && entry.initialContent === card.initialContent
-  }) : []
-  if (matches.length > 1) throw new Error('有多张相同的推荐卡，请在 Agent 操作的推荐卡列表中按回合选择。')
-  const [row] = matches
-  if (typeof row?.cardId !== 'string' || !row.cardId) throw new Error('未在当前会话中找到这张推荐卡。')
-  return { cardId: row.cardId, dismissed: isJsonObject(row.decision) && row.decision.phase === 'dismissed' }
-}

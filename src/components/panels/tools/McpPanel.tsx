@@ -1,4 +1,3 @@
-import { NativeShortcut } from './NativePanel'
 import { useCodexTheme } from '../../../store/theme'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Plus, RefreshCw, Search, Sliders, Terminal, Wrench, X } from 'lucide-react'
@@ -23,6 +22,8 @@ import {
   toolCountOf,
   type McpRow,
 } from '../../../lib/mcpPanel'
+import { native } from '../../../api/rpc/native'
+import { useStreams } from '../../scrollback/useTaskRows'
 import { McpServerCard } from './mcp/McpServerCard'
 import { AddServerPanel, CallToolPanel, ReadResourcePanel } from './mcp/McpServerDialogs'
 
@@ -41,6 +42,7 @@ export function McpPanel({
   onClose: () => void
 }) {
   const codex = useCodexTheme()
+  const subscriptions = useStreams(native.subscriptions, native.unsubscribe, 'MCP 订阅')
   const manage = useChatStore(s => !!feature(s, 'manageMcp'))
   const offerDsh = useChatStore(s => {
     const runtime = currentRuntime(s)
@@ -505,7 +507,6 @@ export function McpPanel({
           </div>
 
           <div className="flex items-center gap-2">
-            <NativeShortcut section="MCP" onOpen={onClose} />
             <button
               type="button"
               onClick={() => void refreshList()}
@@ -600,6 +601,7 @@ export function McpPanel({
 
         {/* ── 服务器卡片列表区 ───────────────────────────────── */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+          {subscriptions}
           {!listError && rows.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <Sliders size={32} className="text-gn-muted/40 mb-2" aria-hidden />
@@ -637,6 +639,11 @@ export function McpPanel({
                 query={query}
                 onToggleServer={toggleServer}
                 onAuthServer={authServer}
+                onRefresh={refreshList}
+                onAuthFinish={() => {
+                  setAuthResult(current => current?.name === s.name ? null : current)
+                  void refreshList()
+                }}
                 onRemoveServer={removeServer}
                 onToggleTool={(server, tool, enabled) => void toggleTool(server, tool, enabled)}
                 onQuickCallTool={quickCallTool}

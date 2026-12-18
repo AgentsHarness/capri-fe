@@ -8,7 +8,6 @@ import type { ExtensionsPayload } from '../../../api/transport'
 import type { ExtensionHook, ExtensionPlugin, ExtensionSkill } from '../../../api/types/extensions'
 import { SkillItem } from './SkillItem'
 import { WorkflowsTab } from './WorkflowsTab'
-import { NativeShortcut } from './NativePanel'
 import type { AgentSkill } from '../../../api/types'
 import { canManageExtensions, commandAccess } from '../../../store/chat/commandAccess'
 import { catalog, invalidateCatalogs, readCatalog } from '../../../store/chat/commandCatalog'
@@ -357,7 +356,6 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
       >
         <header className="gn-modal-header">
           <span className="text-[13px] font-bold text-gn-fg">{codex ? '扩展' : 'extensions'}</span>
-          <NativeShortcut section={TAB_NAMES[tab]} />
           <button type="button" disabled={loading || !!hookBusyName || !!skillBusyName} onClick={refresh}
             className="ml-3 text-[11px] text-gn-cyan disabled:opacity-50">刷新</button>
           <button

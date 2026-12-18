@@ -1,7 +1,5 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { Languages, Maximize2, Volume2 } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
-import { hasActions, openNative } from '../../store/chat/native'
+import { Maximize2 } from 'lucide-react'
 
 /**
  * 弹窗查看器入口（键盘 Enter 的指针等价物）。
@@ -46,25 +44,6 @@ export function ViewButton({
   )
 }
 
-export function TextAction({ action, text, iconOnly = false }: { action: 'translate' | 'speak'; text: string; iconOnly?: boolean }) {
-  const section = '语音与翻译'
-  const available = useChatStore(s => hasActions(s, section, action))
-  if (!available || !text) return null
-  const Icon = action === 'translate' ? Languages : Volume2
-  const label = action === 'translate' ? '翻译' : '朗读'
-  return (
-    <button type="button" className={iconOnly ? 'gn-message-action' : VIEW_BTN_CLASS} aria-haspopup="dialog"
-      aria-label={label} title={label}
-      onClick={event => {
-        event.stopPropagation()
-        openNative(section, { action, draft: { text } })
-      }}>
-      <Icon size={iconOnly ? 15 : 11} strokeWidth={iconOnly ? 1.8 : 2} aria-hidden />
-      {!iconOnly && label}
-    </button>
-  )
-}
-
 /** 把 HEADER/DENSE 行上的 w-full 换成 flex-1，给右侧「查看」留位。
  *  select-text：标题 button 内的文本参与划选复制（浏览器默认 button
  *  文本不可选，工具/思考头部长路径复制不了）。 */
@@ -80,7 +59,6 @@ export function HeaderWithView({
   title,
   onFold,
   viewVisible,
-  action,
   onOpen,
   children,
 }: {
@@ -88,7 +66,6 @@ export function HeaderWithView({
   title?: string
   onFold: () => void
   viewVisible: boolean
-  action?: ReactNode
   onOpen: () => void
   children: ReactNode
 }) {
@@ -105,7 +82,6 @@ export function HeaderWithView({
       >
         {children}
       </button>
-      {action}
       <ViewButton visible={viewVisible} onOpen={onOpen} />
     </div>
   )

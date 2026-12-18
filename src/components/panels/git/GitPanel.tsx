@@ -20,6 +20,7 @@ import {
   type DiffHunkBlock,
   type StatusRow,
 } from '../../../lib/gitPanel'
+import { useSessionChanges } from './SessionChanges'
 import { GitChangesTab } from './GitChangesTab'
 import { GitLogTab } from './GitLogTab'
 import { GitSyncTab } from './GitSyncTab'
@@ -66,6 +67,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
   const gitInfo = useChatStore((s) => s.gitInfo)
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('changes')
+  const { active: sessionChanges, refresh: refreshChanges, toggle, diff: sessionDiff } = useSessionChanges()
   const [changeFilter, setChangeFilter] = useState<ChangeFilter>('all')
   const [status, setStatus] = useState<WorkspaceGitStatus>()
   const [statusError, setStatusError] = useState<string>()
@@ -268,7 +270,10 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     if (activeTab === 'sync') void refreshStashes()
   }, [activeTab, refreshLog, refreshStashes])
 
-  const refreshPanel = useCallback(() => refreshAll(activeTab), [refreshAll, activeTab])
+  const refreshPanel = useCallback(() => {
+    refreshChanges()
+    return refreshAll(activeTab)
+  }, [refreshAll, refreshChanges, activeTab])
   useEffect(() => {
     let timer: number | undefined
     const unsub = transport.onEvent((ev) => {
@@ -515,7 +520,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
         <GitPanelHeader
           canBrowseRefs={canBrowseRefs}
           canQueryRange
-          readOnly={readOnly}
+          readOnly={readOnly || (sessionChanges && activeTab === 'changes')}
           onClose={onClose}
           notRepo={Boolean(notRepo)}
           branch={branch}
@@ -565,7 +570,9 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
           />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            {activeTab === 'changes' && (
+            {activeTab === 'changes' && toggle}
+            {activeTab === 'changes' && sessionDiff}
+            {activeTab === 'changes' && !sessionChanges && (
               <GitChangesTab
                 readOnly={readOnly}
                 truncated={status?.truncated}
@@ -648,7 +655,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
           </div>
         )}
 
-        {canManage && !!cwd && !notRepo && activeTab === 'changes' && (
+        {canManage && !!cwd && !notRepo && !sessionChanges && activeTab === 'changes' && (
           <GitCommitFooter
             hasHead={hasHead}
             canSync={canSync}

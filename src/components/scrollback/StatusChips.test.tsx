@@ -291,9 +291,9 @@ describe('访客只读芯片', () => {
     expect(container.textContent).toContain('0/1')
     expect(container.textContent).toContain('+1')
     // 运行计数：任务条已随「有任务」自动展开，点一次收起、再点展开
-    fireEvent.click(screen.getByTitle(/隐藏运行中的任务列表/))
+    fireEvent.click(document.querySelector('button[aria-controls="running-tasks-bar"][aria-expanded="true"]')!)
     expect(useUiStore.getState().tasksBarOpen).toBe(false)
-    fireEvent.click(screen.getByTitle(/显示运行中的后台任务/))
+    fireEvent.click(document.querySelector('button[aria-controls="running-tasks-bar"][aria-expanded="false"]')!)
     expect(useUiStore.getState().tasksBarOpen).toBe(true)
     // 队列：点开/收起内联队列条
     fireEvent.click(screen.getByTitle(/展开排队消息/))

@@ -1,3 +1,4 @@
+import { SideAction } from '../SideQuestions'
 import { feature } from '../../../store/chat/extensions'
 import { useState } from 'react'
 import { CornerDownLeft, TriangleAlert } from 'lucide-react'
@@ -378,6 +379,52 @@ export function BtwEntry({
   const smoothStream = useFePrefs((s) => s.fePrefs.streamTextSmooth)
   const expanded = entryExpanded(e)
   const showView = expanded
+  const body = expanded ? (
+    <>
+      {/* 头部一行 /btw <问题>（TUI btw.rs header，金色粗体）；长问题可环绕，不断行外溢。 */}
+      <div className="font-bold leading-[1.35] break-words" style={{ color: Accents.plan }}>
+        /btw {e.question}
+        {e.sideId && <SideAction entry={e} />}
+      </div>
+      {/* 错误态直接可见；答案走 markdown（TUI BtwBlock 同款）。 */}
+      {e.error ? (
+        <div
+          className="mt-0.5 text-[12.5px] leading-[1.45] whitespace-pre-wrap break-words"
+          style={{ color: Accents.error }}
+        >
+          {e.error}
+        </div>
+      ) : e.answer ? (
+        // 不要用答案文本当 key：流式期间每次更新都会重挂载，
+        // 整段答案又淡入一次。首块的入场淡入由外层一次性播放，
+        // 后续增量交给 Markdown 内的 SmoothStreamText 逐字释放。
+        <div className={smoothStream ? 'gn-stream-fade' : undefined}>
+          <Markdown
+            source={e.answer}
+            streaming={!!e.streaming}
+            smoothStream={smoothStream}
+          />
+        </div>
+      ) : e.streaming || e.sideId ? (
+        <div className="mt-0.5 text-[12px] text-gn-muted">等待回答…</div>
+      ) : null}
+    </>
+  ) : (
+    // 折叠态只有一行（TUI Collapsed）：muted 头部；问题过长行内
+    // 截断（shrink-0 会顶破块边界），错误时行内截断露出错误摘要，
+    // 折叠中也能直接看到失败。
+    <div className="flex min-w-0 items-baseline gap-1 font-bold text-gn-muted">
+      <span className="min-w-0 truncate">/btw {e.question}</span>
+      {e.error ? (
+        <span
+          className="min-w-0 truncate text-[12px] font-normal"
+          style={{ color: Accents.error }}
+        >
+          {e.error}
+        </span>
+      ) : null}
+    </div>
+  )
   return (
     <EntryShell {...shell}>
       <div className="flex w-full items-start gap-0.5">
@@ -387,53 +434,8 @@ export function BtwEntry({
         >
           <Bullet color={bullet.color} animated={bullet.animated} />
           <div className="min-w-0 flex-1">
-            <AnimatedCollapse open animate={!e.streaming}>
-              {expanded ? (
-                <>
-                  {/* 头部一行 /btw <问题>（TUI btw.rs header，金色粗体）；长问题可环绕，不断行外溢。 */}
-                  <div className="font-bold leading-[1.35] break-words" style={{ color: Accents.plan }}>
-                    /btw {e.question}
-                  </div>
-                  {/* 错误态直接可见；答案走 markdown（TUI BtwBlock 同款）。 */}
-                  {e.error ? (
-                    <div
-                      className="mt-0.5 text-[12.5px] leading-[1.45] whitespace-pre-wrap break-words"
-                      style={{ color: Accents.error }}
-                    >
-                      {e.error}
-                    </div>
-                  ) : e.answer ? (
-                    // 不要用答案文本当 key：流式期间每次更新都会重挂载，
-                    // 整段答案又淡入一次。首块的入场淡入由外层一次性播放，
-                    // 后续增量交给 Markdown 内的 SmoothStreamText 逐字释放。
-                    <div className={smoothStream ? 'gn-stream-fade' : undefined}>
-                      <Markdown
-                        source={e.answer}
-                        streaming={!!e.streaming}
-                        smoothStream={smoothStream}
-                      />
-                    </div>
-                  ) : e.streaming ? (
-                    <div className="mt-0.5 text-[12px] text-gn-muted">等待回答…</div>
-                  ) : null}
-                </>
-              ) : (
-                // 折叠态只有一行（TUI Collapsed）：muted 头部；问题过长行内
-                // 截断（shrink-0 会顶破块边界），错误时行内截断露出错误摘要，
-                // 折叠中也能直接看到失败。
-                <div className="flex min-w-0 items-baseline gap-1 font-bold text-gn-muted">
-                  <span className="min-w-0 truncate">/btw {e.question}</span>
-                  {e.error ? (
-                    <span
-                      className="min-w-0 truncate text-[12px] font-normal"
-                      style={{ color: Accents.error }}
-                    >
-                      {e.error}
-                    </span>
-                  ) : null}
-                </div>
-              )}
-            </AnimatedCollapse>
+            {/* 侧问通过轮询整体替换内容，使用自然高度，避免在尺寸回调里再次改变父行高度。 */}
+            {e.sideId ? body : <AnimatedCollapse open animate={!e.streaming}>{body}</AnimatedCollapse>}
           </div>
         </div>
         <ViewButton visible={showView} onOpen={() => openViewer(e.id)} />

@@ -10,7 +10,8 @@ import { clearContinueSessionTimer, runtime } from './globals'
 import { resetToolFillCache } from './historyFill'
 import { persistConfirmedPermission, saveModeFlags, savePlanMode, clearPlanMode } from './modePersist'
 import { sessionInUse, workspaceScope } from './workspace'
-import { hasActions } from './native'
+import { nativeAllowed } from './native'
+import { native } from '../../api/rpc/native'
 
 vi.mock('../../api/client', () => ({
   transport: {
@@ -238,7 +239,7 @@ describe('continueSession 并行切会话', () => {
   it('慢启动时先显示已有历史，原生操作等会话恢复后再开放', async () => {
     vi.useFakeTimers()
     const { getState: get, setState: set } = useChatStore
-    set(connectedRuntime('grok', { 'grok.feedback': true }))
+    set(connectedRuntime('grok', { 'grok.changes': true }))
     const resume = deferred<Awaited<ReturnType<typeof transport.sessionResume>>>()
     vi.mocked(transport.sessionResume).mockReturnValue(resume.p)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage())
@@ -246,12 +247,12 @@ describe('continueSession 并行切会话', () => {
       const pending = get().continueSession(SID, CWD)
       await vi.advanceTimersByTimeAsync(1200)
       expect(get().entries.length).toBeGreaterThan(0)
-      expect(hasActions(get(), '反馈')).toBe(false)
+      expect(nativeAllowed(get(), native.hunks)).toBe(false)
       expect(transport.queueStatus).not.toHaveBeenCalled()
       resume.resolve({ runtimeId: 'grok' })
       await pending
       await vi.advanceTimersByTimeAsync(500)
-      expect(hasActions(get(), '反馈')).toBe(true)
+      expect(nativeAllowed(get(), native.hunks)).toBe(true)
     } finally {
       vi.useRealTimers()
     }

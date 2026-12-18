@@ -1,3 +1,4 @@
+import { McpConnection } from './McpConnection'
 import { ConfirmButton } from '../../../ui/ConfirmButton'
 import { feature } from '../../../../store/chat/extensions'
 import { useChatStore } from '../../../../store/chat'
@@ -35,6 +36,8 @@ type McpServerCardProps = {
   query: string
   onToggleServer: (name: string, enabled: boolean) => void
   onAuthServer: (name: string) => void
+  onRefresh: () => void
+  onAuthFinish: () => void
   onRemoveServer: (name: string) => void
   onToggleTool: (server: string, tool: string, enabled: boolean) => void
   onQuickCallTool: (server: string, tool: string) => void
@@ -91,6 +94,8 @@ export function McpServerCard({
   query,
   onToggleServer,
   onAuthServer,
+  onRefresh,
+  onAuthFinish,
   onRemoveServer,
   onToggleTool,
   onQuickCallTool,
@@ -270,6 +275,8 @@ export function McpServerCard({
                     </div>
                   </div>
 
+                  {enabled && <McpConnection row={s} failed={tone === 'error'} connected={tone === 'ok'}
+                    locked={locked} started={authResult?.name === s.name} onRefresh={onRefresh} onFinish={onAuthFinish} />}
                   {/* 认证结果横幅展示 */}
                   {authResult && authResult.name === s.name && (
                     <div className="mx-3 mb-2.5 rounded border border-gn-cyan/30 bg-gn-cyan/5 p-2.5 text-[11.5px] leading-snug">

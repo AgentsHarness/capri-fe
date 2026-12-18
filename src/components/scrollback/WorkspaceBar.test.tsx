@@ -217,10 +217,10 @@ describe('WorkspaceBar', () => {
     fireEvent.click(screen.getByTitle(/MCP 服务器/))
     expect(onOpenMcp).toHaveBeenCalled()
     // 首个任务出现 → 任务条自动打开 → chip 标题为「隐藏」态
-    fireEvent.click(screen.getByTitle(/隐藏运行中的任务列表/))
+    fireEvent.click(document.querySelector('button[aria-controls="running-tasks-bar"][aria-expanded="true"]')!)
     expect(useUiStore.getState().tasksBarOpen).toBe(false)
     // 重新打开：任务条内容可见
-    fireEvent.click(screen.getByTitle(/显示运行中的后台任务/))
+    fireEvent.click(document.querySelector('button[aria-controls="running-tasks-bar"][aria-expanded="false"]')!)
     expect(screen.getByLabelText(/Running tasks/)).not.toBeNull()
   })
 })
