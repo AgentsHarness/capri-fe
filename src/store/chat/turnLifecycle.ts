@@ -2,9 +2,10 @@ import type { ContentBlock, ScrollEntry } from '../../api/types'
 import { transport } from '../../api/client'
 import type { ChatState, SetState } from './types'
 import { nid } from './ids'
-import { formatElapsed, toolVerb } from './format'
+import { toolVerb } from './format'
 import {
   clearStreamBuf,
+  finishThought,
   flushLiveStream,
   flushStreamBuf,
   isEmptyAssistant,
@@ -447,23 +448,7 @@ export function settleTurnEntries(
       continue
     }
     if (e.kind === 'thought' && e.streaming) {
-      // Replay: prefer the server-reported original duration; live falls
-      // back to the local startedAt timer (TUI ThinkingBlock::finish
-      // freeze order — server time wins, local timer only when absent).
-      const elapsed =
-        e.elapsedMs != null
-          ? formatElapsed(e.elapsedMs)
-          : e.startedAt != null
-            ? formatElapsed(Date.now() - e.startedAt)
-            : e.elapsed
-      kept.push({
-        ...e,
-        streaming: false,
-        elapsed,
-        // foldPinned（display_mode_pinned）豁免收口折叠。
-        ...(e.foldPinned ? {} : { displayMode: 'collapsed' as const }),
-        finishedAt: Date.now(),
-      })
+      kept.push(finishThought(e))
       continue
     }
     if (e.kind === 'tool' && (e.status === 'pending' || e.status === 'in_progress')) {

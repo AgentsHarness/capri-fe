@@ -69,7 +69,7 @@ export async function postResult(
   core: TransportCore,
   path: string,
   body: Record<string, unknown>,
-  opts: { timeoutMs?: number; idempotencyKey?: string } = {},
+  opts: { timeoutMs?: number; idempotencyKey?: string; signal?: AbortSignal } = {},
 ): Promise<unknown> {
     const init = {
       method: 'POST',
@@ -79,10 +79,11 @@ export async function postResult(
     // 第三参只在显式给了 timeoutMs / idempotencyKey 时才传：默认调用的
     // wire 形状保持两参（既有测试与调用方都按 (url, init) 断言）。
     const fetchOpts =
-      opts.timeoutMs != null || opts.idempotencyKey != null
+      opts.timeoutMs != null || opts.idempotencyKey != null || opts.signal != null
         ? {
             ...(opts.timeoutMs != null ? { timeoutMs: opts.timeoutMs } : {}),
             ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
+            ...(opts.signal ? { signal: opts.signal } : {}),
           }
         : undefined
     const res = fetchOpts

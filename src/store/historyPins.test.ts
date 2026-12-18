@@ -8,6 +8,7 @@ import {
   feKey,
   mergeEntries,
   projectEntries,
+  rememberedModel,
   sameEntries,
   sessionKey,
   todoKey,
@@ -138,6 +139,21 @@ beforeEach(async () => {
 vi.useFakeTimers()
 
 // ── 本地读写 ─────────────────────────────────────────────────────────
+
+it('每个 Agent 最近的选择立即写入 Hub，清空内存后可同步恢复，离线缓存不包含模型', async () => {
+  wireHub()
+  const model = { modelId: 'demo/pi', reasoningEffort: 'low', contextWindow: 8192 }
+  usePins.getState().rememberModel('pi', model)
+  usePins.getState().rememberModel('codex', { modelId: 'demo/codex' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(rememberedModel(hub.entries, 'pi')).toEqual(model)
+  usePins.setState({ entries: {} })
+  await usePins.getState().syncPrefsFromHub()
+  expect(rememberedModel(localEntries(), 'pi')).toEqual(model)
+  expect(rememberedModel(localEntries(), 'codex')?.modelId).toBe('demo/codex')
+  usePins.getState().toggleSessionPin('sample')
+  expect(window.localStorage.getItem(KEY.historyPins)).not.toContain('demo/')
+})
 
 describe('本地置顶/待办', () => {
   it('toggleWorkspacePin 往返并落盘为条目（v3）', () => {

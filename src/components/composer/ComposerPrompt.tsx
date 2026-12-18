@@ -38,6 +38,8 @@ type ComposerPromptProps = {
   slash: SlashState
   at: AtPickerState
   onSubmit: () => void
+  drafting: boolean
+  needsDirectory: boolean
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void
   onPaste: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void
   detectAtToken: (text: string, caret: number) => void
@@ -66,6 +68,8 @@ export function ComposerPrompt({
   slash,
   at,
   onSubmit,
+  drafting,
+  needsDirectory,
   onKeyDown,
   onPaste,
   detectAtToken,
@@ -80,6 +84,7 @@ export function ComposerPrompt({
   const codex = useCodexTheme()
   const [previewImage, setPreviewImage] = useState<number | null>(null)
   const images = useChatStore(canUseImages)
+  const creating = useChatStore(s => s.emptyWorktreeBusy || s.newSessionPending)
   const canPickImage = !guest && images && (isTouch || codex)
   const canStop = useChatStore((s) => !s.historyLoading && !s.newSessionPending &&
     (s.conn === 'busy' || (s.conn === 'ready' && !!s.compaction)))
@@ -108,6 +113,18 @@ export function ComposerPrompt({
     mimeType: image.mimeType,
   })) : [], [codex, imageChips])
   const hasDraft = !!text.trim() || imageChips.length > 0
+  const submitButton = !guest && (
+    <button
+      type="button"
+      className={codex ? 'gn-submit' : 'grid size-6 shrink-0 place-items-center rounded-full bg-gn-fg text-gn-bg-base disabled:opacity-30'}
+      title={needsDirectory ? '请先选择工作目录' : '发送消息'}
+      aria-label="发送消息"
+      disabled={!hasDraft || needsDirectory || creating}
+      onClick={onSubmit}
+    >
+      <ArrowUp size={codex ? 18 : 15} strokeWidth={2.3} aria-hidden />
+    </button>
+  )
   const {
     slashOpen,
     slashSelClamped,
@@ -203,7 +220,7 @@ export function ComposerPrompt({
             // and the base fill blanks the border on either side of the word.
             <div
               className="pointer-events-none absolute -top-[6px] right-2 max-w-[75%] truncate px-1 text-[11px] leading-none"
-              style={{ background: 'var(--color-gn-bg-base)', color: captionColor }}
+              style={{ background: 'var(--codex-surface, var(--color-gn-bg-base))', color: captionColor }}
               data-testid="prompt-stash"
             >
               Stashed
@@ -398,9 +415,9 @@ export function ComposerPrompt({
                     ? '访客模式'
                     : shellMode
                       ? '发送命令给 agent（! 前缀）'
-                      : codex
-                        ? '和 Capri 一起工作'
-                        : focused ? '' : 'Build anything'
+                      : drafting ? '随心输入'
+                      : codex ? '和 Capri 一起工作'
+                      : focused ? '' : 'Build anything'
                 }
                 spellCheck={false}
                 className="gn-no-scrollbar min-h-[20px] flex-1 resize-none bg-transparent font-ui text-[13.5px] leading-[1.55] text-gn-fg outline-none placeholder:text-gn-gray disabled:cursor-not-allowed touch-pan-y"
@@ -423,6 +440,7 @@ export function ComposerPrompt({
                   <ImagePlus size={16} aria-hidden />
                 </button>
               )}
+              {!codex && drafting && submitButton}
             </div>
 
           {/* 选图入口的文件输入：同 QueueEditModal 的读文件路径
@@ -462,23 +480,8 @@ export function ComposerPrompt({
               </button>
             )}
             {children}
-            {codex && !guest && (
-              <>
-                {canStop && <StopTurnButton />}
-                {(!canStop || hasDraft) && (
-                  <button
-                    type="button"
-                    className="gn-submit"
-                    title="发送消息"
-                    aria-label="发送消息"
-                    disabled={!hasDraft}
-                    onClick={onSubmit}
-                  >
-                    <ArrowUp size={18} strokeWidth={2.3} aria-hidden />
-                  </button>
-                )}
-              </>
-            )}
+            {codex && !guest && canStop && <StopTurnButton />}
+            {codex && (!canStop || hasDraft) && submitButton}
           </div>
           {/* Paste preview overlay (TUI render_preview_overlay) — floats
               above the prompt frame while the caret is on/after a text

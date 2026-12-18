@@ -24,6 +24,7 @@ import {
 
 type McpServerCardProps = {
   row: McpRow
+  paused: boolean
   busy: { name: string; action: 'toggle' | 'remove' | 'auth' } | null
   toolBusy: { server: string; tool: string } | null
   authResult: { name: string; url?: string; code?: string; message?: string } | null
@@ -79,6 +80,7 @@ function statusDot(status?: string): string {
 /** 单个 MCP 服务器卡片：状态、配置、操作按钮、认证结果与工具列表。 */
 export function McpServerCard({
   row: s,
+  paused,
   busy,
   toolBusy,
   authResult,
@@ -95,8 +97,10 @@ export function McpServerCard({
   onQuickReadResource,
 }: McpServerCardProps) {
   const manage = useChatStore(state => !!feature(state, 'manageMcp'))
+  const controlTools = useChatStore(state => !!feature(state, 'manageMcp')?.toggleTool)
   const auth = useChatStore(state => !!feature(state, 'mcpAuth'))
   const call = useChatStore(state => !!feature(state, 'mcpCall'))
+  const locked = paused || busy != null || toolBusy != null
               const busyThis = busy?.name === s.name
               const isBusy = (a: 'toggle' | 'remove' | 'auth') => busyThis && busy.action === a
               const enabled = s.enabled !== false
@@ -225,7 +229,7 @@ export function McpServerCard({
                     <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
                       {manage && <button
                         type="button"
-                        disabled={busy != null || toolBusy != null}
+                        disabled={locked}
                         onClick={() => void onToggleServer(s.name, !enabled)}
                         className={`rounded border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                           enabled
@@ -239,7 +243,7 @@ export function McpServerCard({
 
                       {auth && <button
                         type="button"
-                        disabled={busy != null || toolBusy != null}
+                        disabled={locked}
                         onClick={() => void onAuthServer(s.name)}
                         className={`rounded border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50 ${
                           s.authRequired || status === 'needs_auth'
@@ -253,7 +257,7 @@ export function McpServerCard({
 
                       {manage && <ConfirmButton
                         type="button"
-                        disabled={busy != null || toolBusy != null}
+                        disabled={locked}
                         action="删除服务器"
                         message={`删除 MCP 服务器「${s.name}」？此操作不可恢复。`}
                         onConfirm={() => onRemoveServer(s.name)}
@@ -406,9 +410,9 @@ export function McpServerCard({
                                   <Play size={10} />
                                   <span>调试</span>
                                 </button>}
-                                {manage && <button
+                                {controlTools && <button
                                   type="button"
-                                  disabled={busy != null || toolBusy != null}
+                                  disabled={locked}
                                   onClick={() => void onToggleTool(s.name, t.name, !tEnabled)}
                                   className={`shrink-0 rounded px-1.5 py-0.5 text-[10.5px] transition-colors disabled:opacity-50 ${
                                     tEnabled

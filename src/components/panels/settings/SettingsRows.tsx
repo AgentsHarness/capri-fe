@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { useCodexTheme } from '../../../store/theme'
 import { Spinner } from '../../ui/Spinner'
 
 /** 分类内的小节标题 + 行组。 */
@@ -98,8 +97,7 @@ export function ChoiceTabs<T extends string>({
   ariaLabel?: string
   onPick: (id: T) => void
 }) {
-  const codex = useCodexTheme()
-  if (codex && choices.length > 2) {
+  if (choices.length > 2) {
     return (
       <select
         aria-label={ariaLabel}
@@ -151,11 +149,6 @@ export function ChoiceTabs<T extends string>({
   )
 }
 
-const ON_OFF_CHOICES: readonly { id: 'on' | 'off'; label: string }[] = [
-  { id: 'on', label: 'on' },
-  { id: 'off', label: 'off' },
-]
-
 export function ToggleTabs({
   on,
   busy,
@@ -169,35 +162,20 @@ export function ToggleTabs({
   title: string
   onClick: () => void
 }) {
-  const codex = useCodexTheme()
-  if (codex) {
-    return (
-      <button
-        type="button"
-        className="gn-setting-switch"
-        role="switch"
-        aria-label={title}
-        aria-checked={on}
-        aria-busy={busy}
-        disabled={disabled || busy}
-        title={title}
-        onClick={onClick}
-      >
-        <span>{busy && <Spinner size={12} />}</span>
-      </button>
-    )
-  }
   return (
-    <ChoiceTabs
-      choices={ON_OFF_CHOICES}
-      value={on ? 'on' : 'off'}
-      ariaLabel={title}
-      disabled={disabled}
-      busyId={busy ? (on ? 'on' : 'off') : undefined}
-      onPick={(id) => {
-        if ((id === 'on') !== on) onClick()
-      }}
-    />
+    <button
+      type="button"
+      className="gn-setting-switch"
+      role="switch"
+      aria-label={title}
+      aria-checked={on}
+      aria-busy={busy}
+      disabled={disabled || busy}
+      title={title}
+      onClick={onClick}
+    >
+      <span>{busy && <Spinner size={12} />}</span>
+    </button>
   )
 }
 

@@ -201,6 +201,7 @@ export type SettingsPayload = {
 }
 
 export type SettingsPatch = {
+  hunk_tracker_mode?: 'agent_only' | 'all_dirty' | 'off'
   remember_tool_approvals?: boolean
   permission_mode?: 'ask' | 'auto' | 'always-approve'
   /** TUI [ui].follow_up_behavior — 'steer' lets the agent promote queued

@@ -91,12 +91,18 @@ export function replayHistoryWindowBuffer(get: () => ChatState): void {
   }
 }
 
+export type HistoryLoadOptions = {
+  resume?: Promise<unknown>
+  awaitBeforeReplay?: Promise<unknown>
+  page?: import('../../api/types/history').SessionHistoryPage
+}
+
 export async function loadHistory(
   set: SetState,
   get: () => ChatState,
   sessionId: string,
   cwd: string,
-  opts: { awaitBeforeReplay?: Promise<unknown>; page?: import('../../api/types/history').SessionHistoryPage } = {},
+  opts: HistoryLoadOptions = {},
 ): Promise<void> {
     const loadSid = sessionId
     const scope = captureAsyncScope(get, sessionId, cwd)
@@ -425,6 +431,16 @@ export async function loadHistory(
         openAssistantId: replayMeta.turnOpen ? sealed.openAssistantId : undefined,
         openThoughtId: replayMeta.turnOpen ? sealed.openThoughtId : undefined,
       })
+      // A local snapshot can beat a cold session/resume. Show the history
+      // immediately, but keep live controls and queue reads gated until the
+      // Host has attached the session, even after the task probe times out.
+      if (opts.resume) {
+        await opts.resume
+        if (token !== loadToken || staleLoad()) {
+          abandon()
+          return
+        }
+      }
       set({
         historyLoading: false,
         // Replay of stored thought chunks drives conn to 'busy'; history is

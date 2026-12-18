@@ -3,6 +3,8 @@ import { useCodexTheme } from '../../../store/theme'
 import { toolFamily } from '../../../theme/toolFamily'
 import type { ScrollEntry } from '../../../api/types'
 import { toolHeaderExtra } from '../../../scrollback/toolHeaderExtra'
+import { generatedImage } from '../../../scrollback/toolImages'
+import { GeneratedImage } from '../../ui/AssistantImage'
 import { entryFailed, entryRunning, toolDisplayMode } from '../../../scrollback/entryState'
 import { Accents } from '../../../theme/accents'
 import { toolHeader } from '../../../theme/glyphs'
@@ -78,6 +80,7 @@ export function ToolEntry({
   const target = bare ? '' : (headerExtra?.target ?? e.title)
   const head = bare ? '' : headerExtra?.head
   const suffix = headerExtra?.suffix
+  const image = !chrome.inMini && generatedImage(e.raw)
   return (
     <EntryShell {...shell}>
       <HeaderWithView
@@ -182,6 +185,7 @@ export function ToolEntry({
           />
         ) : null}
       </AnimatedCollapse>
+      {image && <GeneratedImage image={image} />}
     </EntryShell>
   )
 }

@@ -1,12 +1,9 @@
 import { transport } from '../../../api/client'
 import type { RuntimeFeatures } from '../runtimeFeatures'
+import { sessionMcp } from './mcp'
 
 export const dshFeatures: RuntimeFeatures = {
-  mcp: {
-    key: 'dsh.mcp', session: true,
-    list: (sessionId, cwd) => transport.providers.dsh.mcpList({ sessionId: sessionId!, cwd }),
-  },
-  mcpResource: { key: 'dsh.mcp', session: true, read: params => transport.providers.dsh.mcpRead(params) },
+  ...sessionMcp('dsh'),
   agents: {
     key: 'dsh.agents', session: true,
     list: (cwd, sessionId) => transport.providers.dsh.agentsList({ sessionId: sessionId!, cwd }),

@@ -136,6 +136,25 @@ body {
   overscroll-behavior: none;
 }
 
+/* 单行会话工具栏给筛选、归档和搜索留出空间。 */
+:root:not([data-codex]) {
+  .gn-history-head, .gn-history-toolbar { container-type: inline-size; }
+
+  @container (width < 306px) {
+    .gn-history-toolbar button, .gn-history-toolbar [aria-label='刷新完成'] {
+      padding-inline: 3px;
+    }
+  }
+  @container (width < 278px) {
+    .gn-history-toolbar > span:first-child { display: none; }
+    .gn-history-head [role='group'] > button,
+    .gn-history-head .gn-new-chat { padding-inline: 3px; }
+  }
+  @container (width < 256px) {
+    .gn-history-head > span:first-child { display: none; }
+  }
+}
+
 /* Scrollbar — terminal style (Windows Terminal / macOS Terminal overlay feel):
    thin, transparent track, translucent thumb that darkens when grabbed.
    The rest-state thumb must stay clearly visible (≈60% of gray-dim on the
@@ -223,18 +242,7 @@ body.gn-queue-dragging {
 :root[data-gn-motion='off'] .gn-modal-panel {
   animation: none !important;
 }
-/* SettingsModal: on phones the dialog is a full-bleed sheet with a taller
-   header/touch row; sm+ keeps the framed floating dialog. */
-@media (max-width: 639px) {
-  .gn-settings-panel {
-    border: 0;
-    border-radius: 0;
-  }
-  .gn-settings-panel .gn-modal-header {
-    min-height: 48px;
-    padding-inline: 14px;
-  }
-}
+
 .gn-modal-header {
   display: flex;
   align-items: center;

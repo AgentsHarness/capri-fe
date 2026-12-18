@@ -365,7 +365,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       hostName: host?.hostName,
       historyOpen: false,
       // 空状态工作目录按 host 隔离：切换到哪个 host 就显示哪个 host
-      // 自己选过的目录（没有则 undefined → 宿主默认），绝不沿用别的
+      // 自己选过的目录（未选则等待用户选择），绝不沿用别的
       // host 的路径。
       emptyCwd: emptyCwdByHost[hostId] ?? undefined,
       emptyCwdByHost,
@@ -383,11 +383,16 @@ export function hostActions(set: SetState, get: () => ChatState) {
       conn: 'connecting',
       phaseText: host ? '连接中…' : 'Host 未配对',
     })
-    // Invalidate every in-flight async result from the previous host.
     const myGen = runtime.sessionSwitchGen
+    // 在握手途中点「新对话」会复位会话，但草稿仍要等这台 Host 的目录和 Agent 能力。
+    const currentSwitch = () => {
+      const state = get()
+      const waitingDraft = state.draftActive && !state.runtimeHost && state.workspaceEpoch === switchEpoch
+      return state.selectedHostId === hostId && (myGen === runtime.sessionSwitchGen || waitingDraft)
+    }
     // 近路候选等验证完成；已知端口由其他设备占用时，首批请求直接走中继。
     await routeReady
-    if (myGen !== runtime.sessionSwitchGen || get().selectedHostId !== hostId) return
+    if (!currentSwitch()) return
     if (get().hosts.find(h => h.hostId === hostId)?.upgradeRequired) return requireHostUpgrade(set, get())
     // 会话列表与目录分组可并行预取。运行时私有设置由 store 在握手授权后读取。
     // 先清掉两台列表的节流窗口：新 host 的数据是另一份，不能因为上一台
@@ -398,10 +403,10 @@ export function hostActions(set: SetState, get: () => ChatState) {
     // model state, pending requests and busy flags hydrate consistently.
     try {
       const st = await transport.status()
-      if (myGen !== runtime.sessionSwitchGen || get().selectedHostId !== hostId) return
+      if (!currentSwitch()) return
       transport.emitLocal(hostHello(st))
     } catch {
-      if (myGen !== runtime.sessionSwitchGen || get().selectedHostId !== hostId) return
+      if (!currentSwitch()) return
       // Host 不可达：丢弃未落库的流式缓冲并取消 rAF，避免残留 flush
       // 在错误态之后把 conn 重新顶回 busy。
       clearStreamBuf()
@@ -527,7 +532,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     }
   },
 
-  setModel: async (id: string, effort?: string, options?: { asDefault?: boolean; contextWindow?: number }) => {
+  setModel: async (id: string, effort?: string, options?: { contextWindow?: number }) => {
     await selectRuntimeModel(get, set, id, effort, options)
   },
   } satisfies Partial<ChatState>

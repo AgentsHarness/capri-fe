@@ -1,4 +1,4 @@
-:root[data-theme='codex'] {
+:root[data-codex] {
   /* The native editor owns selection, scrolling, IME and wrapping. The layer
      behind it paints only the highlight, with no extra advance per token. */
   .gn-editor {
@@ -42,7 +42,7 @@
   }
 
   .gn-user-text .gn-file-ref {
-    background: rgb(255 255 255 / 72%);
+    background: color-mix(in srgb, var(--color-gn-bg-base) 72%, transparent);
     box-shadow: none;
     padding: 2px 5px;
     color: var(--color-gn-cyan);
@@ -105,7 +105,7 @@
       width: 0;
       min-width: 100%;
       padding: 5px 9px;
-      background: var(--color-gn-bg-base);
+      background: var(--codex-surface);
       font: 12px/1.4 var(--font-ui);
       color: var(--color-gn-fg2);
       overflow: hidden;
@@ -155,27 +155,90 @@
     }
   }
 
-  /* Both inline and replayed user attachments sit outside the text bubble. */
-  .gn-entry[data-entry-kind='user']:has(.gn-user-images) {
-    padding-inline: 0;
-    background: transparent;
-    .gn-user-content {
-      width: fit-content;
-      max-width: 100%;
-      margin-left: auto;
-      padding-inline: 16px;
-      border-radius: inherit;
-      background: var(--color-gn-bg-visual);
+  /* 预留操作行高度，悬停时正文和跳转锚点都不会移动。 */
+  --message-action-size: 26px;
+  --message-action-gap: 4px;
+
+  .gn-message-footer {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-top: var(--message-action-gap);
+    color: color-mix(in srgb, var(--color-gn-fg) 50%, var(--color-gn-bg-base));
+    font: 400 12px/1 var(--font-ui);
+    user-select: none;
+    opacity: 0;
+    pointer-events: none;
+    @media (prefers-reduced-motion: no-preference) { transition: opacity 120ms ease; }
+    time {
+      margin-inline: 6px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
-    .gn-entry-body { border-radius: inherit; }
-    .gn-user-content:has(.gn-user-message:not([hidden])) { margin-bottom: 9px; }
   }
 
-  .gn-entry[data-entry-kind='user']:has(+ .gn-image-gallery[data-origin='user']) {
-    margin-bottom: 9px;
-    .gn-entry-body .gn-pt { top: auto; bottom: 100%; padding-bottom: 5px; }
+  .gn-entry[data-entry-kind='user'] .gn-message-footer {
+    justify-content: flex-end;
+    padding-right: 4px;
+    time { order: -1; }
   }
 
+  .gn-reply .gn-message-footer { margin-left: -4px; }
+
+  .gn-user-with-gallery {
+    position: relative;
+    padding-bottom: calc(var(--message-action-size) + var(--message-action-gap));
+
+    > .gn-entry { position: static; }
+    > .gn-image-gallery[data-origin='user'] { margin-block: 9px 0; }
+    .gn-message-footer { position: absolute; right: 0; bottom: 0; }
+  }
+
+  :is(.gn-entry, .gn-user-with-gallery):is(:hover, :has(:focus-visible, .gn-message-action[aria-expanded='true'])) .gn-message-footer {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .gn-message-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--message-action-size);
+    height: var(--message-action-size);
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background-color 100ms, color 100ms;
+
+    &:is(:hover, :focus-visible, [aria-expanded='true']) {
+      color: var(--color-gn-fg);
+      background: var(--color-gn-bg-hover);
+    }
+    &[aria-disabled='true'] { cursor: default; color: var(--color-gn-teal); }
+  }
+
+  .gn-message-menu > button {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 35px;
+    padding-inline: 10px;
+    gap: 9px;
+    border-radius: 9px;
+    color: var(--color-gn-fg);
+    font-size: 13px;
+    &:is(:hover, :focus-visible) { background: var(--color-gn-bg-hover); }
+    svg { width: 14px; height: 14px; }
+  }
+
+  @media (hover: none) {
+    --message-action-size: 34px;
+    .gn-entry[aria-selected='true'] .gn-message-footer {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  .gn-user-content:has(.gn-user-message:not([hidden])) + .gn-user-images { margin-top: 9px; }
   .gn-user-images { padding: 0; }
   .gn-image-gallery, .gn-user-images > div {
     gap: 9px;

@@ -1,10 +1,10 @@
 import type { RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  Archive,
   Circle,
   CircleCheck,
   CircleOff,
-  ChevronLeft,
   ChevronRight,
   Pencil,
   Pin,
@@ -14,14 +14,12 @@ import {
   X,
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { archiveRuntime, changeArchive } from '../../store/chat/archive'
 import { useCodexTheme } from '../../store/theme'
-import { chooseRuntime, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
-import { pushToast } from '../../store/toast'
 import { sessionGroupKey } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
 import { openShareGuest } from '../../lib/shareGuestTarget'
 import { Spinner } from '../ui/Spinner'
-import { AgentIcon } from '../ui/AgentIcon'
 import { sessionMenuWidth } from './sessionListShared'
 import type { MenuState } from './useSessionListMenu'
 import type { SessionRow } from '../../store/chat/sessionRows'
@@ -31,7 +29,6 @@ type SessionListMenuProps = {
   menuPos: { x: number; y: number } | null
   menuRef: RefObject<HTMLDivElement | null>
   closeMenu: () => void
-  toggleAgentPicker: () => void
   startRename: (s: { sessionId: string; title?: string }) => void
   applyMark: (mutate: () => void) => void
   canShare: boolean
@@ -48,7 +45,6 @@ export function SessionListMenu({
   menuPos,
   menuRef,
   closeMenu,
-  toggleAgentPicker,
   startRename,
   applyMark,
   canShare,
@@ -61,6 +57,7 @@ export function SessionListMenu({
   const codex = useCodexTheme()
   const sessionId = useChatStore((s) => s.sessionId)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
+  const archiveHost = useChatStore(s => menu?.kind === 'row' && archiveRuntime(s, menu.row.runtimeId) ? s.hostId : undefined)
   const hostName = useChatStore((s) => s.hostName)
   const continueSession = useChatStore((s) => s.continueSession)
   const pinnedSessions = usePins((s) => s.pinnedSessions)
@@ -87,7 +84,7 @@ export function SessionListMenu({
               style={{ left: menuPos?.x ?? menu.x, top: menuPos?.y ?? menu.y, width: sessionMenuWidth(codex) }}
               onMouseDown={(e) => e.stopPropagation()}
               role="menu"
-              aria-label={menu.kind === 'agents' ? '选择 Agent' : '会话操作'}
+              aria-label="会话操作"
             >
               {menu.kind === 'row' ? (
                 <>
@@ -230,6 +227,17 @@ export function SessionListMenu({
                     )
                   })()}
                   <div className="border-t border-gn-prompt-border/60" />
+                  {archiveHost && menu.row.runtimeId && menu.row.cwd && (
+                    <MenuItem disabled={sessionGroupKey(menu.row) !== 'idle'} disabledTitle="运行中会话不可归档"
+                      onClick={() => {
+                        const { runtimeId, sessionId, cwd } = menu.row
+                        closeMenu()
+                        if (runtimeId) void changeArchive(archiveHost, { action: 'archive', runtimeId, sessionId, cwd })
+                      }}>
+                      <Archive size={14} strokeWidth={2.5} aria-hidden />
+                      归档会话
+                    </MenuItem>
+                  )}
                   <MenuItem
                     danger
                     disabled={
@@ -248,8 +256,6 @@ export function SessionListMenu({
                     删除
                   </MenuItem>
                 </>
-              ) : menu.kind === 'agents' ? (
-                <GroupAgentPicker cwd={menu.cwd} onBack={toggleAgentPicker} closeMenu={closeMenu} />
               ) : (
                 <>
                   <MenuItem
@@ -260,12 +266,14 @@ export function SessionListMenu({
                     </span>{' '}
                     {pinnedWorkspaces.has(menu.cwd) ? '取消置顶' : '置顶此目录'}
                   </MenuItem>
-                  <MenuItem onClick={toggleAgentPicker}>
+                  <MenuItem onClick={() => {
+                    closeMenu()
+                    useChatStore.getState().resetToEmpty(menu.cwd)
+                  }}>
                     <span aria-hidden className="inline-block w-4 shrink-0 text-center">
                       <Plus size={14} strokeWidth={2.5} />
                     </span>{' '}
                     在此目录新建会话
-                    <ChevronRight className="ml-auto" size={13} aria-hidden />
                   </MenuItem>
                 </>
               )}
@@ -326,52 +334,6 @@ export function SessionListMenu({
     </>
   )
 }
-
-
-function GroupAgentPicker({ cwd, onBack, closeMenu }: {
-  cwd: string
-  onBack: () => void
-  closeMenu: () => void
-}) {
-  const runtimes = useChatStore(hostRuntimes)
-  const agents = runtimes?.filter(item => item.available) ?? []
-  const pending = useChatStore(s => s.newSessionPending)
-
-  const create = async (id: string) => {
-    const state = useChatStore.getState()
-    if (state.newSessionPending) return
-    // 只有换 Agent 才清除草稿里的模型和权限选择。
-    if (newRuntime(state) !== id) {
-      const selection = chooseRuntime(state, id)
-      if (!selection.runtimeChoice) return
-      useChatStore.setState(selection)
-    }
-    closeMenu()
-    state.closeHistory()
-    try {
-      await state.newSession(cwd)
-    } catch (error) {
-      pushToast(error instanceof Error ? error.message : '创建会话失败')
-    }
-  }
-
-  return <>
-    <MenuItem onClick={onBack}>
-      <ChevronLeft size={14} aria-hidden />
-      选择 Agent
-    </MenuItem>
-    <div className="max-h-[55dvh] overflow-y-auto overscroll-contain border-t border-gn-prompt-border/60">
-      {agents.map(agent => (
-        <MenuItem key={agent.id} disabled={pending} onClick={() => void create(agent.id)}>
-          <AgentIcon id={agent.id} />
-          <span className="truncate" title={agent.name}>{agent.name}</span>
-        </MenuItem>
-      ))}
-      {!agents.length && <div className="px-3 py-2 text-[12px] text-gn-muted">暂无可用 Agent</div>}
-    </div>
-  </>
-}
-
 /** 行操作菜单的单个菜单项（禁用态灰色 + tooltip，danger 红色）。 */
 function MenuItem({
   onClick,

@@ -153,10 +153,7 @@ export function ComposerFooter({
           <div className="@container/footer pointer-events-none absolute -bottom-[5px] left-8 right-2 flex justify-end lg:left-0">
             <div
               ref={footerRowRef}
-              className="flex min-w-0 max-w-full items-center gap-0 text-[11px] leading-none"
-              style={{
-                background: 'var(--color-gn-bg-base)',
-              }}
+              className="flex min-w-0 max-w-full items-center gap-0 bg-gn-bg-base text-[11px] leading-none"
               title={[modelLabel, currentModeLabel, ...otherFlags.map((f) => f.text)].filter(Boolean).join(' · ')}
             >
             {/* 模式名宽度探针：量完整名/短名各自占多少 px（绝对定位，不

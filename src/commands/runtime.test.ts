@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../api/client'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
-import { runtimeDefault, setRuntimeDefault } from '../store/chat/runtimes'
 import { catalogKey } from '../store/chat/commandCatalog'
 import { filterSlashArgs, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
 
@@ -125,13 +124,5 @@ describe('runtime command routing', () => {
       useUiStore.getState().closeOverlay()
       useChatStore.setState(original, true)
     }
-  })
-
-  it('keeps model preferences scoped to the selected device', () => {
-    setRuntimeDefault('test', 'pi', { modelId: 'demo/shared', reasoningEffort: 'off' })
-    expect(runtimeDefault('test', 'pi')?.reasoningEffort).toBe('off')
-    expect(runtimeDefault('another', 'pi')).toBeUndefined()
-    setRuntimeDefault('test', 'pi')
-    expect(runtimeDefault('test', 'pi')).toBeUndefined()
   })
 })

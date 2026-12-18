@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { registerModelMenuOpener } from '../../commands/registry'
-import { extensionScope, feature } from '../../store/chat/extensions'
 import { useChatStore } from '../../store/chat'
 import { modelAccess, modelBusy, modelRows, readModels } from '../../store/chat/modelCatalog'
-import { currentRuntime, runtimeDefault, setRuntimeDefault, sessionCapability } from '../../store/chat/runtimes'
+import { currentRuntime, sessionCapability } from '../../store/chat/runtimes'
 import { workspaceScope } from '../../store/chat/workspace'
+import { usePins } from '../../store/historyPins'
+import { modelKey } from '../../store/prefsEntries'
 import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
 import { AgentIcon } from '../ui/AgentIcon'
@@ -33,26 +34,30 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const [loading, setLoading] = useState(!loaded)
   const [retry, setRetry] = useState(0)
   const state = useChatStore.getState()
-  const { write, manage, preference } = modelAccess(state)
-  const saved = preference && runtimeDefault(state.hostId, runtimeId)
+  const { write, preference: remember } = modelAccess(state)
+  const pending = useChatStore(s => s.pendingModel)
+  const saved = usePins(s => !sessionId && remember ? s.entries[modelKey(runtimeId)]?.v : undefined)
+  const lastPreview = useRef(saved)
   const models = modelRows(state)
   const canRead = !guest && access
   // 浏览原生历史时，打开菜单才请求需要启动 Agent 的模型目录。
-  const deferPreview = !modelOpen && (runtimeId === 'codex' || runtimeId === 'dsh' || (runtimeId === 'grok' && !sessionId))
+  const deferPreview = !saved && !pending && !modelOpen && (runtimeId === 'codex' || runtimeId === 'dsh' || (runtimeId === 'grok' && !sessionId))
   useEffect(() => {
     if (!canRead || deferPreview || loadingSession || writing) {
       setLoading(false)
       return
     }
     const now = useChatStore.getState()
-    if (now.modelCatalogScope === scope && now.modelLoadedRevision === revision && !retry) return
+    // Hub 的启动拉取或跨端广播可能晚于空白草稿的模型目录。
+    if (now.modelCatalogScope === scope && now.modelLoadedRevision === revision && !retry && lastPreview.current === saved) return
+    lastPreview.current = saved
     let active = true
     setLoading(true)
     void readModels(useChatStore.getState, useChatStore.setState).catch((error: unknown) => {
       if (active) pushToast(error instanceof Error ? error.message : '读取模型失败')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [canRead, deferPreview, scope, revision, retry, loadingSession, writing])
+  }, [canRead, deferPreview, scope, revision, retry, loadingSession, writing, saved])
 
   useEffect(() => {
     registerModelMenuOpener(() => {
@@ -61,31 +66,6 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     return () => registerModelMenuOpener(null)
   }, [canRead, setModelOpen])
 
-  const reset = () => {
-    if (workspaceScope(useChatStore.getState()) !== scope || !state.hostId) return
-    setRuntimeDefault(state.hostId, runtimeId)
-    setModelOpen(false)
-    if (!sessionId) useChatStore.setState({ pendingModel: undefined, modelName: undefined, currentModelId: undefined, reasoningEffort: undefined })
-    setRetry((n) => n + 1)
-  }
-  const saveNative = async () => {
-    const s = useChatStore.getState()
-    const defaults = feature(s, 'defaultModel')
-    if (workspaceScope(s) !== scope || !defaults || !s.currentModelId || modelBusy(s)) return
-    const target = extensionScope(s)
-    setModelOpen(false)
-    try {
-      const result = await defaults.save(s.currentModelId, s.reasoningEffort)
-      if (target === extensionScope(useChatStore.getState())) {
-        useChatStore.setState((cur) => ({ runtimeModelRevision: (cur.runtimeModelRevision ?? 0) + 1 }))
-        if (result?.warning) pushToast(result.warning, { type: 'warning' })
-        else if (result?.reloaded === false) pushToast('已保存原生默认模型，运行时重新加载失败', { type: 'warning' })
-        else pushToast('已写入原生默认模型')
-      }
-    } catch (error) {
-      if (target === extensionScope(useChatStore.getState())) pushToast(error instanceof Error ? error.message : '保存失败')
-    }
-  }
   // A restored session can already identify its model while its catalog
   // is loading. Never borrow that label for another host or an empty draft.
   const restored = !!sessionId && sessionId === state.sessionId && canRead
@@ -116,8 +96,6 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       </button>
       {canRead && !busy && modelOpen && modelMenuPos && (
         <ModelMenu models={models} menu={menu} pos={modelMenuPos} readOnly={!write}
-          showAsDefault={preference && write} onResetDefault={saved ? reset : undefined}
-          onSaveNative={manage && write && models.some(menu.modelActive) ? saveNative : undefined}
           onRetry={() => setRetry((n) => n + 1)} loading={loading} />
       )}
     </span>

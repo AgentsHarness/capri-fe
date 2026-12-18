@@ -16,6 +16,7 @@ export type QueuedPrompt = {
   id: string
   /** Only host-managed queues distinguish mutable follow-ups from native steers. */
   behavior?: 'steer' | 'followUp'
+  submitted?: boolean
   /** Other clients see attachment counts, not the owner's image payloads. */
   imageCount?: number
   /**
@@ -142,7 +143,7 @@ export function queuedImageEditNote(row: QueuedPrompt): string {
 }
 
 export function queueRowLocked(row: QueuedPrompt): boolean {
-  return !!(row.optimistic || row.uncertain || row.pending || (!row.degraded && row.behavior === 'steer'))
+  return !!(row.optimistic || row.uncertain || row.pending || (!row.degraded && (row.behavior === 'steer' || row.submitted)))
 }
 
 const QUEUE_SESSIONS_MAX = 50

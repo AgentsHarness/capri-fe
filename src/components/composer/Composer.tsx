@@ -6,10 +6,9 @@ import { useChatStore } from '../../store/chat'
 import { useFePrefs, usePins } from '../../store/historyPins'
 import { sessionCapability } from '../../store/chat/runtimes'
 import { sessionInUse, workspaceScope } from '../../store/chat/workspace'
-import { pushToast } from '../../store/toast'
-import { blockSessionSend } from '../../store/chat/send'
+import { dismissToast, pushToast } from '../../store/toast'
+import { blockSessionSend, DIRECTORY_TOAST, needsWorkingDirectory } from '../../store/chat/send'
 import { usePromptQueue } from '../../store/promptQueue'
-import type { ContentBlock } from '../../api/types'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { literalSlashPadding, inputOption } from '../../store/chat/extensions'
 import { historyShortcut } from '../../store/chat/commandAccess'
@@ -20,6 +19,7 @@ import {
   COMPOSER_BODY_PAD_LEFT_PX,
 } from '../../theme/layout'
 import { useTouchUi } from '../../hooks/useTouchUi'
+import { promptImageChips } from '../../lib/composerBlocks'
 import { useScrollbarGutter } from '../../hooks/useScrollbarGutter'
 import { useEscLadder } from './useEscLadder'
 import { clearEscArm, escArmTimestamp } from '../../hooks/useScrollbackKeys'
@@ -40,6 +40,7 @@ import { useSendQueuedItem } from './useSendQueuedItem'
 import { noteLocalPrompt } from './localPrompt'
 import { TurnStatusLine } from './TurnStatusLine'
 import { ComposerFooter, SessionInUseNotice } from './ComposerFooter'
+import { EmptyStatePicker } from '../scrollback/EmptyState'
 import { ComposerPrompt } from './ComposerPrompt'
 import { ModeSwitchBanner } from './ModeSwitchBanner'
 import { QueueStrip } from './QueueStrip'
@@ -52,6 +53,11 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const taRef = useRef<HTMLTextAreaElement>(null)
   const conn = useChatStore((s) => s.conn)
   const busy = conn === 'busy'
+  const drafting = useChatStore(s => !guest && !s.sessionId && !s.historyLoading)
+  const needsDirectory = useChatStore(needsWorkingDirectory)
+  useEffect(() => {
+    if (needsDirectory) return () => dismissToast(DIRECTORY_TOAST)
+  }, [needsDirectory])
 
   const draft = useComposerDraft({ taRef, guest, isTouch })
   const {
@@ -129,16 +135,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     },
     [send],
   )
-  // 建会话 POST 在飞：输入不锁，但发送要等就绪——内容先收起，收口后补发。
-  const newSessionPending = useChatStore((s) => s.newSessionPending)
-  const emptyWorktreeBusy = useChatStore((s) => s.emptyWorktreeBusy === true)
-  const pendingSendsRef = useRef<Array<{ text: string; blocks: ContentBlock[] }>>([])
-  useEffect(() => {
-    if (newSessionPending || pendingSendsRef.current.length === 0) return
-    const batch = pendingSendsRef.current
-    pendingSendsRef.current = []
-    for (const p of batch) void sendLocal(p.text, p.blocks)
-  }, [newSessionPending, send, sendLocal])
   /** TUI FollowUps state — turn-end suggestion chips (x.ai/follow_ups). */
   const followUps = useChatStore((s) => s.followUps)
   const steerAvailable = usePromptQueue(s => s.steerAvailable)
@@ -182,24 +178,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     stashRef.current = slot
     setStashOn(slot != null)
   }
-  useEffect(() => {
-    if (!branchDraft) return
-    if (workspaceScope(useChatStore.getState()) === branchDraft.scope) {
-      if ((text || chips.length || shellMode) && stashRef.current) {
-        setDeferredPrompt(branchDraft)
-      } else {
-        if (text || chips.length || shellMode) {
-          noteStash({ text, chips, shellMode, cause: 'cleared', undoArmed: false })
-          pushToast('原草稿已暂存，可在空输入框按 Ctrl+S 取回')
-        }
-        setText(branchDraft.text)
-        setChips([])
-        setShellMode(false)
-        taRef.current?.focus()
-      }
-    }
-    useChatStore.setState({ branchDraft: undefined })
-  }, [branchDraft, chips, setChips, setShellMode, setText, shellMode, text])
   /** A sent draft is gone. A chord stash then comes back into the empty composer. */
   const consumeDraftForSend = () => {
     const back = autoRestoreAfterSend(stashRef.current, queueEditIndex != null)
@@ -287,36 +265,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     }
     if (blockSessionSend(st)) {
       if (!isTouch) taRef.current?.focus()
-      return
-    }
-    // 空状态首条消息正在建 worktree：不再触发一次发送（会白建第二个
-    // worktree）。草稿原样留着，创建收口后再发。抢在 newSessionPending 的
-    // 挂起分支之前：否则内容会被收起挂起，而 create 失败时没有创建可以
-    // 「收口」，挂起的内容就没人补发了。
-    if (emptyWorktreeBusy) {
-      pushToast('正在创建 worktree，请稍候')
-      return
-    }
-    // 建会话 POST 在飞：不吞内容，发送挂起——收起本轮内容（含图片
-    // chips），等创建收口后按序补发（见 pendingSendsRef 的 effect）。
-    // 直接放行会让 send 的无会话分支再触发一次建会话，丢失右键 cwd。
-    if (newSessionPending) {
-      if (st.pendingMode || st.modeWriting) {
-        pushToast('正在确认新会话权限，请稍候再发送')
-        return
-      }
-      if (st.pendingModel || st.modelWriting) {
-        pushToast('正在确认新会话模型，请稍候再发送')
-        return
-      }
-      const { expandedText, blocks } = promptContent()
-      consumeDraftForSend()
-      pendingSendsRef.current.push({ text: expandedText, blocks })
-      if (isTouch) {
-        taRef.current?.blur()
-      } else {
-        taRef.current?.focus()
-      }
       return
     }
     // 原文发送写法（`\/…` / 行首空白 + `/…`）的前缀是 composer 语法，
@@ -412,7 +360,8 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const submitShell = async (cmd: string) => {
     if (!cmd.trim()) return
     const state = useChatStore.getState()
-    if (!sessionCapability(state, 'shell') || state.historyLoading || state.compaction || state.newSessionPending) {
+    if (blockSessionSend(state)) return
+    if (!sessionCapability(state, 'shell') || state.historyLoading) {
       pushToast('当前会话暂时无法执行命令')
       return
     }
@@ -447,13 +396,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     // means Double-Enter → send the queue head now.
     if (!trimmed && !chips.some((c) => c.image)) {
       if (!queueReadonly && q.queue.length > 0) void sendQueuedItem()
-      return
-    }
-    // 空状态首条消息正在建 worktree：任何发送入口都先拦住（shell 命令同理），
-    // 草稿不被 consumeDraftForSend 收走，等创建收口后用户再发。
-    if (useChatStore.getState().emptyWorktreeBusy) {
-      pushToast('正在创建 worktree，请稍候')
-      if (!isTouch) taRef.current?.focus()
       return
     }
     if (shellMode) {
@@ -499,6 +441,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   })
   const {
     fileSearch,
+    setPicked,
     atOpen,
     atSel,
     setAtSel,
@@ -506,6 +449,36 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     pickAtMatch,
     closeAtPicker,
   } = atState
+
+  useEffect(() => {
+    if (!branchDraft) return
+    const state = useChatStore.getState()
+    if (state.branchDraft !== branchDraft) return
+    useChatStore.setState({ branchDraft: undefined })
+    if (workspaceScope(state) !== branchDraft.scope) return
+    const hasDraft = !!text || !!chips.length || shellMode
+    if (hasDraft && stashRef.current) {
+      setDeferredPrompt(branchDraft)
+      return
+    }
+    let images
+    try {
+      images = promptImageChips(branchDraft.images)
+    } catch {
+      pushToast('无法还原消息中的图片')
+      return
+    }
+    if (hasDraft) {
+      noteStash({ text, chips, shellMode, cause: 'cleared', undoArmed: false })
+      pushToast('原草稿已暂存，可在空输入框按 Ctrl+S 取回')
+    }
+    setText(branchDraft.text)
+    setPicked(branchDraft.filePaths ?? [])
+    setChips(images)
+    setShellMode(!!branchDraft.isShell && sessionCapability(state, 'shell'))
+    setPendingCaret(branchDraft.text.length)
+    taRef.current?.focus()
+  }, [branchDraft, chips, setChips, setPendingCaret, setPicked, setShellMode, setText, shellMode, text])
 
   // Close the recall panel on outside-the-composer click (same chrome-scope
   // dismissal as the slash menu; Esc is handled in the textarea key handler
@@ -630,7 +603,10 @@ export function Composer({ guest = false }: { guest?: boolean }) {
         {deferredPrompt?.scope === scope && <div className="flex items-center gap-2 px-2 py-1 text-xs text-gn-fg2" role="status">
           <span className="truncate">已保留草稿和暂存内容 · {deferredPrompt.text}</span>
           <button type="button" className="shrink-0 text-gn-cyan" disabled={!!text || !!chips.length || shellMode}
-            onClick={() => { setText(deferredPrompt.text); setDeferredPrompt(undefined); taRef.current?.focus() }}>在空输入框取回提问</button>
+            onClick={() => {
+              useChatStore.setState({ branchDraft: deferredPrompt })
+              setDeferredPrompt(undefined)
+            }}>在空输入框取回提问</button>
           <button type="button" className="shrink-0" onClick={() => setDeferredPrompt(undefined)}>关闭</button>
         </div>}
         <div id="capri-xai-question-anchor" />
@@ -701,7 +677,10 @@ export function Composer({ guest = false }: { guest?: boolean }) {
             ))}
           </div>
         )}
+        {drafting && <EmptyStatePicker key={scope} />}
         <ComposerPrompt
+          drafting={drafting}
+          needsDirectory={needsDirectory}
           onSubmit={() => void onSubmit()}
           guest={guest}
           isTouch={isTouch}

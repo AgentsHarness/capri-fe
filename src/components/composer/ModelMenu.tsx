@@ -11,8 +11,6 @@ import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 /** 菜单与快捷操作都由 useModelMenu 提交选择。 */
 export type ModelMenuController = {
   reasoningEffort?: string
-  setAsDefault: boolean
-  setSetAsDefault: (value: boolean) => void
   switchModel: (
     modelId: string,
     reasoningEffort?: string,
@@ -34,27 +32,22 @@ type ModelMenuProps = {
   /** 触发按钮的视口固定定位矩形（useAnchoredMenu 算出，钳制在视口内）。 */
   pos: AnchoredMenuPos
   menu: ModelMenuController
-  onResetDefault?: () => void
-  showAsDefault?: boolean
   readOnly?: boolean
   loading?: boolean
   onRetry?: () => void
-  onSaveNative?: () => void
 }
 
 /**
  * /model 模型菜单弹出层（composer 底部 caption 模型槽）：模型行 +
- * reasoning-effort chips + 每个模型自己声明的上下文窗口 chips +
- * 「设为默认」勾选。定位/开关/激活判定归 useModelMenu；effort 保留逻辑
+ * reasoning-effort chips + 每个模型自己声明的上下文窗口 chips。
+ * 定位/开关/激活判定归 useModelMenu；effort 保留逻辑
  * （重选同一模型时若仍提供当前 effort 则沿用，否则落到默认档）在菜单行内
  * 组装。窗口 chips 只在目录给出 `_meta.contextWindows`（多于一个）时出现，
  * 且只渲染在那一行内。
  */
-export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDefault, readOnly, loading, onRetry, onSaveNative }: ModelMenuProps) {
+export function ModelMenu({ models, pos, menu, readOnly, loading, onRetry }: ModelMenuProps) {
   const {
     reasoningEffort,
-    setAsDefault,
-    setSetAsDefault,
     switchModel,
     modelActive,
   } = menu
@@ -97,6 +90,15 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
           // 否则会被读成"已经选好了"。
           const draftEffort = active ? undefined : menu.draftEffort(m.modelId)
           const draftWindow = active ? undefined : menu.draftWindow(m.modelId)
+          const title = (
+            <span
+              className={`text-[12px] font-medium ${
+                active ? 'text-gn-magenta' : 'text-gn-fg'
+              }`}
+            >
+              {modelTitle(models, m)}
+            </span>
+          )
           return (
             <div
               key={m.modelId}
@@ -105,27 +107,19 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
                 active ? 'bg-gn-bg-highlight/60' : ''
               }`}
             >
-              <button
-                type="button"
-                disabled={readOnly}
-                // 不指定窗口＝保持会话当前选择（agent
-                // SwitchContextWindow::Preserve：目标模型支持就沿用，否则用
-                // 它自己的默认窗口）。与 TUI 直接选模型行一致。
-                // 非选中模型有类别要挑时，点名字不提交：等 chip 点齐。
-                onClick={() => {
-                  if (!active && categories > 0) return
-                  switchModel(m.modelId, keepEffort)
-                }}
-                className="block w-full text-left hover:opacity-90"
-              >
-                <span
-                  className={`text-[12px] font-medium ${
-                    active ? 'text-gn-magenta' : 'text-gn-fg'
-                  }`}
+              {categories === 0 ? (
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  // 没有档位/窗口 chip 的模型，模型名是唯一的切换入口。
+                  onClick={() => switchModel(m.modelId, keepEffort)}
+                  className="block w-full text-left hover:opacity-90"
                 >
-                  {modelTitle(models, m)}
-                </span>
-              </button>
+                  {title}
+                </button>
+              ) : (
+                <div className="block w-full text-left">{title}</div>
+              )}
               {efforts.length > 0 && (
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {efforts.map((e) => {
@@ -201,28 +195,6 @@ export function ModelMenu({ models, pos, menu, showAsDefault = false, onResetDef
           )
         })}
       </div>
-      {onSaveNative && <button type="button" className="border-t border-gn-prompt-border px-3 py-2 text-left text-[11px] text-gn-cyan" onClick={onSaveNative}>
-        将当前模型写入原生默认配置
-      </button>}
-      {showAsDefault && (
-        <div className="shrink-0 flex items-center gap-2 border-t border-gn-prompt-border bg-gn-bg-dark px-3 py-1.5">
-          <input
-            id="set-as-default-model"
-            type="checkbox"
-            checked={setAsDefault}
-            onChange={(e) => setSetAsDefault(e.target.checked)}
-            className="accent-gn-magenta"
-          />
-          <label
-            htmlFor="set-as-default-model"
-            className="text-[10.5px] text-gn-muted"
-            title="当前浏览器仅对此设备和运行时的新对话生效"
-          >
-            设为新对话默认（本浏览器）
-          </label>
-          {onResetDefault && <button type="button" onClick={onResetDefault} className="ml-auto shrink-0 text-[10.5px] text-gn-cyan hover:underline">恢复默认</button>}
-        </div>
-      )}
     </div>
   )
 }

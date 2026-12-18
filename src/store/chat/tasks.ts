@@ -269,6 +269,11 @@ export function handleTaskCompleted(
   const { taskId: id, output: snapOut, command: snapCmd, description: snapDesc } = snap
   const finished = new Set(state.activityFinished).add(id)
   const terminal = taskTerminalPatch(state, finished, snap.failed)
+  const viewer = terminal.viewerTask ?? state.viewerTask
+  if (viewer?.taskId === id && (!viewer.sessionId || viewer.sessionId === state.sessionId) &&
+      (!viewer.cwd || viewer.cwd === state.cwd) && snapOut != null && snapOut.length >= (viewer.output?.length ?? 0)) {
+    terminal.viewerTask = { ...viewer, output: snapOut }
+  }
   if (snap.explicitlyKilled) clearTaskKillStatus(get, set)
   if (state.topTasks.some(task => task.taskId === id)) {
     terminal.topTasks = state.topTasks.filter(task => task.taskId !== id)

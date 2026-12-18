@@ -2,6 +2,7 @@ import { transport } from '../../../api/client'
 import type { ActivityTask, TaskLog } from '../../../api/types/session.payloads.generated'
 import type { ChatState, SetState } from '../types'
 import { activityAccess, activityScope } from '../activity'
+import { viewRuntime } from '../runtimes'
 import { taskTerminalPatch, topTaskFrom } from '../tasks'
 import { foldRunningSubagents } from '../subagentRegistry'
 
@@ -17,10 +18,13 @@ function logFields(snap: TaskLog, current: Pick<TaskLog, 'output' | 'command' | 
 export function liveTaskActions(set: SetState, get: () => ChatState) {
   return {
     refreshTaskOutput: async (taskId, sessionId, cwd) => {
-      sessionId ??= get().sessionId
-      cwd ??= get().cwd
-      if (!taskId || !sessionId || !cwd || sessionId !== get().sessionId || cwd !== get().cwd || !activityAccess(get()).output) return
-      const scope = activityScope(get())
+      const current = get()
+      sessionId ??= current.sessionId
+      cwd ??= current.cwd
+      if (!taskId || !sessionId || !cwd || sessionId !== current.sessionId || cwd !== current.cwd || !activityAccess(current).output) return
+      // Codex removes exited terminals from its registry and sends their final output in task_completed.
+      if (current.activityFinished?.has(taskId) && viewRuntime(current) === 'codex') return
+      const scope = activityScope(current)
       try {
         const snap = await transport.taskOutput(taskId, { sessionId, cwd })
         const state = get()

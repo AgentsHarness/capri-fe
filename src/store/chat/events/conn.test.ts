@@ -38,6 +38,14 @@ const runningTool = (): ScrollEntry => ({
 })
 
 describe('handleConnEvent — ready 的本地真相守卫', () => {
+  it('恢复会话期间进程级 ready 不探测尚未绑定的工作区', () => {
+    const { set, get } = makeStore({ sessionId: 's1', cwd: '/project', historyLoading: true })
+    handleConnEvent(set, get, ready())
+    expect(get().refreshGitInfo).not.toHaveBeenCalled()
+    handleConnEvent(set, get, ready({ sessionId: 's1', cwd: '/project' }))
+    expect(get().refreshGitInfo).toHaveBeenCalledOnce()
+  })
+
   it('ignores background startup of another runtime in an empty workspace', () => {
     const { set, get } = makeStore({
       hostId: 'h', runtimeHost: 'h', runtimeChoice: 'pi', conn: 'error',
@@ -246,6 +254,17 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
     handleConnEvent(set, get, ready({ agentDisplay: { version: '1.2' },
       models: { currentModelId: 'chosen', availableModels: [] } }))
     expect(get()).toMatchObject({ deviceAgent: { version: '1.2' }, currentModelId: 'chosen' })
+  })
+
+  it.each([undefined, '/selected'])('新对话草稿重连时保留目录 %s，忽略旧会话的历史和模型', emptyCwd => {
+    const { set, get } = makeStore({ hostId: 'h1', draftActive: true, emptyCwd, loadHistory: vi.fn(), runtimeChoice: 'grok' })
+    handleConnEvent(set, get, hostHello({ sessionId: 'old', cwd: '/old', busy: true, runtimes: [runtimeInfo()],
+      models: { currentModelId: 'old-model', availableModels: [] } }))
+    expect(get().sessionId).toBeUndefined()
+    expect(get().currentModelId).toBeUndefined()
+    expect(get().emptyCwd).toBe(emptyCwd)
+    expect(get().conn).toBe('ready')
+    expect(get().loadHistory).not.toHaveBeenCalled()
   })
 
   it('同一直连地址换设备后只恢复新设备自己的目录和能力', () => {

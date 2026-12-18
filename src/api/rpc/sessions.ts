@@ -1,5 +1,6 @@
 import {
   SessionPhaseValues, type LoadRequest, type RenameRequest, type SessionConfig,
+  type ArchiveChange, type NativeSearchRequest, type NativeSessionHit,
   type SessionStateResponse, type Target, type UpdatesRequest,
 } from '../types/session.payloads.generated'
 import { SESSION_PATH } from '../types/session.generated'
@@ -135,7 +136,84 @@ export function parseSessionUsage(raw: unknown): SessionUsageData {
   }
 }
 
+function nativeHit(value: unknown, runtimeId: string): NativeSessionHit {
+  const row = value as Partial<NativeSessionHit> | null
+  if (!row || row.runtimeId !== runtimeId || typeof row.sessionId !== 'string' || !row.sessionId ||
+      typeof row.cwd !== 'string' || typeof row.summary !== 'string' || typeof row.updatedAt !== 'string' ||
+      (row.snippet != null && typeof row.snippet !== 'string')) throw new Error('原生会话归属或内容异常')
+  return row as NativeSessionHit
+}
+
+type SearchPreview = (hits: NativeSessionHit[]) => void
+
+function searchHits(value: unknown, provider: string) {
+  if (!Array.isArray(value)) throw new Error('原生搜索结果格式错误')
+  return value.map(row => nativeHit(row, provider))
+}
+
+// The Host writes one JSON object per SSE data line. Fragments may end in
+// the middle of a character. Only a complete final result ends the search.
+async function readSearchStream(res: Response, request: NativeSearchRequest, preview: SearchPreview, signal?: AbortSignal) {
+  const reader = res.body!.getReader()
+  const decoder = new TextDecoder()
+  const byId = new Map<string, NativeSessionHit>()
+  const abort = () => { void reader.cancel().catch(() => {}) }
+  signal?.addEventListener('abort', abort, { once: true })
+  let pending = ''
+  try {
+    signal?.throwIfAborted()
+    for (;;) {
+      const chunk = await reader.read()
+      signal?.throwIfAborted()
+      pending += decoder.decode(chunk.value, { stream: !chunk.done })
+      const lines = pending.split('\n')
+      pending = chunk.done ? '' : lines.pop() ?? ''
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue
+        const packet = requireRpcObject(JSON.parse(line.slice(5)), SESSION_PATH.NativeSearch, res.status)
+        assertRpcOk(res, packet, '原生会话搜索失败')
+        const hits = searchHits(packet.result, request.runtimeId)
+        if (packet.partial !== true) return hits
+        for (const hit of hits) byId.set(hit.sessionId, hit)
+        preview([...byId.values()].slice(0, request.limit || 20))
+      }
+      if (chunk.done) throw new Error('原生会话搜索已中断')
+    }
+  } finally {
+    signal?.removeEventListener('abort', abort)
+    abort()
+    reader.releaseLock()
+  }
+}
+
 export const sessionsRpc = {
+  async searchNativeHistory(this: TransportCore, request: NativeSearchRequest, signal?: AbortSignal, preview?: SearchPreview) {
+    const path = SESSION_PATH.NativeSearch
+    if (preview && request.runtimeId === 'codex') {
+      const res = await this.fetch(this.url(path), {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(request),
+      }, { signal })
+      if (res.ok && res.body && res.headers.get('Content-Type')?.startsWith('text/event-stream')) {
+        return { hits: await readSearchStream(res, request, preview, signal), bootstrapping: false }
+      }
+      const data = await readRpcJson(res)
+      assertRpcOk(res, data, '原生会话搜索失败')
+      return { hits: searchHits(requireRpcObject(data, path, res.status).result, request.runtimeId), bootstrapping: false }
+    }
+    return { hits: searchHits(await postResult(this, path, request, { signal }), request.runtimeId), bootstrapping: false }
+  },
+
+  async archivedSessions(this: TransportCore, runtimeId: string) {
+    const result = await postResult(this, SESSION_PATH.ArchivedSessions, { runtimeId })
+    if (!Array.isArray(result)) throw new Error('原生归档列表格式错误')
+    return result.map(row => nativeHit(row, runtimeId))
+  },
+
+  async changeArchive(this: TransportCore, change: ArchiveChange) {
+    const result = await postResult(this, SESSION_PATH.ChangeArchive, change, { idempotencyKey: newIdempotencyKey() })
+    return nativeHit(result, change.runtimeId)
+  },
+
   async newSession(this: TransportCore, config: Partial<SessionConfig> & {
     /**
      * 幂等键。空状态发送时用 `promptId + ":session"`：同一次用户发送的

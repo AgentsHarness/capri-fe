@@ -1,6 +1,9 @@
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, McpServerInfo, SetState } from '../types'
 import { runtime } from '../globals'
+import { commandAccess } from '../commandAccess'
+import { loadHistoryWithTaskProbe } from '../loadHistory'
+import { hasPendingInteraction } from '../pending'
 import { workspaceScope } from '../workspace'
 import { applyMcpInitProgress } from '../followUps'
 import { applyRosterPatch, parseRosterPatch } from '../rosterPatch'
@@ -70,9 +73,18 @@ export function handleExtSessionEvent(
         )
         break
       }
+      case 'mcp_tools_changed':
+      case 'mcp_servers_updated':
       case 'mcp_server_status': {
         // 会话级：MCP 服务列表随会话切换清空，别的会话的状态不能画进来。
         if (isForeignSession(ev as never, get().sessionId)) break
+        // Grok 在删除和禁用服务时都会延迟发出 config_removed。以配置列表为准，
+        // 避免把已删除的服务重新画成故障行，或丢掉已禁用服务的开关。
+        if (ev.type !== 'mcp_server_status' || ev.params?.reason === 'config_removed') {
+          set({ mcpVersion: get().mcpVersion + 1 })
+          void get().syncMcpServers()
+          break
+        }
         const p = ev.params ?? {}
         const name = p.name ? String(p.name) : ''
         if (!name) break
@@ -118,18 +130,20 @@ export function handleExtSessionEvent(
         applyMcpInitProgress(set, ev.params)
         break
       }
-      case 'mcp_tools_changed':
-      case 'mcp_servers_updated':
-        if (isForeignSession(ev as never, get().sessionId)) break
-        set({ mcpVersion: get().mcpVersion + 1 })
-        void get().syncMcpServers()
-        break
       case 'sessions_changed': {
         // 宿主对运行态翻转（busy ⇄ idle、待审批）发的是行级补丁：直接合并，
         // 不整表重拉。名册结构变化（建 / 删 / 载入 / 改名 / rewind）仍然只有
         // 空 params，那种情况必须重读列表。
         const patch = parseRosterPatch(ev.params as Record<string, unknown> | undefined)
         if (!patch) {
+          // An idle recipient can be open here even after its native peer
+          // was released. Only its own background commit needs a new page.
+          const sid = strField((ev.params as Record<string, unknown> | undefined)?.historySessionId)
+          const s = get()
+          if (sid && sid === s.sessionId && s.cwd && commandAccess(s).idle && !hasPendingInteraction(s) &&
+              s.historyWriteScope !== workspaceScope(s) && !s.pendingBranch) {
+            void loadHistoryWithTaskProbe(get, sid, s.cwd)
+          }
           void get().refreshSessionLists()
           break
         }

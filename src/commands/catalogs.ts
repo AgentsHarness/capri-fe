@@ -1,5 +1,6 @@
 import { openAgentsModal } from '../components/panels/settings/AgentsModal'
 import { useChatStore } from '../store/chat'
+import { openNative } from '../store/chat/native'
 import type { SlashCommand } from './registry'
 
 let mcpPanelOpener: (() => void) | null = null
@@ -12,9 +13,9 @@ export function openMcpCatalog() {
 }
 
 export const catalogCommands: SlashCommand[] = [
-  ...(['codex', 'dsh'] as const).flatMap((id): SlashCommand[] => [
+  ...(['codex', 'dsh', 'pi'] as const).flatMap((id): SlashCommand[] => [
     {
-      name: 'mcps', aliases: ['mcp'], description: '查看会话中的 MCP 服务、工具和资源',
+      name: 'mcps', aliases: id === 'pi' ? [] : ['mcp'], description: '查看会话中的 MCP 服务、工具和资源',
       extension: { key: `${id}.mcp`, when: 'session' }, run: openMcpCatalog,
     },
     {
@@ -22,6 +23,14 @@ export const catalogCommands: SlashCommand[] = [
       extension: { key: `${id}.plugins`, when: 'session' }, run: () => useChatStore.getState().openExtensions('plugins'),
     },
   ]),
+  {
+    name: 'skills', description: '浏览和调用当前会话的技能',
+    extension: { key: 'pi.skills', when: 'session' }, run: () => useChatStore.getState().openExtensions('skills'),
+  },
+  {
+    name: 'memory', description: '查看或管理 Codex 记忆',
+    extension: { key: 'codex.memory', when: 'session' }, run: () => openNative('记忆'),
+  },
   {
     name: 'skills', description: '浏览和调用当前会话的技能',
     extension: { key: 'codex.skills', when: 'session' }, run: () => useChatStore.getState().openExtensions('skills'),

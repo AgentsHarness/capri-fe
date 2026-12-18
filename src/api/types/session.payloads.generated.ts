@@ -4,6 +4,9 @@
 export const ActivityStateValues = ["ok","unsupported","failed"] as const
 export type ActivityState = typeof ActivityStateValues[number]
 
+export const ArchiveActionValues = ["archive","restore","delete"] as const
+export type ArchiveAction = typeof ArchiveActionValues[number]
+
 export const BranchActionValues = ["list","tree","clone","fork"] as const
 export type BranchAction = typeof BranchActionValues[number]
 
@@ -64,10 +67,12 @@ export type ActivitySource<T> = {
 
 export type ActivitySubagent = {
   subagentId: string
+  canMessage?: boolean
   parentSessionId: string
   childSessionId?: string
   subagentType?: string
   description?: string
+  taskPreview?: string
   startedAtEpochMs?: number
   durationMs?: number
   turnCount?: number
@@ -91,6 +96,11 @@ export type ActivityTask = {
 export type AgentDisplay = {
   version?: string
   showResolvedModel?: boolean
+}
+
+export type ArchiveChange = Target & {
+  runtimeId: string
+  action: ArchiveAction
 }
 
 export type BranchMessage = {
@@ -389,6 +399,21 @@ export type ModelInfo = {
 export type ModelResult = {
   models?: ModelCatalog
   warning?: string
+}
+
+export type NativeSearchRequest = {
+  runtimeId: string
+  query?: string
+  limit?: number
+}
+
+export type NativeSessionHit = {
+  sessionId: string
+  runtimeId: string
+  cwd: string
+  summary: string
+  updatedAt: string
+  snippet?: string
 }
 
 export type PendingReq = {

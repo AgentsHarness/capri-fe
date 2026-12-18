@@ -42,8 +42,9 @@ export function SkillItem({ s, busy, onToggle }: {
       await readCatalog(get, set, 'commands')
       setPending(false)
       if (!valid() || useUiStore.getState().overlay !== overlay) return
-      const cmd = matchSlash('/' + s.name)?.cmd
-      if (!cmd || cmd.source !== 'skill' || cmd.disabled || cmd.name !== s.name) {
+      const name = (input.commandPrefix ?? '') + s.name
+      const cmd = matchSlash('/' + name)?.cmd
+      if (!cmd || cmd.source !== 'skill' || cmd.disabled || cmd.name !== name) {
         setError(catalog(get(), 'commands')?.error ?? '当前会话没有可用的同名技能命令')
         return
       }

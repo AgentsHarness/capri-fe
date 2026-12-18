@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { ImageOff, LoaderCircle, RotateCw } from 'lucide-react'
 import { transport } from '../../api/client'
+import { codexImage } from '../../api/rpc/native/codex'
+import { nativeMedia, type NativeFile } from '../../lib/nativeMedia'
 import { workspaceFilePath } from '../../lib/localPaths'
 import { useChatStore } from '../../store/chat'
+import { extensionScope } from '../../store/chat/extensions'
+import { nativeAllowed, runNative } from '../../store/chat/native'
+import { commandAccess } from '../../store/chat/commandAccess'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { usePreviewUrl } from '../../hooks/usePreviewUrl'
 import { ZoomableImage } from './ImageLightbox'
@@ -22,21 +27,41 @@ function LocalImage({ src, alt }: { src: string; alt?: string }) {
   const context = useChatStore(useShallow(workspaceFileContext))
   const path = context && workspaceFilePath(src, context.cwd, context.homeDir)
   const label = alt || path?.split('/').pop() || '图片'
+  const read = useCallback(async (signal: AbortSignal) => {
+    if (!context || !path || context.scope !== workspaceScope(useChatStore.getState())) return
+    const { hostId, sessionId, cwd } = context
+    const blob = await transport.workspaceFile({ hostId, sessionId, cwd, path, imageOnly: true }, signal)
+    return { blob, name: path.split('/').pop() || label }
+  }, [context, path, label])
   if (!context || !path) {
     return <span className="text-gn-muted">{label} · 当前工作区无法预览</span>
   }
-  return <ImagePreview key={JSON.stringify([context.scope, path])} {...context} path={path} label={label} />
+  return <ImagePreview key={JSON.stringify([context.scope, path])} read={read} path={path} label={label} />
 }
 
-type PreviewProps = { scope: string; hostId: string; sessionId: string; cwd: string; path: string; label: string }
+export function GeneratedImage({ image }: { image: Record<string, string> }) {
+  const scope = useChatStore(s => commandAccess(s).session && nativeAllowed(s, codexImage) ? extensionScope(s) : undefined)
+  const { turnId, itemId, index, sourceKey } = image
+  const read = useCallback(async (signal: AbortSignal) => {
+    if (!scope) return
+    const result = await runNative(scope, codexImage, { turnId, itemId, index, sourceKey }, signal)
+    const file = nativeMedia(result)?.files[0]
+    if (!file?.blob.type.startsWith('image/')) throw new Error('无法读取生成的图片')
+    return file
+  }, [scope, turnId, itemId, index, sourceKey])
+  if (!scope) return null
+  return <ImagePreview key={JSON.stringify([scope, turnId, itemId, index, sourceKey])} read={read} label="生成的图片" />
+}
+
+type PreviewProps = { read: (signal: AbortSignal) => Promise<NativeFile | undefined>; path?: string; label: string }
 
 // Leave one of the Host's four workspace query slots free for interactive searches.
 const loading = new Set<Promise<void>>()
 
-function ImagePreview({ scope, hostId, sessionId, cwd, path, label }: PreviewProps) {
+function ImagePreview({ read, path, label }: PreviewProps) {
   const placeholder = useRef<HTMLSpanElement>(null)
-  const [image, setImage] = useState<Blob>()
-  const src = usePreviewUrl(image)
+  const [image, setImage] = useState<NativeFile>()
+  const src = usePreviewUrl(image?.blob)
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
 
@@ -45,8 +70,8 @@ function ImagePreview({ scope, hostId, sessionId, cwd, path, label }: PreviewPro
     const { signal } = controller
     async function load() {
       while (loading.size >= 3 && !signal.aborted) await Promise.race(loading)
-      if (signal.aborted || scope !== workspaceScope(useChatStore.getState())) return
-      const request = transport.workspaceFile({ hostId, sessionId, cwd, path, imageOnly: true }, signal).then(file => {
+      if (signal.aborted) return
+      const request = read(signal).then(file => {
         if (!signal.aborted) setImage(file)
       }).catch(() => {
         if (!signal.aborted) setFailed(true)
@@ -70,10 +95,10 @@ function ImagePreview({ scope, hostId, sessionId, cwd, path, label }: PreviewPro
       observer?.disconnect()
       controller.abort()
     }
-  }, [scope, hostId, cwd, sessionId, path, retry])
+  }, [read, retry])
 
   if (src && !failed) {
-    return <ZoomableImage src={src} downloadName={path.split('/').pop()} alt={label} className={imageClass} onError={() => setFailed(true)} />
+    return <ZoomableImage src={src} downloadName={image?.name} alt={label} className={path ? imageClass : imageClass + ' max-h-[60vh] object-contain'} onError={() => setFailed(true)} />
   }
   return (
     <span ref={placeholder} role="status" className="my-1 inline-flex max-w-full items-center gap-1.5 align-middle text-[13px] text-gn-muted">

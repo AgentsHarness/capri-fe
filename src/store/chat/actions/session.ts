@@ -1,10 +1,10 @@
 import { feature } from '../extensions'
 import { statsReader } from '../metrics'
-import { applyCatalog, modelAccess, readModels, validChoice } from '../modelCatalog'
+import { applyCatalog, hubModel, modelAccess, readModels } from '../modelCatalog'
 import { confirmSelection } from '../runtimeModel'
 import { runtimeModeSnapshot } from '../runtimeModes'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
-import { workspaceCan, workspaceScope } from '../workspace'
+import { workspaceCan, workspaceCwd, workspaceScope } from '../workspace'
 import { transport } from '../../../api/client'
 import { repoNameFromCwd } from '../../historyGroups'
 import { loadStr, saveStr } from '../../../lib/storage'
@@ -23,12 +23,12 @@ import { resetSessionState } from '../reset'
 import { clearStreamBuf } from '../stream'
 import { preserveLiveSessionSummary } from '../sessionIdentity'
 import { KEY } from '../../../lib/keys'
-import { usePins } from '../../historyPins'
+import { pendingPrefsSync, usePins } from '../../historyPins'
 import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
 import { createRefreshGate } from '../refreshGate'
 import { pushToast } from '../../toast'
-import { currentRuntime, newRuntime, runtimeDefault, sessionCapability } from '../runtimes'
+import { currentRuntime, newRuntime, sessionCapability } from '../runtimes'
 
 /** workspace-list-recent 每页条数（初始 limit，「加载更多」每次 +50）。 */
 const WORKSPACE_RECENT_PAGE = 50
@@ -394,6 +394,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       pushToast('当前会话不支持压缩')
       return
     }
+    if (customInstructions?.trim() && currentRuntime(s)?.capabilities.compactNoArgs) {
+      pushToast('当前 Agent 只支持无参数压缩，请直接输入 /compact')
+      return
+    }
     if (s.conn !== 'ready' || turnIsLive(s) || s.historyLoading || s.historyLoadingMore || s.modelWriting || s.compaction) {
       pushToast('请在会话空闲时压缩上下文')
       return
@@ -452,7 +456,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
 
   newSession: async (cwd?: string, opts: { idempotencyKey?: string } = {}) => {
     if (get().hostUpgradeRequired || blockGuestWrite(get())) return undefined
-    const runtimeId = newRuntime(get())
+    const cur = get()
+    const startCwd = cwd ?? workspaceCwd(cur)
+    if (!startCwd?.trim()) { pushToast('请先选择工作目录'); return }
+    const runtimeId = newRuntime(cur)
     if (!runtimeId) { pushToast('当前设备没有可用的运行时'); return }
     // Any in-flight session switch (grace-window callback / async loads)
     // must not re-anchor after a fresh session starts.
@@ -465,7 +472,6 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // agent is actually running — badge / yolo_mode_changed), not the
     // unread config.toml default. Capture before the reset. Plan mode
     // is per-session on the agent side and always starts fresh.
-    const cur = get()
     const inheritMeta = permissionSeedMeta({
       permissionMode: cur.permissionMode,
     })
@@ -474,7 +480,6 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     const target = { ...cur, sessionId: undefined }
     const access = modelAccess(target)
     const pending = !cur.sessionId && access.write ? cur.pendingModel : undefined
-    const choice = pending ?? (access.preference ? runtimeDefault(cur.hostId, runtimeId) : undefined)
     if (cur.pendingModel && !pending && !cur.sessionId) {
       pushToast('当前设备或运行时尚未确认所选模型')
       return
@@ -484,30 +489,30 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       pushToast('当前运行时无法确认所选权限')
       return
     }
-    let runtimeModel = choice
-    resetSessionState(set, { pendingModel: choice, emptyCwd: cwd ?? cur.emptyCwd })
+    resetSessionState(set, { draftActive: true, newSessionPending: true, pendingModel: pending, emptyCwd: startCwd })
     const newSessionGen = runtime.sessionSwitchGen
     const hostScope = captureAsyncScope(get)
-    // New session lands in the CURRENT conversation's workspace: inherit
-    // its cwd so "new" starts in the same directory (captured above, before
-    // the anchor reset clears it). An explicit cwd (sidebar group
-    // right-click "新建会话") wins; empty cwd (no session yet) → host default.
-    const startCwd = cwd ?? cur.cwd
     const creationScope = workspaceScope(get())
-    // 窗口期标记：resetSessionState 清锚（sessionId=null）后到 POST 响应
-    // 回填前，宿主的 hello/busy 广播（hub 双连接 SSE 重连 / WS 缺口回放）
-    // 会穿过所有会话守卫——hello handler 凭此标志只吸收快照、不重锚。
-    runtime.newSessionInFlight = true
-    runtime.newSessionInFlightGeneration = newSessionGen
-    // composer 锁定：就绪（POST 响应回填 sessionId）之前禁止输入。
-    set({ newSessionPending: true, pendingMode: runtimeMode && { scope: creationScope, patch: runtimeMode } })
+    if (runtimeMode) set({ pendingMode: { scope: creationScope, patch: runtimeMode } })
     try {
-      if (runtimeModel && access.preview) {
-        const preview = await readModels(get, set)
-        if (workspaceScope(get()) !== creationScope || !preview) return
-        const resolved = get().pendingModel
-        if (!resolved || resolved.modelId !== runtimeModel.modelId || !validChoice(get().models, resolved)) return
-        runtimeModel = resolved
+      const sync = !pending && access.preference && pendingPrefsSync()
+      if (sync) await sync
+      if (workspaceScope(get()) !== creationScope) return
+      let runtimeModel = pending ?? hubModel(get())
+      if (runtimeModel) {
+        // 显式选择必须确认。Hub 记忆在这台设备上无法验证时仍可用 Agent 默认值建会话。
+        const preview = await readModels(get, set).catch((error: unknown) => {
+          if (pending) throw error
+          return null
+        })
+        if (workspaceScope(get()) !== creationScope || preview === undefined) return
+        if (pending) {
+          runtimeModel = get().pendingModel
+          if (runtimeModel?.modelId !== pending.modelId) return
+        } else {
+          runtimeModel = preview ? hubModel(get(), get().models) : undefined
+          if (!runtimeModel) pushToast('上次选择的模型在当前设备上不可用，将使用 Agent 默认模型', { type: 'info' })
+        }
       }
       const res = await transport.newSession({
         runtimeId,
@@ -517,7 +522,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           runtimeEffort: runtimeModel.reasoningEffort,
           runtimeContextWindow: runtimeModel.contextWindow,
         } : {}),
-        ...(startCwd ? { cwd: startCwd } : {}),
+        cwd: startCwd,
         ...(inheritMeta && !!feature(target, 'mode') && !!feature(cur, 'mode') ? { meta: inheritMeta } : {}),
         ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       })
@@ -537,6 +542,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         const sessions = get().sessions
         set({
           sessionId: sid,
+          draftActive: false,
           cwd: directory,
           currentModelId: undefined, modelName: undefined, reasoningEffort: undefined, models: [],
           sessions: sessions.some((item) => item.sessionId === sid)
@@ -564,14 +570,15 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           usePins.getState().setTodoStatus(sid, 'todo')
         }
         const anchored = workspaceScope(get())
-        if (choice) {
+        if (runtimeModel) {
           try {
-            if (!await confirmSelection(get, set, runtimeModel ?? choice, created)) return
+            if (!await confirmSelection(get, set, runtimeModel, created)) return
           } catch (error) {
             if (workspaceScope(get()) === anchored) pushToast(error instanceof Error ? error.message : '未确认模型，首条消息未发送')
             return
           }
           if (workspaceScope(get()) !== anchored) return
+          if (pending && modelAccess(get()).preference) usePins.getState().rememberModel(runtimeId, runtimeModel)
         } else if (created.models) applyCatalog(get(), set, created.models)
         // 状态栏 git 分支不会自己回来：resetSessionState 清掉了 gitInfo，
         // 而 host 为新会话广播的 ready 在 POST 响应之前发出（先 Broadcast
@@ -592,22 +599,27 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       }
       throw error
     } finally {
-      if (runtime.newSessionInFlightGeneration === newSessionGen) {
-        runtime.newSessionInFlight = false
-        runtime.newSessionInFlightGeneration = undefined
-        // 收口即解锁（成功/失败/超时都到这里；被更新的复位作废时
-        // generation 不匹配，复位自己已把标志清掉）。
+      if (runtime.sessionSwitchGen === newSessionGen) {
         set({ newSessionPending: false, ...(get().sessionId ? { pendingMode: undefined, pendingModel: undefined } : {}) })
       }
     }
   },
 
-  resetToEmpty: () => {
-    if (blockGuestWrite(get())) return
-    get().stopTopTaskPolling()
+  resetToEmpty: (cwd) => {
+    const state = get()
+    if (blockGuestWrite(state)) return
+    clearContinueSessionTimer()
+    clearPeerSessionLoad()
+    state.stopTopTaskPolling()
     clearSuppressedTools()
     clearStreamBuf()
-    resetSessionState(set)
+    resetSessionState(set, {
+      draftActive: true,
+      historyOpen: false,
+      emptyCwd: cwd,
+      emptyCwdByHost: cwd ? { [state.hostId ?? 'default']: cwd } : {},
+      pendingModel: cwd && !state.sessionId ? state.pendingModel : undefined,
+    })
   },
 
   setEmptyCwd: (cwd) => {
@@ -615,6 +627,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // 时互不污染。local 模式 hostId 为空 → 'default' 单键，语义不变。
     const hostKey = get().hostId ?? 'default'
     set((st) => ({
+      draftActive: true,
       emptyCwd: cwd,
       workspaceEpoch: (st.workspaceEpoch ?? 0) + 1,
       emptyWorktree: false, emptyWorktreeBusy: false, emptyWorktreeLabel: undefined,

@@ -5,8 +5,7 @@ import { contextWindowOptions } from '../../store/chat/model'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
 
 /**
- * /model 模型菜单（composer 底部 caption 的模型槽）：开关、「设为默认」
- * 勾选、视口固定定位、激活项匹配与切换动作。菜单 JSX 由 Composer 渲染，
+ * /model 模型菜单（composer 底部 caption 的模型槽）：开关、视口固定定位、激活项匹配与切换动作。菜单 JSX 由 Composer 渲染，
  * 状态与行为都归这个 hook。
  *
  * 上下文窗口选项来自模型目录自己声明的 `_meta.contextWindows`：本地一个
@@ -21,8 +20,6 @@ export function useModelMenu() {
   const setModel = useChatStore((s) => s.setModel)
 
   const [modelOpen, setModelOpen] = useWorkspaceMenu()
-  // 仅在确认成功后保存到本浏览器。
-  const [setAsDefault, setSetAsDefault] = useState(false)
   const modelRef = useRef<HTMLSpanElement>(null)
   const modelBtnRef = useRef<HTMLButtonElement>(null)
 
@@ -43,7 +40,7 @@ export function useModelMenu() {
 
   /**
    * 切换模型。`windowOverride` 只在用户点某一行自己的窗口 chip 时给出：
-   * 给出了就下发该窗口，没给（点模型行 / 点 effort chip）就省略
+   * 给出了就下发该窗口，没给（点 effort chip）就省略
    * `_meta.contextWindow`，即 agent 的 Preserve —— 沿用会话当前选择，目标
    * 模型不支持时回落到它自己的默认窗口（TUI 点模型行同样是这个语义）。
    */
@@ -62,7 +59,6 @@ export function useModelMenu() {
   useEffect(() => {
     if (!modelOpen) {
       setDrafts({})
-      setSetAsDefault(false)
     }
   }, [modelOpen])
 
@@ -79,16 +75,7 @@ export function useModelMenu() {
       windowOverride != null && contextWindowOptions(target).includes(windowOverride)
         ? windowOverride
         : undefined
-    void setModel(
-      modelId,
-      reasoningEffort,
-      setAsDefault || ctxWin != null
-        ? {
-            ...(setAsDefault ? { asDefault: true } : {}),
-            ...(ctxWin != null ? { contextWindow: ctxWin } : {}),
-          }
-        : undefined,
-    )
+    void setModel(modelId, reasoningEffort, ctxWin ? { contextWindow: ctxWin } : undefined)
   }
 
   /**
@@ -133,8 +120,6 @@ export function useModelMenu() {
     reasoningEffort,
     modelOpen,
     setModelOpen,
-    setAsDefault,
-    setSetAsDefault,
     modelRef,
     modelBtnRef,
     modelMenuPos,

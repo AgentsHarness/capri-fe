@@ -33,6 +33,7 @@ import type { ScrollEntry } from '../api/types'
 import { isCreateToolKind, toolFamily } from '../theme/toolFamily'
 import { entryFailed, entryRunning } from './entryState'
 import { extractToolDetail, readPathOf } from './toolDetail'
+import { generatedImage } from './toolImages'
 import { thoughtDisplayMode } from './thoughtMode'
 
 /**
@@ -174,7 +175,7 @@ export function verbGroupKind(
   e: ScrollEntry,
   scope: GroupScope = SCOPE_ALL,
 ): VerbGroupKind | null {
-  if (e.kind !== 'tool') return null
+  if (e.kind !== 'tool' || generatedImage(e.raw)) return null
   const k = normalizedKind(e.kindName)
   const fam = toolFamily(e.kindName)
   if (fam === 'execute') return scope.commands ? 'command' : null
@@ -733,6 +734,7 @@ export function groupingSignature(entries: ScrollEntry[]): string {
     let s = `${e.kind[0]}${id.length}${id[0] ?? ''}${id[id.length - 1] ?? ''}${h.toString(36)}`
     switch (e.kind) {
       case 'tool':
+        if (generatedImage(e.raw)) s += 'image'
         // kindName 决定 verbGroupKind 的归类，漏进签名会让 span 缓存停留在旧分组上。
         s += `${e.expanded ? '1' : '0'}${e.status ?? ''}|${
           typeof e.kindName === 'string' ? e.kindName : ''

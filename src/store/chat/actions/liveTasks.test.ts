@@ -60,6 +60,19 @@ describe('refreshTaskOutput', () => {
     })
   })
 
+  it('Codex 重开已退出的终端时保留完成事件的输出，只查询仍在运行的终端', async () => {
+    const h = bind(makeState({
+      ...connectedRuntime('codex', { taskOutput: true }),
+      activityFinished: new Set(['t1']),
+      viewerTask: { taskId: 't1', running: false, completed: true, output: 'final' },
+    }))
+    await h.actions.refreshTaskOutput('t1')
+    expect(transport.taskOutput).not.toHaveBeenCalled()
+    expect(h.snapshot().viewerTask?.output).toBe('final')
+    await h.actions.refreshTaskOutput('t2')
+    expect(transport.taskOutput).toHaveBeenCalledWith('t2', { sessionId: 's1', cwd: '/w' })
+  })
+
   it('请求期间新追加的行不能被请求前的旧快照顶掉', async () => {
     const h = bind(makeState({ entries: [bgRow], bgTaskIndex: { t1: 'e1' } }))
     let release!: (v: unknown) => void

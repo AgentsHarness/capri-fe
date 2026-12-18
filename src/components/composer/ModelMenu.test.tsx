@@ -60,11 +60,8 @@ const accumulateModels: ModelOption[] = [
 describe('ModelMenu', () => {
   const switchModel = vi.fn()
   const pickOption = vi.fn()
-  const setSetAsDefault = vi.fn()
   const mockMenu = {
     reasoningEffort: 'high',
-    setAsDefault: false,
-    setSetAsDefault,
     switchModel,
     pickOption,
     draftEffort: () => undefined,
@@ -80,7 +77,6 @@ describe('ModelMenu', () => {
   beforeEach(() => {
     switchModel.mockClear()
     pickOption.mockClear()
-    setSetAsDefault.mockClear()
   })
 
   it('具有独立的列表可滚动区（overflow-y-auto），外层保持 flex-col 与 gn-modal-panel', () => {
@@ -107,7 +103,21 @@ describe('ModelMenu', () => {
     expect(scrollArea).toHaveTextContent('DeepSeek Chat')
   })
 
-  it('点击模型行触发 switchModel，带默认或当前 effort，不指定窗口', () => {
+  it('有推理档位可选的模型名是静态文字，不触发切换', () => {
+    render(
+      <ModelMenu
+        models={sampleModels}
+        pos={{ bottom: 40, right: 20, maxH: 320, width: 280 }}
+        menu={mockMenu}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: 'Grok 4' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Grok 4'))
+    expect(switchModel).not.toHaveBeenCalled()
+  })
+
+  it('无档位可选的模型：点模型名直接切换，不指定窗口', () => {
     render(
       <ModelMenu
         models={sampleModels}
@@ -203,22 +213,6 @@ describe('ModelMenu', () => {
     expect(labels).toEqual(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
   })
 
-  it('勾选设为默认模型复选框', () => {
-    render(
-      <ModelMenu
-        showAsDefault
-        models={sampleModels}
-        pos={{ bottom: 40, right: 20, maxH: 320, width: 280 }}
-        menu={mockMenu}
-      />,
-    )
-
-    const checkbox = screen.getByRole('checkbox')
-    expect(checkbox).not.toBeChecked()
-    fireEvent.click(checkbox)
-    expect(setSetAsDefault).toHaveBeenCalledWith(true)
-  })
-
   it('只渲染目录为该模型声明的窗口 chips（不写死尺寸）', () => {
     render(
       <ModelMenu
@@ -270,7 +264,7 @@ describe('ModelMenu', () => {
     expect(pickOption).toHaveBeenCalledWith('gemini-3', 2, { window: 1000000 }, 'med')
   })
 
-  it('非选中模型：点名字在有类别要挑时不提交', () => {
+  it('有可选项的模型名是静态文字，点它不提交', () => {
     render(
       <ModelMenu
         models={accumulateModels}

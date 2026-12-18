@@ -1,91 +1,65 @@
-import { loadStr, saveStr } from '../lib/storage'
 import { create } from 'zustand'
-import type { ThemeId } from '../theme/tokens'
-import { applyTokens } from '../theme/tokens'
-import { THEMES, getTheme, resolveThemeId } from '../theme/palettes'
+import { loadStr, saveStr } from '../lib/storage'
 import { KEY } from '../lib/keys'
-
-const STORAGE_KEY = KEY.theme
+import { applyTokens } from '../theme/tokens'
+import { getTheme, type ThemeId } from '../theme/palettes'
 
 type ThemeState = {
-  /** User preference (may be "auto") */
   preference: ThemeId
-  /** Resolved concrete theme */
-  resolved: Exclude<ThemeId, 'auto'>
   setTheme: (id: ThemeId) => void
-  /** Re-resolve auto when OS appearance changes */
-  syncSystem: () => void
+  toggleDarkMode: () => void
   init: () => () => void
 }
 
-function loadPreference(): ThemeId {
-  const v = loadStr(STORAGE_KEY)
-  if (v === 'auto') return v
-  return THEMES.find((theme) => theme.id === v)?.id ?? 'groknight'
-}
-
-function apply(preference: ThemeId): Exclude<ThemeId, 'auto'> {
-  const resolved = resolveThemeId(preference)
-  const meta = getTheme(resolved)
-  applyTokens(meta.tokens, meta.polarity)
-  document.documentElement.dataset.theme = resolved
-  document.documentElement.dataset.polarity = meta.polarity
-  return resolved
+function apply(id: ThemeId) {
+  const { tokens, polarity, family } = getTheme(id)
+  applyTokens(tokens, polarity)
+  document.documentElement.dataset.theme = id
+  document.documentElement.toggleAttribute('data-codex', family.id === 'codex')
+  document.documentElement.dataset.polarity = polarity
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
   preference: 'groknight',
-  resolved: 'groknight',
-
   setTheme: (id) => {
-    saveStr(STORAGE_KEY, id)
-    const resolved = apply(id)
-    set({ preference: id, resolved })
+    saveStr(KEY.theme, id)
+    apply(id)
+    set({ preference: id })
   },
-
-  syncSystem: () => {
-    const { preference } = get()
-    if (preference !== 'auto') return
-    const resolved = apply('auto')
-    set({ resolved })
+  toggleDarkMode: () => {
+    const { family, polarity } = getTheme(get().preference)
+    get().setTheme(polarity === 'dark' ? family.light : family.dark)
   },
-
   init: () => {
-    const preference = loadPreference()
-    const resolved = apply(preference)
-    set({ preference, resolved })
-
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = () => get().syncSystem()
-    mq.addEventListener('change', onChange)
-
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY && e.newValue) {
-        const preference = loadPreference()
-        const resolved = apply(preference)
-        set({ preference, resolved })
-      }
+    const restore = () => {
+      const saved = loadStr(KEY.theme)
+      // 旧版 Auto 按当前系统外观迁移一次，其余已移除的深色主题回落到 Grok 深色。
+      const preference = saved === 'auto'
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches ? 'groknight' : 'grokday'
+        : getTheme(saved).id
+      if (saved && saved !== preference) saveStr(KEY.theme, preference)
+      apply(preference)
+      set({ preference })
     }
-    if (typeof window !== 'undefined') {
-      window.addEventListener('storage', onStorage)
+    restore()
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === KEY.theme) restore()
     }
-    return () => {
-      mq.removeEventListener('change', onChange)
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('storage', onStorage)
-      }
-    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   },
 }))
 
+export function useActiveTheme() {
+  return useThemeStore(state => getTheme(state.preference))
+}
+
 export function useCodexTheme() {
-  return useThemeStore((state) => state.resolved === 'codex')
+  return useThemeStore(state => getTheme(state.preference).family.id === 'codex')
 }
 
 export function canShowCodexDialog() {
-  return useThemeStore.getState().resolved === 'codex'
+  return getTheme(useThemeStore.getState().preference).family.id === 'codex'
     && typeof HTMLDialogElement !== 'undefined'
     && typeof HTMLDialogElement.prototype.showModal === 'function'
 }
-
-export { THEMES }

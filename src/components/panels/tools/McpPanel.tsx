@@ -1,14 +1,20 @@
+import { NativeShortcut } from './NativePanel'
 import { useCodexTheme } from '../../../store/theme'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Plus, RefreshCw, Search, Sliders, Terminal, Wrench, X } from 'lucide-react'
 import { useChatStore } from '../../../store/chat'
+import { detectBinary } from '../../../api/runtimeBinaries'
+import { currentRuntime, hostRuntimes } from '../../../store/chat/runtimes'
 import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
 import { commandAccess } from '../../../store/chat/commandAccess'
+import { hasPendingInteraction } from '../../../store/chat/pending'
 import { mcpTone } from '../../../store/chat/mcpStatus'
+import { safeHttpUrl } from '../../../lib/mcpElicit'
 import type { McpListServer } from '../../../api/transport'
 import {
   actionLabel,
-  formatResult,
+  mcpResult,
+  type McpResult,
   parseArgsInput,
   parseEnvInput,
   parseHeadersInput,
@@ -36,9 +42,15 @@ export function McpPanel({
 }) {
   const codex = useCodexTheme()
   const manage = useChatStore(s => !!feature(s, 'manageMcp'))
+  const offerDsh = useChatStore(s => {
+    const runtime = currentRuntime(s)
+    return (runtime?.id === 'grok' || runtime?.id === 'codex') && runtime.capabilities.clientResponse === true &&
+      hostRuntimes(s)?.some(row => row.id === 'dsh' && row.available)
+  })
   const sessionList = useChatStore(s => !!feature(s, 'mcp')?.session)
   const call = useChatStore(s => feature(s, 'mcpCall'))
   const idle = useChatStore(s => commandAccess(s).idle)
+  const responding = useChatStore(hasPendingInteraction)
   const read = useChatStore(s => !!feature(s, 'mcpResource'))
   const mcpServers = useChatStore((s) => s.mcpServers)
   const mcpInit = useChatStore((s) => s.mcpInit)
@@ -77,20 +89,25 @@ export function McpPanel({
   const [form, setForm] = useState({ name: '', command: '', args: '', env: '', url: '', type: 'http', headers: '' })
   const [formError, setFormError] = useState<string>()
   const [adding, setAdding] = useState(false)
+  const [detectingDsh, setDetectingDsh] = useState(false)
 
   // ── 调用工具 / 读取资源（x.ai/mcp/call · x.ai/mcp/read_resource）──
   const [callOpen, setCallOpen] = useState(false)
   const [callForm, setCallForm] = useState({ server: '', tool: '', args: '' })
-  const [callResult, setCallResult] = useState<string>()
+  const [callResult, setCallResult] = useState<McpResult>()
   const [callError, setCallError] = useState<string>()
   const [calling, setCalling] = useState(false)
 
   const [readOpen, setReadOpen] = useState(false)
   const [readForm, setReadForm] = useState({ server: '', uri: '' })
-  const [readResult, setReadResult] = useState<string>()
+  const [readResult, setReadResult] = useState<McpResult>()
   const [readError, setReadError] = useState<string>()
   const [reading, setReading] = useState(false)
   const reqSeq = useRef(0)
+  // Session-scoped MCP reads hold the same Host operation lock as edits,
+  // including while a cold session is being opened for its first list.
+  const sessionPending = sessionList && (!idle || listLoading || reading || calling || adding)
+  const editPending = sessionPending || busy != null || toolBusy != null
 
   /** Keep the previous list on failure and show the error inline. */
   const refreshList = useCallback(async () => {
@@ -119,7 +136,7 @@ export function McpPanel({
     void refreshList()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (document.querySelector('dialog.gn-confirm[open]')) return
+        if (hasPendingInteraction(useChatStore.getState()) || document.querySelector('dialog.gn-confirm[open]')) return
         e.preventDefault()
         e.stopPropagation()
         onClose()
@@ -255,8 +272,7 @@ export function McpPanel({
   const authServer = (name: string) =>
     void runAction(name, 'auth', async () => {
       const r = await mcpAuthTrigger(name)
-      const url =
-        typeof r.url === 'string' && /^https?:\/\//i.test(r.url) ? r.url : undefined
+      const url = typeof r.url === 'string' && safeHttpUrl(r.url) ? r.url : undefined
       setAuthResult({ name, ...r, url })
     })
 
@@ -280,6 +296,17 @@ export function McpPanel({
     } finally {
       setAdding(false)
     }
+  }
+
+  const fillDsh = async () => {
+    const preset = { ...form, name: 'dsh_cua', args: '--profile cua-mcp', env: 'DSH_CUA_CONSENT=elicit' }
+    setFormError(undefined)
+    setForm(preset)
+    setDetectingDsh(true)
+    const command = await detectBinary('dsh', { configured: true }).catch(() => '')
+    // Keep edits made while the Host was resolving its executable.
+    setForm(current => current === preset ? { ...preset, command } : current)
+    setDetectingDsh(false)
   }
 
   const submitAdd = async () => {
@@ -359,7 +386,7 @@ export function McpPanel({
         ...(args !== undefined ? { args } : {}),
       })
       if (!current()) return
-      setCallResult(formatResult(result))
+      setCallResult(mcpResult(result))
       useChatStore.setState({ statusText: `已调用 MCP 工具 ${server}__${tool}` })
     } catch (e) {
       if (current()) setCallError(`调用失败: ${e instanceof Error ? e.message : String(e)}`)
@@ -385,7 +412,7 @@ export function McpPanel({
     try {
       const result = await mcp.read({ server, uri, sessionId })
       if (!current()) return
-      setReadResult(formatResult(result))
+      setReadResult(mcpResult(result))
       useChatStore.setState({ statusText: `已读取 MCP 资源 ${uri}` })
     } catch (e) {
       if (current()) setReadError(`读取失败: ${e instanceof Error ? e.message : String(e)}`)
@@ -445,6 +472,7 @@ export function McpPanel({
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
+      style={responding ? { display: 'none' } : undefined}
       role="dialog"
       aria-modal="true"
       aria-label="MCP servers"
@@ -477,6 +505,7 @@ export function McpPanel({
           </div>
 
           <div className="flex items-center gap-2">
+            <NativeShortcut section="MCP" onOpen={onClose} />
             <button
               type="button"
               onClick={() => void refreshList()}
@@ -595,6 +624,7 @@ export function McpPanel({
               <McpServerCard
                 key={s.name}
                 row={s}
+                paused={sessionPending}
                 busy={busy}
                 toolBusy={toolBusy}
                 authResult={authResult}
@@ -700,8 +730,11 @@ export function McpPanel({
               setForm={setForm}
               addTransport={addTransport}
               setAddTransport={setAddTransport}
+              onFillDsh={offerDsh && !listLoading && !rows.some(row => row.name === 'dsh_cua') ? fillDsh : undefined}
+              detectingDsh={detectingDsh}
               formError={formError}
               adding={adding}
+              paused={editPending}
               onClose={closeAddPanel}
               onSubmit={() => void submitAdd()}
             />
@@ -716,7 +749,7 @@ export function McpPanel({
               callError={callError}
               callResult={callResult}
               calling={calling}
-              paused={!!call.idle && !idle}
+              paused={!!call.idle && (!idle || editPending)}
               copiedResult={copiedResult}
               onCopyResult={copyResult}
               onClose={closeCallPanel}

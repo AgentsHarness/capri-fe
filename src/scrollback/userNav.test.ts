@@ -13,7 +13,6 @@ function assistant(id: string, msgSeq?: number): ScrollEntry {
 
 describe('buildUserNavItems', () => {
   it('promptStarts+promptPreviews 齐全 → 全量目录：未加载轮用 host 预览，序号与可见轮一致', () => {
-    // 已加载区只有最后一轮（msgSeq 20），更早两轮未加载。
     const entries = [
       user('u1', '第一轮', 0),
       assistant('a1', 1),
@@ -25,9 +24,9 @@ describe('buildUserNavItems', () => {
     const items = buildUserNavItems(entries, [0, 10, 20], ['第一轮预览', '第二轮预览', '第三轮预览'])
     // 全部命中已加载 → 全部 loaded，id 用渲染条目 id，预览用条目文本。
     expect(items).toEqual([
-      { id: 'u1', seq: 0, preview: '第一轮', turnIdx: 0, loaded: true },
-      { id: 'u2', seq: 10, preview: '第二轮', turnIdx: 1, loaded: true },
-      { id: 'u3', seq: 20, preview: '第三轮', turnIdx: 2, loaded: true },
+      { id: 'u1', seq: 0, preview: '第一轮', turnIdx: 0, loaded: true, reply: entries[1] },
+      { id: 'u2', seq: 10, preview: '第二轮', turnIdx: 1, loaded: true, reply: entries[3] },
+      { id: 'u3', seq: 20, preview: '第三轮', turnIdx: 2, loaded: true, reply: entries[5] },
     ])
   })
 
@@ -37,8 +36,25 @@ describe('buildUserNavItems', () => {
     expect(items).toEqual([
       { id: 'prompt:0', seq: 0, preview: '第一轮预览', turnIdx: 0, loaded: false },
       { id: 'prompt:10', seq: 10, preview: '第二轮预览', turnIdx: 1, loaded: false },
-      { id: 'u3', seq: 20, preview: '第三轮', turnIdx: 2, loaded: true },
+      { id: 'u3', seq: 20, preview: '第三轮', turnIdx: 2, loaded: true, reply: entries[1] },
     ])
+  })
+
+  it('只预览同轮最后的回答，跳过空内容、思考和隐藏轮的回答', () => {
+    const entries: ScrollEntry[] = [
+      user('u1', '第一轮', 0),
+      assistant('progress', 1),
+      { id: 'final', kind: 'assistant', text: '结论', msgSeq: 2 },
+      { id: 'blank', kind: 'assistant', text: '  ', msgSeq: 3 },
+      { id: 'reasoning', kind: 'thought', text: '思考', msgSeq: 4 },
+      assistant('hidden', 11),
+      user('u2', '第二轮', 20),
+      user('live', '刚发送'),
+      { id: 'stream', kind: 'assistant', text: '', streaming: true },
+    ]
+    const items = buildUserNavItems(entries, [0, 10, 20], ['第一轮', '', '第二轮'])
+    expect(items.map((item) => item.reply?.id)).toEqual(['final', undefined, 'stream'])
+    expect(buildUserNavItems(entries.slice(0, 5), undefined, undefined)[0].reply?.text).toBe('结论')
   })
 
   it('隐藏 prompt（system-reminder / monitor events）按 FE 同套规则过滤，序号跳过', () => {

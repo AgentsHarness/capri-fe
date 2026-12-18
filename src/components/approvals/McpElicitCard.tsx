@@ -17,10 +17,10 @@ import {
 import { beginUrlWait, clearUrlWait, subscribeUrlWait, urlWaitSnapshot, type UrlWait } from '../../lib/mcpElicitWait'
 
 /**
- * x.ai/mcp/elicit — the card an MCP server uses to ask for a form or a
+ * The card an MCP server uses to ask for a form or a
  * URL consent. One request at a time (the newest). Accept / Decline /
  * Cancel match the agent's tagged response. A URL accept answers the
- * request, opens the link, and stays up until elicit_complete.
+ * request and opens the link. Grok also sends elicit_complete.
  */
 export function McpElicitCard() {
   const req = useChatStore((s) => s.xaiRequests.find((r) => r.interactionKind === 'mcp_elicit'))
@@ -35,6 +35,8 @@ export function McpElicitCard() {
 function LiveCard({ req }: { req: PendingReq }) {
   const params = req.params ?? {}
   const mode = params.mode === 'url' ? 'url' : 'form'
+  const waitForCompletion = params.waitForCompletion !== false
+  const url = mode === 'url' && typeof params.url === 'string' ? safeHttpUrl(params.url) : null
   const server = typeof params.serverName === 'string' ? params.serverName : 'MCP'
   const message = typeof params.message === 'string' ? params.message : ''
   const fields = useMemo(
@@ -61,15 +63,13 @@ function LiveCard({ req }: { req: PendingReq }) {
 
   const accept = () => {
     if (mode === 'url') {
-      const raw = typeof params.url === 'string' ? params.url : ''
-      const url = safeHttpUrl(raw)
       if (!url) {
         setError('这个链接不能打开')
         return
       }
       const elicitationId = typeof params.elicitationId === 'string' ? params.elicitationId : ''
       window.open(url, '_blank', 'noopener,noreferrer')
-      beginUrlWait({ elicitationId, serverName: server, url, message })
+      if (waitForCompletion) beginUrlWait({ elicitationId, serverName: server, url, message })
       void respond('accept', { outcome: 'accept' })
       return
     }
@@ -95,8 +95,9 @@ function LiveCard({ req }: { req: PendingReq }) {
       locked={submitting !== null}
     >
       {mode === 'url' ? (
-        <p className="text-[12px] text-gn-muted">
-          接受后会打开链接，并在服务器完成前保持这张卡片。
+        <p className="break-all text-[12px] text-gn-muted">
+          {url ? `接受后会打开 ${new URL(url).origin}` : '这个链接不能打开'}
+          {url && waitForCompletion && '，完成后这张卡片会自动关闭。'}
         </p>
       ) : (
         <FormFields fields={fields} draft={draft} setDraft={setDraft} />

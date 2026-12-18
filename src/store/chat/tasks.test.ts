@@ -476,8 +476,10 @@ it('部分后台快照合并有效行并按 ID 去重，已结算任务不会因
     { ...running, taskId: 'other', owner_session_id: 'foreign' }] })
   expect(state.topTasks.map(task => task.taskId)).toEqual(['kept', 'job'])
   handleTaskBackgrounded(get, set, running)
+  state.viewerTask = { taskId: 'job', sessionId: 's', running: true, output: 'tail' }
   handleBackgroundTasks(get, set, { tasks: [{ ...running, running: false, failed: true }, running], truncated: true })
   handleTaskCompleted(get, set, { ...running, running: false, output: 'final' })
+  expect(state.viewerTask).toMatchObject({ completed: true, failed: true, output: 'final' })
   expect(state.topTasks.map(task => task.taskId)).toEqual(['kept'])
   expect(state.entries).toMatchObject([{ taskId: 'job', status: 'failed', running: false, output: 'final' }])
 })

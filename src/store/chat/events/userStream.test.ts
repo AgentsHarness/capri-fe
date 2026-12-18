@@ -121,7 +121,7 @@ describe('userStream — runningHook 释放', () => {
 })
 
 describe('userStream — 同流 thinking → answer 切换', () => {
-  it('回答首包视觉收口思考：streaming=false、elapsed 冻结、指针保留', () => {
+  it('回答首包收口思考，缺少单段时间时隐藏耗时并保留指针', () => {
     const { set, get, state } = makeStore({ sessionId: 's1' })
     const dispatch = (ev: AcpEvent) => {
       flushStreamBuf(set, get)
@@ -135,7 +135,7 @@ describe('userStream — 同流 thinking → answer 切换', () => {
     const t = thoughtOf(s)
     // 收口：不再挂 "Thinking…"，按 sealThought 同款冻结
     expect(t).toMatchObject({ streaming: false, displayMode: 'collapsed' })
-    expect(t?.elapsed).toBeTruthy()
+    expect(t?.elapsed).toBeUndefined()
     expect(t?.text).toContain('hmm')
     expect(t?.finishedAt).toBeTruthy()
     // 指针保留（交错思考可续写同一条目），回答行打开
@@ -160,7 +160,7 @@ describe('userStream — 同流 thinking → answer 切换', () => {
     expect(thoughtOf(s)).toMatchObject({ streaming: false })
   })
 
-  it('思考恢复：续写同一条目并重新打开（新一段计时）', () => {
+  it('思考恢复：续写同一条目并重新打开', () => {
     const { set, get, state } = makeStore({ sessionId: 's1' })
     const dispatch = (ev: AcpEvent) => {
       flushStreamBuf(set, get)

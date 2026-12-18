@@ -10,6 +10,36 @@ function rpcThis(data: unknown) {
   } as unknown as TransportCore
 }
 
+describe('tasksRpc.messageSubagent', () => {
+  const target = { sessionId: 'parent', cwd: '/w', runtimeId: 'dsh' }
+  const content = [{ type: 'text', text: '继续' }]
+  it('将消息和排队状态绑定到父会话与指定的子代理', async () => {
+    const t = rpcThis({ ok: true, result: { messageId: 'r1' } })
+    await expect(tasksRpc.messageSubagent.call(t, target, 'child', content, true)).resolves.toBe('r1')
+    expect(t.fetch).toHaveBeenCalledWith('/api/subagent/message', expect.objectContaining({
+      body: JSON.stringify({ ...target, agentAddress: 'child', content, queue: true }),
+    }), expect.objectContaining({ idempotencyKey: expect.any(String) }))
+  })
+  it('按 UTF-8 字节限定 Grok 单条纯文本消息，拒绝来自其他子代理的回执', async () => {
+    const grok = { ...target, runtimeId: 'grok' }
+    const t = rpcThis({ ok: true, result: { subagentId: 'child', messageId: 'ack' } })
+    const limit = '😀'.repeat(8192)
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'text', text: limit + 'a' }], false)).rejects.toThrow()
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [...content, ...content], true)).rejects.toThrow()
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'image', data: 'eA==' }], true)).rejects.toThrow()
+    expect(t.fetch).not.toHaveBeenCalled()
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'text', text: limit }], false)).resolves.toBe('ack')
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'other', content, false)).rejects.toThrow()
+  })
+  it('拒绝无目标、空消息和缺少回执的请求', async () => {
+    const t = rpcThis({ ok: true, result: {} })
+    await expect(tasksRpc.messageSubagent.call(t, target, '', content, false)).rejects.toThrow()
+    await expect(tasksRpc.messageSubagent.call(t, target, 'child', [], false)).rejects.toThrow()
+    expect(t.fetch).not.toHaveBeenCalled()
+    await expect(tasksRpc.messageSubagent.call(t, target, 'child', content, false)).rejects.toThrow()
+  })
+})
+
 describe('tasksRpc.killTask', () => {
   it('带 sessionId 与 source，并读出 outcome', async () => {
     const t = rpcThis({ ok: true, result: { taskId: 't-1', outcome: 'killed' } })

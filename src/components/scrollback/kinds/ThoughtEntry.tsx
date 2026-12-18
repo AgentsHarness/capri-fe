@@ -12,7 +12,7 @@ import { Glyphs } from '../../../theme/glyphs'
 import { AnimatedCollapse } from '../../ui/AnimatedCollapse'
 import { SmoothStreamText } from '../../ui/SmoothStreamText'
 import { Bullet, EntryShell } from '../EntryShell'
-import { HeaderWithView } from '../ViewButton'
+import { HeaderWithView, TextAction } from '../ViewButton'
 import type { EntryChrome } from '../chrome'
 
 export function ThoughtEntry({
@@ -181,6 +181,8 @@ export function ThoughtEntry({
           toggleThought(e.id)
         }}
         viewVisible={showView}
+        action={showView && !e.streaming && thoughtText && !chrome.inMini && !chrome.readonly &&
+          <TextAction action="translate" text={thoughtText} />}
         onOpen={() => openViewer(e.id)}
       >
         <Bullet

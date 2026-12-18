@@ -14,6 +14,9 @@ import {
   feKey,
   maxAt,
   mergeEntries,
+  modelKey,
+  PREFS_KEY,
+  type ModelChoice,
   projectEntries,
   pruneTombstones,
   putEntry,
@@ -240,7 +243,9 @@ function load(): { entries: PrefsEntries; site: string } {
 }
 
 function persist(entries: PrefsEntries): void {
-  saveJSON(PIN_KEY, { v: 3, entries: pruneTombstones(entries) })
+  // 模型记忆只由 Hub 持久化，不随同源的离线缓存跨 Hub 恢复。
+  const cached = Object.entries(pruneTombstones(entries)).filter(([key]) => !key.startsWith(PREFS_KEY.model))
+  saveJSON(PIN_KEY, { v: 3, entries: Object.fromEntries(cached) })
 }
 
 // ── hub 文档 ↔ 条目 ──────────────────────────────────────────────────
@@ -271,6 +276,7 @@ export type HubPrefsState = PrefsView & {
   removeSessionPrefs: (sessionId: string) => void
   /** 更新 FE 前端偏好（与置顶/待办同一 hub prefs 文档同步）。 */
   setFePrefs: (patch: Partial<FePrefs>) => void
+  rememberModel: (runtimeId: string, choice: ModelChoice) => void
   /** 把一份 hub 文档按条目并进本地（广播 / GET / PUT 响应共用）。 */
   absorb: (doc: HubPrefsDoc | undefined) => void
   /** 从 hub 拉取并对齐（启动 / WS 重连时）。 */
@@ -333,6 +339,15 @@ export const usePins = create<HubPrefsState>((set, get) => {
         return next
       }),
 
+    rememberModel: (runtimeId, choice) => {
+      if (!runtimeId || isGuestActive() || !transport.prefsOrigin?.()) return
+      const { entries, site } = get()
+      const stamp = { site, at: Math.max(Date.now(), maxAt(entries) + 1) }
+      set({ entries: putEntry(entries, modelKey(runtimeId), JSON.stringify(choice), stamp) })
+      // 模型不落本地缓存，选定后立即上推，避免刷新丢失防抖中的选择。
+      setPending(true)
+      void pushToHub()
+    },
     absorb: (doc) => {
       mergeDoc(doc)
     },
@@ -369,6 +384,11 @@ let hubPushAgain = false
 let hubPushDone: Promise<void> = Promise.resolve()
 /** 进行中的启动/重连同步（去重：StrictMode 双挂载 + 相邻触发共享一次）。 */
 let syncInFlight: Promise<void> | null = null
+
+/** 新建会话复用启动时已发起的拉取，避免比 Hub 的模型记忆先到。 */
+export function pendingPrefsSync() {
+  return syncInFlight
+}
 
 /** 变更后安排回写（合并连续点击）。 */
 function scheduleHubPush(): void {

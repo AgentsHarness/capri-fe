@@ -3,15 +3,6 @@
  * CSS custom properties use the `--color-gn-*` names already wired into Tailwind.
  */
 
-export type ThemeId =
-  | 'groknight'
-  | 'grokday'
-  | 'tokyonight'
-  | 'rosepine-moon'
-  | 'oscura-midnight'
-  | 'codex'
-  | 'auto'
-
 export type ThemeTokens = {
   // backgrounds
   bg: string
@@ -55,14 +46,6 @@ export type ThemeTokens = {
   link: string
   // md code inline
   mdCode: string
-}
-
-export type ThemeMeta = {
-  id: Exclude<ThemeId, 'auto'>
-  name: string
-  description: string
-  polarity: 'dark' | 'light'
-  tokens: ThemeTokens
 }
 
 /** Map ThemeTokens → CSS vars consumed by Tailwind `gn-*` utilities. */

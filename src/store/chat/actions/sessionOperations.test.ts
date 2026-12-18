@@ -845,6 +845,24 @@ describe('syncMcpServers', () => {
     expect(state.mcpServers[0].name).toBe('direct-server')
   })
 
+  it('切换会话后忽略旧 MCP 同步的响应和诊断', async () => {
+    vi.mocked(transport.providers.grok.mcpList).mockResolvedValueOnce({
+      servers: [{ name: 'previous', status: 'ready', enabled: true }],
+    })
+    const state = makeState({ mcpServers: [], mcpVersion: 1 })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const pending = bind(state).syncMcpServers()
+      state.sessionId = 's2'
+      state.mcpServers = [{ name: 'current', status: 'ready' }]
+      await pending
+      expect(state.mcpServers.map(server => server.name)).toEqual(['current'])
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('网络异常时不崩溃，吞下错误并保持原有 mcpServers 不变', async () => {
     ;(transport.providers.grok.mcpList as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('network error'))
     const state = makeState({

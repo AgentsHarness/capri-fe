@@ -66,7 +66,7 @@ interface FakeChat {
   setState: null
   openExtensions: ReturnType<typeof vi.fn>
   openHistory: ReturnType<typeof vi.fn>
-  newSession: ReturnType<typeof vi.fn>
+  resetToEmpty: ReturnType<typeof vi.fn>
   openRewind: ReturnType<typeof vi.fn>
   compactSession: ReturnType<typeof vi.fn>
   deleteSession: ReturnType<typeof vi.fn>
@@ -128,7 +128,7 @@ beforeEach(() => {
     setState: null,
     openExtensions: vi.fn(),
     openHistory: vi.fn(),
-    newSession: vi.fn(),
+    resetToEmpty: vi.fn(),
     openRewind: vi.fn(),
     compactSession: vi.fn(),
     deleteSession: vi.fn(),
@@ -345,7 +345,7 @@ describe('filterSlashCommands', () => {
 describe('slash command runs — 会话类', () => {
   it('/new /resume /compact /rewind /fork /recap /session-info /context /usage /plan /timestamps /settings /flush', () => {
     run('new')
-    expect(fake.newSession).toHaveBeenCalled()
+    expect(fake.resetToEmpty).toHaveBeenCalledWith('/tmp')
     run('resume')
     expect(fake.openHistory).toHaveBeenCalled()
     run('compact', 'note here')
@@ -634,17 +634,21 @@ describe('slash command runs — /effort', () => {
 })
 
 describe('slash command runs — /theme', () => {
-  it('无参 → 循环到下一个主题并提示', () => {
+  it('无参在 Grok 和 Codex 间循环，保持深色模式', () => {
+    useThemeStore.getState().setTheme('groknight')
     run('theme')
-    expect(window.localStorage.getItem('capri-fe.theme')).toBe('grokday')
-    expect(chat().statusText).toBe('主题: grokday')
+    expect(window.localStorage.getItem('capri-fe.theme')).toBe('codex-night')
+    expect(chat().statusText).toBe('主题: Codex')
+    run('theme')
+    expect(window.localStorage.getItem('capri-fe.theme')).toBe('groknight')
   })
 
-  it('按 id / name 匹配', () => {
-    run('theme', 'tokyonight')
-    expect(window.localStorage.getItem('capri-fe.theme')).toBe('tokyonight')
-    run('theme', 'rose pine')
-    expect(window.localStorage.getItem('capri-fe.theme')).toBe('rosepine-moon')
+  it('按名称切换时保留浅色模式', () => {
+    useThemeStore.getState().setTheme('grokday')
+    run('theme', 'Codex')
+    expect(window.localStorage.getItem('capri-fe.theme')).toBe('codex')
+    run('theme', 'grok')
+    expect(window.localStorage.getItem('capri-fe.theme')).toBe('grokday')
   })
 
   it('未找到 → 错误行', () => {
@@ -1173,11 +1177,11 @@ describe('suggestArgs — 各命令的候选来源', () => {
     expect(items('/model M2')[0]?.insertText).toBe('M2')
   })
 
-  it('/theme auto 置顶并标 (active)', () => {
+  it('/theme 只列出两种主题并标明当前选择', () => {
     useThemeStore.getState().setTheme('grokday')
     const rows = items('/theme ')
-    expect(rows[0]?.insertText).toBe('auto')
-    expect(rows.find((r) => r.display.includes('(active)'))?.insertText).toBe('grokday')
+    expect(rows.map(row => row.insertText)).toEqual(['grok', 'codex'])
+    expect(rows.find(row => row.description === '当前主题')?.insertText).toBe('grok')
   })
 
   it('/rename 只在参数为空时给当前标题一条', () => {

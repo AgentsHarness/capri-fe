@@ -19,11 +19,8 @@ export function toolVerb(kind?: string, running?: boolean) {
 }
 
 export function formatElapsed(ms: number): string {
-  const secs = ms / 1000
-  if (secs < 60) return `${secs.toFixed(1)}s`
-  const mins = Math.floor(secs / 60)
-  const rem = secs - mins * 60
-  return `${mins}m${rem.toFixed(0)}s`
+  if (ms > 0 && ms < 100) return String(ms) + 'ms'
+  return formatTurnDuration(ms)
 }
 
 /**

@@ -1,4 +1,6 @@
 import { feature, extensionScope } from '../../store/chat/extensions'
+import { currentRuntime } from '../../store/chat/runtimes'
+import { transport } from '../../api/client'
 import { buildSessionRowIndex } from '../../store/chat/sessionRows'
 import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
@@ -11,6 +13,15 @@ const DEBOUNCE_MS = 350
 /** Hits per page (transport clamps to the agent's ≤100 window anyway). */
 const PAGE_LIMIT = 20
 
+type SearchResult = {
+  scope: string
+  query: string
+  hits: SessionSearchHit[]
+  loading?: boolean
+  error?: string
+  bootstrapping?: boolean
+}
+
 export function SessionSearchBox({
   onActive,
   onRequestClose,
@@ -20,17 +31,20 @@ export function SessionSearchBox({
   onRequestClose?: () => void
 }) {
   const [query, setQuery] = useState('')
-  const [remote, setHits] = useState<SessionSearchHit[]>([])
+  const [result, setResult] = useState<SearchResult>()
   const scope = useChatStore(extensionScope)
   const fullText = useChatStore(s => feature(s, 'historySearch'))
+  const searchRuntime = useChatStore(s => {
+    const runtime = currentRuntime(s)
+    return !s.guestIdentity && runtime?.capabilities.nativeHistorySearch ? runtime.id : undefined
+  })
   const sessions = useChatStore(s => s.sessions)
   const workspaces = useChatStore(s => s.workspaces)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string>()
-  const [bootstrapping, setBootstrapping] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const trimmed = query.trim()
   const active = trimmed.length > 0
+  const remote = result?.scope === scope && result.query === trimmed ? result : undefined
+  const loading = (fullText || searchRuntime) && (!remote || remote.loading)
   const found = new Map<string, SessionSearchHit>()
   const rows = buildSessionRowIndex(sessions ?? [], workspaces ?? [])
   const needle = trimmed.toLowerCase()
@@ -39,7 +53,7 @@ export function SessionSearchBox({
     if (![title, lastTurnSummary, cwd].some(value => value?.toLowerCase().includes(needle))) continue
     found.set(sessionId, { sessionId, cwd, summary: title || lastTurnSummary || '', updatedAt: updatedAt ?? '' })
   }
-  if (fullText) for (const hit of remote) {
+  if (fullText || searchRuntime) for (const hit of remote?.hits ?? []) {
     const row = rows.get(hit.sessionId)
     found.set(hit.sessionId, { ...hit, summary: row?.title || hit.summary || row?.lastTurnSummary || '', cwd: row?.cwd || hit.cwd })
   }
@@ -54,44 +68,37 @@ export function SessionSearchBox({
     onActive(active)
   }, [active, onActive])
 
-  // Debounced server search per query change (seq guard: a newer query
-  // supersedes in-flight responses, including after reset).
+  // Abort the previous reader even if the Host already sent some previews.
   useEffect(() => {
-    if (!active || !fullText) {
-      setHits([])
-      setLoading(false)
-      setError(undefined)
-      setBootstrapping(false)
+    setResult(undefined)
+    if (!active || (!fullText && !searchRuntime)) {
       return
     }
-    setHits([])
-    let cancelled = false
-    setLoading(true)
-    setError(undefined)
+    const controller = new AbortController()
+    const current = () => !controller.signal.aborted && scope === extensionScope(useChatStore.getState())
+    const target = { scope, query: trimmed }
     const t = window.setTimeout(() => {
       void (async () => {
         try {
-          if (cancelled || scope !== extensionScope(useChatStore.getState())) return
-          const result = await fullText.search(trimmed, PAGE_LIMIT)
-          if (cancelled || scope !== extensionScope(useChatStore.getState())) return
-          setHits(result.hits)
-          setBootstrapping(result.bootstrapping)
-          setLoading(false)
+          if (!current()) return
+          const response = searchRuntime
+            ? await transport.searchNativeHistory({ runtimeId: searchRuntime, query: trimmed, limit: PAGE_LIMIT }, controller.signal, hits => {
+              if (current()) setResult({ ...target, hits, loading: true })
+            })
+            : await fullText!.search(trimmed, PAGE_LIMIT)
+          if (current()) setResult({ ...target, ...response })
         } catch (e) {
-          if (cancelled || scope !== extensionScope(useChatStore.getState())) return
-          setHits([])
-          setLoading(false)
-          setError(e instanceof Error ? e.message : String(e))
+          if (current()) setResult({ ...target, hits: [], error: e instanceof Error ? e.message : String(e) })
         }
       })()
     }, DEBOUNCE_MS)
-    return () => { cancelled = true; window.clearTimeout(t) }
-  }, [active, trimmed, fullText, scope])
+    return () => { controller.abort(); window.clearTimeout(t) }
+  }, [active, trimmed, fullText, searchRuntime, scope])
 
   /** Open a hit — reset the search so the grouped list takes back over. */
   const openHit = (h: SessionSearchHit) => {
     setQuery('')
-    setHits([])
+    setResult(undefined)
     onRequestClose?.()
     void useChatStore.getState().continueSession(h.sessionId, h.cwd || '')
   }
@@ -113,7 +120,7 @@ export function SessionSearchBox({
               inputRef.current?.blur()
             }
           }}
-          placeholder={fullText ? '标题、目录及 Grok 全文…' : '搜索已加载的标题与目录…'}
+          placeholder={fullText || searchRuntime ? '搜索标题、目录及当前 Agent 的会话全文…' : '搜索已加载的标题与目录…'}
           spellCheck={false}
           className="min-w-0 flex-1 bg-transparent text-[12px] text-gn-fg outline-none placeholder:text-gn-gutter"
         />
@@ -134,13 +141,13 @@ export function SessionSearchBox({
             <div className="py-3 text-center text-[12px] text-gn-muted">
               搜索「{trimmed}」…
             </div>
-          ) : error && !hits.length ? (
+          ) : remote?.error && !hits.length ? (
             <div className="py-3 text-center text-[12px] text-gn-red">
-              搜索失败 · {error}
+              搜索失败 · {remote.error}
             </div>
           ) : hits.length === 0 ? (
             <div className="py-3 text-center text-[12px] text-gn-muted">
-              {bootstrapping ? '搜索索引正在建立，暂无结果 — 稍后重试' : '没有匹配的会话'}
+              {remote?.bootstrapping ? '搜索索引正在建立，暂无结果 — 稍后重试' : '没有匹配的会话'}
             </div>
           ) : (
             <div className="gn-no-scrollbar max-h-[60vh] overflow-y-auto">

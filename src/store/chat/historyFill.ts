@@ -223,29 +223,28 @@ export type ThoughtRun = { msgSeq: number; msgSeqEnd: number; text: string }
 /** 从 detail=full 页里按连续 thought chunk 拼出各段正文。 */
 export function extractThoughtRuns(updates: unknown[]): ThoughtRun[] {
   const out: ThoughtRun[] = []
-  let cur: ThoughtRun | null = null
-  const flush = () => {
-    if (cur && cur.text) out.push(cur)
-    cur = null
-  }
+  let cur: ThoughtRun | undefined
+  let thoughtId: string | undefined
   for (const env of updates) {
     const up = (env as RawEnvelope)?.params?.update
     if (up?.sessionUpdate !== 'agent_thought_chunk') {
-      flush()
+      cur = undefined
       continue
     }
     const seq = envelopeMsgSeq(env) ?? 0
-    let text = ''
     for (const ev of envelopeToEvents(env)) {
-      if (ev.type === 'thought' && ev.text && ev.text !== '…') text += ev.text
-    }
-    if (!cur) cur = { msgSeq: seq, msgSeqEnd: seq, text }
-    else {
+      if (ev.type !== 'thought') continue
+      if (thoughtId !== ev.thoughtId) cur = undefined
+      thoughtId = ev.thoughtId
+      if (!ev.text || ev.text === '…') continue
+      if (!cur) {
+        cur = { msgSeq: seq, msgSeqEnd: seq, text: '' }
+        out.push(cur)
+      }
       cur.msgSeqEnd = seq
-      cur.text += text
+      cur.text += ev.text
     }
   }
-  flush()
   return out
 }
 

@@ -355,8 +355,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
                 </span>
               </>
             ) : newSessionPending ? (
-              // 建会话 POST 在飞：状态行提示创建中——输入可用，发送会
-              // 挂起到创建收口后自动补发（见 submitCurrent / pendingSendsRef）。
+              // 首条消息已提交，等会话和模型确认后再允许下一次发送。
               <>
                 <span className="inline-flex w-[1.25em] shrink-0 items-center justify-center leading-none text-gn-muted">
                   {spinner}

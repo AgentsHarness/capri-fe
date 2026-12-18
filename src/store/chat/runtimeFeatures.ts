@@ -10,6 +10,7 @@ import type { Extension } from './extensions'
 import { dshFeatures } from './providers/dsh'
 import { codexCatalogs } from './providers/codexCatalogs'
 import { grokFeatures } from './providers/grok'
+import { piFeatures } from './providers/pi'
 import type { ChatState } from './types'
 
 export type SessionSearchHit = {
@@ -27,6 +28,7 @@ type Slot = {
   session?: boolean
   manage?: boolean
   requires?: Extension
+  workspaceWrite?: boolean
 }
 
 export type SettingsSource = {
@@ -72,12 +74,13 @@ export type RuntimeFeatures = {
   btw?: Slot & { ask: (sessionId: string, question: string) => Promise<string> }
   mcp?: Slot & { list: (sessionId?: string, cwd?: string) => Promise<McpListServer[]> }
   manageMcp?: Slot & {
-    toggle: (name: string, enabled: boolean) => Promise<unknown>
-    toggleTool: (server: string, tool: string, enabled: boolean, sessionId?: string) => Promise<unknown>
-    add: (server: Parameters<ChatState['mcpAdd']>[0]) => Promise<unknown>
-    remove: (name: string) => Promise<unknown>
+    idle?: boolean
+    toggle: (name: string, enabled: boolean, target?: Target) => Promise<unknown>
+    toggleTool?: (server: string, tool: string, enabled: boolean, target?: Target) => Promise<unknown>
+    add: (server: Parameters<ChatState['mcpAdd']>[0], target?: Target) => Promise<unknown>
+    remove: (name: string, target?: Target) => Promise<unknown>
   }
-  mcpAuth?: Slot & { login: ChatState['mcpAuthTrigger'] }
+  mcpAuth?: Slot & { login: (name: string, target?: Target) => ReturnType<ChatState['mcpAuthTrigger']> }
   mcpCall?: Slot & {
     idle?: boolean
     call: (params: { sessionId: string; server: string; serverUrl?: string; tool: string; args?: unknown }) => Promise<unknown>
@@ -109,6 +112,7 @@ export type RuntimeFeatures = {
   manageTeam?: Slot & { update: (target: Target, change: DSHTeamChange, key?: string) => Promise<DSHTeamState> }
   manageHooks?: Slot & { change: (sessionId: string, hook?: ExtensionHook) => Promise<unknown> }
   skillInput?: Slot & {
+    commandPrefix?: string
     // Without a native block encoder, resolve the exact registered skill command.
     blocks?: (skill: AgentSkill, args: string) => [{ type: 'text'; text: string }, ...ContentBlock[]]
   }
@@ -125,6 +129,7 @@ const providers = new Map<string, RuntimeFeatures>([
   ['codex', codexCatalogs],
   ['dsh', dshFeatures],
   ['grok', grokFeatures],
+  ['pi', piFeatures],
 ])
 
 export function runtimeFeatures(id?: string) {

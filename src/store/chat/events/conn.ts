@@ -1,7 +1,6 @@
 import { reconcileQueue } from '../../promptQueue'
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
-import { runtime } from '../globals'
 import { feature } from '../extensions'
 import { runtimeCatalog, viewRuntime } from '../runtimes'
 import { restoreModeOnHello } from '../runtimeModes'
@@ -114,6 +113,9 @@ export function handleConnEvent(
             emptyCwdByHost: previous.emptyCwdByHost,
           })
         }
+        // 首次发送期间的旧会话快照不能换掉工作目录或作废正在创建的会话。
+        if (previous.hostId === ev.hostId && previous.runtimeHost === ev.hostId &&
+          (previous.newSessionPending || previous.emptyWorktreeBusy)) break
         get().stopTopTaskPolling?.()
         const selected = runtimeCatalog(ev.hostId, ev.runtimes, ev.defaultRuntimeId)
         set({ ...selected, deviceAgent: ev.agentDisplay,
@@ -124,24 +126,18 @@ export function handleConnEvent(
         get().setLayerError('host', ev.bootError
           ? { level: 'error', message: ev.bootError, at: Date.now() }
           : undefined)
-        const localSession = get().sessionId
-        // 迟到的旧会话 hello：resetSessionState 清锚之后、newSession 响应
-        // 回填之前（runtime.newSessionInFlight = 建会话 POST 在飞；或空状态发消息
-        // 路径已过 newSession、pendingOptimisticUserId 非空），旧会话的
-        // hello 若照常回锚 sessionId/cwd，会把旧会话重新钉进视图并触发
-        // 下方 loadHistory 把旧历史灌入新会话的空白时间线；其 busy 快照
-        // 还会把 conn/turnStartedAt 打成忙——新会话第一条消息因此被
-        // turnIsLive 误判而错误排队（hub 双连接 SSE 重连 / WS 缺口回放
-        // 是主要触发源）。此窗口内 hello 只贡献 models/模式快照，不碰
-        // 会话锚、不套 busy、不触发 loadHistory（switchHost 的 hello 不受
-        // 影响——彼时两个条件均不成立，照常锚定宿主当前会话）。
-        const suppressAnchor =
-          get().sessionId == null &&
-          ev.sessionId != null &&
-          (get().pendingModel != null || get().pendingOptimisticUserId != null ||
-            (runtime.newSessionInFlight &&
-              runtime.newSessionInFlightGeneration === runtime.sessionSwitchGen))
-        const target = suppressAnchor ? undefined : localSession ?? ev.sessionId
+        const state = get()
+        const localSession = state.sessionId
+        // 用户已进入新对话时只刷新 Host 信息，旧会话的历史、模型和权限都不属于草稿。
+        if (!localSession && ev.sessionId && (state.draftActive || state.pendingModel || state.pendingOptimisticUserId)) {
+          set({
+            hostId: ev.hostId, hostName: ev.hostName, homeDir: ev.homeDir,
+            conn: ev.bootError ? 'error' : ev.ready ? 'ready' : 'connecting',
+            phaseText: ev.bootError ? '' : ev.ready ? '就绪' : '启动中…',
+          })
+          break
+        }
+        const target = localSession ?? ev.sessionId
         const row = Array.isArray(ev.roster) ? ev.roster.find(item => item?.sessionId === target) : undefined
         if (target && typeof row?.runtimeId === 'string' && row.runtimeId) {
           const sessions = get().sessions ?? []
@@ -172,8 +168,8 @@ export function handleConnEvent(
           })
           restoreModeOnHello(get, set, row?.runtimeMode)
           const cwd = get().cwd
-          if (cwd) void get().refreshGitInfo()
           if (!get().historyLoading && cwd) {
+            void get().refreshGitInfo()
             void loadHistoryWithTaskProbe(get, localSession, cwd)
           }
           break
@@ -198,8 +194,10 @@ export function handleConnEvent(
             hostId: ev.hostId,
             hostName: ev.hostName,
           })
-          void reconcileQueue()
-          if (localSession && get().cwd && !get().historyLoading) void get().refreshRunningTasks?.(localSession, get().cwd!)
+          if (!get().historyLoading) {
+            void reconcileQueue()
+            if (localSession && get().cwd) void get().refreshRunningTasks?.(localSession, get().cwd!)
+          }
           break
         }
         const modelSnap = applySessionModelState(ev.models)
@@ -207,7 +205,7 @@ export function handleConnEvent(
         // Pending is host-global (all sessions' clientReqs). Scope to the
         // session this hello is announcing so another conversation's
         // permission / question never paints on the active view.
-        const pendingSnap = suppressAnchor ? { pending: [], xaiRequests: [] } : pendingSnapshot(get(), reqs, target, ev.hostId)
+        const pendingSnap = pendingSnapshot(get(), reqs, target, ev.hostId)
         const { saved: permSaved } = consumeAgentInstance(ev.agentStartedAt)
         const permSnap = permissionModeFromSnapshot(ev.permissionMode)
         const modeSnap = sessionModesPatch(get, ev.modes)
@@ -228,9 +226,8 @@ export function handleConnEvent(
           // 错误文本（stat/composer 不参与）——清空防残留旧文案。
           phaseText:
             ev.bootError ? '' : ev.ready ? (liveTurn ? get().phaseText : '就绪') : '启动中…',
-          ...(suppressAnchor
-            ? {}
-            : { sessionId: ev.sessionId, cwd: ev.cwd }),
+          sessionId: ev.sessionId,
+          cwd: ev.cwd,
           homeDir: ev.homeDir,
           hostId: ev.hostId,
           hostName: ev.hostName,
@@ -252,11 +249,8 @@ export function handleConnEvent(
           saved: permSaved,
           snapshotMode: ev.permissionMode,
         })
-        // 抑制窗口内的 busy 快照：旧会话的忙态绝不能灌进刚创建的新会话
-        // （turnIsLive 误判 → 第一条消息错误排队）。窗口外照常应用
-        // （reconnect mid-turn 保留本端流式状态等语义不变）。
         if (ev.bootError) break
-        if (compacting && !suppressAnchor) {
+        if (compacting) {
           set({ phaseText: 'Compacting…' })
         } else if (target && row?.busy === true) {
           // This snapshot owns the selected session. The separate session list
@@ -288,7 +282,7 @@ export function handleConnEvent(
         }
         // Agent hello announces the active session — fetch git state now
         // (git_head_changed is fire-and-forget; a fresh page would miss it).
-        if (ev.cwd && !suppressAnchor) {
+        if (ev.cwd) {
           set({
             sessionId: ev.sessionId,
             cwd: ev.cwd,
@@ -310,13 +304,12 @@ export function handleConnEvent(
         // 与快照同时探一次在跑任务（回放要等它落地才能跳过仍在跑任务的
         // `Task started` 行，并填顶部任务条）——见 loadHistoryWithTaskProbe。
         if (
-          !suppressAnchor &&
           ev.sessionId &&
           get().entries.length === 0 &&
           !get().historyLoading
         ) {
           void loadHistoryWithTaskProbe(get, ev.sessionId, ev.cwd || '')
-        } else if (!suppressAnchor && !get().historyLoading) {
+        } else if (!get().historyLoading) {
           if (target && get().cwd) void get().refreshRunningTasks?.(target, get().cwd!)
           void reconcileQueue()
         }
@@ -342,25 +335,20 @@ export function handleConnEvent(
             // 本地真相守卫：回合仍在本地活跃——不翻 ready、不清计时器、
             // 不写空闲文案（状态行不熄灭；真实终态由 turn_end 收口）。
             set({ conn: 'busy', hostId: ev.hostId, hostName: ev.hostName })
-            void get().refreshHosts()
-            void get().refreshGitInfo()
-            break
+          } else {
+            set({
+              conn: 'ready',
+              phaseText: s.awaitingNext ? '待处理' : '就绪',
+              hostId: ev.hostId,
+              hostName: ev.hostName,
+              layerErrors: {},
+              turnStartedAt: undefined,
+              currentPromptId: undefined,
+            })
           }
-          set({
-            conn: 'ready',
-            phaseText: s.awaitingNext ? '待处理' : '就绪',
-            hostId: ev.hostId,
-            hostName: ev.hostName,
-            // 系统恢复（busy/ready/新回合）：清空分层错误栈。
-            layerErrors: {},
-            ...(s.openThoughtId == null &&
-            s.openAssistantId == null &&
-            s.pendingOptimisticUserId == null
-              ? { turnStartedAt: undefined, currentPromptId: undefined }
-              : {}),
-          })
           void get().refreshHosts()
-          void get().refreshGitInfo()
+          // A cold runtime can announce readiness before session/resume binds the workspace.
+          if (!s.historyLoading) void get().refreshGitInfo()
           break
         }
         const s = get()

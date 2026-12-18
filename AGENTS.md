@@ -22,11 +22,11 @@ src/
 - 传输层按职责拆在 `src/api/local/`：`guest`（访客身份与令牌槽）、`auth`（门禁与近路钥匙）、`routes`（近路发现与验证）、`mode`（连接模式判定）、`net`（HTTP / 鉴权头 / abort 分桶）、`live`（WS / SSE / 事件扇出）。各模块导出 mixin 对象，由 `localTransport.ts` 在模块尾部 `Object.assign` 挂到 `LocalTransportImpl.prototype`。
 - mixin 方法一律写成 `method(this: TransportCtx, …)`，`TransportCtx`（`src/api/local/ctx.ts`）是实例的编译期契约。字段声明在 `LocalTransportImpl`；公开方法由 `ctx.ts` 的映射类型从各 mixin 对象自动汇总成 `TransportApi`（`MixinApi` 去掉 `this`），**新增 public 方法不用再手写签名**。只有跨 mixin 的内部辅助方法要写进 `TransportInternals`，否则会被当成公开方法出现在 `Transport` 上；新增 mixin 则要同时登记到 `ctx.ts` 的 `LocalMixins` 和 `localTransport.ts` 的 `Object.assign`。
 
-## 界面改动不做浏览器自动化验证
+## 界面改动的浏览器验证
 
-- 涉及界面（UI / 布局 / 样式 / 交互 / 渲染数据）的需求，改完**默认不跑 playwright、不起 dev server 做浏览器验证**。直接说明改了哪些文件、在哪个入口能看到什么效果，由用户自己打开页面确认并反馈结果。
-- 只有用户主动要求时才做浏览器验证（例如"你去浏览器验一下 / 跑 playwright / 帮我点一遍"）。届时按 `.grok/skills/capri-playwright/SKILL.md` 的流程走，尤其注意：8765 是真机 host，只能只读探测，任何会改会话/配置状态的操作都要用隔离 host。
-- 单元测试（`npx vitest run`）只跑改动相关的、`npx tsc -b`、`npx oxlint` 属于常规收尾，不受上面限制，照常跑。
+- 涉及界面、布局、样式、交互或渲染数据的改动，按 `.grok/skills/capri-playwright/SKILL.md` 在浏览器里从用户入口验证，检查实际显示和操作结果。
+- 8765 是真机 Host，只做只读探测。会改变会话、配置或工作区的操作使用隔离 Host。
+- 单元测试（`npx vitest run`）只跑改动相关的用例，照常执行 `npx tsc -b` 和 `npx oxlint`。
 
 ## 界面文案、图标这类交互设计微调不写测试
 

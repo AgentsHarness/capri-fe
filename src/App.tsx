@@ -23,6 +23,7 @@ import { McpElicitCard } from './components/approvals/McpElicitCard'
 import { FolderTrustCard } from './components/approvals/FolderTrustCard'
 import { DiffReviewModal } from './components/approvals/DiffReviewModal'
 import { SettingsModal } from './components/panels/settings/SettingsModal'
+import { ArchivePanel } from './components/session/ArchivePanel'
 import { GitPanel } from './components/panels/git/GitPanel'
 import { BlockViewer } from './components/shell/BlockViewer'
 import { SessionBranches } from './components/session/SessionBranches'
@@ -552,6 +553,7 @@ function AppShell({
       <SettingsModal key={`settings-${privateScope}`} role={role} />
       <GitPanel open={gitOpen} onClose={() => setGitOpen(false)} />
       <SessionActionDialog />
+      <ArchivePanel />
       <SessionInfoModal />
       <SessionBranches />
       <ContextModal />

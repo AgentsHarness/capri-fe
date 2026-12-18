@@ -19,9 +19,14 @@ const REWRITE_STATUS = '正在改写记忆笔记…'
 export function extensionActions(set: SetState, get: () => ChatState) {
   let mcpRead: { key: string; pending: Promise<McpListServer[]> } | undefined
   const mcpKey = () => JSON.stringify([extensionScope(get()), get().mcpVersion])
+  const mcpTarget = () => {
+    const { sessionId, cwd } = get()
+    return sessionId ? { sessionId, cwd } : undefined
+  }
   const manageMcp = async (write: (mcp: NonNullable<RuntimeFeatures['manageMcp']>) => Promise<unknown>) => {
     const mcp = feature(get(), 'manageMcp')
     if (!mcp) throw new Error('当前设备未授权 MCP 管理')
+    if (mcp.idle && get().conn === 'busy') throw new Error('请等待当前回合结束')
     const key = mcpKey()
     await write(mcp)
     if (key !== mcpKey()) return
@@ -298,8 +303,8 @@ export function extensionActions(set: SetState, get: () => ChatState) {
   syncMcpServers: async (prefetched?: McpListServer[]) => {
     // 访客不挂 MCP 面板，也不该为只读视图拉 host 的 MCP 配置。
     if (blockGuestWrite(get()) || !feature(get(), 'mcp')) return
+    const key = mcpKey()
     try {
-      const key = mcpKey()
       const servers = prefetched ?? await mcpList()
       if (key !== mcpKey()) return
       if (feature(get(), 'mcp')?.session) {
@@ -332,22 +337,25 @@ export function extensionActions(set: SetState, get: () => ChatState) {
       })
       set({ mcpServers: rows })
     } catch (e) {
-      console.warn('[syncMcpServers] failed to sync mcp servers:', e)
+      if (key === mcpKey()) console.warn('[syncMcpServers] failed to sync mcp servers:', e)
     }
   },
 
   mcpList,
 
-  mcpToggle: (name, enabled) => manageMcp(mcp => mcp.toggle(name, enabled)),
-  mcpToggleTool: (server, tool, enabled) => manageMcp(mcp => mcp.toggleTool(server, tool, enabled, get().sessionId)),
-  mcpAdd: server => manageMcp(mcp => mcp.add(server)),
-  mcpRemove: name => manageMcp(mcp => mcp.remove(name)),
+  mcpToggle: (name, enabled) => manageMcp(mcp => mcp.toggle(name, enabled, mcpTarget())),
+  mcpToggleTool: (server, tool, enabled) => manageMcp(mcp => {
+    if (!mcp.toggleTool) throw new Error('当前运行时不支持单独开关 MCP 工具')
+    return mcp.toggleTool(server, tool, enabled, mcpTarget())
+  }),
+  mcpAdd: server => manageMcp(mcp => mcp.add(server, mcpTarget())),
+  mcpRemove: name => manageMcp(mcp => mcp.remove(name, mcpTarget())),
 
   mcpAuthTrigger: async (name) => {
     const current = currentFeature(get, 'mcpAuth')
     const auth = current()
     if (!auth) throw new Error('当前设备未授权 MCP 登录')
-    const result = await auth.login(name)
+    const result = await auth.login(name, mcpTarget())
     if (!current()) throw new Error('会话已切换')
     return result
   },

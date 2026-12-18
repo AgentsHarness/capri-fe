@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
+import { subagentSummary } from '../../store/chat/subagentView'
 import type { ScrollEntry } from '../../api/types'
 import { useFePrefs } from '../../store/historyPins'
 import { useStickToBottom } from '../../hooks/useStickToBottom'
@@ -11,6 +12,7 @@ import { useAbsorbingEntries, type AbsorbingEntry } from '../scrollback/useAbsor
 import { useGroupEnteringEntries } from '../scrollback/useGroupEnteringEntries'
 import { AbsorbingEntryRow } from '../scrollback/AbsorbingEntryRow'
 import { EntryView } from '../scrollback/EntryView'
+import { SubagentMessage } from '../scrollback/SubagentMessage'
 import { GroupHeaderView } from '../scrollback/GroupHeaderView'
 import type { EntryViewActions } from '../scrollback/chrome'
 import { useStickyBand } from '../scrollback/useStickyBand'
@@ -54,10 +56,9 @@ export function SubagentView({
   entry: Extract<ScrollEntry, { kind: 'subagent' }>
   now: number
 }) {
-  const subagentViews = useChatStore((s) => s.subagentViews)
-  // 迷你 scrollback 按 child_session_id 取数（宿主转发的子代理会话事件流）。
   const childSid = entry.childSessionId
-  const view = childSid ? subagentViews[childSid] : undefined
+  const view = useChatStore(s => childSid ? s.subagentViews[childSid] : undefined)
+  const items = useMemo(() => childSid ? view?.items ?? [] : subagentSummary(entry), [childSid, view, entry])
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -72,18 +73,20 @@ export function SubagentView({
       )}
 
       {/* 活动时间线占满剩余区域（flex-1 自行滚动）。 */}
-      {childSid && (
-        <SubagentTimeline
-          childSid={childSid}
-          items={view?.items ?? []}
-          running={!!entry.running}
-          now={now}
-          prompt={entry.title && entry.title !== entry.subagentId ? entry.title : ''}
-        />
-      )}
+      <SubagentTimeline
+        key={entry.id}
+        childSid={childSid}
+        items={items}
+        running={!!entry.running}
+        now={now}
+        prompt={childSid && entry.title !== entry.subagentId ? entry.title : ''}
+      />
 
-      {/* Grok 1.0.112 实时派生偶有 agentAddress，但调用 message 仍返回
-          Method not found。仅在驱动确认支持消息且提供有效地址后开放。 */}
+      {entry.running && entry.subagentId && (
+        <div className="flex shrink-0 justify-end px-3 empty:hidden">
+          <SubagentMessage id={entry.subagentId} title={entry.title} canMessage={entry.canMessage} />
+        </div>
+      )}
     </div>
   )
 }
@@ -111,7 +114,7 @@ function SubagentTimeline({
   now,
   prompt,
 }: {
-  childSid: string
+  childSid?: string
   items: ScrollEntry[]
   running: boolean
   now: number
@@ -143,10 +146,10 @@ function SubagentTimeline({
   // 回放（TUI replay_inherited_updates 同款）。不看 items 是否为空——即使
   // live 已捕获到正在输出的 thinking，也以磁盘回放的完整历史为基线重建。
   useEffect(() => {
-    if (view && view.fetchState !== 'loading' && view.fetchState !== 'loaded') {
-      void fetchSubagentView(childSid)
-    }
-  }, [childSid, view, fetchSubagentView])
+    if (!childSid || !view || view.fetchState === 'loading') return
+    if (view.fetchState === 'loaded' && (running || !view.refreshOnFinish)) return
+    void fetchSubagentView(childSid)
+  }, [childSid, view, running, fetchSubagentView])
 
   // 上滑分页门控：仅回放填充的视图（loadedCount > 0）提供；宿主给了
   // totalCount 时严格比较，否则拉完一页即停。
@@ -166,7 +169,7 @@ function SubagentTimeline({
     if (loadingMore) return
     const el = scrollRef.current
     if (!el || el.scrollHeight > el.clientHeight + 1) return
-    if (!hasMore) return
+    if (!childSid || !hasMore) return
     void loadMoreSubagentView(childSid).then((ok) => {
       autoFillStopped.current = !ok
     })
@@ -237,7 +240,7 @@ function SubagentTimeline({
     measureFollow()
     updatePinned()
     if (el.scrollTop > 8 || loadingMore) return
-    if (!hasMore) return
+    if (!childSid || !hasMore) return
     const distFromBottom = el.scrollHeight - el.scrollTop
     void loadMoreSubagentView(childSid).then(() => {
       requestAnimationFrame(() => {
@@ -495,9 +498,7 @@ function SubagentTimeline({
                 />
               )}
               <div className="text-[11px] text-gn-muted">
-                {running
-                  ? '等待子代理活动上报…（数据来自宿主转发的子代理会话事件流）'
-                  : '（未捕获到子代理会话活动 — 无活动时间线）'}
+                {running ? '等待子代理返回结果…' : '暂无子代理活动记录'}
               </div>
             </div>
           ) : (

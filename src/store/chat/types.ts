@@ -151,11 +151,7 @@ export interface ChatConnState {
   sessionId?: string
   /** Active session workspace dir (hello/ready; TUI status-bar path). */
   cwd?: string
-  /**
-   * 建会话 POST 在飞（newSession 已发起、响应未回填）：composer 锁定
-   * 输入，直到 sessionId 锚定（就绪）。POST 收口（成功/失败/被更新的
-   * 复位作废）即清除——锁定期不会残留。
-   */
+  /** 首次发送正在建会话或确认模型，完成前禁止再次提交。 */
   newSessionPending: boolean
   /** Host user home dir — for "~/…" path shortening. */
   homeDir?: string
@@ -299,10 +295,9 @@ export interface ChatHistoryState {
    * 落地时自减，切会话时由 loadHistory 归零。
    */
   liteFillBusy?: number
-  /**
-   * 空状态（无活动会话）时用户选/输入的工作目录；发送消息时用它
-   * 创建新会话（空串 = 宿主默认目录）。resetSessionState 清空。
-   */
+  /** 用户主动打开的草稿，重连时不能用宿主的旧会话覆盖。 */
+  draftActive?: boolean
+  /** 首次发送前必选的工作目录。 */
   emptyCwd?: string
   /**
    * 按 host 记忆空状态工作目录：`emptyCwd` 是"当前 host"的取值，
@@ -622,13 +617,8 @@ export interface ChatAgentExtState {
   modelName?: string
   /** Reasoning effort suffix, e.g. "high". */
   reasoningEffort?: string
-  /** 当前浏览器的单次新会话选择。 */
-  pendingModel?: {
-    modelId: string
-    reasoningEffort?: string
-    asDefault?: boolean
-    contextWindow?: number
-  }
+  /** 用户在新会话草稿中显式选择的模型，优先于 Hub 记忆。 */
+  pendingModel?: import('../prefsEntries').ModelChoice
   /**
    * /memory modal listing: from x.ai/memory/list on open, kept fresh by the
    * memory_files notification and by toggle/delete replies (TUI
@@ -970,17 +960,10 @@ export interface ChatActions {
   refreshSessionStats: import('./metrics').StatsRefresh
   /** Fetch git branch/worktree state for the active session (x.ai/git/info). */
   refreshGitInfo: () => Promise<void>
-  /**
-   * Create a fresh session. cwd 显式指定时（右键分组"在此目录新建"）
-   * 用指定目录；缺省继承当前会话的 cwd；两者皆空 → 宿主默认目录。
-   */
+  /** 发送首条消息时创建会话。已有会话可沿用其工作目录。 */
   newSession: (cwd?: string, opts?: { idempotencyKey?: string }) => Promise<string | undefined>
-  /**
-   * 进入无会话空状态（不创建会话）：停轮询、清流式缓冲、清空全部
-   * 会话状态。侧边栏顶部 new 点击后先落在这里，用户选好工作目录
-   * （或直接输入消息触发宿主自动创建）才真正创建会话。
-   */
-  resetToEmpty: () => void
+  /** 仅进入本地草稿，目录菜单可以预填工作目录。 */
+  resetToEmpty: (cwd?: string) => void
   /** 空状态工作目录（用户输入/选择）；发送消息时用于创建新会话。 */
   setEmptyCwd: (cwd: string) => void
   /** 空状态 worktree 开关：只翻状态，发送首条消息时才真正建 worktree。 */
@@ -1004,11 +987,10 @@ export interface ChatActions {
   fetchPairingCode: () => Promise<{ code: string; expiresAt?: string; ttl?: number }>
   /** 轮换配对码（旧码立即失效）→ 新码。 */
   rotatePairingCode: () => Promise<{ code: string; expiresAt?: string }>
-  /** asDefault saves a browser preference scoped to this device and runtime. */
   setModel: (
     modelId: string,
     reasoningEffort?: string,
-    opts?: { asDefault?: boolean; contextWindow?: number },
+    opts?: { contextWindow?: number },
   ) => Promise<void>
   /** History picker: fetch session list and open the overlay. */
   openHistory: () => Promise<void>
@@ -1019,7 +1001,7 @@ export interface ChatActions {
   loadHistory: (
     sessionId: string,
     cwd: string,
-    opts?: { awaitBeforeReplay?: Promise<unknown>; page?: import('../../api/types/history').SessionHistoryPage },
+    opts?: import('./loadHistory').HistoryLoadOptions,
   ) => Promise<void>
   /** Fetch the next older page of the active history and prepend it.
    *  chainedPages：内部续翻计数（零 user 页自动续翻，见实现），调用方

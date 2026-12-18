@@ -1,5 +1,6 @@
 import type { McpServerInfo } from '../store/chat'
 import type { McpListServer, McpToolInfo } from '../api/transport'
+import { nativeMedia, type NativeFile } from './nativeMedia'
 
 /** Merged display row: event stream + agent-list supplement. */
 export type McpRow = McpServerInfo & McpListServer & { fromList: boolean }
@@ -114,6 +115,13 @@ export function parseHeadersInput(raw: string): Record<string, string> | undefin
 
 /** MCP call/read result → display text（JSON 缩进；超长截断）。 */
 export const MCP_RESULT_MAX_CHARS = 6000
+export type McpResult = { text: string; files: NativeFile[] }
+
+export function mcpResult(result: unknown): McpResult {
+  const media = nativeMedia(result)
+  return { text: formatResult(media ? media.metadata ?? {} : result), files: media?.files ?? [] }
+}
+
 export function formatResult(result: unknown): string {
   if (result === undefined) return '（空结果）'
   let text: string

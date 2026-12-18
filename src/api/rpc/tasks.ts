@@ -5,6 +5,7 @@ import {
   type ActivityTask, type Target, type TaskKillResult, type TaskKillSource, type TaskLog,
 } from '../types/session.payloads.generated'
 import type { TransportCore } from '../transport'
+import type { ContentBlock } from '../types/core'
 import { assertRpcOk, isJsonObject, postResult, readRpcJson, requireRpcObject } from './core'
 import { newIdempotencyKey } from '../idempotency'
 
@@ -61,10 +62,12 @@ export function activitySubagent(row: Record<string, unknown>, sessionId: string
       (row.childSessionId !== undefined && !validId(row.childSessionId))) return
   return {
     subagentId: row.subagentId,
+    canMessage: typeof row.canMessage === 'boolean' ? row.canMessage : undefined,
     parentSessionId: sessionId,
     childSessionId: row.childSessionId,
     subagentType: text(row.subagentType),
     description: text(row.description),
+    taskPreview: text(row.taskPreview),
     startedAtEpochMs: finite(row.startedAtEpochMs),
     durationMs: finite(row.durationMs),
     turnCount: finite(row.turnCount),
@@ -85,6 +88,25 @@ function activityProcess(row: Record<string, unknown>): ActivityProcess | undefi
 }
 
 export const tasksRpc = {
+  async messageSubagent(this: TransportCore, target: Target & { runtimeId: string }, agentAddress: string, content: ContentBlock[], queue: boolean) {
+    requireSession(target.sessionId)
+    if (!validId(agentAddress) || !content.some(block => block.type === 'text' ? validId(block.text) : block.type === 'image' && validId(block.data))) {
+      throw new Error('请指定子代理并填写消息')
+    }
+    if (target.runtimeId === 'grok') {
+      const first = content[0]
+      if (content.length !== 1 || first.type !== 'text' || typeof first.text !== 'string' || new TextEncoder().encode(first.text).length > 32 * 1024) {
+        throw new Error('Grok 子代理仅支持 32 KiB 以内的单条文字消息')
+      }
+    }
+    const body: ActivityRequest = { ...target, agentAddress, content, queue }
+    const result = await postResult(this, SESSION_PATH.SubagentMessage, body, { idempotencyKey: newIdempotencyKey() })
+    if (!isJsonObject(result) || !validId(result.messageId) || (result.subagentId != null && result.subagentId !== agentAddress)) {
+      throw new Error('子代理未返回匹配的投递回执')
+    }
+    return result.messageId
+  },
+
   async sessionActivity(this: TransportCore, sessionId: string, runtimeId: string, cwd: string): Promise<Activity> {
     requireSession(sessionId)
     const body: ActivityRequest = { sessionId, runtimeId, cwd }

@@ -1,9 +1,9 @@
 import type { WorkspaceCapabilities } from '../../api/types/events'
+import type { ScrollEntry } from '../../api/types/scroll'
 import type { ModePatch } from '../../api/types/session.payloads.generated'
 import type { RuntimeInfo } from '../../api/rpc/runtimes'
 import { EXTENSION_REQUIRES, type Capability, type ExtensionKey } from '../../api/types/session.generated'
-import { KEY } from '../../lib/keys'
-import { loadJSON, loadStr, removeKey, saveJSON, saveStr } from '../../lib/storage'
+import { loadStr, saveStr } from '../../lib/storage'
 import type { ChatState } from './types'
 
 export type RuntimeSelection = {
@@ -24,7 +24,7 @@ export type RuntimeSelection = {
   modelWriting?: string
   runtimeModelRevision?: number
   modelLoadedRevision?: number
-  branchDraft?: { scope: string; text: string }
+  branchDraft?: { scope: string } & Pick<Extract<ScrollEntry, { kind: 'user' }>, 'text' | 'images' | 'filePaths' | 'isShell'>
   historyWriteScope?: string
   pendingBranch?: { scope: string; sessionId: string; cwd: string; reopen?: () => Promise<void> }
   compaction?: { sessionId: string }
@@ -62,7 +62,7 @@ export function chooseRuntime(state: RuntimeState, id: string): Partial<ChatStat
   if (!currentRuntime({ ...state, sessionId: undefined, runtimeChoice: id })) return {}
   if (state.hostId) saveStr(`capri.runtime.${state.hostId}`, id)
   return {
-    runtimeChoice: id, workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
+    draftActive: true, runtimeChoice: id, workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
     pendingMode: undefined, modeWriting: undefined,
     pendingModel: undefined, models: [], modelName: undefined, currentModelId: undefined, reasoningEffort: undefined,
     modelImages: undefined, modelCatalogScope: undefined, modelWriting: undefined, emptyWorktreeBusy: false,
@@ -138,23 +138,4 @@ export function runtimeScope(hostId: string | undefined, runtimeId: string, sess
 
 export function activeRuntimeScope(state: RuntimeView) {
   return runtimeScope(state.hostId, viewRuntime(state), state.sessionId)
-}
-
-type ModelChoice = { modelId: string; reasoningEffort?: string; contextWindow?: number }
-
-export function runtimeDefault(hostId: string | undefined, id: string): ModelChoice | undefined {
-  if (!hostId) return
-  const value = loadJSON<ModelChoice | null>(KEY.runtimeModel + runtimeScope(hostId, id), null)
-  if (typeof value?.modelId !== 'string' || !value.modelId) return
-  return {
-    modelId: value.modelId,
-    contextWindow: typeof value.contextWindow === 'number' ? value.contextWindow : undefined,
-    reasoningEffort: typeof value.reasoningEffort === 'string' ? value.reasoningEffort : undefined,
-  }
-}
-
-export function setRuntimeDefault(hostId: string, id: string, choice?: ModelChoice) {
-  const key = KEY.runtimeModel + runtimeScope(hostId, id)
-  if (choice) saveJSON(key, choice)
-  else removeKey(key)
 }

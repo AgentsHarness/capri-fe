@@ -134,6 +134,22 @@ describe('session activity', () => {
 
 
 describe('activity freshness and replay', () => {
+  it('opens a new active turn for a resumed Codex child, preserving the finished turn across replay', () => {
+    set({ sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId: 'codex' }], runtimes: [{ ...catalog, id: 'codex' }] })
+    const child = { subagentId: 'reply', parentSessionId: 'opaque', canMessage: true }
+    handleSubagentEvent(get, set, 'subagent_spawned', child)
+    handleSubagentEvent(get, set, 'subagent_finished', { ...child, status: 'cancelled' })
+    runtime.historyReplayDepth++
+    try { handleSubagentEvent(get, set, 'subagent_spawned', child) } finally { runtime.historyReplayDepth-- }
+    get().applyRunningSubagents([child])
+    expect(get().entries).toMatchObject([{ status: 'cancelled', running: false }])
+    handleSubagentEvent(get, set, 'subagent_spawned', child)
+    handleSubagentEvent(get, set, 'subagent_spawned', child)
+    expect(get().entries).toMatchObject([{ status: 'cancelled' }, { running: true, canMessage: true }])
+    handleSubagentEvent(get, set, 'subagent_finished', { ...child, status: 'completed' })
+    expect(get().entries).toMatchObject([{ status: 'cancelled' }, { status: 'completed', running: false }])
+  })
+
   it('shares one in-flight read between prefetch and a live refresh and keeps the newest sample per source', async () => {
     request.mockResolvedValueOnce(snapshot({ tasks: source([running]), subagents: source([agent]),
       probe: source([{ taskId: 'd' }]), detached: [{ taskId: 'd' }] }))

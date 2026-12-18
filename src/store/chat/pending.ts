@@ -42,6 +42,10 @@ export function resolvedPatch(s: ChatState, req: PendingReq): Partial<ChatState>
   return { resolvedInteractions: settled, pending: s.pending.filter(r => !matches(r)), xaiRequests: s.xaiRequests.filter(r => !matches(r)) }
 }
 
+export function hasPendingInteraction(s: ChatState): boolean {
+  return !!(s.pending?.length || s.xaiRequests?.length)
+}
+
 export function canRespond(s: ChatState): boolean {
   return !!s.sessionId && !s.guestIdentity && !sessionInUse(s) && (s.conn === 'ready' || s.conn === 'busy') &&
     currentRuntime(s)?.capabilities.clientResponse === true

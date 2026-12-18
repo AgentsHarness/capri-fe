@@ -125,7 +125,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
     // 打开即回放完整历史：不再因“已有 live 条目”而跳过。磁盘 updates.jsonl
     // 是权威完整来源，live 只是流式尾巴——live 捕获非空只代表“正在输出”，
     // 不代表历史完整。回放成功后以回放结果重建 items（见下方合并逻辑）。
-    if (!view || view.fetchState === 'loading' || view.fetchState === 'loaded') {
+    if (!view || view.fetchState === 'loading' || (view.fetchState === 'loaded' && !view.refreshOnFinish)) {
       return
     }
     // 子代理与父会话同 cwd（宿主 session-updates 按 sessionId+cwd 分页）。
@@ -134,7 +134,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
     set({
       subagentViews: {
         ...s.subagentViews,
-        [childSessionId]: { ...view, fetchState: 'loading' },
+        [childSessionId]: { ...view, fetchState: 'loading', refreshOnFinish: false },
       },
     })
     try {
@@ -184,7 +184,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
       const loadedStart = oldestEnvelopeMsgSeq(pageEnvs) ?? requestedStart
       set((st) => {
         const v = st.subagentViews[childSessionId]
-        if (!v) return {}
+        if (!v || v.refreshOnFinish) return {}
         // 回放为权威基线：有内容则整体替换（含历史中被 live 抢先捕获的子集
         // 一并去重）；回放为空则保留现有 live 捕获，保证正在输出的流不丢。
         const items = replayed.length > 0 ? replayed : v.items

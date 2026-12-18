@@ -73,7 +73,6 @@ export function QueueStrip({
   } = nav
   const ready = usePromptQueue(s => s.snapshotReady)
   if (queue.length === 0 || !queuePanelOpen) return null
-  const hosted = access.hosted
   const canReorder = !readonly && !queue.some(row => row.optimistic || row.degraded || row.uncertain || row.pending)
   return (
     <div
@@ -85,19 +84,6 @@ export function QueueStrip({
         paddingRight: codex ? COMPOSER_BODY_PAD_LEFT_PX : undefined,
       }}
     >
-      {hosted && onToggleMode && !readonly ? (
-        <div className="mb-1 flex items-center gap-3 text-xs text-gn-gray">
-          <button
-            type="button"
-            disabled={togglingMode}
-            onClick={onToggleMode}
-            title="切换下一条消息的发送方式，已排队的消息不变"
-            className="rounded px-1 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-fg"
-          >
-            下条：{headSteer ? '引导' : '队列'}
-          </button>
-        </div>
-      ) : null}
       {/* 行距固定 gap-1：条目变多时滚动，不压缩行间距；启用 touch-pan-y 优化触屏手势 */}
       <div className="gn-no-scrollbar flex max-h-40 flex-col gap-1 overflow-y-auto touch-pan-y overscroll-contain">
         {queue.map((q: QueuedPrompt, i: number) => {
@@ -232,7 +218,7 @@ export function QueueStrip({
                   </span>
                 ) : null}
               </div>
-              {onToggleMode && !hosted && !readonly && i === 0 && !q.degraded ? (
+              {onToggleMode && !access.hosted && !readonly && i === 0 && !q.degraded ? (
                 <button
                   type="button"
                   disabled={togglingMode}

@@ -90,6 +90,43 @@ describe('listHosts 注册表交接', () => {
   })
 })
 
+describe('magpieUsage', () => {
+  it('绑定所选设备和周期，保留零额度和部分失败，拒绝错台、错周期和损坏的数据', async () => {
+    const t = new LocalTransport('', '')
+    t.setConnectionMode('hub', 'https://hub.example')
+    t.setHost('alpha')
+    const totals = { calls: 2, errors: 0, input: 12, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, unpriced: 0 }
+    const usage = { ...totals, period: '7d', agents: [{ ...totals, name: 'example' }] }
+    const quotas = [{ provider: 'provider', windows: [{ name: 'week', remaining: 0 }], usage: totals }]
+    const snapshot = { hostId: 'alpha', usage, quotas }
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      expect(new URL(url).pathname).toBe('/api/host/magpie/usage')
+      expect(Object.fromEntries(new URL(url).searchParams)).toEqual({ period: '7d', host: 'alpha' })
+      expect(init?.cache).toBe('no-store')
+      return json(snapshot)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const read = () => t.magpieUsage('alpha', '7d')
+      expect(await read()).toEqual(snapshot)
+      const partial = { hostId: 'alpha', usageError: 'unavailable', quotas }
+      fetchMock.mockImplementationOnce(() => json(partial))
+      expect(await read()).toEqual(partial)
+      for (const invalid of [
+        { hostId: 'beta' }, { usage: { ...usage, period: 'today' } }, { usage: { ...usage, models: [null] } },
+        { quotas: [{ provider: 'test', windows: [{ name: 'x', remaining: '0' }] }] },
+        { quotas: [{ provider: 'test', usage: { ...totals, input: -1 } }] },
+        { usage: { ...usage, sessionCount: '3' } },
+      ]) {
+        fetchMock.mockImplementationOnce(() => json({ ...snapshot, ...invalid }))
+        await expect(read()).rejects.toThrow()
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('hostPerformance', () => {
   it('向选中的 Host 查询，拒绝错台和格式错误的快照', async () => {
     const t = new LocalTransport('', '')

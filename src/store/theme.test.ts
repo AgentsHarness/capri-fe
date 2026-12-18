@@ -1,81 +1,44 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 import { useThemeStore } from './theme'
 
-function stubMatchMedia(matches: boolean): () => void {
-  const original = window.matchMedia
-  window.matchMedia = (() => ({
-    matches,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia
-  return () => {
-    window.matchMedia = original
-  }
-}
+afterEach(() => {
+  vi.unstubAllGlobals()
+  localStorage.removeItem('capri-fe.theme')
+})
 
 describe('useThemeStore', () => {
-  it('默认 groknight', () => {
-    expect(useThemeStore.getState().preference).toBe('groknight')
-    expect(useThemeStore.getState().resolved).toBe('groknight')
+  it.each(['groknight', 'grokday', 'codex', 'codex-night'])('恢复原有 %s 设置', (theme) => {
+    localStorage.setItem('capri-fe.theme', theme)
+    const off = useThemeStore.getState().init()
+    expect(document.documentElement.dataset.theme).toBe(theme)
+    off()
   })
 
-  it('setTheme 持久化 + 应用主题 + 更新 dataset', () => {
-    useThemeStore.getState().setTheme('grokday')
-    const st = useThemeStore.getState()
-    expect(st.preference).toBe('grokday')
-    expect(st.resolved).toBe('grokday')
-    expect(window.localStorage.getItem('capri-fe.theme')).toBe('grokday')
-    expect(document.documentElement.dataset.theme).toBe('grokday')
-    expect(document.documentElement.dataset.polarity).toBe('light')
+  it.each(['tokyonight', 'rosepine-moon', 'oscura-midnight'])('旧主题 %s 回落到 Grok 深色', (theme) => {
+    localStorage.setItem('capri-fe.theme', theme)
+    const off = useThemeStore.getState().init()
+    expect(localStorage.getItem('capri-fe.theme')).toBe('groknight')
+    expect(document.documentElement.dataset.theme).toBe('groknight')
+    off()
   })
 
-  it('setTheme(auto) → 解析到系统主题', () => {
-    const restore = stubMatchMedia(true)
-    try {
-      useThemeStore.getState().setTheme('auto')
-      expect(useThemeStore.getState().preference).toBe('auto')
-      expect(useThemeStore.getState().resolved).toBe('groknight')
-      expect(document.documentElement.dataset.theme).toBe('groknight')
-    } finally {
-      restore()
-    }
+  it.each([true, false])('旧版 Auto 按系统明暗迁移一次，深色为 %s', dark => {
+    localStorage.setItem('capri-fe.theme', 'auto')
+    vi.stubGlobal('matchMedia', () => ({ matches: dark }))
+    const off = useThemeStore.getState().init()
+    expect(localStorage.getItem('capri-fe.theme')).toBe(dark ? 'groknight' : 'grokday')
+    off()
   })
 
-  it('syncSystem 仅 auto 时重新解析', () => {
-    const restore = stubMatchMedia(false)
-    try {
-      useThemeStore.getState().setTheme('auto')
-      expect(useThemeStore.getState().resolved).toBe('grokday')
-      useThemeStore.getState().setTheme('tokyonight')
-      // 非 auto → syncSystem 不动作
-      useThemeStore.getState().syncSystem()
-      expect(useThemeStore.getState().resolved).toBe('tokyonight')
-    } finally {
-      restore()
-    }
-  })
-
-  it.each(['rosepine-moon', 'codex'])('init 从 localStorage 恢复 %s', (theme) => {
-    window.localStorage.setItem('capri-fe.theme', theme)
-    const restore = stubMatchMedia(true)
-    try {
-      const off = useThemeStore.getState().init()
-      expect(useThemeStore.getState().preference).toBe(theme)
-      expect(useThemeStore.getState().resolved).toBe(theme)
-      off()
-    } finally {
-      restore()
-    }
-  })
-
-  it('init 缺省 → groknight', () => {
-    window.localStorage.removeItem('capri-fe.theme')
-    const restore = stubMatchMedia(false)
-    try {
-      useThemeStore.getState().init()
-      expect(useThemeStore.getState().preference).toBe('groknight')
-    } finally {
-      restore()
-    }
+  it('默认 Grok 深色，跨标签页同步并保存当前主题的明暗切换', () => {
+    const off = useThemeStore.getState().init()
+    expect(document.documentElement.dataset.theme).toBe('groknight')
+    localStorage.setItem('capri-fe.theme', 'codex')
+    window.dispatchEvent(new StorageEvent('storage', { key: 'capri-fe.theme', newValue: 'codex' }))
+    expect(document.documentElement.dataset.theme).toBe('codex')
+    useThemeStore.getState().toggleDarkMode()
+    expect(localStorage.getItem('capri-fe.theme')).toBe('codex-night')
+    expect(document.documentElement.dataset.polarity).toBe('dark')
+    off()
   })
 })

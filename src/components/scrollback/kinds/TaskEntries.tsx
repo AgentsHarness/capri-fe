@@ -5,6 +5,7 @@ import type { ScrollEntry } from '../../../api/types'
 import { subagentMeta } from '../../../format'
 import { InlineAction } from '../../ui/InlineAction'
 import { KillTaskAction } from '../KillTaskAction'
+import { SubagentMessage } from '../SubagentMessage'
 import { Bullet, EntryShell } from '../EntryShell'
 import type { EntryChrome } from '../chrome'
 
@@ -57,6 +58,7 @@ export function SubagentEntry({
         {e.detail && (
           <span className="text-[11px] text-gn-gutter truncate">{e.detail}</span>
         )}
+        {e.running && e.subagentId && !readonly && <SubagentMessage id={e.subagentId} title={e.title} canMessage={e.canMessage} />}
         {e.running && e.subagentId && canCancel && !readonly && (
           <InlineAction
             label="cancel"

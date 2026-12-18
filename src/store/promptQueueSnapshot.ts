@@ -114,6 +114,7 @@ export function parseQueueSnapshot(params: unknown, prev: QueuedPrompt[]) {
       blocks: queueBlocks(known, body, imageCount), optimistic: false, degraded: false,
       editable: o.editable !== false && (o.kind == null || o.kind === 'prompt'),
       ...(hosted ? { behavior: o.behavior === 'followUp' ? 'followUp' : 'steer' } : {}),
+      ...(hosted && o.submitted === true ? { submitted: true } : {}),
     })
   }
   const snapshot = list && (!list.length || ids.size) ? built : null

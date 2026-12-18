@@ -286,6 +286,37 @@ export function assertStreamInvariants(s: ChatState, where?: string): void {
   // checked at flushStreamBuf time (module state not visible here).
 }
 
+type ThoughtEntry = Extract<ScrollEntry, { kind: 'thought' }>
+type ThoughtEvent = Extract<AcpEvent, { type: 'thought' }>
+
+/** Older hosts also send elapsedMs for the entire stream. Only trust item timestamps. */
+export function thoughtElapsedMs(ev: ThoughtEvent): number | undefined {
+  const { thoughtStartMs: start, thoughtEndMs: end } = ev
+  if (start == null || end == null || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return
+  return start > 0 && end > start ? end - start : undefined
+}
+
+export function finishThought(entry: ThoughtEntry): ThoughtEntry {
+  return {
+    ...entry,
+    streaming: false,
+    elapsed: entry.elapsedMs != null ? formatElapsed(entry.elapsedMs) : undefined,
+    ...(entry.foldPinned ? {} : { displayMode: 'collapsed' }),
+    finishedAt: Date.now(),
+  }
+}
+
+/** A completion can arrive after another item has already taken over the stream. */
+export function completeThought(items: ScrollEntry[], ev: ThoughtEvent): ScrollEntry[] {
+  if (!ev.thoughtId) return items
+  const index = items.findLastIndex(e => e.kind === 'thought' && e.thoughtId === ev.thoughtId)
+  const entry = items[index]
+  if (entry?.kind !== 'thought') return items
+  const next = items.slice()
+  next[index] = finishThought({ ...entry, elapsedMs: thoughtElapsedMs(ev) })
+  return next
+}
+
 /**
  * Finish an open thought block when content moves on.
  * Empty placeholder (busy fired but no thought chunks) is removed entirely.
@@ -324,26 +355,7 @@ export function sealThought(
     liveStream: s.liveStream,
     entries: s.entries.map((e) => {
       if (e.id !== tid || e.kind !== 'thought') return e
-      // Replay: prefer the server-reported original duration; live falls
-      // back to the local startedAt timer (same freeze order as the TUI's
-      // ThinkingBlock::finish + finish_running_with_time).
-      const elapsed =
-        e.elapsedMs != null
-          ? formatElapsed(e.elapsedMs)
-          : e.startedAt != null
-            ? formatElapsed(Date.now() - e.startedAt)
-            : e.elapsed
-      // Collapse body after finish (TUI truncated "Thought for Xs" preview)
-      // finishedAt drives the short finish-flash accent (EntryRenderer).
-      // 手动折叠过（foldPinned，TUI display_mode_pinned）不折回——
-      // state/mod.rs:936 只折叠未钉住的思考行。
-      return {
-        ...e,
-        streaming: false,
-        elapsed,
-        ...(e.foldPinned ? {} : { displayMode: 'collapsed' as const }),
-        finishedAt: Date.now(),
-      }
+      return finishThought(e)
     }),
   }
 }
@@ -381,20 +393,7 @@ export function sealThoughtVisual(s: ChatState): ChatState {
     ...flushed,
     entries: flushed.entries.map((e) => {
       if (e.id !== tid || e.kind !== 'thought') return e
-      const elapsed =
-        e.elapsedMs != null
-          ? formatElapsed(e.elapsedMs)
-          : e.startedAt != null
-            ? formatElapsed(Date.now() - e.startedAt)
-            : e.elapsed
-      return {
-        ...e,
-        streaming: false,
-        elapsed,
-        // 同 sealThought：foldPinned（display_mode_pinned）豁免收口折叠。
-        ...(e.foldPinned ? {} : { displayMode: 'collapsed' as const }),
-        finishedAt: Date.now(),
-      }
+      return finishThought(e)
     }),
   }
 }

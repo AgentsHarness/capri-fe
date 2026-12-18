@@ -32,55 +32,42 @@ describe('subagentViewAppend — thought 耗时', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it('回放 thought 带 elapsedMs → 收口用原始耗时，不渲染 0.0s', () => {
-    const items = subagentViewAppend([], thought({ elapsedMs: 2300 }))
-    const entry = items[items.length - 1]
-    if (entry.kind !== 'thought') throw new Error('expected thought')
-    expect(entry.elapsedMs).toBe(2300)
-    expect(entry.startedAt).toBeUndefined()
-    // 收口发生在回放同一时刻：若只看 startedAt 会算出 ~0ms。
-    const sealed = sealSubagentStreaming(items)
-    const se = sealed[sealed.length - 1]
-    if (se.kind !== 'thought') throw new Error('expected thought')
-    expect(se.streaming).toBe(false)
-    expect(se.elapsed).toBe('2.3s')
+  it('回放只显示该段的起止时间差', () => {
+    const items = subagentViewAppend([], thought({
+      streamStartMs: 1_797_527_252_968,
+      thoughtStartMs: 1_797_531_686_621,
+      thoughtEndMs: 1_797_531_686_623,
+    }))
+    expect(sealSubagentStreaming(items)[0]).toMatchObject({ streaming: false, elapsed: '2ms' })
   })
 
-  it('live thought 无 elapsedMs → 本地 startedAt 计时', () => {
-    const t0 = Date.now()
-    const items = subagentViewAppend([], thought({}))
-    const entry = items[items.length - 1]
-    if (entry.kind !== 'thought') throw new Error('expected thought')
-    expect(entry.startedAt).toBe(t0)
-    expect(entry.elapsedMs).toBeUndefined()
-    vi.setSystemTime(new Date(t0 + 1500))
-    const sealed = sealSubagentStreaming(items)
-    const se = sealed[sealed.length - 1]
-    if (se.kind !== 'thought') throw new Error('expected thought')
-    expect(se.elapsed).toBe('1.5s')
+  it('缺少有效起止时间时忽略旧 host 的累计 elapsedMs 和本地计时', () => {
+    const items = subagentViewAppend([], { ...thought(), elapsedMs: 4_433_653 } as AcpEvent)
+    vi.advanceTimersByTime(1500)
+    expect(sealSubagentStreaming(items)[0]).toMatchObject({ streaming: false, elapsed: undefined })
   })
 
-  it('续写 chunk：最后一个 chunk 的 elapsedMs 生效（耗时随流增长）', () => {
-    let items = subagentViewAppend([], thought({ elapsedMs: 500 }))
-    items = subagentViewAppend(items, thought({ text: ' more', elapsedMs: 2300 }))
-    const entry = items[items.length - 1]
-    if (entry.kind !== 'thought') throw new Error('expected thought')
-    expect(entry.elapsedMs).toBe(2300)
-    expect(entry.text).toBe('hmm more')
-    const sealed = sealSubagentStreaming(items)
-    const se = sealed[sealed.length - 1]
-    if (se.kind !== 'thought') throw new Error('expected thought')
-    expect(se.elapsed).toBe('2.3s')
-  })
-
-  it('无 elapsedMs / startedAt → 保留既有 elapsed', () => {
-    const items = sealSubagentStreaming([
-      { id: 'x', kind: 'thought', text: 't', streaming: true, elapsed: '9.9s' },
+  it('相邻思考分段，迟到的结束事件只更新匹配的条目', () => {
+    let items = subagentViewAppend([], thought({ thoughtId: 'a' }))
+    items = subagentViewAppend(items, thought({ thoughtId: 'b', text: 'next' }))
+    items = subagentViewAppend(items, thought({
+      thoughtId: 'a', text: '', thoughtStartMs: 500, thoughtEndMs: 2800,
+    }))
+    expect(items).toMatchObject([
+      { text: 'hmm', streaming: false, elapsed: '2.3s' },
+      { text: 'next', streaming: true },
     ])
-    const se = items[0]
-    if (se.kind !== 'thought') throw new Error('expected thought')
-    expect(se.elapsed).toBe('9.9s')
   })
+})
+
+it('子代理插话未直播时仍按原生生成时间分开前后两段回复', () => {
+  let items = subagentViewAppend([], { type: 'chunk', text: '第', streamStartMs: 100 })
+  items = subagentViewAppend(items, { type: 'chunk', text: '一段', streamStartMs: 100 })
+  items = subagentViewAppend(items, { type: 'chunk', text: '第二段', streamStartMs: 300 })
+  expect(items).toMatchObject([
+    { kind: 'assistant', text: '第一段', streaming: false },
+    { kind: 'assistant', text: '第二段', streaming: true },
+  ])
 })
 
 describe('subagentViewToolItem — todo/plan update 顶层赝品 kind:"think"', () => {
@@ -233,6 +220,19 @@ describe('applySubagentViewEvent — cancelled 本地回合锚（live cancelled 
       Object.assign(state, patch)
     }) as unknown as Parameters<typeof applySubagentViewEvent>[0]
   }
+
+  it('直播缺少插话时标记结束后按需补齐，不在同一段生成的切片间刷新', () => {
+    const state = { subagentViews: { child1: { items: [] as ScrollEntry[], fetchState: 'loaded' } } }
+    const set = makeSet(state)
+    const chunk = (streamStartMs: number) => applySubagentViewEvent(set, 'child1', {
+      type: 'chunk', text: 'reply', streamStartMs,
+    })
+    chunk(100)
+    chunk(100)
+    expect(state.subagentViews.child1).not.toHaveProperty('refreshOnFinish')
+    chunk(110)
+    expect(state.subagentViews.child1).toMatchObject({ refreshOnFinish: true })
+  })
 
   it('user_message 锚定 → cancelled 注入本地时长 "Turn cancelled by user in 1.5s."', () => {
     const state = {

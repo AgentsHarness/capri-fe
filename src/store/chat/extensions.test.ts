@@ -140,9 +140,16 @@ it('hides another provider’s actions even if a driver advertises all their gra
 })
 
 it('rejects unregistered management actions even when a Host advertises them', () => {
-  session('grok', { 'grok.plugins': true, 'grok.plugins.manage': true })
-  expect(extension(get(), 'grok.plugins')).toBe(true)
+  session('grok', { 'grok.recap': true, 'grok.recap.manage': true })
+  expect(extension(get(), 'grok.recap')).toBe(true)
+  expect(extension(get(), 'grok.recap', true)).toBe(false)
+})
+
+it('requires the plugin inventory grant before managing installed plugins', () => {
+  session('grok', { 'grok.plugins.manage': true })
   expect(extension(get(), 'grok.plugins', true)).toBe(false)
+  session('grok', { 'grok.plugins': true, 'grok.plugins.manage': true })
+  expect(extension(get(), 'grok.plugins', true)).toBe(true)
 })
 
 it('lets an independent goal engine opt in with no provider grants', () => {

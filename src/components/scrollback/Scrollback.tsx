@@ -22,7 +22,7 @@ import { SPINNER_FRAMES } from '../../theme/glyphs'
 import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS } from '../../theme/layout'
 import { UserMessageNav, type UserMessageNavItem } from '../session/UserMessageNav'
 import { WorkspaceBar } from './WorkspaceBar'
-import { EmptyStatePicker } from './EmptyState'
+import { DraftHeading } from './EmptyState'
 import { EntryView } from './EntryView'
 import { useMainFoldActions } from './useMainFoldActions'
 import { GroupHeaderView } from './GroupHeaderView'
@@ -78,6 +78,7 @@ export function Scrollback({
   const historyLoadedAt = useChatStore((s) => s.historyLoadedAt)
   const historyHasMore = useChatStore((s) => s.historyHasMore)
   const historyLoading = useChatStore((s) => s.historyLoading)
+  const drafting = !guest && !sessionId && !historyLoading
   const historyLoadingMore = useChatStore((s) => s.historyLoadingMore)
   const historyLoadError = useChatStore((s) => s.historyLoadError)
   const historyPrependedAt = useChatStore((s) => s.historyPrependedAt)
@@ -283,8 +284,8 @@ export function Scrollback({
       handledPrependedAtRef.current !== historyPrependedAt
     ) {
       handledPrependedAtRef.current = historyPrependedAt
-      // 目录跳转批量翻页：prepend 不做任何视口恢复/锚定（终点是目标轮，
-      // 恢复机制会在跳转滚动落地后把视口拉回原处）。
+      // 目录跳转批量翻页时跳过恢复/锚定。跳转结束后随 historyJumpSeq
+      // 清空重建 userEls，否则新加载的提问无法参与目录高亮和钉选。
       if (historyJumpSeq != null) return
       const mode = pagingModeRef.current
       pagingModeRef.current = 'keep'
@@ -324,6 +325,7 @@ export function Scrollback({
   }, [
     userById,
     updatePinned,
+    historyJumpSeq,
     historyPrependedAt,
     historyAnchorId,
     historyLoadedAt,
@@ -386,7 +388,7 @@ export function Scrollback({
   )
 
   return (
-    // Outer relative shell so the user-message rail can float on the right
+    // Outer relative shell so the user-message rail can float on the left
     // without scrolling with content. Inner box keeps HEAD sticky / paging.
     <div className="relative flex min-h-0 flex-1 flex-col">
     {/* Reserve the scrollbar gutter even when nothing overflows, so the
@@ -394,7 +396,7 @@ export function Scrollback({
         prompt area (App reserves the same gutter there). */}
     <div
       ref={boxRef}
-      className="gn-scroll relative min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none"
+      className={`gn-scroll relative min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none ${drafting ? 'flex flex-col' : ''}`}
       data-scrollback-box=""
       // overflow-anchor: none — 翻页后的位置恢复由 useScrollRestore 按行锚
       // 点单点确定地完成，不允许浏览器再叠一层原生锚定（double-apply → 视口跳）。
@@ -477,7 +479,7 @@ export function Scrollback({
           and the restore then plays a real 0→100 fade. */}
       <div
         ref={contentRef}
-        className={`${
+        className={`${drafting ? 'flex grow flex-col' : ''} ${
  contentVisible ? 'transition-opacity duration-300 opacity-100' : 'opacity-0'
         }`}
       >
@@ -551,6 +553,7 @@ export function Scrollback({
           </>
         )}
       </div>
+      {drafting && <DraftHeading />}
       <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS} pb-3`}>
         {/* TUI sticky prompt header (sticky.rs): last fully-past user
             prompt, collapsed to 3 lines. Next user pushes it off, then
@@ -563,17 +566,10 @@ export function Scrollback({
           bandRef={bandRef}
           onJump={jumpToUserEntry}
         />
-        {entries.length === 0 && !sessionId && !historyLoading && (
-          // Empty state — current session was deleted (or nothing active):
-          // a plain blank scrollback reads as a hang, so show the workspace
-          // picker instead. 访客没有「新建会话」这回事，只给一句说明。
-          guest ? (
-            <div className="flex min-h-[160px] items-center justify-center px-3 text-center text-[12.5px] text-gn-muted">
-              当前会话暂无内容
-            </div>
-          ) : (
-            <EmptyStatePicker />
-          )
+        {guest && entries.length === 0 && !sessionId && !historyLoading && (
+          <div className="flex min-h-[160px] items-center justify-center px-3 text-center text-[12.5px] text-gn-muted">
+            当前会话暂无内容
+          </div>
         )}
         {/* 访客 + 已锚定会话但历史为空：多为白名单会话在 Host 上已不存在。 */}
         {guest && entries.length === 0 && !!sessionId && !historyLoading && !historyLoadError && (
@@ -636,7 +632,7 @@ export function Scrollback({
                   : [],
             (ghost) => ({ kind: 'ghost' as const, ghost }),
           )
-          return withGhosts.map((item) => {
+          const renderItem = (item: typeof withGhosts[number]) => {
             if (item.kind === 'ghost') {
               return (
                 <AbsorbingEntryRow
@@ -744,7 +740,26 @@ export function Scrollback({
                 ) : null}
               </Fragment>
             )
-          })
+          }
+          // 回放的附图仍各自负责选中与预览，底栏跟在整组附图之后。
+          const rows = []
+          for (let i = 0; i < withGhosts.length; i++) {
+            const item = withGhosts[i]
+            const next = withGhosts[i + 1]
+            if (codex && item.kind === 'row' && item.row.type === 'entry' && item.row.entry.kind === 'user'
+              && next?.kind === 'imgGroup' && next.user) {
+              rows.push(
+                <div key={displayRowKey(item.row)} className="gn-user-with-gallery">
+                  {renderItem(item)}
+                  {renderItem(next)}
+                </div>,
+              )
+              i++
+            } else {
+              rows.push(renderItem(item))
+            }
+          }
+          return rows
         })()}
         </div>
       </div>

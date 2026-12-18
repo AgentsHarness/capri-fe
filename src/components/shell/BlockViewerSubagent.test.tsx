@@ -1,18 +1,18 @@
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { connectedRuntime } from '../../test/runtime'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { useChatStore } from '../../store/chat'
+import { handleSubagentEvent } from '../../store/chat/subagentEvent'
 import { BlockViewer } from './BlockViewer'
 import type { ScrollEntry } from '../../api/types'
 
-/**
- * 子代理弹窗不渲染 composer：x.ai/subagent/message 被 agent 的
- * Feature::ActiveAgentMessages 门控（默认关，二进制不注册 → Method not
- * found），且它要的是 coordinator 铸的 agentAddress，客户端拿不到。
- */
 describe('BlockViewer Subagent Composer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
+      ...connectedRuntime('grok', { subagentList: true, subagentMessage: true, images: true }),
+      sessionId: 'parent',
+      sessions: [{ sessionId: 'parent', runtimeId: 'grok', cwd: '/work' }],
       viewerEntryId: 'sub-1',
       entries: [
         {
@@ -28,10 +28,35 @@ describe('BlockViewer Subagent Composer', () => {
     })
   })
 
-  it('运行中的子代理弹窗不再渲染 composer（agent 侧方法不存在）', () => {
+  it('Grok 只在 Host 持有本次运行的投递地址时打开文字消息框，Esc 只关最上层', () => {
     render(<BlockViewer />)
-    expect(screen.queryByPlaceholderText('向子代理发送消息… (Enter 发送)')).toBeNull()
-    expect(screen.queryByPlaceholderText('子代理已结束')).toBeNull()
+    expect(screen.queryByTitle('给子代理发消息')).toBeNull()
+    act(() => useChatStore.setState(s => ({ entries: s.entries.map(e => ({ ...e, canMessage: true })) })))
+    fireEvent.click(screen.getByTitle('给子代理发消息'))
+    const editor = screen.getByRole('textbox', { name: '子代理消息' })
+    expect(editor.closest('form')?.querySelector('input[type=file]')).toBeNull()
+    fireEvent.keyDown(editor, { key: 'Escape' })
+    expect(screen.queryByRole('textbox', { name: '子代理消息' })).toBeNull()
+    expect(useChatStore.getState().viewerEntryId).toBe('sub-1')
+  })
+
+  it('只有运行 ID 时展示任务与最终回复，且不会拿运行 ID 请求子会话历史', () => {
+    const fetch = vi.spyOn(useChatStore.getState(), 'fetchSubagentView')
+    const { getState, setState } = useChatStore
+    const send = (tag: string, fields: object) => handleSubagentEvent(getState, setState, tag, {
+      parentSessionId: 'parent', subagentId: 'run-id', ...fields,
+    })
+    send('subagent_spawned', { description: 'Reviewer', taskPreview: '检查提交记录' })
+    setState({ viewerEntryId: getState().subagentIndex['run-id'] })
+    render(<BlockViewer />)
+    expect(screen.getByText('检查提交记录')).toBeVisible()
+    act(() => send('subagent_progress', { taskPreview: '核对最后两次变更' }))
+    expect(screen.getByText('核对最后两次变更')).toBeVisible()
+    act(() => send('subagent_finished', { status: 'completed', output: '核对完成' }))
+    expect(screen.getByText('核对完成')).toBeVisible()
+    expect(screen.queryByTitle('给子代理发消息')).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+    fetch.mockRestore()
   })
 
   it('已结束的子代理弹窗同样不渲染 composer', () => {
@@ -43,6 +68,7 @@ describe('BlockViewer Subagent Composer', () => {
           title: 'Code Reviewer',
           status: 'completed',
           running: false,
+          canMessage: true,
           subagentId: 'sa-456',
           childSessionId: 'child-sess-1',
         } as Extract<ScrollEntry, { kind: 'subagent' }>,
@@ -50,8 +76,7 @@ describe('BlockViewer Subagent Composer', () => {
     })
 
     render(<BlockViewer />)
-    expect(screen.queryByPlaceholderText('向子代理发送消息… (Enter 发送)')).toBeNull()
-    expect(screen.queryByPlaceholderText('子代理已结束')).toBeNull()
+    expect(screen.queryByTitle('给子代理发消息')).toBeNull()
   })
 
 })

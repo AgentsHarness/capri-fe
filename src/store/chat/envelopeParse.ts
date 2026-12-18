@@ -727,20 +727,18 @@ function envelopeToEventsRaw(e: RawEnvelope): AcpEvent[] {
     case 'agent_thought_chunk': {
       const text = contentTextParts(contentParts(up.content))
       const mark = liteMark(up)
-      if (!text && !mark) return []
-      const agentTs = finiteMetaNumber(meta.agentTimestampMs)
-      const streamStart = finiteMetaNumber(meta.streamStartMs)
-      const elapsedMs =
-        agentTs != null && streamStart != null && agentTs >= streamStart
-          ? agentTs - streamStart
-          : undefined
+      const thoughtId = typeof meta.thoughtId === 'string' ? meta.thoughtId : undefined
+      const thoughtEndMs = finiteMetaNumber(meta.thoughtEndMs)
+      if (!text && !mark && !(thoughtId && thoughtEndMs != null)) return []
       return [{
         type: 'thought',
-        text: text || '…',
-        ...(elapsedMs != null ? { elapsedMs } : {}),
-        ...(finiteMetaNumber(meta.turnStartMs) != null ? { turnStartMs: finiteMetaNumber(meta.turnStartMs) } : {}),
-        ...(streamStart != null ? { streamStartMs: streamStart } : {}),
-        ...(agentTs != null ? { agentTimestampMs: agentTs } : {}),
+        text: text || (mark ? '…' : ''),
+        thoughtId,
+        thoughtStartMs: finiteMetaNumber(meta.thoughtStartMs),
+        thoughtEndMs,
+        turnStartMs: finiteMetaNumber(meta.turnStartMs),
+        streamStartMs: finiteMetaNumber(meta.streamStartMs),
+        agentTimestampMs: finiteMetaNumber(meta.agentTimestampMs),
         ...(mark ? { liteOmitted: mark.omitted, ...(mark.msgSeqEnd != null ? { msgSeqEnd: mark.msgSeqEnd } : {}) } : {}),
       }]
     }

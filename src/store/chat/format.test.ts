@@ -28,7 +28,9 @@ describe('toolVerb / formatElapsed / formatTurnDuration', () => {
     expect(toolVerb(undefined)).toBe('Ran')
   })
 
-  it('formatElapsed：秒 / 分', () => {
+  it('formatElapsed：毫秒 / 秒 / 分 / 小时', () => {
+    expect(formatElapsed(2)).toBe('2ms')
+    expect(formatElapsed(4_812_000)).toBe('1h20m')
     expect(formatElapsed(3_500)).toBe('3.5s')
     expect(formatElapsed(90_000)).toBe('1m30s')
     expect(formatElapsed(155_000)).toBe('2m35s')

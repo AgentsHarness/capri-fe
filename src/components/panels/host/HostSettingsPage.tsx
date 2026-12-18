@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
   Cpu,
   Eye,
   EyeOff,
   Globe,
-  Info,
   Power,
   Radio,
   RefreshCw,
@@ -13,7 +12,6 @@ import {
   Shield,
   Unlink,
 } from 'lucide-react'
-import { useCodexTheme } from '../../../store/theme'
 import { Spinner } from '../../ui/Spinner'
 import { ToastStack } from '../../ui/ToastStack'
 import { SESSION_PATH } from '../../../api/types/session.generated'
@@ -55,8 +53,13 @@ const hostSections = [
   { id: 'preferences', label: '系统偏好', icon: Power },
 ]
 
-export function HostSettingsPage() {
-  const codex = useCodexTheme()
+interface HostSettingsProps {
+  embedded?: { hostId: string | null; active: boolean }
+}
+
+export function HostSettingsPage({ embedded }: HostSettingsProps) {
+  const mainRef = useRef<HTMLElement>(null)
+  const [section, setSection] = useState('service')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
@@ -86,8 +89,14 @@ export function HostSettingsPage() {
   // selectedHostId；不钉的话 hub 模式会把请求交给它自己的默认 host
   // （最近心跳的那台），状态轮询和保存配置都可能落到别的机器上。
   // 这个 effect 必须排在下面的取数 effect 之前，保证首个请求前已经钉好。
-  const pinnedHostId = settingsHostTarget(window.location.search, transport.pageHostId())
-  const missingTarget = !pinnedHostId && transport.getConnectionMode() === 'hub'
+  // 应用内只使用当前连接，不能为了打开设置而切换整页会话的 Host。
+  const pinnedHostId = embedded ? null : settingsHostTarget(window.location.search, transport.pageHostId())
+  const active = embedded?.active ?? true
+  const wrongDevice = () => {
+    if (!embedded || transport.getConnectionMode() === 'local') return false
+    return !embedded.hostId || transport.getHost() !== embedded.hostId
+  }
+  const missingTarget = embedded ? wrongDevice() : !pinnedHostId && transport.getConnectionMode() === 'hub'
   useEffect(() => {
     if (pinnedHostId && transport.getHost() !== pinnedHostId) {
       transport.setHost(pinnedHostId)
@@ -124,6 +133,10 @@ export function HostSettingsPage() {
   useEffect(() => {
     if (missingTarget) return
     void fetchData()
+  }, [fetchData, missingTarget])
+
+  useEffect(() => {
+    if (missingTarget || !active || loadError) return
     const timer = setInterval(async () => {
       try {
         const res = await transport.apiFetch(SESSION_PATH.HubState).then((r) => r.json())
@@ -135,7 +148,7 @@ export function HostSettingsPage() {
       }
     }, 3000)
     return () => clearInterval(timer)
-  }, [fetchData, missingTarget])
+  }, [active, loadError, missingTarget])
 
   const requiresRestart = useMemo(
     () => saveNeedsRestart(initialConfig, config),
@@ -150,12 +163,13 @@ export function HostSettingsPage() {
   const isLAN = config.bind === '0.0.0.0'
   const bindPolicyError = useMemo(() => {
     if (isLAN && !(config.fe_token ?? '').trim()) {
-      return '绑定到局域网（0.0.0.0）必须设置本机钥匙（FE_TOKEN），以防局域网未授权访问。'
+      return '绑定到局域网（0.0.0.0）必须设置本机访问密钥（FE_TOKEN），以防局域网未授权访问。'
     }
     return null
   }, [isLAN, config.fe_token])
 
   const handleSave = async () => {
+    if (wrongDevice()) return
     if (bindPolicyError) {
       pushToast('配置校验不通过: ' + bindPolicyError)
       return
@@ -186,6 +200,7 @@ export function HostSettingsPage() {
 
   // 立即配对
   const handlePair = async () => {
+    if (wrongDevice()) return
     if (!pairCode.trim()) {
       pushToast('请输入 6 位 Hub 配对码')
       return
@@ -219,6 +234,7 @@ export function HostSettingsPage() {
 
   // 立即复用已有凭证
   const handleReuse = async () => {
+    if (wrongDevice()) return
     setActionBusy(true)
     try {
       const res = await transport
@@ -243,6 +259,7 @@ export function HostSettingsPage() {
 
   // 断开 Hub
   const handleDisconnect = async () => {
+    if (wrongDevice()) return
     setActionBusy(true)
     try {
       const res = await transport
@@ -266,74 +283,88 @@ export function HostSettingsPage() {
     }
   }
 
-  if (missingTarget) {
-    return <main className="p-6 text-gn-fg">请从目标设备的托盘菜单打开设置，或在地址中指定 ?host=设备ID。</main>
-  }
-
-  if (loadError) {
-    return <main className="p-6 text-gn-fg">
-      <p role="alert">{loadError}</p>
-      <button type="button" className="mt-3 text-gn-cyan" onClick={() => void fetchData()}>重新读取</button>
-    </main>
-  }
-
-  if (loading) {
+  if (missingTarget || loadError || loading) {
     return (
-      <div className="flex h-screen items-center justify-center bg-gn-bg-base text-gn-muted font-ui">
-        <RefreshCw size={20} className="animate-spin mr-2 text-gn-cyan" />
-        加载系统设置…
+      <div className="gn-host-settings-state">
+        {missingTarget ? (
+          <p>{embedded ? '请先选择要配置的设备。' : '请从目标设备的托盘菜单打开设置，或在地址中指定 ?host=设备ID。'}</p>
+        ) : loadError ? (
+          <>
+            <p role="alert">{loadError}</p>
+            <button type="button" className="text-gn-link" onClick={() => void fetchData()}>重新读取</button>
+          </>
+        ) : (
+          <p role="status" className="flex items-center gap-2"><RefreshCw size={16} className="animate-spin" />正在读取 Capri 设置…</p>
+        )}
       </div>
     )
   }
 
+  function trackSection(main: HTMLElement) {
+    const bottom = main.scrollTop + main.clientHeight >= main.scrollHeight - 1
+    const top = main.getBoundingClientRect().top + 64
+    const current = hostSections.findLast(({ id }) => {
+      const element = main.querySelector('#' + id)
+      return element && element.getBoundingClientRect().top <= top
+    })
+    setSection(bottom ? 'preferences' : current?.id ?? 'service')
+  }
+
   return (
-    <div className="gn-host-settings flex h-screen flex-col overflow-hidden bg-gn-bg-base text-gn-fg font-ui select-none">
-      {codex && (
-        <nav aria-label="系统设置分类">
-          <span>Capri</span>
+    <div className="gn-host-settings">
+      {!embedded && (
+        <nav aria-label="Capri 设置分类">
+          <span>Capri 设置</span>
           {hostSections.map(({ id, label, icon: Icon }) => (
-            <button key={id} type="button" onClick={() => document.getElementById(id)?.scrollIntoView()}>
+            <button key={id} type="button" aria-current={section === id ? 'location' : undefined}
+              onClick={() => mainRef.current?.querySelector('#' + id)?.scrollIntoView()}>
               <Icon size={16} aria-hidden />{label}
             </button>
           ))}
         </nav>
       )}
-      <main className="mx-auto w-full max-w-3xl flex-1 overflow-y-auto px-6 py-8 space-y-8">
-        <h1 className="text-[15px] font-medium text-gn-fg">Capri 系统设置</h1>
+      <main ref={mainRef} onScroll={embedded ? undefined : e => trackSection(e.currentTarget)}>
+        <header>
+          <h1>Capri 设置</h1>
+          <p className="text-gn-muted">{initialConfig.host_name || initialConfig.host_id || '本机'}{hostVersion && ' · Host ' + hostVersion}</p>
+        </header>
         {/* 1. 本机配置 */}
-        <section id="service" className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <section id="service" className="space-y-4">
           <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
-            <Radio size={16} className="text-gn-blue" />
-            <h2 className="text-[14px] font-medium text-gn-fg">本机服务 (Host)</h2>
+            <Radio size={16} aria-hidden />
+            <h2>本机服务</h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="gn-host-fields">
             <div>
-              <label className="block text-[12px] text-gn-muted mb-1.5">本机代号 (显示名)</label>
+              <label htmlFor="host-name" className="block mb-1.5">设备显示名</label>
               <input
+                id="host-name"
                 type="text"
                 value={config.host_name ?? ''}
                 onChange={(e) => setConfig({ ...config, host_name: e.target.value })}
                 placeholder="例如 MacBook-Pro / Windows-PC"
                 className="w-full rounded border border-gn-prompt-border bg-gn-bg-base px-3 py-1.5 text-[13px] text-gn-fg outline-none focus:border-gn-cyan"
               />
-              <p className="mt-1 text-[11px] text-gn-muted">网页端和 Hub 列表上的设备标识名称</p>
+              <p className="mt-1 text-gn-muted">网页端和 Hub 列表上的设备标识名称</p>
             </div>
 
             <div>
-              <label className="block text-[12px] text-gn-muted mb-1.5">Host ID (固定标识)</label>
+              <label htmlFor="host-id" className="block mb-1.5">Host ID</label>
               <input
+                id="host-id"
                 type="text"
                 value={config.host_id ?? ''}
                 readOnly
                 className="w-full rounded border border-gn-prompt-border bg-gn-bg-highlight/50 px-3 py-1.5 text-[13px] text-gn-muted font-mono outline-none cursor-not-allowed"
               />
-              <p className="mt-1 text-[11px] text-gn-muted">系统自动生成，历史会话关联标识</p>
+              <p className="mt-1 text-gn-muted">系统自动生成，历史会话关联标识</p>
             </div>
 
             <div>
-              <label className="block text-[12px] text-gn-muted mb-1.5">监听端口</label>
+              <label htmlFor="host-port" className="block mb-1.5">监听端口</label>
               <input
+                id="host-port"
                 type="number"
                 value={config.port ?? 8765}
                 onChange={(e) => setConfig({ ...config, port: parseInt(e.target.value, 10) || 8765 })}
@@ -342,39 +373,34 @@ export function HostSettingsPage() {
             </div>
 
             <div>
-              <label className="block text-[12px] text-gn-muted mb-1.5">访问范围</label>
-              <div className="flex gap-2">
+              <label className="block mb-1.5">访问范围</label>
+              <div className="gn-host-bind" role="group" aria-label="访问范围">
                 <button
+                  aria-pressed={!isLAN}
+                  title="127.0.0.1"
                   type="button"
                   onClick={() => setConfig({ ...config, bind: '127.0.0.1' })}
-                  className={`flex-1 rounded py-1.5 text-[12px] border transition ${
-                    !isLAN
-                      ? 'border-gn-cyan bg-gn-cyan/10 text-gn-cyan font-medium'
-                      : 'border-gn-prompt-border bg-gn-bg-base text-gn-muted hover:text-gn-fg'
-                  }`}
                 >
-                  仅本机 (127.0.0.1)
+                  仅本机
                 </button>
                 <button
+                  aria-pressed={isLAN}
+                  title="0.0.0.0"
                   type="button"
                   onClick={() => setConfig({ ...config, bind: '0.0.0.0' })}
-                  className={`flex-1 rounded py-1.5 text-[12px] border transition ${
-                    isLAN
-                      ? 'border-gn-cyan bg-gn-cyan/10 text-gn-cyan font-medium'
-                      : 'border-gn-prompt-border bg-gn-bg-base text-gn-muted hover:text-gn-fg'
-                  }`}
                 >
-                  局域网开放 (0.0.0.0)
+                  局域网
                 </button>
               </div>
             </div>
 
-            <div className="md:col-span-2">
-              <label className="block text-[12px] text-gn-muted mb-1.5">
-                本机访问钥匙 (FE_TOKEN)
+            <div className="col-span-full">
+              <label htmlFor="host-token" className="block mb-1.5">
+                本机访问密钥 (FE_TOKEN)
               </label>
               <div className="relative">
                 <input
+                  id="host-token"
                   type={showToken ? 'text' : 'password'}
                   value={config.fe_token ?? ''}
                   onChange={(e) => setConfig({ ...config, fe_token: e.target.value })}
@@ -385,8 +411,9 @@ export function HostSettingsPage() {
                 />
                 <button
                   type="button"
+                  aria-label={showToken ? '隐藏密钥' : '显示密钥'}
                   onClick={() => setShowToken(!showToken)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gn-muted hover:text-gn-fg"
+                  className="absolute right-0.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center text-gn-muted hover:text-gn-fg"
                 >
                   {showToken ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
@@ -397,15 +424,15 @@ export function HostSettingsPage() {
         </section>
 
         {/* 2. Hub 中继连接 */}
-        <section id="hub" className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <section id="hub" className="space-y-4">
           <div className="flex items-center justify-between border-b border-gn-prompt-border pb-3">
             <div className="flex items-center gap-2">
-              <Globe size={16} className="text-gn-green" />
-              <h2 className="text-[14px] font-medium text-gn-fg">Hub 中继连接</h2>
+              <Globe size={16} aria-hidden />
+              <h2>Hub 中继连接</h2>
             </div>
             {/* 状态徽标 */}
             {hubState && (
-              <div className="flex items-center gap-2 text-[12px]">
+              <div className="flex min-w-0 items-center gap-2 text-[13px]">
                 {hubState.connected ? (
                   <span className="flex items-center gap-1.5 text-gn-green">
                     <span className="h-2 w-2 rounded-full bg-gn-green animate-pulse" />
@@ -425,7 +452,7 @@ export function HostSettingsPage() {
                     </span>
                   )
                 ) : (
-                  <span className="text-gn-muted">纯本机模式 (未配置 Hub)</span>
+                  <span className="text-gn-muted">未配置 Hub</span>
                 )}
               </div>
             )}
@@ -433,9 +460,10 @@ export function HostSettingsPage() {
 
           <div className="space-y-4">
             <div>
-              <label className="block text-[12px] text-gn-muted mb-1.5">Hub 服务器地址</label>
-              <div className="flex gap-2">
+              <label htmlFor="hub-url" className="block mb-1.5">Hub 服务器地址</label>
+              <div className="gn-host-actions">
                 <input
+                  id="hub-url"
                   type="text"
                   value={config.hub_url ?? ''}
                   onChange={(e) => setConfig({ ...config, hub_url: e.target.value })}
@@ -470,15 +498,15 @@ export function HostSettingsPage() {
 
             {/* 凭证诊断与配对操作 */}
             {hubState && reuseReady ? (
-              <div className="rounded border border-gn-green/30 bg-gn-green/5 p-3.5 space-y-2">
+              <div className="rounded-xl bg-gn-bg-hover p-3.5 space-y-2">
                 <p className="text-[12px] text-gn-fg flex items-center gap-1.5">
                   <Check size={14} className="text-gn-green" />
                   <span>
-                    本机已存储可复用的 Hub 凭证：
-                    <code className="text-gn-green font-mono">{hubState.storedUrl}</code>
+                    已保存凭证
+                    <code className="text-gn-fg2 font-mono">{hubState.storedUrl}</code>
                   </span>
                 </p>
-                <div className="flex gap-2.5 pt-1">
+                <div className="flex flex-wrap gap-2.5 pt-1">
                   {!hubState.connected && (
                     <button
                       type="button"
@@ -487,7 +515,7 @@ export function HostSettingsPage() {
                       className="inline-flex items-center gap-1.5 rounded bg-gn-green/20 px-3 py-1 text-[12px] font-medium text-gn-green hover:bg-gn-green/30 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {actionBusy ? <Spinner size={11} /> : null}
-                      立即连上 (直接复用凭证)
+                      使用已保存的凭证连接
                     </button>
                   )}
                   <button
@@ -495,15 +523,16 @@ export function HostSettingsPage() {
                     onClick={() => setRePairExpanded(true)}
                     className="rounded border border-gn-prompt-border px-3 py-1 text-[12px] text-gn-muted hover:text-gn-fg"
                   >
-                    输入新配对码重新配对…
+                    重新配对
                   </button>
                 </div>
               </div>
             ) : (
               <div className="space-y-3 pt-1">
-                <label className="block text-[12px] text-gn-muted">输入 Hub 配对码</label>
-                <div className="flex gap-2">
+                <label htmlFor="hub-code" className="block text-[12px] text-gn-muted">输入 Hub 配对码</label>
+                <div className="gn-host-actions">
                   <input
+                    id="hub-code"
                     type="text"
                     maxLength={6}
                     value={pairCode}
@@ -533,8 +562,8 @@ export function HostSettingsPage() {
                     </button>
                   )}
                 </div>
-                <p className="text-[11px] text-gn-muted">
-                  配对码可在 Hub 的控制台或日志（GET /api/pairing）中获取，15 分钟内有效。
+                <p className="text-gn-muted">
+                  从 Hub 控制台或日志获取配对码，15 分钟内有效。
                 </p>
               </div>
             )}
@@ -542,16 +571,17 @@ export function HostSettingsPage() {
         </section>
 
         {/* 3. 出网代理 */}
-        <section id="proxy" className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <section id="proxy" className="space-y-4">
           <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
-            <Shield size={16} className="text-gn-yellow" />
-            <h2 className="text-[14px] font-medium text-gn-fg">出网代理 (Proxy)</h2>
+            <Shield size={16} aria-hidden />
+            <h2>出网代理</h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="gn-host-fields">
             <div>
-              <label className="block text-[12px] text-gn-muted mb-1.5">代理服务器地址</label>
+              <label htmlFor="host-proxy" className="block mb-1.5">代理服务器地址</label>
               <input
+                id="host-proxy"
                 type="text"
                 value={config.proxy ?? ''}
                 onChange={(e) => setConfig({ ...config, proxy: e.target.value })}
@@ -561,8 +591,9 @@ export function HostSettingsPage() {
             </div>
 
             <div>
-              <label className="block text-[12px] text-gn-muted mb-1.5">排除地址 (No Proxy)</label>
+              <label htmlFor="host-no-proxy" className="block mb-1.5">排除地址 (No Proxy)</label>
               <input
+                id="host-no-proxy"
                 type="text"
                 value={config.no_proxy ?? ''}
                 onChange={(e) => setConfig({ ...config, no_proxy: e.target.value })}
@@ -574,8 +605,8 @@ export function HostSettingsPage() {
           <div className="space-y-3.5 pt-1">
             <label className="flex items-center justify-between cursor-pointer">
               <div className="space-y-0.5">
-                <span className="text-[13px] text-gn-fg">Agent 代理</span>
-                <p className="text-[11px] text-gn-muted">
+                <span className="text-gn-fg">Agent 代理</span>
+                <p className="text-gn-muted">
                   本机启动的 Agent 使用上面的代理。关闭后 Agent 直连。
                 </p>
               </div>
@@ -588,8 +619,8 @@ export function HostSettingsPage() {
             </label>
             <label className="flex items-center justify-between cursor-pointer">
               <div className="space-y-0.5">
-                <span className="text-[13px] text-gn-fg">Hub 代理</span>
-                <p className="text-[11px] text-gn-muted">
+                <span className="text-gn-fg">Hub 代理</span>
+                <p className="text-gn-muted">
                   与 Hub 的中继连接走上面的代理。关闭后 Host 直连 Hub。
                 </p>
               </div>
@@ -610,17 +641,17 @@ export function HostSettingsPage() {
           environment={runtimeEnv} waitingForRestart={waitingForRestart} onRestart={onRestart} saving={saving} />
 
         {/* 5. 系统偏好 */}
-        <section id="preferences" className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5 space-y-4">
+        <section id="preferences" className="space-y-4">
           <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
-            <Power size={16} className="text-gn-plan" />
-            <h2 className="text-[14px] font-medium text-gn-fg">系统偏好</h2>
+            <Power size={16} aria-hidden />
+            <h2>系统偏好</h2>
           </div>
 
           <div className="space-y-3.5">
             <label className="flex items-center justify-between cursor-pointer">
               <div className="space-y-0.5">
-                <span className="text-[13px] text-gn-fg">打开应用时启动 Host</span>
-                <p className="text-[11px] text-gn-muted">启动 Capri 托盘/菜单栏时自动启动 Host 引擎。</p>
+                <span className="text-gn-fg">打开应用时启动 Host</span>
+                <p className="text-gn-muted">启动 Capri 托盘/菜单栏时自动启动 Host 引擎。</p>
               </div>
               <input
                 type="checkbox"
@@ -631,8 +662,8 @@ export function HostSettingsPage() {
             </label>
             <label className="flex items-center justify-between cursor-pointer">
               <div className="space-y-0.5">
-                <span className="text-[13px] text-gn-fg">登录时启动 Capri</span>
-                <p className="text-[11px] text-gn-muted">登录系统后自动启动托盘/菜单栏应用。</p>
+                <span className="text-gn-fg">登录时启动 Capri</span>
+                <p className="text-gn-muted">登录系统后自动启动托盘/菜单栏应用。</p>
               </div>
               <input
                 type="checkbox"
@@ -643,8 +674,8 @@ export function HostSettingsPage() {
             </label>
             <label className="flex items-center justify-between cursor-pointer">
               <div className="space-y-0.5">
-                <span className="text-[13px] text-gn-fg">阻止电脑休眠</span>
-                <p className="text-[11px] text-gn-muted">Host 运行期间阻止系统休眠，屏幕仍可正常息屏。</p>
+                <span className="text-gn-fg">阻止电脑休眠</span>
+                <p className="text-gn-muted">Host 运行期间阻止系统休眠，屏幕仍可正常息屏。</p>
               </div>
               <input
                 type="checkbox"
@@ -656,20 +687,10 @@ export function HostSettingsPage() {
           </div>
         </section>
 
-        {/* 6. 版本 */}
-        <section className="rounded-lg border border-gn-prompt-border bg-gn-bg-dark/40 p-5">
-          <div className="flex items-center justify-between text-[12px]">
-            <div className="flex items-center gap-2 text-gn-muted">
-              <Info size={16} className="text-gn-cyan" />
-              <span>版本</span>
-            </div>
-            <span className="text-gn-fg font-mono">{hostVersion || '—'}</span>
-          </div>
-        </section>
       </main>
 
-      <footer className="border-t border-gn-prompt-border bg-gn-bg-base px-6 py-3">
-        <div className="mx-auto flex w-full max-w-3xl items-center gap-4">
+      <footer className="border-t border-gn-prompt-border py-3">
+        <div className="flex items-center gap-4">
           <p className="min-w-0 flex-1 text-[12px] leading-snug" role="status">
             {saveError ? (
               <span className="text-gn-red">{saveError}</span>
@@ -683,14 +704,14 @@ export function HostSettingsPage() {
             type="button"
             disabled={saving || !formDirty || !!bindPolicyError}
             onClick={() => void handleSave()}
-            className="flex shrink-0 items-center gap-1.5 rounded bg-gn-bg-highlight px-3 py-1.5 text-[13px] font-medium text-gn-fg transition hover:bg-gn-bg-hover disabled:opacity-50"
+            className="flex shrink-0 items-center gap-1.5 text-[13px] font-medium transition enabled:hover:opacity-90"
           >
             {saving ? <Spinner size={14} /> : <Save size={14} />}
             <span>{saving ? '保存中…' : '保存'}</span>
           </button>
         </div>
       </footer>
-      <ToastStack />
+      {!embedded && <ToastStack />}
     </div>
   )
 }

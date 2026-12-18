@@ -16,8 +16,8 @@
  *
  * 线格式（hub 侧对应 internal/hub 的 PrefsEntry）：
  *   entries: { "se:<sessionId>": {v:"1", at:1735..., site:"a1b2", d?:true} }
- *   key  : ws:<cwd> | se:<sessionId> | todo:<sessionId> | fe:<field>
- *   v    : 引脚 "1"；待办 "todo"|"completed"；fe 偏好 "true"|"false" 或数字
+ *   key  : ws:<cwd> | se:<sessionId> | todo:<sessionId> | fe:<field> | model:<runtimeId>
+ *   v    : 引脚 "1"；待办 "todo"|"completed"；fe 偏好 "true"|"false" 或数字；模型为 JSON
  *   at   : 写入时刻（epoch ms；写入方按 maxAt+1 兜住时钟回退）
  *   site : 每浏览器源一个随机串，at 相同时的定序裁决
  *   d    : 墓碑（删除）
@@ -38,12 +38,33 @@ export const PREFS_KEY = {
   session: 'se:',
   todo: 'todo:',
   fe: 'fe:',
+  model: 'model:',
 } as const
 
 export const wsKey = (cwd: string): string => `${PREFS_KEY.workspace}${cwd}`
 export const sessionKey = (sessionId: string): string => `${PREFS_KEY.session}${sessionId}`
 export const todoKey = (sessionId: string): string => `${PREFS_KEY.todo}${sessionId}`
 export const feKey = (field: string): string => `${PREFS_KEY.fe}${field}`
+
+export const modelKey = (runtimeId: string) => PREFS_KEY.model + runtimeId
+
+export type ModelChoice = { modelId: string; reasoningEffort?: string; contextWindow?: number }
+
+export function rememberedModel(entries: PrefsEntries, runtimeId: string): ModelChoice | undefined {
+  const entry = entries[modelKey(runtimeId)]
+  if (!entry || entry.d) return
+  try {
+    const value = JSON.parse(entry.v) as ModelChoice | null
+    if (typeof value?.modelId !== 'string' || !value.modelId.trim()) return
+    return {
+      modelId: value.modelId,
+      reasoningEffort: typeof value.reasoningEffort === 'string' ? value.reasoningEffort : undefined,
+      contextWindow: Number.isSafeInteger(value.contextWindow) && (value.contextWindow ?? 0) > 0 ? value.contextWindow : undefined,
+    }
+  } catch {
+    return undefined
+  }
+}
 
 /** 较新者胜出：先比 at，再比 site（site 唯一 → 全序）。 */
 export function entryWins(a: PrefsEntry, b: PrefsEntry): boolean {

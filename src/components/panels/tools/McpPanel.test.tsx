@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { McpListServer, McpToolInfo } from '../../../api/transport'
-import { connectedRuntime } from '../../../test/runtime'
+import { connectedRuntime, runtimeInfo } from '../../../test/runtime'
 
 // ── store / api client mock ──
 const h = vi.hoisted(() => {
@@ -16,6 +16,7 @@ const h = vi.hoisted(() => {
     listeners,
     setStateSpy: vi.fn(),
     transport: {
+      apiFetch: vi.fn(),
       mcpCall: vi.fn(), mcpReadResource: vi.fn(),
     },
   }
@@ -88,6 +89,7 @@ beforeEach(() => {
   mcpAdd.mockReset().mockResolvedValue(undefined)
   mcpRemove.mockReset().mockResolvedValue(undefined)
   mcpAuthTrigger.mockReset().mockResolvedValue({})
+  h.transport.apiFetch.mockReset()
   h.transport.mcpCall.mockReset().mockResolvedValue({ ok: true })
   h.transport.mcpReadResource.mockReset().mockResolvedValue('file body')
   h.setStateSpy.mockClear()
@@ -499,6 +501,59 @@ describe('McpPanel — 管理操作', () => {
 })
 
 describe('McpPanel — 添加服务器表单', () => {
+  function withDsh(id: string, clientResponse = true) {
+    const caps = { [id + '.mcp']: true, [id + '.mcp.manage']: true, clientResponse }
+    setStore({ runtimes: [runtimeInfo(id, caps), runtimeInfo('dsh')], sessions: [{ sessionId: 'target', runtimeId: id }] })
+  }
+
+  it('会话级 MCP 等待冷启动的列表读取结束再提交，不丢弃已填表单', async () => {
+    withDsh('codex')
+    let complete!: (rows: McpListServer[]) => void
+    mcpList.mockReturnValueOnce(new Promise<McpListServer[]>(resolve => { complete = resolve }))
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: '添加服务器' }))
+    fireEvent.change(screen.getByLabelText(/name/), { target: { value: 'tools' } })
+    fireEvent.change(screen.getByLabelText(/command/), { target: { value: 'node' } })
+    const submit = screen.getByRole('button', { name: '添加' })
+    fireEvent.click(submit)
+    expect(mcpAdd).not.toHaveBeenCalled()
+    await act(async () => complete([]))
+    fireEvent.click(submit)
+    await waitFor(() => expect(mcpAdd).toHaveBeenCalledWith(expect.objectContaining({ name: 'tools', command: 'node' })))
+  })
+
+  it.each(['codex', 'grok'])('%s 预填当前设备的 DSH 电脑服务，只在确认添加后提交审批模式', async id => {
+    withDsh(id)
+    const command = '/opt/DSH custom/bin/dsh'
+    h.transport.apiFetch.mockResolvedValue(Response.json({ ok: true, path: command }))
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: '添加服务器' }))
+    fireEvent.click(await screen.findByRole('button', { name: '填入 DSH 电脑操作' }))
+    expect(await screen.findByDisplayValue(command)).toBeTruthy()
+    expect(JSON.parse(h.transport.apiFetch.mock.calls[0][1].body)).toEqual({ target: 'dsh', configured: true })
+    expect(mcpAdd).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    await waitFor(() => expect(mcpAdd).toHaveBeenCalledWith({
+      name: 'dsh_cua', command, args: ['--profile', 'cua-mcp'], env: { DSH_CUA_CONSENT: 'elicit' },
+    }))
+  })
+
+  it('缺少交互审批时隐藏预填，探测迟到也保留手填路径', async () => {
+    withDsh('grok', false)
+    let resolveProbe!: (value: Response) => void
+    h.transport.apiFetch.mockReturnValue(new Promise<Response>(resolve => { resolveProbe = resolve }))
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: '添加服务器' }))
+    expect(screen.queryByRole('button', { name: '填入 DSH 电脑操作' })).toBeNull()
+    withDsh('grok')
+    fireEvent.click(await screen.findByRole('button', { name: '填入 DSH 电脑操作' }))
+    fireEvent.change(screen.getByLabelText(/command/), { target: { value: '/typed/dsh' } })
+    await act(async () => resolveProbe(Response.json({ ok: true, path: '/other/dsh' })))
+    expect(screen.getByDisplayValue('/typed/dsh')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    await waitFor(() => expect(mcpAdd).toHaveBeenCalledWith(expect.objectContaining({ command: '/typed/dsh' })))
+  })
+
   it('必填校验：stdio 模式 name/command 缺失', async () => {
     renderPanel()
     fireEvent.click(screen.getByRole('button', { name: '添加服务器' }))
@@ -656,6 +711,23 @@ describe('McpPanel — 调用工具 / 读取资源', () => {
       }),
     )
     expect(await screen.findByText(/\{\s*"ok": true\s*\}/)).not.toBeNull()
+  })
+
+  it('工具等待授权时让出界面，授权后恢复本次执行的参数与结果', async () => {
+    let finish!: (result: string) => void
+    h.transport.mcpCall.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve }))
+    mcpList.mockResolvedValue([{ name: 'fs', enabled: true, tools }])
+    const args = await openCallForm()
+    fireEvent.change(args, { target: { value: '{"path":"abc"}' } })
+    fireEvent.click(screen.getByRole('button', { name: /^调用$/ }))
+    setStore({ pending: [{ requestId: 'ask' }] })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    setStore({ pending: [], xaiRequests: [{ requestId: 'form' }] })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    setStore({ xaiRequests: [] })
+    await act(async () => { finish('result-abc') })
+    expect(screen.getByRole('dialog').contains(screen.getByDisplayValue('{"path":"abc"}'))).toBe(true)
+    expect(await screen.findByText('result-abc')).not.toBeNull()
   })
 
   it('会话重载期间到达的工具响应不进入结果预览或状态行', async () => {

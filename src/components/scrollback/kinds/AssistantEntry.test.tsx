@@ -2,6 +2,7 @@ import { useUiStore } from '../../../store/ui'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { useChatStore } from '../../../store/chat'
+import { useThemeStore } from '../../../store/theme'
 import type { ScrollEntry } from '../../../api/types'
 import type { EntryChrome } from '../chrome'
 import { AssistantEntry } from './AssistantEntry'
@@ -72,6 +73,27 @@ describe('AssistantEntry — 消息级 Fork', () => {
     render(<AssistantEntry e={asAssistant(a1)} chrome={makeChrome(a1)} />)
     fireEvent.click(screen.getByRole('button', { name: /分叉/ }))
     expect(forkSession).toHaveBeenCalledWith({ entryId: 'native-2' })
+  })
+
+  it('Codex 未选中也能在更多操作里分叉，流式回复尚未完成时隐藏操作', async () => {
+    const e = asAssistant({ id: 'a1', kind: 'assistant', text: 'reply', branchEntryId: 'turn-id' })
+    const chrome = makeChrome(e, false, true)
+    useThemeStore.setState({ preference: 'codex' })
+    const { rerender, unmount } = render(<AssistantEntry e={e} chrome={{ ...chrome, liveText: '...' }} />)
+    try {
+      expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull()
+      rerender(<AssistantEntry e={e} chrome={chrome} />)
+      fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
+      fireEvent.click(await screen.findByRole('button', { name: /查看/ }))
+      expect(chrome.openViewer).toHaveBeenCalledWith(e.id)
+      expect(screen.queryByRole('button', { name: /分叉/ })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
+      fireEvent.click(await screen.findByRole('button', { name: /分叉/ }))
+      expect(useChatStore.getState().forkSession).toHaveBeenCalledWith({ entryId: 'turn-id' })
+    } finally {
+      unmount()
+      useThemeStore.setState({ preference: 'groknight' })
+    }
   })
 
   it('缺失定位标识 → 打开分叉点列表', () => {

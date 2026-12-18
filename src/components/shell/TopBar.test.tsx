@@ -1,4 +1,5 @@
 import { runtimeInfo } from '../../test/runtime'
+import type { MagpieSnapshot } from '../../api/types/session.magpie.generated'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
 import { TopBar } from './TopBar'
@@ -8,8 +9,9 @@ import { usePromptQueue } from '../../store/promptQueue'
 import { useThemeStore } from '../../store/theme'
 
 /** GET /api/subscribers（订阅者详情面板）。 */
-const { listSubscribers } = vi.hoisted(() => ({
+const { listSubscribers, magpieUsage } = vi.hoisted(() => ({
   listSubscribers: vi.fn(async () => [] as unknown[]),
+  magpieUsage: vi.fn<(id: string, period: string, signal: AbortSignal) => Promise<MagpieSnapshot>>(),
 }))
 
 /** 已验证的本机近路候选（hostId → route），TopBar 用它逐行标「直连 / 中继」。 */
@@ -39,6 +41,7 @@ vi.mock('../../api/client', () => ({
     getAccessToken: () => accessToken,
     providers: { grok: { sessionSearch: vi.fn(async () => ({ results: [] })) } },
     hubStats: vi.fn(async () => ({})),
+    magpieUsage,
     hostPerformance: vi.fn(async (id: string) => ({
       hostId: id, logicalCpus: 12, cpuPercent: 17.3, memoryUsed: 4 * 1024 ** 3, memoryTotal: 16 * 1024 ** 3,
       capri: { name: 'Capri Host', pid: 111, cpuPercent: 0, rss: 16 * 1024 ** 2 },
@@ -92,6 +95,43 @@ function resetChat(over: Record<string, unknown> = {}) {
 
 describe('TopBar', () => {
   beforeEach(() => resetChat())
+
+  it('按选中设备加载额度，切换查询和关闭时丢弃未完成的结果', async () => {
+    const pending: ((snapshot: MagpieSnapshot) => void)[] = []
+    magpieUsage.mockImplementation(() => new Promise(resolve => pending.push(resolve)))
+    resetChat({ mode: 'hub', selectedHostId: 'first', hostId: 'first', conn: 'ready' })
+    render(<TopBar />)
+    expect(magpieUsage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTitle(/Magpie/))
+    expect(magpieUsage.mock.calls[0].slice(0, 2)).toEqual(['first', 'today'])
+    fireEvent.click(screen.getByRole('button', { name: /7 天/ }))
+    expect(magpieUsage.mock.calls[0][2].aborted).toBe(true)
+    expect(magpieUsage.mock.calls[1].slice(0, 2)).toEqual(['first', '7d'])
+    await act(async () => pending[1]({
+      hostId: 'first', quotas: [{ provider: 'first-provider', windows: [{ name: 'weekly', remaining: 0 }] }], usageError: 'usage-timeout',
+    }))
+    expect(screen.getByText('first-provider')).toBeInTheDocument()
+    expect(screen.getByText(/剩余 0%/)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('usage-timeout')
+    await act(async () => pending[0]({ hostId: 'first', quotas: [{ provider: 'outdated' }] }))
+    expect(screen.queryByText('outdated')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    const usage = { calls: 18, errors: 0, input: 2500, output: 320, cache_read: 0, cache_write: 0, reasoning: 0, unpriced: 0 }
+    await act(async () => pending[2]({
+      hostId: 'first', usage: { ...usage, period: '7d' }, quotas: [{ provider: 'first-provider', usage: { ...usage, input: 1357 } }],
+    }))
+    expect(screen.getByText(/1,357/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /30 天/ }))
+    expect(screen.queryByText(/1,357/)).toBeNull()
+    expect(screen.getByText('first-provider')).toBeInTheDocument()
+    act(() => useChatStore.setState({ selectedHostId: 'second' }))
+    expect(magpieUsage.mock.calls[3][2].aborted).toBe(true)
+    expect(magpieUsage.mock.calls[4].slice(0, 2)).toEqual(['second', 'today'])
+    expect(screen.queryByText('first-provider')).toBeNull()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(magpieUsage.mock.calls[4][2].aborted).toBe(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 
   it('本地模式：静态 Localhost 标签，无下拉', () => {
     render(<TopBar />)
@@ -689,13 +729,14 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByTitle('更多操作：theme / mcp / git / ext / settings'))
     const menu = screen.getByText('more').parentElement!
     fireEvent.click(within(menu).getByTitle('展开主题选项'))
-    const tokyo = screen.getByText('Tokyo Night')
-    fireEvent.click(tokyo)
-    expect(useThemeStore.getState().preference).toBe('tokyonight')
+    fireEvent.click(within(menu).getByRole('switch', { name: 'Dark Mode' }))
+    expect(useThemeStore.getState().preference).toBe('grokday')
+    fireEvent.click(within(menu).getByRole('button', { name: 'Codex' }))
+    expect(useThemeStore.getState().preference).toBe('codex')
     // 菜单已关闭（onSelect 收起）
     expect(screen.queryByText('more')).toBeNull()
     fireEvent.click(screen.getByTitle('更多操作：theme / mcp / git / ext / settings'))
-    const menu2 = screen.getByText('more').parentElement!
+    const menu2 = screen.getByText('更多').parentElement!
     expect(within(menu2).queryByText('usage')).toBeNull()
   })
 })

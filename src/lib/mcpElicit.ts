@@ -1,17 +1,27 @@
 /**
- * x.ai/mcp/elicit form schema — the subset the TUI card edits
- * (mcp_elicitation/schema.rs): string / number / integer / boolean,
+ * MCP elicitation form schema for Grok and Codex:
+ * string / number / integer / boolean,
  * enum or oneOf single-select, array-of-enum multi-select.
  */
 
 export type ElicitOption = { value: string; label: string }
 
-export type ElicitField =
-  | { name: string; title: string; description?: string; required: boolean; kind: 'string' | 'number' | 'integer'; defaultText: string }
-  | { name: string; title: string; description?: string; required: boolean; kind: 'boolean'; defaultOn: boolean }
-  | { name: string; title: string; description?: string; required: boolean; kind: 'single'; options: ElicitOption[]; defaultIndex: number | null }
-  | { name: string; title: string; description?: string; required: boolean; kind: 'multi'; options: ElicitOption[]; defaultIndexes: number[] }
-  | { name: string; title: string; description?: string; required: boolean; kind: 'unsupported'; reason: string }
+type Limits = { min?: number; max?: number }
+export type ElicitField = { name: string; title: string; description?: string; required: boolean } & (
+  | ({ kind: 'string' | 'number' | 'integer'; defaultText: string } & Limits)
+  | { kind: 'boolean'; defaultOn: boolean }
+  | { kind: 'single'; options: ElicitOption[]; defaultIndex: number | null }
+  | ({ kind: 'multi'; options: ElicitOption[]; defaultIndexes: number[] } & Limits)
+  | { kind: 'unsupported'; reason: string }
+)
+
+function limits(min: unknown, max: unknown): Limits {
+  return { min: typeof min === 'number' ? min : undefined, max: typeof max === 'number' ? max : undefined }
+}
+
+function exceeds(value: number, field: Limits): boolean {
+  return (field.min != null && value < field.min) || (field.max != null && value > field.max)
+}
 
 function scalar(v: unknown): string | undefined {
   if (typeof v === 'string') return v
@@ -74,7 +84,7 @@ export function parseElicitFields(schema: unknown): ElicitField[] {
       fields.push({ ...base, kind: 'single', options: enumOpts, defaultIndex: defaultIndex(enumOpts, p.default) })
       continue
     }
-    const oneOf = optionsFromConst(p.oneOf)
+    const oneOf = optionsFromConst(p.oneOf ?? p.anyOf)
     if (oneOf.length > 0) {
       fields.push({ ...base, kind: 'single', options: oneOf, defaultIndex: defaultIndex(oneOf, p.default) })
       continue
@@ -85,14 +95,14 @@ export function parseElicitFields(schema: unknown): ElicitField[] {
       continue
     }
     if (ty === 'number' || ty === 'integer') {
-      fields.push({ ...base, kind: ty, defaultText: scalar(p.default) ?? '' })
+      fields.push({ ...base, kind: ty, defaultText: scalar(p.default) ?? '', ...limits(p.minimum, p.maximum) })
       continue
     }
     if (ty === 'array') {
       const items = p.items && typeof p.items === 'object' ? (p.items as Record<string, unknown>) : undefined
       const opts = items
         ? optionsFromEnum(items.enum, undefined).length
-          ? optionsFromEnum(items.enum, undefined)
+          ? optionsFromEnum(items.enum, items.enumNames)
           : optionsFromConst(items.anyOf ?? items.oneOf)
         : []
       if (opts.length === 0) {
@@ -102,12 +112,12 @@ export function parseElicitFields(schema: unknown): ElicitField[] {
         const indexes = defaults
           .map((d) => opts.findIndex((o) => o.value === scalar(d)))
           .filter((i) => i >= 0)
-        fields.push({ ...base, kind: 'multi', options: opts, defaultIndexes: indexes })
+        fields.push({ ...base, kind: 'multi', options: opts, defaultIndexes: indexes, ...limits(p.minItems, p.maxItems) })
       }
       continue
     }
     if (ty === 'string') {
-      fields.push({ ...base, kind: 'string', defaultText: scalar(p.default) ?? '' })
+      fields.push({ ...base, kind: 'string', defaultText: scalar(p.default) ?? '', ...limits(p.minLength, p.maxLength) })
       continue
     }
     fields.push({ ...base, kind: 'unsupported', reason: `不支持的类型 ${ty}` })
@@ -118,7 +128,7 @@ export function parseElicitFields(schema: unknown): ElicitField[] {
 export type ElicitDraft = Record<string, string | boolean | number | number[] | null>
 
 export function initialDrafts(fields: ElicitField[]): ElicitDraft {
-  const out: ElicitDraft = {}
+  const out: ElicitDraft = Object.create(null)
   for (const f of fields) {
     if (f.kind === 'boolean') out[f.name] = f.defaultOn
     else if (f.kind === 'single') out[f.name] = f.defaultIndex
@@ -134,7 +144,7 @@ export function contentFromDraft(
   fields: ElicitField[],
   draft: ElicitDraft,
 ): { ok: true; content: Record<string, unknown> } | { ok: false; error: string } {
-  const content: Record<string, unknown> = {}
+  const content: Record<string, unknown> = Object.create(null)
   for (const f of fields) {
     if (f.kind === 'unsupported') {
       if (f.required) return { ok: false, error: `${f.title} 无法在这里填写` }
@@ -150,13 +160,19 @@ export function contentFromDraft(
         if (f.required) return { ok: false, error: `请选择${f.title}` }
         continue
       }
-      content[f.name] = f.options[idx]?.value
+      if (!f.options[idx]) return { ok: false, error: `请选择${f.title}` }
+      content[f.name] = f.options[idx].value
       continue
     }
     if (f.kind === 'multi') {
       const indexes = Array.isArray(draft[f.name]) ? (draft[f.name] as number[]) : []
       if (f.required && indexes.length === 0) return { ok: false, error: `请选择${f.title}` }
-      content[f.name] = indexes.map((i) => f.options[i]?.value).filter((v) => v != null)
+      if (!indexes.length && !f.required) continue
+      const selected = indexes.map((i) => f.options[i]?.value)
+      if (exceeds(selected.length, f) || indexes.some(i => !f.options[i]) || new Set(selected).size !== selected.length) {
+        return { ok: false, error: `请检查${f.title}的选项和数量` }
+      }
+      content[f.name] = selected
       continue
     }
     const text = typeof draft[f.name] === 'string' ? (draft[f.name] as string).trim() : ''
@@ -164,17 +180,17 @@ export function contentFromDraft(
       if (f.required) return { ok: false, error: `请填写${f.title}` }
       continue
     }
-    if (f.kind === 'integer') {
-      if (!/^-?\d+$/.test(text)) return { ok: false, error: `${f.title} 需要整数` }
-      content[f.name] = Number(text)
-      continue
-    }
-    if (f.kind === 'number') {
+    if (f.kind === 'number' || f.kind === 'integer') {
       const n = Number(text)
+      if (f.kind === 'integer' && (!/^-?\d+$/.test(text) || !Number.isSafeInteger(n))) {
+        return { ok: false, error: `${f.title} 需要安全范围内的整数` }
+      }
       if (!Number.isFinite(n)) return { ok: false, error: `${f.title} 需要数字` }
+      if (exceeds(n, f)) return { ok: false, error: `${f.title} 超出取值范围` }
       content[f.name] = n
       continue
     }
+    if (exceeds(Array.from(text).length, f)) return { ok: false, error: `请检查${f.title}的字符数` }
     content[f.name] = text
   }
   return { ok: true, content }

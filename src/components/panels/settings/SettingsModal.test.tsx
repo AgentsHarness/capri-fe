@@ -4,17 +4,17 @@ import { SettingsModal } from './SettingsModal'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
 import { useThemeStore } from '../../../store/theme'
+import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
 import { usePins } from '../../../store/historyPins'
 import { useToastStore } from '../../../store/toast'
 import { loadDefaultSelectedPermission } from '../../../lib/defaultSelectedPermission'
 import { permissionOf } from '../../../store/chat/modeView'
 import { connectedRuntime, runtimeInfo } from '../../../test/runtime'
-import { runtimeDefault, setRuntimeDefault } from '../../../store/chat/runtimes'
 import { queueAccess } from '../../../store/chat/queueAccess'
 import { applyUiSettings, uiSettings } from '../../../store/settings'
-import type { RuntimeModels } from '../../../api/rpc/runtimes'
 
 const settingsMock = vi.hoisted(() => ({
+  apiFetch: vi.fn(),
   runtimeModels: vi.fn(),
   listModelFilters: vi.fn(async () => ({ hidden: [], disabled: [] })),
   getConnectionMode: () => 'local',
@@ -125,13 +125,51 @@ describe('SettingsModal', () => {
       fireEvent.change(search, { target: { value: '访客' } })
       expect(screen.queryAllByRole('tab')).toHaveLength(0)
       fireEvent.keyDown(search, { key: 'Escape' })
-      expect(screen.getAllByRole('tab')).toHaveLength(4)
+      expect(tab('Capri 设置')).toBeInTheDocument()
+      expect(tab('账号')).toBeInTheDocument()
       fireEvent.change(search, { target: { value: '  CoDeX  ' } })
       fireEvent.keyDown(search, { key: 'Enter' })
       expect(document.activeElement).toBe(tab('外观与显示'))
-      fireEvent.change(screen.getByRole('combobox', { name: '界面主题' }), { target: { value: 'groknight' } })
+      const mode = screen.getByRole('switch', { name: '深色模式' })
+      expect(mode).toHaveAttribute('aria-checked', 'false')
+      fireEvent.click(mode)
+      expect(useThemeStore.getState().preference).toBe('codex-night')
+      fireEvent.change(screen.getByRole('combobox', { name: '界面主题' }), { target: { value: 'grok' } })
       expect(useThemeStore.getState().preference).toBe('groknight')
       expect(tab('外观与显示').getAttribute('aria-selected')).toBe('true')
+    } finally {
+      view.unmount()
+      setTheme(preference)
+    }
+  })
+
+  it('从搜索进入 Capri 设置，切换分类时保留设备草稿，保存时只发送修改项', async () => {
+    const api = settingsMock.apiFetch.mockReset().mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/host/config') return Response.json({
+        ok: true, capabilityVersion: CAPABILITY_VERSION,
+        config: { host_name: 'Mac', port: 8765, ...JSON.parse(String(init?.body ?? '{}')) },
+      })
+      return Response.json({ ok: true, runtimes: [], capabilityVersion: CAPABILITY_VERSION })
+    })
+    const { preference, setTheme } = useThemeStore.getState()
+    setTheme('codex')
+    openModal()
+    const view = render(<SettingsModal />)
+    try {
+      const search = screen.getByRole('searchbox')
+      fireEvent.change(search, { target: { value: '代理' } })
+      expect(api).not.toHaveBeenCalled()
+      fireEvent.keyDown(search, { key: 'Enter' })
+      fireEvent.change(await screen.findByLabelText('设备显示名'), { target: { value: 'Studio' } })
+      fireEvent.click(tab('通用设置'))
+      expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+      fireEvent.click(tab('Capri 设置'))
+      expect(screen.getByLabelText('设备显示名')).toHaveValue('Studio')
+      fireEvent.click(screen.getByRole('button', { name: '保存' }))
+      await screen.findByText('已保存。')
+      const writes = api.mock.calls.filter(([, init]) => init?.method === 'POST')
+      expect(writes).toHaveLength(1)
+      expect(JSON.parse(writes[0][1].body)).toEqual({ host_name: 'Studio' })
     } finally {
       view.unmount()
       setTheme(preference)
@@ -169,23 +207,6 @@ describe('SettingsModal', () => {
     expect(screen.getByText('加载设置…')).not.toBeNull()
     resolveSettings({ ui: { ...uiData } })
     await waitFor(() => expect(screen.queryByText('加载设置…')).toBeNull())
-  })
-
-  it('顶栏全宽，分类栏在 header 之下左右分区', async () => {
-    openModal()
-    const { container } = render(<SettingsModal />)
-    await waitFor(() => expect(tab('通用设置')).not.toBeNull())
-    const dialog = container.querySelector('[role="dialog"]')!
-    const header = dialog.querySelector('header')
-    const tabs = dialog.querySelector('[role="tablist"]')
-    const panel = dialog.querySelector('[role="tabpanel"]')
-    expect(header).not.toBeNull()
-    expect(tabs).not.toBeNull()
-    expect(panel).not.toBeNull()
-    const pos = (el: Element) =>
-      [...dialog.querySelectorAll('*')].indexOf(el)
-    expect(pos(header!)).toBeLessThan(pos(tabs!))
-    expect(pos(tabs!)).toBeLessThan(pos(panel!))
   })
 
   it('通用设置独立加载，切换到 Agent 后按需读取其权限设置', async () => {
@@ -265,16 +286,14 @@ describe('SettingsModal', () => {
     expect(tab('通用设置')).toHaveAttribute('aria-selected', 'true')
   })
 
-  it('权限 pills：当前态高亮 + 点击 patch permission_mode', async () => {
+  it('切换默认权限时同时更新当前会话，重复选择不会写入', async () => {
     await openAt('Agent 设置')
-    await waitFor(() => expect(screen.getByText('权限默认')).not.toBeNull())
-    const askBtn = screen.getByText('询问') as HTMLButtonElement
-    expect(askBtn.className).toContain('text-gn-green')
-    expect(askBtn.disabled).toBe(false)
-    // 点击已选中项不重复请求
-    fireEvent.click(askBtn)
+    const select = await screen.findByRole('combobox', { name: '权限默认' })
+    expect(select).toHaveValue('ask')
+    expect(select).toBeEnabled()
+    fireEvent.change(select, { target: { value: 'ask' } })
     expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByText('自动'))
+    fireEvent.change(select, { target: { value: 'auto' } })
     await waitFor(() => {
       expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ permission_mode: 'auto' })
     })
@@ -286,8 +305,8 @@ describe('SettingsModal', () => {
   it('always-approve 使用协议约定的唯一拼法', async () => {
     vi.mocked(transport.providers.grok.setMode).mockResolvedValueOnce(undefined)
     await openAt('Agent 设置')
-    await waitFor(() => expect(screen.getByText('始终允许')).not.toBeNull())
-    fireEvent.click(screen.getByText('始终允许'))
+    const select = await screen.findByRole('combobox', { name: '权限默认' })
+    fireEvent.change(select, { target: { value: 'always-approve' } })
     await waitFor(() => {
       expect(useChatStore.getState().permissionMode).toBe('always-approve')
     })
@@ -297,8 +316,8 @@ describe('SettingsModal', () => {
   it('always-approve 失败 → 错误 toast', async () => {
     vi.mocked(transport.providers.grok.setMode).mockRejectedValue(new Error('boom'))
     await openAt('Agent 设置')
-    await waitFor(() => expect(screen.getByText('始终允许')).not.toBeNull())
-    fireEvent.click(screen.getByText('始终允许'))
+    const select = await screen.findByRole('combobox', { name: '权限默认' })
+    fireEvent.change(select, { target: { value: 'always-approve' } })
     await waitFor(() => {
       expect(useToastStore.getState().toasts.length).toBe(1)
     })
@@ -309,25 +328,20 @@ describe('SettingsModal', () => {
   it('bool 行切换 patch 并写入 settings 缓存', async () => {
     await openAt('Agent 设置')
     await waitFor(() => expect(screen.getByTitle('remember_tool_approvals')).not.toBeNull())
-    const group = () => screen.getByRole('radiogroup', { name: /审批条显示/ })
-    const onTab = () => within(group()).getByRole('radio', { name: 'on' })
-    const offTab = () => within(group()).getByRole('radio', { name: 'off' })
-    expect(onTab().getAttribute('aria-checked')).toBe('true')
-    expect(offTab().getAttribute('aria-checked')).toBe('false')
-    fireEvent.click(offTab())
+    const toggle = screen.getByRole('switch', { name: /审批条显示/ })
+    expect(toggle).toBeChecked()
+    fireEvent.click(toggle)
     await waitFor(() => {
       expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ remember_tool_approvals: false })
     })
-    // mock 回显 → 选中态切到 off
-    await waitFor(() => expect(offTab().getAttribute('aria-checked')).toBe('true'))
+    await waitFor(() => expect(toggle).not.toBeChecked())
   })
 
   it('updateSettings 失败 → toast', async () => {
     vi.mocked(transport.providers.grok.updateSettings).mockRejectedValue(new Error('patch failed'))
     await openAt('Agent 设置')
     await waitFor(() => expect(screen.getByTitle('remember_tool_approvals')).not.toBeNull())
-    const group = screen.getByRole('radiogroup', { name: /审批条显示/ })
-    fireEvent.click(within(group).getByRole('radio', { name: 'off' }))
+    fireEvent.click(screen.getByRole('switch', { name: /审批条显示/ }))
     await waitFor(() => {
       expect(useToastStore.getState().toasts[0]?.text).toBe('patch failed')
     })
@@ -338,8 +352,8 @@ describe('SettingsModal', () => {
     expect(screen.queryByText('审批默认选项')).toBeNull()
     fireEvent.click(screen.getByRole('radio', { name: '引导' }))
     expect(queueAccess(useChatStore.getState()).preference).toBe('steer')
-    fireEvent.click(screen.getByRole('radio', { name: '详细' }))
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: '发送后翻页' })).getByText('off'))
+    fireEvent.change(screen.getByRole('combobox', { name: '工具调用密度' }), { target: { value: 'detailed' } })
+    fireEvent.click(screen.getByRole('switch', { name: '发送后翻页' }))
     expect(usePins.getState().fePrefs).toMatchObject({ toolDensityRank: 0, pageFlipOnSend: false })
     expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
   })
@@ -356,54 +370,17 @@ describe('SettingsModal', () => {
     expect(short().className).not.toContain('text-gn-green')
   })
 
-  it('外观与显示：新块淡入默认开，切到 off 写入 FE 偏好', async () => {
+  it.each([
+    ['entryFadeIn', '新出现的滚动区块是否播放半透明淡入'],
+    ['streamTextSmooth', '流式思考和回答的新增文字是否半透明淡入'],
+    ['uiMotion', '条目展开/收起与弹窗打开时是否播放过渡动画'],
+  ] as const)('外观与显示：关闭 %s 写入 FE 偏好', async (key, name) => {
     await openAt('外观与显示')
-    const group = () =>
-      screen.getByRole('radiogroup', { name: '新出现的滚动区块是否播放半透明淡入' })
-    expect(within(group()).getByRole('radio', { name: 'on' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    fireEvent.click(within(group()).getByRole('radio', { name: 'off' }))
-    await waitFor(() => expect(usePins.getState().fePrefs.entryFadeIn).toBe(false))
-    expect(within(group()).getByRole('radio', { name: 'off' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-  })
-
-  it('外观与显示：出字平滑默认开，切到 off 写入 FE 偏好', async () => {
-    await openAt('外观与显示')
-    const group = () =>
-      screen.getByRole('radiogroup', { name: '流式思考和回答的新增文字是否半透明淡入' })
-    expect(within(group()).getByRole('radio', { name: 'on' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    fireEvent.click(within(group()).getByRole('radio', { name: 'off' }))
-    await waitFor(() => expect(usePins.getState().fePrefs.streamTextSmooth).toBe(false))
-    expect(within(group()).getByRole('radio', { name: 'off' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-  })
-
-  it('外观与显示：展开/弹窗动画默认开，切到 off 写入 FE 偏好', async () => {
-    await openAt('外观与显示')
-    const group = () =>
-      screen.getByRole('radiogroup', {
-        name: '条目展开/收起与弹窗打开时是否播放过渡动画',
-      })
-    expect(within(group()).getByRole('radio', { name: 'on' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    fireEvent.click(within(group()).getByRole('radio', { name: 'off' }))
-    await waitFor(() => expect(usePins.getState().fePrefs.uiMotion).toBe(false))
-    expect(within(group()).getByRole('radio', { name: 'off' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
+    const toggle = screen.getByRole('switch', { name })
+    expect(toggle).toBeChecked()
+    fireEvent.click(toggle)
+    expect(usePins.getState().fePrefs[key]).toBe(false)
+    expect(toggle).not.toBeChecked()
   })
 
   it('外观与显示：思考活动区行数提供 1–20，默认 4，切换写入 FE 偏好', async () => {
@@ -440,7 +417,7 @@ describe('SettingsModal', () => {
     openModal()
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    fireEvent.click(screen.getByRole('button', { name: '返回应用' }))
     expect(useUiStore.getState().overlay).toBeNull()
   })
 
@@ -460,34 +437,26 @@ describe('SettingsModal', () => {
 
   it('通用设置：auto_todo_new_session 切换', async () => {
     await openAt('通用设置')
-    const group = () =>
-      screen.getByRole('radiogroup', { name: '发起新对话时自动将其设为待办，改动即时生效' })
-    const onTab = () => within(group()).getByRole('radio', { name: 'on' })
-    const offTab = () => within(group()).getByRole('radio', { name: 'off' })
-    // 默认 off；点击开启
-    expect(offTab().getAttribute('aria-checked')).toBe('true')
-    fireEvent.click(onTab())
-    expect(onTab().getAttribute('aria-checked')).toBe('true')
-    // 再次点击关闭
-    fireEvent.click(offTab())
-    expect(offTab().getAttribute('aria-checked')).toBe('true')
+    const toggle = screen.getByRole('switch', { name: /自动将其设为待办/ })
+    expect(toggle).not.toBeChecked()
+    fireEvent.click(toggle)
+    expect(toggle).toBeChecked()
+    expect(usePins.getState().fePrefs.autoTodoNewSession).toBe(true)
+    fireEvent.click(toggle)
+    expect(toggle).not.toBeChecked()
+    expect(usePins.getState().fePrefs.autoTodoNewSession).toBe(false)
   })
 
-  it('Grok Build：default_selected_permission 默认高亮 + 点击持久化', async () => {
+  it('Grok Build：审批默认项切换后持久化', async () => {
     await openAt('Agent 设置')
-    await screen.findByTitle('default_selected_permission')
-    const pill = (label: string) => screen.getByText(label)
-    // 未设置 → 默认 always_allow_all_sessions 高亮
-    expect(pill('始终允许（所有会话）').className).toContain('text-gn-green')
+    const select = await screen.findByRole('combobox', { name: '审批默认选项' })
+    expect(select).toHaveValue('always_allow_all_sessions')
     expect(loadDefaultSelectedPermission()).toBe('always_allow_all_sessions')
-    // 点「拒绝」→ 高亮切换 + 持久化
-    fireEvent.click(pill('拒绝'))
-    expect(pill('拒绝').className).toContain('text-gn-green')
-    expect(pill('始终允许（所有会话）').className).not.toContain('text-gn-green')
+    fireEvent.change(select, { target: { value: 'reject' } })
+    expect(select).toHaveValue('reject')
     expect(loadDefaultSelectedPermission()).toBe('reject')
-    // 其它两个选项也在
-    expect(pill('始终允许本命令')).not.toBeNull()
-    expect(pill('仅允许一次')).not.toBeNull()
+    expect(within(select).getByRole('option', { name: '始终允许本命令' })).toHaveValue('allow_command_always')
+    expect(within(select).getByRole('option', { name: '仅允许一次' })).toHaveValue('allow_once')
   })
 
   it('通用提问超时支持回车提交、范围校验和关闭后恢复', async () => {
@@ -500,22 +469,22 @@ describe('SettingsModal', () => {
     fireEvent.change(input, { target: { value: '86401' } })
     fireEvent.blur(input)
     expect(input).toHaveValue(60)
-    const group = within(screen.getByRole('radiogroup', { name: '提问超时' }))
-    fireEvent.click(group.getByText('off'))
+    const toggle = screen.getByRole('switch', { name: '提问超时' })
+    fireEvent.click(toggle)
     expect(input).toBeDisabled()
     expect(usePins.getState().fePrefs.questionTimeoutEnabled).toBe(false)
-    fireEvent.click(group.getByText('on'))
+    fireEvent.click(toggle)
     expect(input).toHaveValue(60)
   })
 
-  it('右上角版本号徽标接的是构建期注入的 __APP_VERSION__', async () => {
+  it('侧栏版本号接的是构建期注入的 __APP_VERSION__', async () => {
     openModal()
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull())
     // vitest.config 把 __APP_VERSION__ 注入为 'test'，这条断言钉住徽标读的
     // 是这个构建期常量——换成运行期数据源（如 host 上报）就会红。vite 侧
     // 的取值口径（APP_VERSION ?? package.json）由构建产物校验覆盖。
-    expect(screen.getByText('vtest')).toBeInTheDocument()
+    expect(screen.getByText('Capri vtest')).toBeInTheDocument()
   })
 
   it('hub 模式在版本徽标里追加 Hub 版本；local 模式不请求', async () => {
@@ -523,7 +492,7 @@ describe('SettingsModal', () => {
     vi.mocked(transport.hubInfo).mockResolvedValue({ service: 'capri-hub', version: 'v0.5.0' })
     openModal()
     render(<SettingsModal />)
-    await waitFor(() => expect(screen.getByText('Hub v0.5.0')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Capri vtest · Hub v0.5.0')).toBeInTheDocument())
     expect(transport.hubInfo).toHaveBeenCalledTimes(1)
   })
 
@@ -532,7 +501,7 @@ describe('SettingsModal', () => {
     render(<SettingsModal />)
     await waitFor(() => expect(screen.getByRole('dialog')).not.toBeNull())
     expect(transport.hubInfo).not.toHaveBeenCalled()
-    expect(screen.getByText('vtest')).toBeInTheDocument()
+    expect(screen.getByText('Capri vtest')).toBeInTheDocument()
   })
 
   it('移动端分类做成 tab：满宽等分短文案，避免横向滑动', async () => {
@@ -561,101 +530,8 @@ const grok = runtimeInfo('grok', {
   'grok.mode': true, permissions: true, 'grok.settings': true, 'grok.settings.manage': true,
   'grok.models': true, 'grok.models.manage': true, followUp: true, nativeFollowUpPreference: true,
 })
-const catalog: RuntimeModels = {
-  currentModelId: 'pi/base',
-  availableModels: [
-    { modelId: 'pi/base', name: 'Base' },
-    { modelId: 'pi/tuned', name: 'Tuned', reasoningEfforts: ['off', 'high'], contextWindows: [4096, 8192] },
-    { modelId: 'pi/hidden', name: 'Hidden', available: false },
-  ],
-}
 
 describe('Agent settings scope', () => {
-  it('为另一 Agent 设置和清除浏览器默认模型，当前会话、待选运行时与其他设备保持独立', async () => {
-    vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
-    useChatStore.setState({ runtimes: [grok, pi], currentModelId: 'grok/live', runtimeChoice: 'pi' })
-    setRuntimeDefault('h', 'grok', { modelId: 'grok/default' })
-    setRuntimeDefault('elsewhere', 'pi', { modelId: 'pi/remote' })
-    await openAt('Agent 设置')
-    expect(screen.getByRole('combobox', { name: '选择 Agent' })).toHaveValue('grok')
-    selectAgent('pi')
-    const model = await screen.findByRole('combobox', { name: '浏览器默认模型' })
-    expect(transport.runtimeModels).toHaveBeenCalledExactlyOnceWith('pi')
-    expect(within(model).queryByRole('option', { name: 'Hidden' })).toBeNull()
-    expect(screen.queryByTitle('permission_mode')).toBeNull()
-    fireEvent.change(model, { target: { value: 'pi/tuned' } })
-    fireEvent.change(screen.getByLabelText('默认推理强度'), { target: { value: 'off' } })
-    fireEvent.change(screen.getByLabelText('默认上下文窗口'), { target: { value: '8192' } })
-    expect(runtimeDefault('h', 'pi')).toEqual({ modelId: 'pi/tuned', reasoningEffort: 'off', contextWindow: 8192 })
-    expect(transport.providers.grok.updateSettings).not.toHaveBeenCalled()
-    fireEvent.change(model, { target: { value: 'pi/base' } })
-    expect(runtimeDefault('h', 'pi')?.reasoningEffort).toBeUndefined()
-    expect(runtimeDefault('h', 'pi')?.contextWindow).toBeUndefined()
-    fireEvent.click(screen.getByRole('button', { name: '清除浏览器默认模型' }))
-    expect(runtimeDefault('h', 'pi')).toBeUndefined()
-    expect(runtimeDefault('h', 'grok')?.modelId).toBe('grok/default')
-    expect(runtimeDefault('elsewhere', 'pi')?.modelId).toBe('pi/remote')
-    expect(useChatStore.getState()).toMatchObject({ sessionId: 'sess-1', runtimeChoice: 'pi', currentModelId: 'grok/live' })
-  })
-
-  it('空白会话跟随浏览器默认模型的变化，显式草稿优先', async () => {
-    vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
-    useChatStore.setState({ sessionId: undefined, runtimeChoice: 'pi', runtimes: [pi] })
-    await openAt('Agent 设置')
-    const model = await screen.findByRole('combobox', { name: '浏览器默认模型' })
-    fireEvent.change(model, { target: { value: 'pi/tuned' } })
-    expect(useChatStore.getState().currentModelId).toBe('pi/tuned')
-    fireEvent.click(screen.getByRole('button', { name: '清除浏览器默认模型' }))
-    expect(useChatStore.getState().currentModelId).toBe('pi/base')
-    const pendingModel = { modelId: 'pi/base' }
-    act(() => useChatStore.setState({ pendingModel }))
-    fireEvent.change(model, { target: { value: 'pi/tuned' } })
-    expect(useChatStore.getState()).toMatchObject({ currentModelId: 'pi/base', pendingModel })
-    expect(runtimeDefault('h', 'pi')?.modelId).toBe('pi/tuned')
-  })
-
-  it('只读模型目录不提供默认模型，无法预览时仍能清除已存选择', async () => {
-    useChatStore.setState({ runtimes: [
-      runtimeInfo('grok', { ...modelCaps, modelSwitch: false }),
-      runtimeInfo('pi', { ...modelCaps, modelPreview: false }),
-    ] })
-    setRuntimeDefault('h', 'pi', { modelId: 'missing' })
-    await openAt('Agent 设置')
-    expect(screen.queryByLabelText('浏览器默认模型')).toBeNull()
-    selectAgent('pi')
-    expect(transport.runtimeModels).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '清除浏览器默认模型' }))
-    expect(runtimeDefault('h', 'pi')).toBeUndefined()
-    expect(screen.queryByLabelText('清除浏览器默认模型')).toBeNull()
-  })
-
-  it('旧档位和窗口已撤回时仍可直接改选当前目录的档位', async () => {
-    vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
-    useChatStore.setState({ sessionId: undefined, runtimeChoice: 'pi', runtimes: [pi] })
-    setRuntimeDefault('h', 'pi', { modelId: 'pi/tuned', reasoningEffort: 'retired', contextWindow: 1024 })
-    await openAt('Agent 设置')
-    fireEvent.change(await screen.findByLabelText('默认推理强度'), { target: { value: 'high' } })
-    expect(runtimeDefault('h', 'pi')).toEqual({ modelId: 'pi/tuned', reasoningEffort: 'high' })
-  })
-
-  it('目录失败可重试，迟到的旧 Agent 目录不能覆盖新 Agent', async () => {
-    let finish!: (data: RuntimeModels) => void
-    vi.mocked(transport.runtimeModels)
-      .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-      .mockRejectedValueOnce(new Error('preview failed'))
-      .mockResolvedValueOnce(catalog)
-    useChatStore.setState({ runtimes: [runtimeInfo('grok', modelCaps), pi] })
-    await openAt('Agent 设置')
-    selectAgent('pi')
-    fireEvent.click(await screen.findByRole('button', { name: '重新加载模型' }))
-    const model = await screen.findByRole('combobox', { name: '浏览器默认模型' })
-    await act(async () => finish({ availableModels: [{ modelId: 'stale', name: 'Old' }] }))
-    expect(within(model).queryByRole('option', { name: 'Old' })).toBeNull()
-    fireEvent.change(model, { target: { value: 'pi/base' } })
-    expect(runtimeDefault('h', 'pi')?.modelId).toBe('pi/base')
-    expect(runtimeDefault('h', 'grok')).toBeUndefined()
-  })
-
   it('从 Pi 查看 Grok 并修改原生权限和自定义模型，保留 Pi 的缓存和会话', async () => {
     useChatStore.setState({
       runtimes: [grok, pi], runtimeChoice: 'pi', sessions: [{ sessionId: 'sess-1', runtimeId: 'pi' }],
@@ -665,8 +541,9 @@ describe('Agent settings scope', () => {
     vi.mocked(transport.providers.grok.listCustomModels).mockResolvedValue([{ id: 'grok/byok', name: 'Local' }])
     await openAt('Agent 设置')
     selectAgent('grok')
-    fireEvent.click(await screen.findByRole('radio', { name: '自动' }))
-    await waitFor(() => expect(screen.getByRole('radio', { name: '自动' })).toHaveAttribute('aria-checked', 'true'))
+    const select = await screen.findByRole('combobox', { name: '权限默认' })
+    fireEvent.change(select, { target: { value: 'auto' } })
+    await waitFor(() => expect(select).toHaveValue('auto'))
     expect(transport.providers.grok.updateSettings).toHaveBeenCalledExactlyOnceWith({ permission_mode: 'auto' })
     expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
     expect(uiSettings()).toEqual({ sentinel: true })
@@ -683,7 +560,8 @@ describe('Agent settings scope', () => {
     let finish!: (value: { ui: typeof uiData }) => void
     vi.mocked(transport.providers.grok.updateSettings).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
     await openAt('Agent 设置')
-    fireEvent.click(await screen.findByRole('radio', { name: '自动' }))
+    const select = await screen.findByRole('combobox', { name: '权限默认' })
+    fireEvent.change(select, { target: { value: 'auto' } })
     act(() => useChatStore.setState({ selectedHostId: 'other' }))
     applyUiSettings({ sentinel: true })
     await act(async () => finish({ ui: { ...uiData, permission_mode: 'auto' } }))

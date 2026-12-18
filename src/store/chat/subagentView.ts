@@ -6,7 +6,8 @@ import type {
 } from '../../api/types'
 import type { SetState } from './types'
 import { nid } from './ids'
-import { formatElapsed, imageSrc, toolVerb } from './format'
+import { imageSrc, toolVerb } from './format'
+import { completeThought, finishThought, thoughtElapsedMs } from './stream'
 import { extractTarget, isBashModeTool, mergeToolCall, toolCallIdOf, toolKindName } from './tools'
 import { liteMark } from './envelopeParse'
 import { turnEndMarkerText, wireElapsedMs } from './turnStatus'
@@ -14,6 +15,18 @@ import { toolCallDensity } from '../settings'
 import { toolDefaultDisplay } from '../../scrollback/toolDefault'
 import { toolDisplayMode } from '../../scrollback/entryState'
 import { isEditToolKind } from '../../theme/toolFamily'
+
+/** A run without a public child history can still report its task and final answer. */
+export function subagentSummary(entry: Extract<ScrollEntry, { kind: 'subagent' }>): ScrollEntry[] {
+  const items: ScrollEntry[] = []
+  if (entry.taskPreview) {
+    items.push({ id: entry.id + '-task', kind: 'user', text: entry.taskPreview })
+  }
+  if (entry.output) {
+    items.push({ id: entry.id + '-answer', kind: 'assistant', text: entry.output })
+  }
+  return items
+}
 
 export function sealSubagentStreaming(items: ScrollEntry[]): ScrollEntry[] {
   let changed = false
@@ -24,22 +37,7 @@ export function sealSubagentStreaming(items: ScrollEntry[]): ScrollEntry[] {
     }
     if (it.kind === 'thought' && it.streaming) {
       changed = true
-      return {
-        ...it,
-        streaming: false,
-        displayMode: 'collapsed' as const,
-        finishedAt: Date.now(),
-        // 与主 scrollback 同款取值顺序：wire elapsedMs（回放原始耗时，
-        // agentTimestampMs - streamStartMs）> 本地 startedAt 计时 >
-        // 既有 elapsed。只看 startedAt 时回放条目的起点是回放时刻，
-        // 收口会算出 ~0ms 的假 "0.0s"。
-        elapsed:
-          it.elapsedMs != null
-            ? formatElapsed(it.elapsedMs)
-            : it.startedAt != null
-              ? formatElapsed(Date.now() - it.startedAt)
-              : it.elapsed,
-      }
+      return finishThought(it)
     }
     return it
   })
@@ -70,6 +68,11 @@ export function applySubagentViewEvent(
     )
     const view: SubagentViewState = { ...(prev ?? { items: [], fetchState: 'idle' }), items }
     if (prev && prev.items === items) return {}
+    // Grok persists a steered user message between two generations, but
+    // its live child stream may emit just the two assistant responses.
+    if (ev.type === 'chunk' && prev?.items.at(-1)?.kind === 'assistant' && items.length > prev.items.length) {
+      view.refreshOnFinish = true
+    }
     return { subagentViews: { ...s.subagentViews, [childSid]: view } }
   })
 }
@@ -154,7 +157,8 @@ export function subagentViewAppend(
       const text = ev.text ?? ''
       if (!text) return items
       const last = items[items.length - 1]
-      if (last && last.kind === 'assistant' && last.streaming) {
+      if (last?.kind === 'assistant' && last.streaming &&
+          (last.streamStartMs == null || ev.streamStartMs == null || last.streamStartMs === ev.streamStartMs)) {
         const next = [...items]
         next[next.length - 1] = { ...last, text: last.text + text, streaming: true }
         return next
@@ -166,23 +170,23 @@ export function subagentViewAppend(
         id: nid(),
         kind: 'assistant',
         text,
+        ...(ev.streamStartMs != null ? { streamStartMs: ev.streamStartMs } : {}),
         streaming: true,
         ts: ev.ts,
       })
     }
     case 'thought': {
       const text = ev.text ?? ''
-      if (!text) return items
+      if (!text) return completeThought(items, ev)
+      const elapsedMs = thoughtElapsedMs(ev)
       const last = items[items.length - 1]
-      if (last && last.kind === 'thought' && last.streaming) {
+      if (last?.kind === 'thought' && last.streaming && last.thoughtId === ev.thoughtId) {
         const next = [...items]
         next[next.length - 1] = {
           ...last,
           text: last.text + text,
           streaming: true,
-          // 耗时随流增长：最后一个 chunk 的 elapsedMs 生效（主 scrollback
-          // streamBufElapsedMs 同款"last chunk wins"）。
-          ...(ev.elapsedMs != null ? { elapsedMs: ev.elapsedMs } : {}),
+          ...(elapsedMs != null ? { elapsedMs } : {}),
           ...thoughtLiteCoord(ev, last),
         }
         return next
@@ -194,11 +198,9 @@ export function subagentViewAppend(
         text,
         streaming: true,
         displayMode: 'expanded',
-        // 回放/带 meta 的 live 事件带服务端原始耗时（wire elapsedMs）；
-        // 无则打本地起点供收口计时（与主 scrollback thought 条目同款）。
-        ...(ev.elapsedMs != null
-          ? { elapsedMs: ev.elapsedMs }
-          : { startedAt: Date.now() }),
+        thoughtId: ev.thoughtId,
+        startedAt: ev.thoughtStartMs ?? Date.now(),
+        elapsedMs,
         ...thoughtLiteCoord(ev),
       })
     }
@@ -282,7 +284,7 @@ export function subagentViewAppend(
     case 'turn_completed':
     case 'cancelled': {
       // 回合收口：assistant/thought 停止 streaming（thought 与主 scrollback
-      // settleTurnEntries 一致：折叠 + 本地 elapsed），追加回合结束标记。
+      // settleTurnEntries 一致：折叠并使用单段耗时），追加回合结束标记。
       // 文案对齐 TUI session_event.message()（主 scrollback
       // turnStatus.turnEndMarkerText 同源）：turn_completed（回放由
       // envelopeParse.turnCompletedEvent 归一化，live rail 原样带 update）

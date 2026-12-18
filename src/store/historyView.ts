@@ -37,19 +37,19 @@ function persist(prefs: HistoryViewPrefs): void {
 export const useHistoryView = create<
   HistoryViewPrefs & {
     setMode: (mode: HistoryListMode) => void
-    // 设备 + 工作目录范围的临时筛选，搜索时列表卸载后仍可恢复。
+    // 每台设备的目录和标记视图共用一个临时筛选，搜索时列表卸载后仍可恢复。
     agentFilters: ReadonlyMap<string, string>
-    setAgentFilter: (key: string, runtimeId: string | null) => void
+    setAgentFilter: (hostId: string, runtimeId: string | null) => void
   }
 >((set) => {
   const initial = load()
   return {
     ...initial,
     agentFilters: new Map(),
-    setAgentFilter: (key, runtimeId) => set((state) => {
+    setAgentFilter: (hostId, runtimeId) => set((state) => {
       const agentFilters = new Map(state.agentFilters)
-      if (runtimeId == null) agentFilters.delete(key)
-      else agentFilters.set(key, runtimeId)
+      if (runtimeId == null) agentFilters.delete(hostId)
+      else agentFilters.set(hostId, runtimeId)
       return { agentFilters }
     }),
     setMode: (mode) => {

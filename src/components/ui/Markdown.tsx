@@ -8,12 +8,12 @@ import rehypeHighlight from 'rehype-highlight'
 import 'katex/dist/katex.min.css'
 import type { Components } from 'react-markdown'
 import type { Mermaid } from 'mermaid'
-import { useThemeStore } from '../../store/theme'
-import { getTheme } from '../../theme/palettes'
+import { useActiveTheme } from '../../store/theme'
 import { normalizeMathDelimiters } from '../../lib/mathDelimiters'
 import { ZoomableImage } from './ImageLightbox'
 import { AssistantLink } from './AssistantLink'
 import { AssistantImage } from './AssistantImage'
+import { AssistantActionCard } from './AssistantActionCard'
 import { SmoothStreamText } from './SmoothStreamText'
 
 /* ------------------------------------------------------------------------
@@ -119,9 +119,9 @@ function downloadUrl(url: string, filename: string) {
 }
 
 function MermaidDiagram({ source }: { source: string }) {
-  const resolvedTheme = useThemeStore((s) => s.resolved)
-  const codex = resolvedTheme === 'codex'
-  const mermaidTheme = getTheme(resolvedTheme).polarity === 'light' ? 'default' : 'dark'
+  const { family, polarity } = useActiveTheme()
+  const codex = family.id === 'codex'
+  const mermaidTheme = polarity === 'light' ? 'default' : 'dark'
   const [status, setStatus] = useState<MermaidStatus>({ kind: 'rendering' })
 
   useEffect(() => {
@@ -319,6 +319,7 @@ const baseComponents: Components = {
 type Props = {
   source: string
   workspaceFiles?: boolean
+  actionCards?: boolean
   className?: string
   /** 流式输出中:纯文本渲染(零解析),收口后分块渐进格式化。 */
   streaming?: boolean
@@ -420,6 +421,7 @@ const MarkdownBody = memo(function MarkdownBody({
   source,
   className = '',
   workspaceFiles,
+  actionCards,
 }: Props) {
   // Delimiter normalization runs on the RAW source (before markdown
   // parsing) so `\(…\)` / `\[…\]` / `$$…$$` reach remark-math in canonical
@@ -452,11 +454,16 @@ const MarkdownBody = memo(function MarkdownBody({
       if (isValidElement(children) && children.type === MermaidDiagram) {
         return children
       }
-      return (
+      const block = (
         <pre className="my-2 overflow-x-auto rounded bg-gn-bg-code px-2.5 py-2 font-mono text-[12.5px] leading-snug text-gn-fg2">
           {children}
         </pre>
       )
+      if (actionCards && isValidElement<{ className?: string; children: ReactNode }>(children) &&
+        children.props.className?.toLowerCase().split(/\s+/).includes('language-action-card')) {
+        return <AssistantActionCard source={nodeText(children.props.children)}>{block}</AssistantActionCard>
+      }
+      return block
     },
   }
 
@@ -493,6 +500,7 @@ function SettleBody({
   source,
   className = '',
   workspaceFiles,
+  actionCards,
 }: Props) {
   const chunks = useMemo(() => splitSettleChunks(source), [source])
   const [batch, setBatch] = useState(1)
@@ -508,7 +516,7 @@ function SettleBody({
   return (
     <div className={`gn-md ${className}`}>
       {chunks.slice(0, batch).map((c, i) => (
-        <MarkdownBody key={i} source={c} workspaceFiles={workspaceFiles} />
+        <MarkdownBody key={i} source={c} workspaceFiles={workspaceFiles} actionCards={actionCards} />
       ))}
     </div>
   )
@@ -539,6 +547,7 @@ function SettleBody({
 export const Markdown = memo(function Markdown({
   source,
   workspaceFiles,
+  actionCards,
   className = '',
   streaming = false,
   smoothStream = false,
@@ -581,8 +590,8 @@ export const Markdown = memo(function Markdown({
   }
   if (wasStreaming.current) {
     // 经历过流式:分块渐进格式化(每帧一块,单帧成本有界)。
-    return <SettleBody source={settledSource ?? source} className={className} workspaceFiles={workspaceFiles} />
+    return <SettleBody source={settledSource ?? source} className={className} workspaceFiles={workspaceFiles} actionCards={actionCards} />
   }
   // 静态实例(查看器/弹窗/历史回放):直接全量格式化。
-  return <MarkdownBody source={source} className={className} workspaceFiles={workspaceFiles} />
+  return <MarkdownBody source={source} className={className} workspaceFiles={workspaceFiles} actionCards={actionCards} />
 })

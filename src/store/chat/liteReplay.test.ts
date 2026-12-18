@@ -1742,6 +1742,41 @@ describe('极致 lite：合成窗口与 thought 补全', () => {
     expect(extractThoughtRuns(updates)).toEqual([{ msgSeq: 1, msgSeqEnd: 2, text: '甲乙' }])
   })
 
+  it('同一长回合的相邻思考按 item 分行，缺失或倒序的时间不显示耗时', async () => {
+    const thought = (seq: number, timing: object) => env(seq, {
+      sessionUpdate: 'agent_thought_chunk', content: '段' + seq,
+      _meta: { streamStartMs: T0 - 4_433_653, ...timing },
+    })
+    const first = { thoughtId: 'a', thoughtStartMs: 1797531686621, thoughtEndMs: 1797531686623 }
+    const updates = [
+      env(0, { sessionUpdate: 'user_message_chunk', content: '问' }),
+      thought(1, first), thought(2, first),
+      thought(3, { thoughtId: 'b', thoughtStartMs: 1797531809992, thoughtEndMs: 1797531809997 }),
+      thought(4, { thoughtId: 'c', thoughtEndMs: 1797532064686 }),
+      thought(5, { thoughtId: 'd', thoughtStartMs: 2000, thoughtEndMs: 1000 }),
+      thought(6, {}),
+      env(7, { sessionUpdate: 'turn_completed', stop_reason: 'end_turn' }),
+    ]
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue({ updates, promptStarts: [0], totalCount: updates.length })
+    await useChatStore.getState().loadHistory(SID, CWD)
+    const rows = useChatStore.getState().entries.filter(e => e.kind === 'thought')
+    expect(rows.map(e => [e.text, e.elapsed])).toEqual([
+      ['段1段2', '2ms'], ['段3', '5ms'], ['段4', undefined], ['段5', undefined], ['段6', undefined],
+    ])
+    expect(extractThoughtRuns(updates).map(r => r.text)).toEqual(rows.map(e => e.text))
+  })
+
+  it('实时结束事件在帧合并前到达，保留全部正文并按单段时间收口', () => {
+    const send = useChatStore.getState().handleEvent
+    const base = { type: 'thought' as const, thoughtId: 'a', streamStartMs: T0, thoughtStartMs: T0 + 50000 }
+    send({ ...base, text: '先' })
+    send({ ...base, text: '想' })
+    send({ ...base, text: '', thoughtEndMs: T0 + 52300 })
+    expect(useChatStore.getState().entries.filter(e => e.kind === 'thought')).toMatchObject([
+      { text: '先想', elapsed: '2.3s', streaming: false },
+    ])
+  })
+
   it('合成 thought 信封回放成一行，展开时按 msgSeqEnd 拉 full', async () => {
     const thoughtLite = env(1, {
       sessionUpdate: 'agent_thought_chunk',

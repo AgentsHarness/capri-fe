@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ListFilter } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
@@ -14,8 +14,9 @@ type AgentOption = {
   total: number
 }
 
-/** 目录标题上的筛选器。菜单挂到 body，避免被侧栏或移动历史下拉裁切。 */
-export function SessionAgentFilter({ options, selected, onSelect }: {
+/** 目录和标记共用的筛选器。菜单挂到 body，避免被侧栏或移动历史下拉裁切。 */
+export function SessionAgentFilter({ options, selected, onSelect, listRootRef }: {
+  listRootRef: RefObject<HTMLElement | null>
   options: AgentOption[]
   selected: AgentOption
   onSelect: (id: string | null) => void
@@ -28,7 +29,7 @@ export function SessionAgentFilter({ options, selected, onSelect }: {
     setAnchor(null)
     buttonRef.current?.focus({ preventScroll: true })
   }, [])
-  const { menuPos, menuRef } = useSessionMenuPosition(anchor, close, buttonRef)
+  const { menuPos, menuRef } = useSessionMenuPosition(anchor, close, listRootRef)
   const open = (trigger: HTMLButtonElement) => {
     setAnchor(sessionMenuAnchor(trigger, codex))
   }
@@ -72,9 +73,9 @@ export function SessionAgentFilter({ options, selected, onSelect }: {
           e.stopPropagation()
           open(e.currentTarget)
         }}
-        className={`mr-1 inline-flex min-h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded px-1.5 text-[10.5px] hover:bg-gn-bg-highlight hover:text-gn-fg lg:mr-2 lg:min-h-5 lg:min-w-5 ${active || anchor ? 'bg-gn-bg-highlight text-gn-cyan' : 'text-gn-muted'}`}
+        className={`inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-gn-bg-highlight hover:text-gn-fg lg:size-[19px] ${active || anchor ? 'bg-gn-bg-highlight text-gn-cyan' : 'text-gn-gutter'}`}
       >
-        {active ? <span className="max-w-24 truncate">{selected.label}</span>
+        {selected.id ? <AgentIcon id={selected.id} />
           : <ListFilter size={13} strokeWidth={2.25} aria-hidden />}
       </button>
       {anchor && createPortal(

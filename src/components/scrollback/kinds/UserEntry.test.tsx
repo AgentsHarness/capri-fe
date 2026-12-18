@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/react'
 import type { ScrollEntry } from '../../../api/types'
+import { useChatStore } from '../../../store/chat'
+import { workspaceScope } from '../../../store/chat/workspace'
+import { useThemeStore } from '../../../store/theme'
 import type { EntryChrome } from '../chrome'
 import { UserEntry } from './UserEntry'
 
@@ -40,6 +43,48 @@ function makeChrome(
     inMini: false,
   }
 }
+
+describe('Codex 提问回填', () => {
+  const user = { id: 'u', kind: 'user', text: '第一行\n第二行\n第三行\n最后一行', expanded: false } as const
+  beforeEach(() => {
+    useThemeStore.setState({ preference: 'codex' })
+  })
+  afterEach(() => {
+    useThemeStore.setState({ preference: 'groknight' })
+    useChatStore.setState({ entries: [], branchDraft: undefined })
+  })
+
+  it('回填折叠前的完整提问，只包含这条提问的图片', () => {
+    const image = 'data:image/png;base64,YQ=='
+    useChatStore.setState({ entries: [
+      user,
+      { kind: 'image', id: 'first', role: 'user', data: image },
+      { kind: 'image', id: 'second', role: 'assistant', data: 'data:image/png;base64,Yg==' },
+    ] })
+    const chrome = makeChrome(user)
+    chrome.toggleUser = vi.fn()
+    render(<UserEntry e={user} chrome={chrome} />)
+    expect(screen.queryByText('最后一行')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    expect(useChatStore.getState().branchDraft).toMatchObject({
+      scope: workspaceScope(useChatStore.getState()), text: user.text, images: [{ data: image }],
+    })
+    expect(chrome.toggleUser).not.toHaveBeenCalled()
+  })
+
+  it.each([{ readonly: true }, { inMini: true }])('只读或迷你会话只允许复制 %o', override => {
+    render(<UserEntry e={user} chrome={{ ...makeChrome(user), ...override }} />)
+    expect(screen.queryByRole('button', { name: '编辑消息' })).toBeNull()
+    expect(screen.getByRole('button', { name: '复制' })).toBeEnabled()
+  })
+
+  it('编辑以斜杠开头的原文时保留输入框的命令转义', () => {
+    const literal = { ...user, text: '/clear' }
+    render(<UserEntry e={literal} chrome={makeChrome(literal)} />)
+    fireEvent.click(screen.getByRole('button', { name: '编辑消息' }))
+    expect(useChatStore.getState().branchDraft?.text).toBe('\\/clear')
+  })
+})
 
 describe('UserEntry', () => {
   it('渲染标准用户消息', () => {

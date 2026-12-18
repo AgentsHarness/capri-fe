@@ -4,10 +4,11 @@ import type { ModelOption } from '../../api/types'
 import { resolveEffort } from '../../lib/modelEffort'
 import { pushToast } from '../toast'
 import { activeContextWindow, contextWindowOptions, modelTitle, normalizeEffortOption } from './model'
-import { currentRuntime, runtimeDefault, setRuntimeDefault, viewRuntime } from './runtimes'
+import { usePins } from '../historyPins'
+import { rememberedModel } from '../prefsEntries'
+import { currentRuntime, viewRuntime } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import type { ChatState, SetState } from './types'
-import { feature } from './extensions'
 import { markSessionInUse, sessionInUse, workspaceScope } from './workspace'
 
 export function modelAccess(s: ChatState) {
@@ -17,11 +18,9 @@ export function modelAccess(s: ChatState) {
   const read = s.sessionId ? caps?.modelCatalog === true && !sessionInUse(s) : preview
   const write = read && change
   return {
-    read, write, preview,
+    read, write,
     effort: write && caps?.reasoningEffort === true,
-    preference: change && caps?.modelPreference === true,
-    config: !!feature(s, 'models'),
-    manage: !!feature(s, 'defaultModel'),
+    preference: s.mode === 'hub' && change && caps?.modelPreference === true,
   }
 }
 
@@ -90,18 +89,30 @@ export function validChoice(rows: ModelOption[], choice: Choice) {
     (!choice.contextWindow || contextWindowOptions(row).includes(choice.contextWindow))
 }
 
+/** 同一 Agent 在不同设备上可用的模型、档位和窗口可能不同。 */
+export function hubModel(s: ChatState, models?: ModelOption[]): Choice | undefined {
+  if (s.sessionId) return
+  const access = modelAccess(s)
+  if (!access.preference || !access.write) return
+  const saved = rememberedModel(usePins.getState().entries, viewRuntime(s))
+  if (!saved || !models) return saved
+  const row = models.find(m => m.modelId === saved.modelId && m.available !== false)
+  if (!row) return
+  const effort = access.effort ? resolveEffort(row.reasoningEfforts, saved.reasoningEffort) : undefined
+  return {
+    modelId: saved.modelId,
+    reasoningEffort: effort?.value,
+    contextWindow: saved.contextWindow && contextWindowOptions(row).includes(saved.contextWindow) ? saved.contextWindow : undefined,
+  }
+}
+
 export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
   const models = catalogOptions(data)
-  const access = modelAccess(s)
-  const runtime = viewRuntime(s)
-  const saved = !s.sessionId && access.preference ? catalogChoice(models, runtimeDefault(s.hostId, runtime)) : undefined
-  const invalid = (choice: Choice) => !validChoice(models, choice) || (!!choice.reasoningEffort && !access.effort)
-  const removed = saved && invalid(saved)
-  if (removed && s.hostId) setRuntimeDefault(s.hostId, runtime)
   const requested = !s.sessionId ? catalogChoice(models, s.pendingModel) : undefined
-  const pending = requested && !invalid(requested) ? requested : undefined
-  if (removed || (!s.sessionId && s.pendingModel && !pending)) pushToast('所选模型或档位已不可用，请重新选择')
-  const choice = pending ?? (removed ? undefined : saved)
+  const pending = requested && validChoice(models, requested) && (!requested.reasoningEffort || modelAccess(s).effort)
+    ? requested : undefined
+  if (requested && !pending) pushToast('所选模型或档位已不可用，请重新选择')
+  const choice = pending ?? hubModel(s, models)
   const currentModelId = choice?.modelId ?? data.currentModelId
   const row = models.find((m) => m.modelId === currentModelId)
   if (row && choice?.contextWindow) row.contextWindowSelection = choice.contextWindow

@@ -51,6 +51,7 @@ export function HistorySidebar() {
   const [resizing, setResizing] = useState(false)
   // 搜索按钮化：默认收起，点头部搜索按钮才挂载搜索框；命中打开后由
   // onRequestClose 收起。列表仅在「展开且查询生效」时让位给命中列表。
+  const [filterSlot, setFilterSlot] = useState<HTMLSpanElement | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchActive, setSearchActive] = useState(false)
 
@@ -80,6 +81,7 @@ export function HistorySidebar() {
       <div className="gn-history-head flex min-h-[37px] h-[37px] items-center gap-2 border-b border-gn-prompt-border px-3 py-0">
         {codex && <div className="gn-brand">Capri</div>}
         <SessionListHeader
+          filterRef={setFilterSlot}
           searchOpen={searchOpen}
           onToggleSearch={() => setSearchOpen((v) => !v)}
         />
@@ -105,7 +107,7 @@ export function HistorySidebar() {
         className="gn-history-scroll gn-no-scrollbar flex-1 overflow-y-auto"
         style={{ overflowAnchor: 'none' }}
       >
-        {searchOpen && searchActive ? null : <SessionHistoryList />}
+        {searchOpen && searchActive ? null : <SessionHistoryList filterSlot={filterSlot} />}
       </div>
     </aside>
   )

@@ -1,15 +1,18 @@
-import { RotateCw } from 'lucide-react'
+import { Pencil, RotateCw } from 'lucide-react'
 import { useState } from 'react'
 import type { ScrollEntry } from '../../../api/types'
+import { escapeSlash } from '../../../commands/registry'
 import {
   USER_COLLAPSED_MAX_LINES,
   collapseUserText,
   userIsFoldable,
+  userMessageDraft,
 } from '../../../scrollback/userText'
 import { entryExpanded } from '../../../scrollback/entryState'
 import { Glyphs } from '../../../theme/glyphs'
 import { Bullet, EntryShell } from '../EntryShell'
 import { InlineImages } from '../InlineImages'
+import { MessageCopyButton, MessageFooter } from '../MessageFooter'
 import { UserSteerTime } from '../PromptTime'
 import { ViewButton } from '../ViewButton'
 import { AnimatedCollapse } from '../../ui/AnimatedCollapse'
@@ -17,6 +20,7 @@ import { InlineAction } from '../../ui/InlineAction'
 import { useCodexTheme } from '../../../store/theme'
 import { FileReferences } from '../../ui/FileReferences'
 import { useChatStore } from '../../../store/chat'
+import { workspaceScope } from '../../../store/chat/workspace'
 import type { EntryChrome } from '../chrome'
 
 export function UserEntry({
@@ -27,7 +31,15 @@ export function UserEntry({
   chrome: EntryChrome
 }) {
   const codex = useCodexTheme()
-  const { shell, toggleUser, openViewer, readonly = false } = chrome
+  const { shell, toggleUser, openViewer, inMini, readonly = false } = chrome
+  const editMessage = () => {
+    const state = useChatStore.getState()
+    const draft = userMessageDraft(e, state.entries)
+    if (!draft.isShell) draft.text = escapeSlash(draft.text)
+    useChatStore.setState({
+      branchDraft: { scope: workspaceScope(state), ...draft },
+    })
+  }
   // 未送达重试：错误行在时间线末尾，而用户回头找的是自己那条 prompt，
   // 所以按钮也挂在这里。沿用原 promptId，host 侧同号去重，重发不会跑
   // 出第二个回合。
@@ -116,7 +128,9 @@ export function UserEntry({
             )}
           </AnimatedCollapse>
         </div>
-        <UserSteerTime ts={e.ts} steer={isInterjection} className="top-[14.5px]" />
+        {(!codex || isInterjection) && (
+          <UserSteerTime ts={codex ? undefined : e.ts} steer={isInterjection} className="top-[14.5px]" />
+        )}
       </button>
       {/* 重试按钮必须是外层 <button> 的兄弟：嵌在按钮里是非法嵌套，浏览器
           会重排 DOM 把两者拆开。放在行下方左对齐正文列——右上角是时间戳，
@@ -133,7 +147,7 @@ export function UserEntry({
         </div>
       )}
       <ViewButton
-        visible={showView}
+        visible={!codex && showView}
         compact
         onOpen={() => openViewer(e.id)}
         className="gn-user-view absolute right-1 bottom-2 z-[1]"
@@ -150,6 +164,18 @@ export function UserEntry({
           />
         </div>
       ) : null}
+      {codex && (
+        <MessageFooter ts={e.ts}>
+          <ViewButton visible={showView} iconOnly onOpen={() => openViewer(e.id)} />
+          {!e.imageOnly && e.text && <MessageCopyButton text={e.text} />}
+          {!readonly && !inMini && (
+            <button type="button" className="gn-message-action" onClick={editMessage}
+              aria-label="编辑消息" title="在输入框编辑消息">
+              <Pencil size={14} strokeWidth={1.8} aria-hidden />
+            </button>
+          )}
+        </MessageFooter>
+      )}
     </EntryShell>
   )
 }

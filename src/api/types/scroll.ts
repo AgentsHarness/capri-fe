@@ -51,6 +51,7 @@ export type ScrollEntry =
       id: string
       kind: 'assistant'
       branchEntryId?: string
+      streamStartMs?: number
       text: string
       streaming?: boolean
       /** Response start time (epoch ms) — TUI right-aligned message timestamp. */
@@ -90,12 +91,8 @@ export type ScrollEntry =
       elapsed?: string
       startedAt?: number
       finishedAt?: number
-      /**
-       * Server-reported original duration (ms) from the persisted envelope
-       * `_meta` (agentTimestampMs - streamStartMs) — replay only. Prefer
-       * over the local `startedAt` timer when sealing so reloaded history
-       * keeps the real "Thought for Xs" instead of ~0s.
-       */
+      thoughtId?: string
+      /** Derived only from this reasoning item's explicit timestamps. */
       elapsedMs?: number
       /**
        * 用户手动折叠/展开过（TUI display_mode_pinned，selection.rs:278）。
@@ -192,6 +189,8 @@ export type ScrollEntry =
       durationMs?: number
       /** subagent_id from x.ai/session_notification subagent_spawned. */
       subagentId?: string
+      /** Grok supplies a delivery target only on a live, addressable attempt. */
+      canMessage?: boolean
       /**
        * The subagent's own session id (wire `child_session_id` from
        * subagent_spawned). The host broadcasts EVERY session's event
@@ -201,6 +200,8 @@ export type ScrollEntry =
        * timeline, TUI subagent_views 同款)。
        */
       childSessionId?: string
+      /** Parent-scoped preview when there is no separately readable child history. */
+      taskPreview?: string
       /** Effective model ID used by the subagent (wire `model`). */
       model?: string
       /** Reasoning effort used by the subagent (wire `reasoning_effort` / `effort` or inherited). */
@@ -347,6 +348,8 @@ export type SubagentViewState = {
    * idle → loading → loaded (loaded also on failure — no retry storm).
    */
   fetchState?: 'idle' | 'loading' | 'loaded'
+  /** A new live generation arrived without the intervening message echo. */
+  refreshOnFinish?: boolean
   /**
    * 已回放的事件条数（宿主包络条数语义，展示/兼容）。权威游标是
    * loadedStart：已加载区 = [loadedStart, totalCount)（live 追加不改

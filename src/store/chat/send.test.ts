@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { buildComposerBlocks } from '../../lib/composerBlocks'
 import { connectedRuntime } from '../../test/runtime'
+import { CAPABILITY_VERSION } from '../../api/types/session.generated'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContentBlock, ScrollEntry } from '../../api/types'
 import { transport } from '../../api/client'
@@ -112,7 +113,7 @@ describe('无会话发送：建会话与 prompt 复用同一次操作身份', ()
     useChatStore.setState({
       ...connectedRuntime(), sessionId: undefined,
       cwd: undefined,
-      emptyCwd: undefined,
+      emptyCwd: '/selected',
       emptyWorktree: false,
       emptyWorktreeBusy: false,
       entries: [],
@@ -126,6 +127,28 @@ describe('无会话发送：建会话与 prompt 复用同一次操作身份', ()
     })
     vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'sess-new' } as never)
     vi.mocked(transport.prompt).mockResolvedValue(undefined as never)
+  })
+
+  it.each([undefined, '', '  '])('工作目录为 %j 时阻止发送，忽略上一个会话的 cwd', async (emptyCwd) => {
+    useChatStore.setState({ emptyCwd, cwd: '/stale' })
+    await useChatStore.getState().send('第一条消息')
+    expect(transport.newSession).not.toHaveBeenCalled()
+    expect(transport.prompt).not.toHaveBeenCalled()
+    expect(useChatStore.getState().sessionId).toBeUndefined()
+  })
+
+  it('创建期间再次提交并收到旧会话快照，只向新会话发送一次首条消息', async () => {
+    const get = useChatStore.getState
+    get().resetToEmpty('/selected')
+    const first = get().send('首条消息')
+    const repeat = get().send('首条消息')
+    get().handleEvent({ type: 'hello', hostId: 'h', capabilityVersion: CAPABILITY_VERSION, ready: true,
+      sessionId: 'old', cwd: '/old', busy: true, runtimes: connectedRuntime().runtimes })
+    await Promise.all([first, repeat])
+    expect(transport.newSession).toHaveBeenCalledTimes(1)
+    expect(transport.prompt).toHaveBeenCalledTimes(1)
+    expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text: '首条消息' }], expect.objectContaining({ sessionId: 'sess-new' }))
+    expect(get()).toMatchObject({ sessionId: 'sess-new', cwd: '/selected', newSessionPending: false })
   })
 
   it('newSession 用 promptId:session，prompt 用同一个 promptId', async () => {

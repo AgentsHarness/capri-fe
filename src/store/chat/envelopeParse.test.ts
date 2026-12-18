@@ -292,19 +292,24 @@ describe('envelopeToEvents', () => {
     expect(evs[1]).toMatchObject({ type: 'image', data: 'abc', mimeType: 'image/png', role: 'assistant' })
   })
 
-  it('agent_thought_chunk：elapsedMs 从 agentTimestampMs - streamStartMs', () => {
+  it('agent_thought_chunk：保留独立的思考段起止时间和流标识', () => {
     const evs = envelopeToEvents(
       env('session/update', {
         sessionUpdate: 'agent_thought_chunk',
         content: 'thinking…',
-        _meta: { agentTimestampMs: 5000, streamStartMs: 4000, turnStartMs: 3000 },
+        _meta: {
+          agentTimestampMs: 5000, streamStartMs: 4000, turnStartMs: 3000,
+          thoughtId: 'r', thoughtStartMs: 4900, thoughtEndMs: 6700,
+        },
       }),
     )
     expect(evs).toHaveLength(1)
     expect(evs[0]).toMatchObject({
       type: 'thought',
       text: 'thinking…',
-      elapsedMs: 1000,
+      thoughtId: 'r',
+      thoughtStartMs: 4900,
+      thoughtEndMs: 6700,
       turnStartMs: 3000,
       streamStartMs: 4000,
       agentTimestampMs: 5000,

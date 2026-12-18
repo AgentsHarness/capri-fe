@@ -195,7 +195,7 @@ export function ViewerBody({
     // TUI BgTaskBlock::preamble：description（primary 色逐行，行尾空白裁掉、
     // 连续空行折叠）+ 空行 + `$ command`（bash 高亮 FE 暂无，保持纯色）。
     const stdout = entry.output ?? ''
-    const descLines = preambleDescLines(entry.title)
+    const descLines = preambleDescLines(entry.title === entry.command ? '' : entry.title)
     return (
       <div className="space-y-3">
         {(entry.title || entry.command) && (

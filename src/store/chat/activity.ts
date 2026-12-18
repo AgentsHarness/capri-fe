@@ -15,6 +15,7 @@ export function activityAccess(s: ChatState) {
     output: enabled('taskOutput'),
     kill: writable && enabled('taskKill'),
     cancel: writable && enabled('subagentCancel'),
+    message: writable && subagents && enabled('subagentMessage'),
     background: writable && enabled('terminalBackground'),
   }
 }

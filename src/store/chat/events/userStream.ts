@@ -5,11 +5,13 @@ import { imageSrc } from '../format'
 import {
   appendStreamBuf,
   assertStreamInvariants,
+  completeThought,
   flushLiveStream,
   flushStreamBuf,
   sealAssistantStream,
   sealThought,
   sealThoughtVisual,
+  thoughtElapsedMs,
 } from '../stream'
 import { adoptLiveTurnStart } from '../turnStatus'
 import {
@@ -444,7 +446,32 @@ export function handleUserStreamEvent(
         // adoptLiveTurnStart）。
         adoptLiveTurnStart(set, get, ev)
         const text = ev.text || ''
-        if (!text) break
+        if (!text) {
+          if (!ev.thoughtId) break
+          flushStreamBuf(set, get)
+          const state = get()
+          const open = state.entries.find(e => e.id === state.openThoughtId)
+          const closing = open?.kind === 'thought' && open.thoughtId === ev.thoughtId
+          const base = closing ? flushLiveStream(state) : state
+          set({
+            liveStream: base.liveStream,
+            openThoughtId: closing ? undefined : base.openThoughtId,
+            entries: completeThought(base.entries, ev),
+          })
+          break
+        }
+        const elapsedMs = thoughtElapsedMs(ev)
+        // Multiple reasoning items can share the same turn stream. Commit any
+        // buffered deltas to the old item before opening the next one.
+        const current = get()
+        const openEntry = current.entries.find(
+          (e): e is Extract<ScrollEntry, { kind: 'thought' }> =>
+            e.id === current.openThoughtId && e.kind === 'thought',
+        )
+        if (openEntry && openEntry.thoughtId !== ev.thoughtId) {
+          flushStreamBuf(set, get)
+          set(sealThought(get()))
+        }
 
         // Same streamStartMs may legally transition assistant → thought.
         // Commit the assistant's pending live text, but keep its pointer open
@@ -469,10 +496,7 @@ export function handleUserStreamEvent(
         // If placeholder missing (reconnect mid-turn / first thought chunk),
         // create one. Invariant: entry.text stays empty during streaming;
         // ALL in-flight text lives in liveStream.
-        if (
-          !openThoughtId ||
-          !entries.some((e) => e.id === openThoughtId && e.kind === 'thought')
-        ) {
+        if (!openThoughtId || !openEntry) {
           const id = nid()
           openThoughtId = id
           // 同一条流里「回答正文先落、尾段思考后到」（agent 把最后一段推理
@@ -492,11 +516,9 @@ export function handleUserStreamEvent(
             text: '',
             displayMode: 'expanded' as const,
             streaming: true,
-            startedAt: Date.now(),
-            // Replay carries the server-reported original duration
-            // (agentTimestampMs - streamStartMs); live chunks have none
-            // and seal against the local timer instead.
-            ...(ev.elapsedMs != null ? { elapsedMs: ev.elapsedMs } : {}),
+            thoughtId: ev.thoughtId,
+            startedAt: ev.thoughtStartMs ?? Date.now(),
+            elapsedMs,
             ...(ev.liteOmitted ? { liteOmitted: ev.liteOmitted } : {}),
             // 回放页按 msgSeq 排序会把它排回回答之后（到达序），组装尾部
             // 依此字段再搬一次，见 historyPage.applyThoughtHoist。
@@ -523,7 +545,6 @@ export function handleUserStreamEvent(
             liveStream: {
               entryId: id,
               text,
-              ...(ev.elapsedMs != null ? { elapsedMs: ev.elapsedMs } : {}),
             },
           })
           assertStreamInvariants(get(), 'thought:first')
@@ -532,14 +553,10 @@ export function handleUserStreamEvent(
 
         // Existing thought: text goes through the frame coalescing buffer.
         // 若条目被同流 answer 视觉收口过（sealThoughtVisual），先重新
-        // 打开：新一段思考计时、展开态正文——指针一直活着，续写仍进
+        // 打开并展开正文——指针一直活着，续写仍进
         // 同一条目；不重开的话 rAF flush 会把 liveStream 挂到非流式
         // 条目上，正文也不会渲染。
-        const openEntry = get().entries.find(
-          (e): e is Extract<ScrollEntry, { kind: 'thought' }> =>
-            e.id === openThoughtId && e.kind === 'thought',
-        )
-        if (openEntry && !openEntry.streaming) {
+        if (!openEntry.streaming) {
           set({
             ...get(),
             entries: get().entries.map((e) =>
@@ -548,7 +565,7 @@ export function handleUserStreamEvent(
                     ...e,
                     streaming: true,
                     displayMode: 'expanded',
-                    startedAt: Date.now(),
+                    startedAt: ev.thoughtStartMs ?? Date.now(),
                     elapsed: undefined,
                     elapsedMs: undefined,
                     finishedAt: undefined,
@@ -557,7 +574,7 @@ export function handleUserStreamEvent(
             ),
           })
         }
-        appendStreamBuf(set, get, 'thought', text, ev.elapsedMs)
+        appendStreamBuf(set, get, 'thought', text, elapsedMs)
         break
       }
     default:

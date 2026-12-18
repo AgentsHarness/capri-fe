@@ -23,8 +23,6 @@ export const runtime = {
   continueSessionTimer: null as ReturnType<typeof setTimeout> | null,
   peerSessionLoadSid: null as string | null,
   sessionSwitchGen: 0,
-  newSessionInFlight: false,
-  newSessionInFlightGeneration: undefined as number | undefined,
   /**
    * git_head_changed 落地代数：refreshGitInfo 在飞期间若 HEAD 事件先到，
    * 响应不得用事件前的探盘结果盖掉新分支（外部 checkout 的常见竞态）。

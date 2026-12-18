@@ -2,6 +2,7 @@ import type { TransportCore } from '../transport'
 import { assertHubOk, readRpcJson, requireRpcObject, responseError } from './core'
 import type { HostInfo, HubPrefsDoc, HubStats } from '../types'
 import { SESSION_PATH } from '../types/session.generated'
+import type { MagpieBreakdown, MagpiePeriod, MagpieQuota, MagpieSnapshot, MagpieTotals } from '../types/session.magpie.generated'
 
 /**
  * 启动期注册表交接缓存。同一个 `GET {apiBase}/api/hosts` 在一次启动里要被
@@ -72,8 +73,45 @@ export type HubInfo = {
   version?: string
 }
 
+function validQuota(row: MagpieQuota) {
+  return typeof row?.provider === 'string' && !!row.provider.trim() && (row.unavailable == null || typeof row.unavailable === 'boolean') &&
+    (row.usage == null || validTotals(row.usage)) &&
+    [row.alias, row.name, row.plan, row.balance, row.readAt, row.until].every(v => v == null || typeof v === 'string') &&
+    (row.windows == null || (Array.isArray(row.windows) && row.windows.every(w => typeof w?.name === 'string' &&
+      [w.used, w.remaining, w.amount, w.limit].every(n => n == null || Number.isFinite(n)) &&
+      [w.display, w.unit, w.resetsAt].every(v => v == null || typeof v === 'string'))))
+}
+
+function validTotals(row: MagpieTotals) {
+  return row && [row.calls, row.errors, row.input, row.output, row.reasoning, row.cache_read, row.cache_write, row.unpriced]
+    .every(n => Number.isSafeInteger(n) && n >= 0) && [row.cost, row.credits].every(n => n == null || Number.isFinite(n))
+}
+
+function validBreakdown(rows?: MagpieBreakdown[]) {
+  return rows == null || (Array.isArray(rows) && rows.every(row => validTotals(row) &&
+    [row.model, row.name, row.provider, row.label].every(v => v == null || typeof v === 'string')))
+}
+
 /** host/hub 管理：host 注册表、配对码、agent 重启、置顶/待办偏好文档。 */
 export const hostsRpc = {
+  async magpieUsage(this: TransportCore, hostId: string, period: MagpiePeriod, signal?: AbortSignal): Promise<MagpieSnapshot> {
+    const path = SESSION_PATH.MagpieUsage + '?period=' + encodeURIComponent(period)
+    const res = await this.fetch(this.url(path), { cache: 'no-store' }, { signal, timeoutMs: 13_000 })
+    if (res.status === 404 || res.status === 405) throw new Error('请升级这台机器的 Capri Host 以查看 Magpie 用量。')
+    const raw = await readRpcJson(res)
+    assertHubOk(res, raw, '无法读取 Magpie 额度与用量')
+    const data = requireRpcObject(raw, path, res.status) as Partial<MagpieSnapshot>
+    if (data.hostId !== hostId) throw new Error('Host 已切换，请重新打开额度面板。')
+    const usage = data.usage
+    if (!Array.isArray(data.quotas) || !data.quotas.every(validQuota) ||
+      ![data.usageError, data.quotaError].every(v => v == null || typeof v === 'string') ||
+      (usage ? usage.period !== period || !validTotals(usage) ||
+        ![usage.providers, usage.models, usage.agents, usage.series].every(validBreakdown) ||
+        ![usage.retried, usage.canceled, usage.sessionCount].every(n => n == null || (Number.isSafeInteger(n) && n >= 0)) : !data.usageError)
+    ) throw new Error('Magpie 返回的数据格式异常')
+    return data as MagpieSnapshot
+  },
+
   async hostPerformance(this: TransportCore, hostId: string, signal?: AbortSignal): Promise<HostPerformance> {
     const path = SESSION_PATH.HostPerformance
     const res = await this.fetch(this.url(path), { cache: 'no-store' }, { signal, timeoutMs: 10_000 })

@@ -61,6 +61,7 @@ function localCommands(registered: SlashCommand[]) {
       default: return false
     }
   }).map((cmd): SlashCommand => {
+    if (cmd.name === 'compact' && currentRuntime(s)?.capabilities.compactNoArgs) return { ...cmd, argHint: undefined }
     if (cmd.name !== 'fork') return cmd
     if (!history.forkClones && history.fork) {
       return { ...cmd, description: history.includesTurn ? '选择提问，复制至该轮结束，共用目录' : '选择提问，复制此前对话并回填提问，共用目录',
@@ -113,7 +114,8 @@ export function effectiveCommands(registered: SlashCommand[], send: (text: strin
     return caps?.[rule.key] !== undefined || caps?.[rule.key + '.manage'] !== undefined
   }))
   const skillSlot = runtimeFeatures(runtime?.id)?.skillInput
-  const authorized = !skillSlot || !!feature(state, 'skillInput')
+  // Older Pi peers publish /skill:name through command discovery alone.
+  const authorized = !skillSlot || !!feature(state, 'skillInput') || (!!skillSlot.commandPrefix && caps?.[skillSlot.key] === undefined)
   const skills = items.filter(item => item.source === 'skill' && authorized && (!skillSlot?.blocks || item.id))
   const counts = new Map<string, number>()
   const qualifiedCounts = new Map<string, number>()

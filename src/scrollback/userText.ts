@@ -5,6 +5,21 @@
  */
 import { Glyphs } from '../theme/glyphs'
 import { codePointWidth, strWidth } from '../lib/displayWidth'
+import type { ScrollEntry } from '../api/types/scroll'
+
+/** 实时图片在提问内，历史回放的图片也可能在紧随其后的用户画廊里。 */
+export function userMessageDraft(user: Extract<ScrollEntry, { kind: 'user' }>, entries: ScrollEntry[]) {
+  const images = [...(user.images ?? [])]
+  const index = entries.findIndex(entry => entry.id === user.id)
+  if (index >= 0) {
+    for (let i = index + 1; i < entries.length; i++) {
+      const entry = entries[i]
+      if (entry.kind !== 'image' || entry.role === 'assistant') break
+      images.push({ data: entry.data, mimeType: entry.mimeType })
+    }
+  }
+  return { text: user.imageOnly ? '' : user.text, images, filePaths: user.filePaths, isShell: user.isShell }
+}
 
 /** UserPromptBlock COLLAPSED_MAX_LINES. */
 export const USER_COLLAPSED_MAX_LINES = 3

@@ -677,6 +677,21 @@ describe('Host 托管队列', () => {
     expect(state().queue).toEqual([])
   })
 
+  it('Pi 已接收的批量跟进只能整批清空，仍在 Host 的跟进可以单独编辑', () => {
+    snapshot([{ ...first, submitted: true, editable: false }, second])
+    state().removeAt('a')
+    state().moveDown(0)
+    state().startEdit(0)
+    expect(state().editIndex).toBeNull()
+    expect(transport.queueRemove).not.toHaveBeenCalled()
+    expect(transport.queueReorder).not.toHaveBeenCalled()
+    state().startEdit(1)
+    expect(state().editIndex).toBe(1)
+    state().cancelEdit()
+    state().clear()
+    expect(transport.queueClear).toHaveBeenCalledTimes(1)
+  })
+
   it('原生引导与在途行不可编辑、删除或拖动，晚到快照使过期草稿失效', () => {
     state().enqueue({ text: 'same', blocks: [image] }, sid, { promptId: 'a', steer: true })
     state().clear()

@@ -9,6 +9,7 @@ import { useHistoryOrder } from '../../store/historyOrder'
 import { useUiStore } from '../../store/ui'
 import { HistorySidebar } from './HistorySidebar'
 import { SessionHistoryList } from './SessionHistoryList'
+import { DraftHeading } from '../scrollback/EmptyState'
 
 /**
  * 会话行的呈现规则：
@@ -698,8 +699,9 @@ describe('从分组目录新建会话', () => {
     useChatStore.setState(useChatStore.getInitialState(), true)
   })
 
-  it('右键后等待用户选择，再用所选 Agent 和分组目录创建一次会话', async () => {
+  it('右键进入草稿，切换 Agent 后发送首条消息才创建一次会话', async () => {
     const create = vi.spyOn(transport, 'newSession').mockResolvedValue({ sessionId: 'created', runtimeId: 'pi' })
+    const prompt = vi.spyOn(transport, 'prompt').mockResolvedValue(undefined)
     useChatStore.setState({
       newSession: useChatStore.getInitialState().newSession,
       refreshSessions: vi.fn(), refreshGitInfo: vi.fn(),
@@ -707,63 +709,53 @@ describe('从分组目录新建会话', () => {
     render(<SessionHistoryList />)
     fireEvent.contextMenu(screen.getByText('x').closest('button')!)
     fireEvent.click(screen.getByRole('button', { name: '在此目录新建会话' }))
-    expect(create).not.toHaveBeenCalled()
-    expect(useChatStore.getState().sessionId).toBe('old')
-    expect(screen.queryByRole('button', { name: 'grok' })).toBeNull()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pi' })) })
-    expect(create).toHaveBeenCalledTimes(1)
-    expect(create).toHaveBeenCalledWith({ runtimeId: 'pi', cwd: '/x' })
-    expect(useChatStore.getState()).toMatchObject({ sessionId: 'created', cwd: '/x', runtimeChoice: 'pi' })
     expect(screen.queryByRole('menu')).toBeNull()
+    expect(useChatStore.getState()).toMatchObject({ sessionId: undefined, cwd: undefined, emptyCwd: '/x' })
+    render(<DraftHeading />)
+    expect(screen.queryByRole('button', { name: 'grok' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Pi' }))
+    expect(create).not.toHaveBeenCalled()
+    expect(prompt).not.toHaveBeenCalled()
+    await act(async () => { await useChatStore.getState().send('开始') })
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ runtimeId: 'pi', cwd: '/x' }))
+    expect(prompt).toHaveBeenCalledWith([{ type: 'text', text: '开始' }], expect.objectContaining({ sessionId: 'created' }))
+    expect(useChatStore.getState()).toMatchObject({ sessionId: 'created', cwd: '/x', runtimeChoice: 'pi' })
   })
 
-  it('手机分组菜单可以返回或取消，切换设备后也不能沿用旧目录', () => {
+  it('手机分组菜单可以取消，切换设备后不能沿用旧目录', () => {
     render(<SessionHistoryList />)
     const open = () => fireEvent.click(screen.getAllByLabelText('更多操作')[0])
-    const pick = () => fireEvent.click(screen.getByRole('button', { name: '在此目录新建会话' }))
     open()
-    pick()
-    fireEvent.click(screen.getByRole('button', { name: '选择 Agent' }))
-    pick()
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Pi' }), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
     open()
-    pick()
     act(() => useChatStore.setState({ selectedHostId: 'other' }))
     expect(screen.queryByRole('menu')).toBeNull()
     expect(useChatStore.getState().newSession).not.toHaveBeenCalled()
     expect(useChatStore.getState()).toMatchObject({ sessionId: 'old', runtimeChoice: 'codex' })
   })
 
-  it.each(['codex', 'pi'])('空白对话中选择 %s，只有同一 Agent 才沿用已选模型', async (id) => {
-    const models = { currentModelId: 'draft', availableModels: [{ modelId: 'draft', name: 'Draft' }] }
-    vi.spyOn(transport, 'runtimeModels').mockResolvedValue(models)
-    const create = vi.spyOn(transport, 'newSession').mockResolvedValue({
-      sessionId: 'new', runtimeId: id, models: id === 'codex' ? models : undefined,
-    })
-    useChatStore.setState({
-      sessionId: undefined, historyOpen: true, pendingModel: { modelId: 'draft' },
-      runtimes: [runtimeInfo('codex', { modelSwitch: true, modelPreview: true }), runtimeInfo('pi')],
-      newSession: useChatStore.getInitialState().newSession, refreshSessions: vi.fn(), refreshGitInfo: vi.fn(),
-    })
+  it('手机在草稿中选择目录后关闭历史，保留当前 Agent 的模型', () => {
+    useChatStore.setState({ sessionId: undefined, historyOpen: true, pendingModel: { modelId: 'draft' } })
     render(<SessionHistoryList />)
     fireEvent.click(screen.getAllByLabelText('更多操作')[0])
     fireEvent.click(screen.getByRole('button', { name: '在此目录新建会话' }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: id })) })
-    expect(useChatStore.getState().historyOpen).toBe(false)
-    expect(create).toHaveBeenCalledWith(id === 'codex'
-      ? { runtimeId: 'codex', cwd: '/x', runtimeModel: 'draft' }
-      : { runtimeId: 'pi', cwd: '/x' })
+    expect(useChatStore.getState()).toMatchObject({
+      historyOpen: false, emptyCwd: '/x', runtimeChoice: 'codex', pendingModel: { modelId: 'draft' },
+    })
+    expect(useChatStore.getState().newSession).not.toHaveBeenCalled()
   })
 })
 
-describe('文件夹组内的 agent 分类', () => {
+describe('跨目录的 Agent 筛选', () => {
   const PI_ID = 'pi_0123456789abcdef0123456789abcdef'
 
   function seedMixed(runtimes = [{ id: 'grok', name: 'Grok' }, { id: 'pi', name: 'Pi' }]) {
     useChatStore.setState({
       sessionId: undefined,
       cwd: '/multi',
+      refreshSessionLists: vi.fn(),
       historyLoading: false,
       workspaceLoading: false,
       completedNotices: {},
@@ -803,9 +795,40 @@ describe('文件夹组内的 agent 分类', () => {
     return screen.getByRole('menuitemradio', { name })
   }
 
-  it('默认显示全部，按 Agent 切换后可恢复，计数始终来自整个目录', () => {
+  it('共用一个筛选，计入折叠的目录，隐藏无匹配的目录并在清除时恢复', () => {
     seedMixed()
-    render(<SessionHistoryList />)
+    const { workspaces } = useChatStore.getState()
+    useChatStore.setState({ workspaces: [
+      ...workspaces,
+      { cwd: '/other', label: 'other', sessions: [
+        { sessionId: 'other-pi', runtimeId: 'pi', title: '其他 Pi', cwd: '/other', updatedAt: T_NEW },
+        { sessionId: 'other-grok', runtimeId: 'grok', title: '其他 Grok', cwd: '/other', updatedAt: T_OLD },
+      ] },
+      { cwd: '/single', label: 'single', sessions: [
+        { sessionId: 'single-grok', runtimeId: 'grok', title: '仅 Grok', cwd: '/single', updatedAt: T_NEW },
+      ] },
+    ] })
+    render(<HistorySidebar />)
+    fireEvent.click(screen.getByTitle('/other'))
+    expect(screen.queryByText('其他 Pi')).toBeNull()
+    fireEvent.click(filter())
+    expect(option(/^全部\s*5$/)).toBeInTheDocument()
+    fireEvent.click(option(/^Pi\s*2$/))
+    expect(row('Pi 会话')).toBeInTheDocument()
+    expect(screen.queryByText('Grok 会话')).toBeNull()
+    expect(screen.queryByTitle('/single')).toBeNull()
+    fireEvent.click(screen.getByTitle('/other'))
+    expect(row('其他 Pi')).toBeInTheDocument()
+    expect(screen.queryByText('其他 Grok')).toBeNull()
+    fireEvent.click(filter())
+    fireEvent.click(option(/^全部\s*5$/))
+    expect(row('仅 Grok')).toBeInTheDocument()
+    expect(row('其他 Grok')).toBeInTheDocument()
+  })
+
+  it('默认显示全部，按 Agent 切换后可恢复，计数始终来自所有会话', () => {
+    seedMixed()
+    render(<HistorySidebar />)
     expect(filter()).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('menu')).toBeNull()
     expect(row('Grok 会话')).toBeInTheDocument()
@@ -828,7 +851,7 @@ describe('文件夹组内的 agent 分类', () => {
 
   it('方向键循环浏览选项，Esc 只关闭菜单并还焦，不触发滚动区快捷键', () => {
     seedMixed()
-    render(<SessionHistoryList />)
+    render(<HistorySidebar />)
     const onKey = vi.fn()
     window.addEventListener('keydown', onKey)
     try {
@@ -851,19 +874,19 @@ describe('文件夹组内的 agent 分类', () => {
 
   it('列表滚动或点菜单外关闭，滚动消息和菜单自身不打断选择', () => {
     seedMixed()
-    const { container } = render(<><div data-testid="conversation" /><SessionHistoryList /></>)
+    const { container } = render(<><div data-testid="conversation" /><HistorySidebar /></>)
     fireEvent.click(filter())
     fireEvent.scroll(screen.getByTestId('conversation'))
     fireEvent.scroll(screen.getByRole('menu').firstElementChild!)
     expect(screen.getByRole('menu')).toBeInTheDocument()
-    fireEvent.scroll(container)
+    fireEvent.scroll(container.querySelector('.gn-history-scroll')!)
     expect(screen.queryByRole('menu')).toBeNull()
     fireEvent.click(filter())
     fireEvent.pointerDown(document.body, { pointerType: 'touch' })
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('全局搜索与标记视图不受目录筛选限制，返回目录恢复原筛选，切换设备互不影响', () => {
+  it('目录和标记双向共享筛选，全局搜索和其他设备独立', () => {
     seedMixed()
     usePins.setState({ pinnedSessions: new Set(['grok-live', PI_ID]) })
     useChatStore.setState({ selectedHostId: 'host-a', refreshSessionLists: vi.fn() })
@@ -878,21 +901,46 @@ describe('文件夹组内的 agent 分类', () => {
     expect(screen.queryByText('Grok 会话')).toBeNull()
     expect(row('Pi 会话')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '标记视图' }))
-    expect(screen.queryByRole('button', { name: /^按 Agent 筛选/ })).toBeNull()
+    expect(row('Pi 会话')).toBeInTheDocument()
+    expect(screen.queryByText('Grok 会话')).toBeNull()
+    fireEvent.click(filter())
+    expect(option(/^Pi/)).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(option(/^Grok/))
     expect(row('Grok 会话')).toBeInTheDocument()
+    expect(screen.queryByText('Pi 会话')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '目录视图' }))
-    expect(screen.queryByText('Grok 会话')).toBeNull()
-    act(() => useChatStore.setState({ selectedHostId: 'host-b' }))
     expect(row('Grok 会话')).toBeInTheDocument()
+    expect(screen.queryByText('Pi 会话')).toBeNull()
+    act(() => useChatStore.setState({ selectedHostId: 'host-b' }))
+    expect(row('Pi 会话')).toBeInTheDocument()
     act(() => useChatStore.setState({ selectedHostId: 'host-a' }))
+    expect(screen.queryByText('Pi 会话')).toBeNull()
+  })
+
+  it('标记无匹配时仍能切换筛选，运行中且置顶的会话只计一次', () => {
+    seedMixed()
+    usePins.setState({ pinnedSessions: new Set(['grok-live']) })
+    useChatStore.setState({ sessions: [
+      { sessionId: 'grok-live', cwd: '/multi', runtimeId: 'grok', status: { state: 'active', busy: true } },
+      { sessionId: PI_ID, cwd: '/multi', runtimeId: 'pi' },
+    ] })
+    render(<HistorySidebar />)
+    fireEvent.click(filter())
+    fireEvent.click(option(/^Pi/))
+    fireEvent.click(screen.getByRole('button', { name: '标记视图' }))
     expect(screen.queryByText('Grok 会话')).toBeNull()
+    fireEvent.click(filter())
+    expect(option(/^Pi\s*0$/)).toHaveAttribute('aria-checked', 'true')
+    expect(option(/^Grok\s*1$/)).toBeInTheDocument()
+    fireEvent.click(option(/^全部\s*1$/))
+    expect(screen.getAllByText('Grok 会话')).toHaveLength(2)
   })
 
   it('待确认的旧摘要可单独筛选，恢复归属后自动回到全部，再有未知摘要也不恢复旧筛选', () => {
     seedMixed([{ id: 'custom', name: 'Custom' }, { id: 'pi', name: 'Pi' }])
     const onlyPi = useChatStore.getState().sessions.filter(item => item.runtimeId === 'pi')
     useChatStore.setState({ sessions: onlyPi })
-    render(<SessionHistoryList />)
+    render(<HistorySidebar />)
     fireEvent.click(filter())
     expect(screen.queryByRole('menuitemradio', { name: /^Grok/ })).toBeNull()
     fireEvent.click(option(/^待确认/))
@@ -909,24 +957,22 @@ describe('文件夹组内的 agent 分类', () => {
     expect(row('Pi 会话')).toBeInTheDocument()
   })
 
-  it('组内只有一种 agent 时省略筛选入口', () => {
-    seedMixed([{ id: 'grok', name: 'Grok' }])
-    useChatStore.setState({
-      sessions: [
-        { sessionId: 'grok-live', cwd: '/multi', runtimeId: 'grok', status: { state: 'idle' } },
-      ],
-      workspaces: [
-        {
-          cwd: '/multi',
-          label: '/multi',
-          sessions: [
-            { sessionId: 'grok-live', cwd: '/multi', title: 'Grok 会话', updatedAt: T_NEW },
-          ],
-        },
-      ],
-    } as never)
-    render(<SessionHistoryList />)
+  it('每个目录各有一种 Agent 时，按所有目录合计的种类决定是否提供筛选', () => {
+    seedMixed()
+    const grok = { sessionId: 'grok-live', cwd: '/multi', title: 'Grok 会话', updatedAt: T_NEW }
+    const other = { sessionId: 'other', cwd: '/other', title: '其他会话', updatedAt: T_NEW }
+    const groups = (runtimeId: string) => [
+      { cwd: '/multi', label: 'multi', sessions: [grok] },
+      { cwd: '/other', label: 'other', sessions: [{ ...other, runtimeId }] },
+    ]
+    useChatStore.setState({ workspaces: groups('grok') })
+    render(<HistorySidebar />)
     expect(screen.queryByRole('button', { name: /^按 Agent 筛选/ })).toBeNull()
+    act(() => useChatStore.setState({ workspaces: groups('pi') }))
+    fireEvent.click(filter())
+    fireEvent.click(option(/^Pis*1$/))
+    expect(row('其他会话')).toBeInTheDocument()
+    expect(screen.queryByTitle('/multi')).toBeNull()
   })
 
   it('runtime 目录里没有名字时按 id 首字母大写兜底', () => {
@@ -934,7 +980,7 @@ describe('文件夹组内的 agent 分类', () => {
       { id: 'grok', name: '  ' },
       { id: 'pi', name: 'Pi' },
     ])
-    render(<SessionHistoryList />)
+    render(<HistorySidebar />)
     fireEvent.click(filter())
     fireEvent.click(option(/^Grok/))
     expect(row('Grok 会话')).toBeInTheDocument()

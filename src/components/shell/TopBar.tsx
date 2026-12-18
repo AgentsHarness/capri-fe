@@ -7,6 +7,7 @@ import {
   ChevronUp,
   EllipsisVertical,
   Eye,
+  Gauge,
   GitBranch,
   History,
   LogOut,
@@ -14,11 +15,13 @@ import {
   Plus,
   Puzzle,
   Settings,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { workspaceCan } from '../../store/chat/workspace'
 import { feature } from '../../store/chat/extensions'
 import { canManageExtensions } from '../../store/chat/commandAccess'
+import { hasActions, openNative } from '../../store/chat/native'
 import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
 import { useMinWidth } from '../../hooks/useMinWidth'
@@ -31,6 +34,7 @@ import { transport } from '../../api/client'
 import { pickLayerError } from '../../lib/layerErr'
 import { LayerErrNotice } from './LayerErrNotice'
 import { SubscribersPanel } from '../panels/host/SubscribersPanel'
+import { MagpiePanel } from '../panels/host/MagpiePanel'
 import { TopBarHostSwitcher } from './TopBarHostSwitcher'
 
 function SessionTitle() {
@@ -86,7 +90,11 @@ export function TopBar({
   const openHistory = useChatStore((s) => s.openHistory)
   const closeHistory = useChatStore((s) => s.closeHistory)
   const extensionsOpen = useUiStore((s) => s.overlay?.kind === 'extensions')
+  const nativeOpen = useUiStore(s => s.overlay?.kind === 'native')
+  const native = useChatStore(s => hasActions(s))
   const settingsOpen = useUiStore((s) => s.overlay?.kind === 'settings')
+  const magpieOpen = useUiStore((s) => s.overlay?.kind === 'magpie')
+  const magpieHost = useChatStore((s) => s.mode === 'hub' ? s.selectedHostId : s.hostId)
   const openOverlay = useUiStore((s) => s.openOverlay)
   const closeOverlay = useUiStore((s) => s.closeOverlay)
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed)
@@ -118,6 +126,7 @@ export function TopBar({
   const isDesktop = useMinWidth(1024)
   // history 下拉的会话搜索（与桌面侧边栏同一套 SessionSearchBox：按钮
   // 展开 → 命中接管列表；打开命中或收起下拉后归位）。
+  const [filterSlot, setFilterSlot] = useState<HTMLSpanElement | null>(null)
   const [historySearchOpen, setHistorySearchOpen] = useState(false)
   const [historySearchActive, setHistorySearchActive] = useState(false)
   // 收起下拉同时归位搜索：下次打开回到紧凑列表态。
@@ -191,6 +200,7 @@ export function TopBar({
           </button>
         )}
         {subscribersOpen && <SubscribersPanel onClose={() => setSubscribersOpen(false)} />}
+        {magpieOpen && <MagpiePanel key={magpieHost} hostId={magpieHost} />}
 
         {/* hub / host 层错误 / 警告：lg 起贴在订阅数右侧的行内提示；
             窄屏由 header 末尾的独立块渲染为第二行。 */}
@@ -232,6 +242,11 @@ export function TopBar({
               <span className={codex ? 'sr-only' : undefined}>git</span>
             </button>
           )}
+          {native && <button type="button" className={chromeBtnClass(nativeOpen)} aria-pressed={nativeOpen}
+            aria-haspopup="dialog" title="Agent 操作" onClick={() => nativeOpen ? closeOverlay('native') : openNative()}>
+            <SlidersHorizontal size={13} strokeWidth={2} aria-hidden />
+            <span className={codex ? 'sr-only' : undefined}>操作</span>
+          </button>}
           {extensions && <button
             type="button"
             onClick={() =>
@@ -246,6 +261,17 @@ export function TopBar({
             <Puzzle size={13} strokeWidth={2} aria-hidden />
             <span className={codex ? 'sr-only' : undefined}>ext</span>
           </button>}
+          <button
+            type="button"
+            onClick={() => (magpieOpen ? closeOverlay() : openOverlay({ kind: 'magpie' }))}
+            aria-pressed={magpieOpen}
+            aria-haspopup="dialog"
+            className={chromeBtnClass(magpieOpen)}
+            title="Magpie 额度与用量"
+          >
+            <Gauge size={13} strokeWidth={2} aria-hidden />
+            <span className={codex ? 'sr-only' : undefined}>额度</span>
+          </button>
           <button
             type="button"
             onClick={() => (settingsOpen ? closeOverlay() : openOverlay({ kind: 'settings' }))}
@@ -323,13 +349,13 @@ export function TopBar({
                   left: historyPanel.left,
                   top: historyPanel.top,
                   width: historyPanel.width,
-                  backgroundColor: 'var(--color-gn-bg-base)',
                 }}
               >
                 {/* py-1.5（非 py-2）：给 labeled 大按钮留高度的同时，
                     头部总高保持 37px 不变。 */}
                 <div className="gn-history-toolbar flex min-h-[37px] shrink-0 items-center gap-2 border-b border-gn-prompt-border px-3 py-1.5">
                   <SessionListHeader
+                    filterRef={setFilterSlot}
                     alignRight
                     labeled
                     searchOpen={historySearchOpen}
@@ -353,7 +379,7 @@ export function TopBar({
                   className="gn-history-scroll gn-no-scrollbar min-h-0 overflow-y-auto touch-pan-y overscroll-contain"
                   style={{ overflowAnchor: 'none' }}
                 >
-                  {historySearchOpen && historySearchActive ? null : <SessionHistoryList />}
+                  {historySearchOpen && historySearchActive ? null : <SessionHistoryList filterSlot={filterSlot} />}
                 </div>
               </div>
               )}
@@ -445,6 +471,11 @@ export function TopBar({
                     {codex ? 'Git' : 'git'}
                   </button>
                 )}
+                {native && <button type="button" aria-haspopup="dialog"
+                  onClick={() => { setMoreOpen(false); openNative() }}
+                  className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg">
+                  <SlidersHorizontal size={14} strokeWidth={2} aria-hidden />Agent 操作
+                </button>}
                 {extensions && <button
                   type="button"
                   onClick={() => {
@@ -457,6 +488,18 @@ export function TopBar({
                   <Puzzle size={14} strokeWidth={2} aria-hidden />
                   {codex ? '扩展' : 'ext'}
                 </button>}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    openOverlay({ kind: 'magpie' })
+                  }}
+                  className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
+                  title="Magpie 额度与用量"
+                >
+                  <Gauge size={14} strokeWidth={2} aria-hidden />
+                  额度与用量
+                </button>
                 <button
                   type="button"
                   onClick={() => {

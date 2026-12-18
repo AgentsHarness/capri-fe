@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ArrowLeft, Bot, ChevronRight, Search, Settings, Sun, UserRound, Users, X } from 'lucide-react'
-import { THEMES, useCodexTheme, useThemeStore } from '../../../store/theme'
+import { ArrowLeft, Bot, Search, Server, Settings, Sun, UserRound, Users } from 'lucide-react'
+import { useActiveTheme, useThemeStore } from '../../../store/theme'
+import { THEMES } from '../../../theme/palettes'
 import { transport } from '../../../api/client'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
@@ -10,10 +11,11 @@ import { ChoiceTabs, SettingRow, SettingsGroup, ToggleTabs, settingSelectClass }
 import { GeneralSettings } from './GeneralSettings'
 import { AgentSettings } from './AgentSettings'
 import { GuestTokensPanel } from '../host/GuestTokensPanel'
+import { HostSettingsPage } from '../host/HostSettingsPage'
 import { UsersPanel } from './UsersPanel'
 import { AccountPanel } from './AccountPanel'
 
-type CategoryKey = 'general' | 'display' | 'agent' | 'account' | 'share'
+type CategoryKey = 'general' | 'display' | 'agent' | 'capri' | 'account' | 'share'
 
 type Category = {
   key: CategoryKey
@@ -32,12 +34,17 @@ const categoryDetails = {
   display: {
     icon: Sun,
     description: '调整主题、侧边栏和对话的显示方式',
-    keywords: '界面主题 侧边栏 目录分组名 全路径 滚动区与动画 工具 新块预览停留 新块淡入 出字平滑 展开/弹窗动画 思考活动区行数 精简回放',
+    keywords: '界面主题 深色模式 浅色模式 Dark Mode 侧边栏 目录分组名 全路径 滚动区与动画 工具 新块预览停留 新块淡入 出字平滑 展开/弹窗动画 思考活动区行数 精简回放',
   },
   agent: {
     icon: Bot,
     description: '选择 Agent 并配置它的默认行为',
-    keywords: '默认模型 权限默认 记住工具审批 审批默认选项 推理强度 上下文窗口',
+    keywords: '自定义模型 权限默认 记住工具审批 审批默认选项',
+  },
+  capri: {
+    icon: Server,
+    description: '配置当前设备的 Host 服务、网络和运行时',
+    keywords: '本机服务 主机 端口 局域网 钥匙 Hub 中继连接 配对 出网代理 Agent 运行时 可执行文件 系统偏好 登录 启动 休眠',
   },
   account: {
     icon: UserRound,
@@ -62,9 +69,9 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
 
 /** Browser and host preferences are available independently of native settings. */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
-  const codex = useCodexTheme()
   const [query, setQuery] = useState('')
   const mode = useChatStore((s) => s.mode)
+  const hostId = useChatStore((s) => s.selectedHostId)
   const open = useUiStore((s) => s.overlay?.kind === 'settings')
   const openSettings = useUiStore((s) => s.openOverlay)
   const close = useUiStore((s) => s.closeOverlay)
@@ -76,6 +83,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const [agentId, setAgentId] = useState<string>()
   const [hubVersion, setHubVersion] = useState<string>()
   const [active, setActive] = useState<CategoryKey>('general')
+  const [keepCapriMounted, setKeepCapriMounted] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
 
@@ -118,6 +126,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   useEffect(() => {
     if (!open) {
       setQuery('')
+      setKeepCapriMounted(false)
       return
     }
     const onKey = (e: KeyboardEvent) => {
@@ -147,6 +156,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     { key: 'display', label: '外观与显示', shortLabel: '外观' },
   ]
   if (agents.length) cats.push({ key: 'agent', label: 'Agent 设置', shortLabel: 'Agent' })
+  cats.push({ key: 'capri', label: 'Capri 设置', shortLabel: 'Capri' })
   cats.push(role === 'admin'
     ? { key: 'share', label: '访问与分享', shortLabel: '分享' }
     : { key: 'account', label: '账号', shortLabel: '账号' })
@@ -154,14 +164,18 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   // 分类按数据动态增减；选中项找不到时落回首项。
   const current: Category = cats.find((c) => c.key === active) ?? cats[0]
 
-  const filter = codex ? query.trim().toLowerCase() : ''
+  const filter = query.trim().toLowerCase()
   const visibleCats = cats.filter(({ key, label }) => {
     const details = categoryDetails[key]
     if (key === 'display' && THEMES.some(theme => theme.name.toLowerCase().includes(filter))) return true
     return [label, details.description, details.keywords].some(text => text.toLowerCase().includes(filter))
   })
-  const selectCategory = (key: CategoryKey) => {
+  const activate = (key: CategoryKey) => {
+    if (active === 'capri') setKeepCapriMounted(true)
     setActive(key)
+  }
+  const selectCategory = (key: CategoryKey) => {
+    activate(key)
     setQuery('')
   }
 
@@ -182,7 +196,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     const next = visibleCats[Math.min(last, Math.max(0, i + step))]
     e.preventDefault()
     e.stopPropagation()
-    setActive(next.key)
+    activate(next.key)
     navRef.current
       ?.querySelector<HTMLButtonElement>(`[data-cat="${next.key}"]`)
       ?.focus()
@@ -199,7 +213,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
       case 'account':
         return <AccountPanel />
       case 'share':
-        if (codex && mode === 'local') {
+        if (mode === 'local') {
           return (
             <SettingsGroup title="本机直连">
               <p className="py-4 text-sm text-gn-muted">连接 Hub 后，可在这里管理用户并创建访客分享链接。</p>
@@ -217,10 +231,10 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
 
   return (
     <div
-      className="gn-settings-overlay fixed inset-0 z-50 flex items-stretch justify-center gn-modal-dim sm:items-start sm:p-4"
+      className="gn-settings-overlay fixed inset-0 z-50 flex items-stretch justify-center gn-modal-dim"
       role="dialog"
       aria-modal="true"
-      aria-label="settings"
+      aria-label="设置"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close()
       }}
@@ -228,84 +242,38 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="gn-settings-panel gn-modal-panel flex h-full w-full max-h-none flex-col overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:mt-8 sm:mb-4 sm:h-auto sm:max-h-[80vh] sm:max-w-[860px] sm:pt-0"
+        className="gn-settings-panel gn-modal-panel flex h-full w-full max-h-none flex-col overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
       >
-        {!codex && (
-          <header className="gn-modal-header">
-            <span className="text-[15px] font-bold text-gn-fg sm:text-[13px]">
-              <span className="sm:hidden">设置</span>
-              <span className="hidden sm:inline">settings</span>
-            </span>
-            <ChevronRight
-              size={12}
-              className="hidden shrink-0 text-gn-gutter sm:block"
-              aria-hidden
-            />
-            <span className="hidden truncate text-[12px] text-gn-fg2 sm:inline">
-              {current.label}
-            </span>
-            <div className="ml-auto flex min-w-0 items-center gap-2">
-              <span
-                className="inline-flex min-w-0 items-center gap-1 whitespace-nowrap font-mono text-[10.5px] text-gn-gutter"
-                title={`FE v${__APP_VERSION__}${hubVersion ? ` · Hub ${hubVersion}` : ''}`}
-              >
-                <span className="hidden sm:inline">FE</span>
-                <span>v{__APP_VERSION__}</span>
-                {hubVersion ? (
-                  <>
-                    <span aria-hidden>·</span>
-                    <span className="truncate">Hub {hubVersion}</span>
-                  </>
-                ) : null}
-              </span>
-              <button
-                type="button"
-                onClick={() => close()}
-                className="inline-flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg sm:min-h-0 sm:min-w-0"
-                aria-label="关闭"
-                title="关闭 (Esc)"
-              >
-                <X size={16} className="sm:h-3.5 sm:w-3.5" aria-hidden />
-              </button>
-            </div>
-          </header>
-        )}
-
-        {/* 顶栏之下：移动端为顶部 Tab 栏（等宽短标签 + 下划线选中，无需横向滑动），桌面端为左侧边栏。 */}
         <div className="gn-settings-layout flex min-h-0 min-w-0 flex-1 flex-col sm:flex-row">
-          <div className="gn-settings-sidebar contents">
-            {codex && (
-              <>
-                <button type="button" className="gn-settings-back" onClick={() => close()} title="返回应用 (Esc)">
-                  <ArrowLeft size={17} aria-hidden />返回应用
-                </button>
-                <label className="gn-settings-search">
-                  <Search size={16} aria-hidden />
-                  <input
-                    type="search"
-                    aria-label="搜索设置分类"
-                    placeholder="搜索设置"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || !visibleCats.length) return
-                      if (event.key === 'Enter') selectCategory(visibleCats[0].key)
-                      if (event.key === 'ArrowDown' || event.key === 'Enter') {
-                        event.preventDefault()
-                        navRef.current?.querySelector<HTMLButtonElement>('[role="tab"]')?.focus()
-                      }
-                    }}
-                  />
-                </label>
-                {visibleCats.length === 0 && <p role="status" className="px-2 text-sm text-gn-muted">未找到相关设置</p>}
-              </>
-            )}
+          <div className="gn-settings-sidebar">
+            <button type="button" className="gn-settings-back" onClick={() => close()} title="返回应用 (Esc)">
+              <ArrowLeft size={17} aria-hidden />返回应用
+            </button>
+            <label className="gn-settings-search">
+              <Search size={16} aria-hidden />
+              <input
+                type="search"
+                aria-label="搜索设置分类"
+                placeholder="搜索设置"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || !visibleCats.length) return
+                  if (event.key === 'Enter') selectCategory(visibleCats[0].key)
+                  if (event.key === 'ArrowDown' || event.key === 'Enter') {
+                    event.preventDefault()
+                    navRef.current?.querySelector<HTMLButtonElement>('[role="tab"]')?.focus()
+                  }
+                }}
+              />
+            </label>
+            {visibleCats.length === 0 && <p role="status" className="px-2 text-sm text-gn-muted">未找到相关设置</p>}
             <nav
               ref={navRef}
               role="tablist"
               aria-label="设置分类"
               onKeyDown={onNavKeyDown}
-              className="gn-no-scrollbar shrink-0 overflow-x-auto px-2 sm:w-[186px] sm:overflow-x-hidden sm:overflow-y-auto sm:border-r sm:border-gn-prompt-border/60 sm:bg-transparent sm:p-2"
+              className="gn-no-scrollbar shrink-0 overflow-x-auto sm:overflow-x-hidden sm:overflow-y-auto"
             >
               <div className="flex w-full gap-1 sm:min-w-0 sm:flex-col sm:gap-0.5">
                 {visibleCats.map((c) => {
@@ -320,46 +288,50 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
                       aria-label={c.label}
                       aria-selected={on}
                       onClick={() => selectCategory(c.key)}
-                      className={`relative flex min-h-10 min-w-0 flex-1 items-center justify-center truncate px-1 text-center text-[12.5px] transition-colors focus:outline-none sm:min-h-0 sm:w-full sm:flex-none sm:justify-start sm:rounded sm:px-2 sm:py-1.5 sm:text-left sm:text-[12px] ${
-                        on
-                          ? 'font-medium text-gn-fg sm:bg-gn-bg-highlight'
-                          : 'text-gn-muted hover:text-gn-fg2 sm:hover:bg-gn-bg-highlight/60'
-                      }`}
+                      className="min-w-0 flex-1 justify-center truncate text-center transition-colors sm:w-full sm:flex-none sm:justify-start sm:text-left"
                       title={c.label}
                     >
-                      {codex && <Icon size={16} aria-hidden className="hidden sm:block" />}
+                      <Icon size={16} aria-hidden className="hidden sm:block" />
                       <span className="sm:hidden">{c.shortLabel}</span>
                       <span className="hidden sm:inline">{c.label}</span>
-                      <span
-                        aria-hidden
-                        className={`absolute inset-x-3 bottom-0 h-0.5 rounded-full transition-colors sm:hidden ${
-                          on ? 'bg-gn-green' : 'bg-transparent'
-                        }`}
-                      />
                     </button>
                   )
                 })}
               </div>
             </nav>
-            {codex && <div className="gn-settings-version">Capri v{__APP_VERSION__}{hubVersion && ` · Hub ${hubVersion}`}</div>}
+            <div className="gn-settings-version">Capri v{__APP_VERSION__}{hubVersion && ` · Hub ${hubVersion}`}</div>
           </div>
 
-          <div
-            key={current.key}
-            role="tabpanel"
-            aria-label={current.label}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3 touch-pan-y sm:pb-0"
-          >
-            <div className="gn-settings-content contents">
-              {codex && (
+          {/* 切换分类时保留尚未保存的设备配置，关闭设置或切换设备时丢弃。 */}
+          {(keepCapriMounted || current.key === 'capri') && (
+            <div
+              role="tabpanel"
+              aria-label="Capri 设置"
+              hidden={current.key !== 'capri'}
+              className="gn-capri-pane min-h-0 min-w-0 flex-1 overflow-hidden"
+            >
+              <HostSettingsPage
+                key={hostId}
+                embedded={{ hostId: hostId ?? null, active: current.key === 'capri' }}
+              />
+            </div>
+          )}
+          {current.key !== 'capri' && (
+            <div
+              key={current.key}
+              role="tabpanel"
+              aria-label={current.label}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y"
+            >
+              <div className="gn-settings-content">
                 <header>
                   <h1>{current.label}</h1>
                   <p>{categoryDetails[current.key].description}</p>
                 </header>
-              )}
-              {pane()}
+                {pane()}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
@@ -376,7 +348,8 @@ const NAV_MOVE_KEYS = new Set([
 ])
 
 function DisplaySettings() {
-  const preference = useThemeStore((s) => s.preference)
+  const { family, polarity } = useActiveTheme()
+  const toggleDarkMode = useThemeStore(s => s.toggleDarkMode)
   const setTheme = useThemeStore((s) => s.setTheme)
   const workspaceFullPath = useFePrefs((s) => s.fePrefs.workspaceFullPath)
   const entryFadeIn = useFePrefs((s) => s.fePrefs.entryFadeIn)
@@ -394,15 +367,17 @@ function DisplaySettings() {
           <select
             className={settingSelectClass}
             aria-label="界面主题"
-            value={preference}
+            value={family.id}
             onChange={(event) => {
               const theme = THEMES.find((item) => item.id === event.target.value)
-              setTheme(theme?.id ?? 'auto')
+              if (theme) setTheme(theme[polarity])
             }}
           >
-            <option value="auto">跟随系统</option>
             {THEMES.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
           </select>
+        </SettingRow>
+        <SettingRow label="深色模式">
+          <ToggleTabs title="深色模式" on={polarity === 'dark'} onClick={toggleDarkMode} />
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup title="侧边栏">

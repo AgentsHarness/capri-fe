@@ -1,11 +1,23 @@
 @import "./codex-conversation.css";
 
-/* Codex Light shares the chat tree and persisted layout with the TUI themes. */
-:root[data-theme='codex'] {
+/* Both Codex palettes share the same components and layout. */
+:root[data-codex] {
   --font-ui: var(--font-prose);
   --codex-accent: #087ffa;
+  --codex-surface: var(--color-gn-bg-base);
   --bubble-ink: #173452;
   --panel-shadow: 0 8px 32px rgb(22 30 40 / 9%), 0 2px 6px rgb(22 30 40 / 5%);
+  --dialog-veil: rgb(18 23 30 / 22%);
+
+  &[data-polarity='dark'] {
+    --codex-accent: #4099ff;
+    --codex-surface: #29292b;
+    --bubble-ink: #e1efff;
+    --panel-shadow: 0 10px 36px rgb(0 0 0 / 32%), 0 2px 6px rgb(0 0 0 / 16%);
+    --dialog-veil: rgb(0 0 0 / 52%);
+    --codex-segment: #49494e;
+    --codex-switch-track: #56565c;
+  }
 
   body {
     font-size: 14px;
@@ -151,6 +163,8 @@
       padding: 6px;
       font-size: 12px;
     }
+
+    button[aria-haspopup='menu'] { width: 28px; height: 28px; }
   }
 
   [data-gkey] { padding-inline: 10px; }
@@ -159,19 +173,8 @@
   .gn-group-heading {
     gap: 6px;
     border: 0;
-    background: var(--color-gn-bg-base);
+    background: var(--codex-surface);
     &:has(.gn-group-toggle[aria-expanded='true']) { margin-bottom: 3px; }
-
-    > button[aria-haspopup='menu'] {
-      margin: 0;
-      min-height: 28px;
-      min-width: 28px;
-      max-width: 35%;
-      border-radius: 8px;
-      padding-inline: 7px;
-      font: 500 12px/1.4 var(--font-ui);
-      svg { width: 15px; height: 15px; }
-    }
   }
 
   .gn-history .gn-group-heading {
@@ -246,21 +249,11 @@
     }
   }
 
-  .gn-empty button[aria-pressed='true'] {
-    color: var(--color-gn-fg);
-    background: var(--color-gn-bg-highlight);
-    border-color: transparent;
-  }
-
-  .gn-empty {
-    min-height: 55dvh;
-    padding-top: 5vh;
-
-    button {
-      font-size: 14px;
-      min-height: 36px;
-      border-radius: 10px;
-    }
+  .gn-draft-workspace {
+    margin-bottom: -18px;
+    padding-bottom: 20px;
+    border-radius: 16px 16px 0 0;
+    background: color-mix(in srgb, var(--color-gn-fg) 5%, var(--color-gn-bg-base));
   }
 
   .gn-entry {
@@ -278,20 +271,23 @@
   }
 
   .gn-entry[data-entry-kind='assistant'] {
-    margin-block: 18px;
+    margin-block: 12px;
+    &:has(.gn-message-footer) { margin-bottom: 0; }
   }
 
   .gn-entry[data-entry-kind='user'] {
     width: fit-content;
     max-width: 82%;
-    margin: 32px 0 32px auto;
+    margin: 24px 0 0 auto;
+  }
+
+  .gn-user-content {
+    width: fit-content;
+    max-width: 100%;
+    margin-left: auto;
     padding-inline: 17px;
     border-radius: 22px;
     background: var(--color-gn-bg-visual);
-  }
-
-  .gn-user-content, .gn-user-message {
-    position: static;
   }
 
   .gn-user-message {
@@ -306,12 +302,6 @@
     overflow-wrap: anywhere;
   }
 
-  .gn-user-view {
-    position: static;
-    display: flex;
-    margin: 0 0 8px auto;
-  }
-
   .gn-prompt-arrow {
     display: none;
   }
@@ -324,21 +314,6 @@
 
   .gn-reply {
     padding-right: 0;
-  }
-
-  /* Times sit outside the text so selection and code controls stay reachable. */
-  .gn-entry-body .gn-pt {
-    position: absolute;
-    top: 100%;
-    padding-top: 6px;
-    right: 8px;
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .gn-entry:is(:hover, :focus-within, [aria-selected='true']) .gn-pt {
-    opacity: 1;
-    pointer-events: auto;
   }
 
   /* Keep the gap in the measured band so the next message pushes the whole pin away. */
@@ -361,13 +336,13 @@
       padding: 9px 14px;
       border: 1px solid var(--color-gn-prompt-border);
       border-radius: 18px;
-      background: rgb(255 255 255 / 94%);
+      background: color-mix(in srgb, var(--codex-surface) 94%, transparent);
       backdrop-filter: blur(14px);
       box-shadow: 0 4px 16px rgb(20 30 45 / 8%), 0 1px 3px rgb(20 30 45 / 4%);
       color: var(--color-gn-fg2);
       font: 400 13px/20px var(--font-ui);
 
-      &:hover { filter: none; background: #fafafa; color: var(--color-gn-fg); }
+      &:hover { filter: none; background: var(--color-gn-bg-hover); color: var(--color-gn-fg); }
       &:focus-visible { outline: 2px solid var(--color-gn-selection); }
     }
 
@@ -442,7 +417,7 @@
     pre {
       margin-block: 1em;
       padding: 16px 18px;
-      border: 1px solid #ededee;
+      border: 1px solid var(--color-gn-bg-highlight);
       border-radius: 16px;
       font-size: 13px;
       line-height: 1.6;
@@ -462,7 +437,7 @@
   .gn-composer {
     padding: 10px 9px 8px;
     border-radius: 22px;
-    background: var(--color-gn-bg-base);
+    background: var(--codex-surface);
     box-shadow: 0 2px 6px rgb(0 0 0 / 4%), 0 4px 32px rgb(0 0 0 / 5%);
   }
 
@@ -498,6 +473,7 @@
 
   .gn-composer-tools > div > div {
     width: 100%;
+    background: transparent;
     justify-content: flex-end;
     font-size: 13px;
     line-height: 1.3;
@@ -530,7 +506,7 @@
     height: 32px;
     flex-shrink: 0;
     border-radius: 50%;
-    color: white;
+    color: var(--color-gn-bg-base);
     background: var(--color-gn-fg);
     cursor: pointer;
   }
@@ -560,9 +536,9 @@
   @media (width < 40rem) {
     .gn-entry[data-entry-kind='user'] {
       max-width: 91%;
-      margin-block: 24px;
-      padding-inline: 14px;
+      margin-top: 18px;
     }
+    .gn-user-content { padding-inline: 14px; }
 
     .gn-composer {
       padding: 6px;

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { ActionDraft } from '../api/rpc/native/forms'
 import type { ExtensionsTab } from './chat/typesPublic'
 
 /**
@@ -15,6 +16,8 @@ import type { ExtensionsTab } from './chat/typesPublic'
  */
 export type Overlay =
   | { kind: 'session-action'; action: 'delete' | 'rename'; scope: string; title: string }
+  | { kind: 'archive'; hostId: string }
+  | { kind: 'native'; scope: string; section?: string; prefill?: { action: string; draft: ActionDraft } }
   | { kind: 'session-info' }
   | { kind: 'context' }
   | { kind: 'session-usage' }
@@ -25,6 +28,7 @@ export type Overlay =
   | { kind: 'diff-review' }
   | { kind: 'extensions'; tab: ExtensionsTab }
   | { kind: 'settings' }
+  | { kind: 'magpie' }
   | { kind: 'content-search'; prefill: string }
   | { kind: 'goal-panel' }
   | { kind: 'dsh-team' }

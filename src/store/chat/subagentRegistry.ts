@@ -18,6 +18,9 @@ export function mergeSubagentProgress(
       (row.toolCallCount != null && entry.toolCalls != null && row.toolCallCount < entry.toolCalls) ||
       (row.durationMs != null && entry.durationMs != null && row.durationMs < entry.durationMs)) return entry
   const changes: Partial<AgentEntry> = {
+    title: entry.title === entry.subagentId || entry.title === entry.subagentType ? row.description || undefined : undefined,
+    taskPreview: row.taskPreview,
+    canMessage: row.canMessage,
     startedAt: row.startedAtEpochMs,
     durationMs: row.durationMs,
     turns: row.turnCount,

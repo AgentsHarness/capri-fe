@@ -1,13 +1,16 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { matchSlash, filterSlashArgs } from '../../commands/registry'
+import { usePins } from '../historyPins'
+import { rememberedModel } from '../prefsEntries'
 import { useChatStore } from '../chat'
 import { applyCatalog, canUseImages, modelAccess, readModels } from './modelCatalog'
-import { chooseRuntime, runtimeDefault, sessionCapability, setRuntimeDefault } from './runtimes'
+import { chooseRuntime, sessionCapability } from './runtimes'
 import { handleExtMiscEvent } from './events/extMisc'
 import { workspaceScope } from './workspace'
 
 vi.mock('../../api/client', () => ({ transport: {
+  reportViewingSession: vi.fn(), getPrefs: vi.fn(), prefsOrigin: () => 'https://hub.test', putPrefs: async (prefs: unknown) => ({ prefs }),
   onEvent: vi.fn(), runtimeModels: vi.fn(), setModel: vi.fn(), providers: { grok: { setDefaultModel: vi.fn() } }, newSession: vi.fn(), prompt: vi.fn(),
 } }))
 const get = useChatStore.getState
@@ -25,7 +28,8 @@ const sid = 'opaque/session'
 beforeEach(() => {
   vi.resetAllMocks()
   localStorage.clear()
-  set({ hostId: 'one', runtimeHost: 'one', selectedHostId: 'one', runtimeChoice: 'third', runtimes: [driver],
+  usePins.setState({ entries: {} })
+  set({ mode: 'hub', hostId: 'one', runtimeHost: 'one', selectedHostId: 'one', runtimeChoice: 'third', runtimes: [driver],
     conn: 'ready', sessionId: sid, cwd: '/project', sessions: [{ sessionId: sid, cwd: '/project', runtimeId: 'third' }],
     entries: [], pendingModel: undefined, modelCatalogScope: undefined, workspaceEpoch: 1,
     historyLoading: false, compaction: undefined, guestIdentity: undefined, newSessionPending: false,
@@ -82,7 +86,7 @@ it('resolves restored effort aliases to the exact wire value for slash commands 
   await matchSlash('/effort')!.cmd.run('DEEP')
   expect(transport.setModel).toHaveBeenCalledWith('p/a', 'x-high', sid)
   set({ sessionId: undefined, cwd: undefined, emptyCwd: '/project' })
-  setRuntimeDefault('one', 'third', { modelId: 'p/a', reasoningEffort: 'X_HIGH' })
+  usePins.getState().rememberModel('third', { modelId: 'p/a', reasoningEffort: 'X_HIGH' })
   vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', cwd: '/project', models: catalog })
   await get().send('first')
@@ -103,12 +107,47 @@ it('coalesces reads and discards results after leaving and returning to the same
   finish(plain)
   await Promise.all([old, concurrent])
   expect(get().currentModelId).toBe('p/a')
-  setRuntimeDefault('one', 'third', { modelId: 'removed' })
-  setRuntimeDefault('two', 'third', { modelId: 'q/a' })
+  usePins.getState().rememberModel('third', { modelId: 'removed' })
+  usePins.getState().rememberModel('other', { modelId: 'q/a' })
   applyCatalog(get(), set, { availableModels: [] })
   expect(get().models).toEqual([])
-  expect(runtimeDefault('one', 'third')).toBeUndefined()
-  expect(runtimeDefault('two', 'third')?.modelId).toBe('q/a')
+  expect(get().currentModelId).toBeUndefined()
+  expect(rememberedModel(usePins.getState().entries, 'third')?.modelId).toBe('removed')
+  expect(rememberedModel(usePins.getState().entries, 'other')?.modelId).toBe('q/a')
+})
+
+it('右键新建等待启动时的 Hub 同步，按所选 Agent 取模型', async () => {
+  const entries = {
+    'model:third': { v: JSON.stringify({ modelId: 'q/a' }), site: 'another', at: 1 },
+    'model:other': { v: JSON.stringify({ modelId: 'p/a' }), site: 'another', at: 2 },
+  }
+  vi.mocked(transport.getPrefs).mockResolvedValue({ prefs: { entries }, version: 1 })
+  vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'third', models: plain })
+  await Promise.all([usePins.getState().syncPrefsFromHub(), get().newSession('/work')])
+  expect(transport.newSession).toHaveBeenCalledWith({ cwd: '/work', runtimeId: 'third', runtimeModel: 'q/a' })
+  expect(get().currentModelId).toBe('q/a')
+})
+
+it('新建会话按目标 Agent 复用 Hub 的模型，忽略本机不支持的档位，不覆盖其他端的选择', async () => {
+  const saved = { modelId: 'q/a', reasoningEffort: 'retired', contextWindow: 8192 }
+  usePins.getState().rememberModel('third', saved)
+  set({ sessionId: undefined })
+  applyCatalog(get(), set, data)
+  expect(get().currentModelId).toBe('q/a')
+  expect(get().pendingModel).toBeUndefined()
+  vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', models: plain })
+  await get().newSession('/work')
+  expect(transport.newSession).toHaveBeenCalledWith({ cwd: '/work', runtimeId: 'third', runtimeModel: 'q/a' })
+  expect(rememberedModel(usePins.getState().entries, 'third')).toEqual(saved)
+})
+
+it.each(['已下线', '目录读取失败'])('右键新建时模型%s会继续使用 Agent 默认模型', async reason => {
+  if (reason === '目录读取失败') vi.mocked(transport.runtimeModels).mockRejectedValueOnce(new Error('preview offline'))
+  usePins.getState().rememberModel('third', { modelId: 'removed' })
+  vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', models: data })
+  await get().newSession('/work')
+  expect(transport.newSession).toHaveBeenCalledWith({ cwd: '/work', runtimeId: 'third' })
+  expect(get().currentModelId).toBe('p/a')
 })
 
 it('blocks foreign, guest, compacting and busy selections and stale replies across reconnect', async () => {
@@ -124,9 +163,9 @@ it('blocks foreign, guest, compacting and busy selections and stale replies acro
     set({ workspaceEpoch: 2 })
     return { models: plain }
   })
-  await get().setModel('q/a', undefined, { asDefault: true })
+  await get().setModel('q/a')
   expect(get().currentModelId).toBe('p/a')
-  expect(runtimeDefault('one', 'third')).toBeUndefined()
+  expect(rememberedModel(usePins.getState().entries, 'third')).toBeUndefined()
   expect(get().entries).toHaveLength(0)
 })
 
@@ -135,41 +174,41 @@ it('serializes rapid choices and reconciles an intervening model event before pe
   vi.mocked(transport.setModel).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
     .mockResolvedValueOnce({ models: data })
   const first = get().setModel('q/a')
-  const last = get().setModel('p/a', 'high', { asDefault: true })
+  const last = get().setModel('p/a', 'high')
   expect(transport.setModel).toHaveBeenCalledTimes(1)
   finish({ models: plain })
   await Promise.all([first, last])
   expect(transport.setModel).toHaveBeenCalledTimes(2)
   expect(get().entries).toHaveLength(2)
-  expect(runtimeDefault('one', 'third')?.modelId).toBe('p/a')
+  expect(rememberedModel(usePins.getState().entries, 'third')?.modelId).toBe('p/a')
   vi.mocked(transport.setModel).mockImplementationOnce(async () => {
     handleExtMiscEvent(set, get, { type: 'models_update', sessionId: sid, params: data })
     return { models: plain }
   })
-  await get().setModel('q/a', undefined, { asDefault: true })
+  await get().setModel('q/a')
   expect(get().currentModelId).toBe('p/a')
-  expect(runtimeDefault('one', 'third')?.modelId).toBe('p/a')
+  expect(rememberedModel(usePins.getState().entries, 'third')?.modelId).toBe('p/a')
 })
 
 it('stops before the first prompt on partial success, retains actual state and records one warning', async () => {
   set({ sessionId: undefined, cwd: undefined, emptyCwd: '/project' })
   await readModels(get, set)
-  await get().setModel('p/a', 'low', { asDefault: true })
+  await get().setModel('p/a', 'low')
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', cwd: '/project', models: data, warning: 'low refused' })
   await get().send('hello')
   expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({ runtimeModel: 'p/a', runtimeEffort: 'low', runtimeId: 'third' }))
   expect(transport.prompt).not.toHaveBeenCalled()
   expect(get()).toMatchObject({ sessionId: 'created', currentModelId: 'p/a', reasoningEffort: 'high' })
   expect(get().entries).toMatchObject([{ kind: 'session_event', text: 'low refused' }])
-  expect(runtimeDefault('one', 'third')).toBeUndefined()
+  expect(rememberedModel(usePins.getState().entries, 'third')).toBeUndefined()
   expect(get().modelCatalogScope).toBe(workspaceScope(get()))
 })
 
 it('waits for the live directory before sending and stores only confirmed preferences', async () => {
   set({ sessionId: undefined, cwd: undefined, emptyCwd: '/project' })
   await readModels(get, set)
-  await get().setModel('p/a', 'low', { asDefault: true })
-  expect(runtimeDefault('one', 'third')).toBeUndefined()
+  await get().setModel('p/a', 'low')
+  expect(rememberedModel(usePins.getState().entries, 'third')).toBeUndefined()
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', cwd: '/project' })
   vi.mocked(transport.runtimeModels).mockImplementation(async (_runtime, sessionId) => {
     expect(transport.prompt).not.toHaveBeenCalled()
@@ -178,17 +217,17 @@ it('waits for the live directory before sending and stores only confirmed prefer
   await get().send('first')
   expect(transport.runtimeModels).toHaveBeenLastCalledWith('third', 'created')
   expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'first' }], expect.objectContaining({ sessionId: 'created' }))
-  expect(runtimeDefault('one', 'third')).toMatchObject({ modelId: 'p/a', reasoningEffort: 'low' })
+  expect(rememberedModel(usePins.getState().entries, 'third')).toMatchObject({ modelId: 'p/a', reasoningEffort: 'low' })
   expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
 })
 
 it('reconciles a lost write reply once without resending or persisting it', async () => {
   vi.mocked(transport.setModel).mockRejectedValueOnce(new TypeError('timeout'))
   vi.mocked(transport.runtimeModels).mockResolvedValueOnce(plain)
-  await get().setModel('q/a', undefined, { asDefault: true })
+  await get().setModel('q/a')
   expect(transport.setModel).toHaveBeenCalledTimes(1)
   expect(transport.runtimeModels).toHaveBeenCalledTimes(1)
   expect(get().currentModelId).toBe('q/a')
   expect(get().entries).toHaveLength(1)
-  expect(runtimeDefault('one', 'third')).toBeUndefined()
+  expect(rememberedModel(usePins.getState().entries, 'third')).toBeUndefined()
 })

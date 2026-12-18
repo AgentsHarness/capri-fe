@@ -1,6 +1,21 @@
 import { imageBlock, promptTextBlock } from './promptAttachments'
-import type { ContentBlock } from '../api/types'
-import { expandChips, type PasteChip } from '../components/composer/pasteChips'
+import type { ContentBlock, ScrollEntry } from '../api/types'
+import { chipId, expandChips, type PasteChip } from '../components/composer/pasteChips'
+
+/** 滚动区存储预览用的 data URI，输入框的图片块只接收 base64 载荷。 */
+export function promptImageChips(images: Extract<ScrollEntry, { kind: 'user' }>['images'] = []): PasteChip[] {
+  return images.map((image, index) => {
+    const prefix = /^data:(image\/[\w.+-]+);base64,/i.exec(image.data)
+    if (!prefix) throw new Error('无法还原消息中的图片')
+    const data = image.data.slice(prefix[0].length)
+    const name = image.name || String(index + 1)
+    const size = Math.floor(data.replace(/=+$/, '').length * 3 / 4)
+    return {
+      id: chipId(), label: '[Image: ' + name + ']', content: '',
+      image: { data, name, mimeType: prefix[1], size },
+    }
+  })
+}
 
 /**
  * Build the wire blocks for the current buffer: the text block (text

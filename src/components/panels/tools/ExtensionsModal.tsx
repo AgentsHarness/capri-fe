@@ -8,6 +8,7 @@ import type { ExtensionsPayload } from '../../../api/transport'
 import type { ExtensionHook, ExtensionPlugin, ExtensionSkill } from '../../../api/types/extensions'
 import { SkillItem } from './SkillItem'
 import { WorkflowsTab } from './WorkflowsTab'
+import { NativeShortcut } from './NativePanel'
 import type { AgentSkill } from '../../../api/types'
 import { canManageExtensions, commandAccess } from '../../../store/chat/commandAccess'
 import { catalog, invalidateCatalogs, readCatalog } from '../../../store/chat/commandCatalog'
@@ -356,6 +357,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
       >
         <header className="gn-modal-header">
           <span className="text-[13px] font-bold text-gn-fg">{codex ? '扩展' : 'extensions'}</span>
+          <NativeShortcut section={TAB_NAMES[tab]} />
           <button type="button" disabled={loading || !!hookBusyName || !!skillBusyName} onClick={refresh}
             className="ml-3 text-[11px] text-gn-cyan disabled:opacity-50">刷新</button>
           <button
@@ -417,7 +419,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
                   onClick={() => void changeHook()}
                   disabled={!writable || !!hookBusyName || loading || !!error}
                   className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-50"
-                  title="x.ai/hooks/action reload — 重新扫描 ~/.grok/hooks，无需重启"
+                  title="重新加载当前 Agent 的钩子配置"
                 >
                   {reloadBusy ? <Spinner size={10} /> : null}
                   {reloadBusy ? '重载中…' : codex ? '重载钩子' : '重载 hooks（热加载）'}
@@ -521,7 +523,7 @@ function HookItem({
         onClick={() => onToggle(h)}
         disabled={!manageHooks || busy || h.pinned === true}
         className="shrink-0 rounded px-2 py-0.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-50"
-        title={h.pinned === true ? '托管策略强制，不可停用' : `x.ai/hooks/action ${isOff ? 'enable' : 'disable'}`}
+        title={h.pinned === true ? '托管策略强制，不可停用' : isOff ? '启用钩子' : '停用钩子'}
       >
         {busy ? <Spinner size={10} /> : null}
         {isOff ? '启用' : '停用'}

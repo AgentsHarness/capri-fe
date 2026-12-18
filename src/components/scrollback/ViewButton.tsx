@@ -1,5 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { Maximize2 } from 'lucide-react'
+import { Languages, Maximize2, Volume2 } from 'lucide-react'
+import { useChatStore } from '../../store/chat'
+import { hasActions, openNative } from '../../store/chat/native'
 
 /**
  * 弹窗查看器入口（键盘 Enter 的指针等价物）。
@@ -12,15 +14,20 @@ export function ViewButton({
   visible,
   onOpen,
   compact = false,
+  iconOnly = false,
   className = '',
 }: {
   visible: boolean
   onOpen: () => void
   /** 顶栏任务条等紧凑行：不要移动端 min-h-9。 */
   compact?: boolean
+  iconOnly?: boolean
   className?: string
 }) {
   if (!visible) return null
+  const style = compact
+    ? 'inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg'
+    : VIEW_BTN_CLASS
   return (
     <button
       type="button"
@@ -30,10 +37,30 @@ export function ViewButton({
         onOpen()
       }}
       title="查看全文（Enter）"
-      className={`${compact ? 'inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg' : VIEW_BTN_CLASS} ${className}`}
+      aria-label={iconOnly ? '查看全文' : undefined}
+      className={iconOnly ? 'gn-message-action' : `${style} ${className}`}
     >
-      <Maximize2 size={11} strokeWidth={2} aria-hidden />
-      查看
+      <Maximize2 size={iconOnly ? 14 : 11} strokeWidth={2} aria-hidden />
+      {!iconOnly && '查看'}
+    </button>
+  )
+}
+
+export function TextAction({ action, text, iconOnly = false }: { action: 'translate' | 'speak'; text: string; iconOnly?: boolean }) {
+  const section = '语音与翻译'
+  const available = useChatStore(s => hasActions(s, section, action))
+  if (!available || !text) return null
+  const Icon = action === 'translate' ? Languages : Volume2
+  const label = action === 'translate' ? '翻译' : '朗读'
+  return (
+    <button type="button" className={iconOnly ? 'gn-message-action' : VIEW_BTN_CLASS} aria-haspopup="dialog"
+      aria-label={label} title={label}
+      onClick={event => {
+        event.stopPropagation()
+        openNative(section, { action, draft: { text } })
+      }}>
+      <Icon size={iconOnly ? 15 : 11} strokeWidth={iconOnly ? 1.8 : 2} aria-hidden />
+      {!iconOnly && label}
     </button>
   )
 }
@@ -53,6 +80,7 @@ export function HeaderWithView({
   title,
   onFold,
   viewVisible,
+  action,
   onOpen,
   children,
 }: {
@@ -60,6 +88,7 @@ export function HeaderWithView({
   title?: string
   onFold: () => void
   viewVisible: boolean
+  action?: ReactNode
   onOpen: () => void
   children: ReactNode
 }) {
@@ -76,6 +105,7 @@ export function HeaderWithView({
       >
         {children}
       </button>
+      {action}
       <ViewButton visible={viewVisible} onOpen={onOpen} />
     </div>
   )

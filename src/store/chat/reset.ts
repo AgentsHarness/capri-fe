@@ -35,6 +35,7 @@ export function resetSessionState(
     modelCatalogScope: undefined, modelWriting: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
     currentModelId: undefined, modelName: undefined, reasoningEffort: undefined, models: [],
     cwd: undefined,
+    draftActive: false,
     emptyCwd: undefined,
     emptyCwdByHost: {},
     // worktree 开关是空状态的一次性意图：会话锚定后即失效（首条消息已经

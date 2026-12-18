@@ -16,7 +16,7 @@ beforeEach(() => {
     showModal(this: HTMLDialogElement) { this.open = true },
     close(this: HTMLDialogElement) { this.open = false },
   })
-  useThemeStore.setState({ resolved: 'codex' })
+  useThemeStore.setState({ preference: 'codex' })
   useChatStore.setState({ hostId: 'local', sessionId: 'one', cwd: '/project', deleteSession: remove, renameSession: rename })
 })
 

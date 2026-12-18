@@ -55,6 +55,17 @@ const reads = (n: number) =>
 const execs = (n: number) => Array.from({ length: n }, () => tool({ kindName: 'execute' }))
 
 describe('verbGroupKind / labelKind', () => {
+  it('生图成功后单独展示，普通工具输出里的同名字段不影响分组', () => {
+    const image = { turnId: 'turn', itemId: 'pic', index: 0 }
+    const raw = { runtimeId: 'codex', toolCallId: 'pic', status: 'completed' }
+    const ordinary = tool({ id: 't', raw: { ...raw, rawOutput: { generatedImage: image } } })
+    const result = tool({ id: 't', raw: { ...raw, generatedImage: image } })
+    expect(runStep(ordinary).kind).toBe('member')
+    expect(runStep(result).kind).toBe('break')
+    expect(groupingSignature([ordinary])).not.toBe(groupingSignature([result]))
+    expect(runStep(tool({ raw: { ...raw, status: 'failed', generatedImage: image } })).kind).toBe('member')
+  })
+
   it('read/search/list_dir 归入 file/search/dir，web 与未分类归入 other', () => {
     expect(verbGroupKind(tool({ kindName: 'read' }))).toBe('file')
     expect(verbGroupKind(tool({ kindName: 'search' }))).toBe('search')

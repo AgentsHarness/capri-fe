@@ -175,12 +175,13 @@ describe('空状态首条消息建 worktree', () => {
     expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({ cwd: WT }))
   })
 
-  it('开关开着但没选目录：交给宿主默认目录，不建 worktree', async () => {
+  it('开关开着但没选目录：会话和 worktree 都不创建', async () => {
     useChatStore.setState({ emptyCwd: undefined, emptyWorktree: true })
 
     await useChatStore.getState().send('你好')
 
     expect(transport.workspaceWorktreeCreate).not.toHaveBeenCalled()
-    expect(transport.newSession).toHaveBeenCalledWith(expect.not.objectContaining({ cwd: SRC }))
+    expect(transport.newSession).not.toHaveBeenCalled()
+    expect(transport.prompt).not.toHaveBeenCalled()
   })
 })

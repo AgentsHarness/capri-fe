@@ -52,6 +52,24 @@ beforeEach(() => {
 })
 
 describe('设置页固定目标 Host', () => {
+  it('内嵌设置只操作当前选择的设备，不会切回页面所在的 Host', async () => {
+    transportMock.getHost.mockReturnValue('remote')
+    const view = render(<HostSettingsPage embedded={{ hostId: 'remote', active: true }} />)
+    const input = await view.findByLabelText('设备显示名')
+    expect(transportMock.setHost).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: 'Studio' } })
+    transportMock.getHost.mockReturnValue('other')
+    transportMock.apiFetch.mockClear()
+    fireEvent.click(view.getByRole('button', { name: '保存' }))
+    expect(transportMock.apiFetch).not.toHaveBeenCalled()
+  })
+
+  it('Hub 未选设备时不向默认 Host 请求配置', () => {
+    render(<HostSettingsPage embedded={{ hostId: null, active: true }} />)
+    expect(transportMock.apiFetch).not.toHaveBeenCalled()
+    expect(transportMock.setHost).not.toHaveBeenCalled()
+  })
+
   it('旧 Host 的设置页提示升级并阻止写入和探测', async () => {
     const fallback = transportMock.apiFetch.getMockImplementation()!
     transportMock.apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {

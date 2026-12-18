@@ -252,9 +252,24 @@ describe('Composer 切换会话中发送不吞内容', () => {
     })
   })
 
-  // 空状态首条消息建 worktree 期间再回车：不能重发（会白建第二个
-  // worktree），也不能进 newSessionPending 的挂起桶——那条路径只在
-  // 建会话成功后才补发，worktree 建失败时内容会永远挂着。
+  it('新对话必须选择工作目录，Enter 和 Ctrl+Enter 都保留草稿', () => {
+    useChatStore.getState().resetToEmpty()
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '保留这条消息' } })
+    for (const ctrlKey of [false, true]) {
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', ctrlKey })
+      expect(input).toHaveValue('保留这条消息')
+    }
+    const submit = screen.getByRole('button', { name: '发送消息' })
+    expect(submit).toBeDisabled()
+    act(() => useChatStore.getState().setEmptyCwd('/project'))
+    expect(submit).toBeEnabled()
+    expect(input).toHaveValue('保留这条消息')
+    expect(transport.newSession).not.toHaveBeenCalled()
+    expect(transport.prompt).not.toHaveBeenCalled()
+  })
+
   it('建 worktree 在飞时按 Enter：提示并保留草稿，不挂起也不发送', () => {
     useChatStore.setState({ emptyWorktreeBusy: true })
 
@@ -654,15 +669,18 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
     } as never)
   })
 
-  it('浏览器跟进偏好变化时立即更新当前 Agent 的队首模式，保持已排队消息', () => {
+  it('忙时处理切到引导后，只有新消息使用引导，已排队消息继续排队', () => {
     useChatStore.setState(connectedRuntime('pi', { followUp: true, steer: true, hostQueue: true }))
     usePromptQueue.setState({ queue: [{ ...promptRow, behavior: 'followUp' as const }], steerAvailable: true })
     render(<Composer />)
-    expect(screen.getByRole('button', { name: '下条：队列' })).toBeEnabled()
     act(() => usePins.getState().setFePrefs({ steerFollowUps: true }))
-    fireEvent.click(screen.getByRole('button', { name: '下条：引导' }))
-    expect(usePins.getState().fePrefs.steerFollowUps).toBe(false)
-    expect(usePromptQueue.getState().queue).toMatchObject([{ id: 'q1', behavior: 'followUp' }])
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '补充指令' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(usePromptQueue.getState().queue).toMatchObject([
+      { id: 'q1', behavior: 'followUp' },
+      { text: '补充指令', behavior: 'steer' },
+    ])
   })
 
   it('切到引导后仅同步原生队列行为', async () => {

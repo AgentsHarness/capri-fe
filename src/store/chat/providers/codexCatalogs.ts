@@ -1,9 +1,12 @@
 import { transport } from '../../../api/client'
 import type { RuntimeFeatures } from '../runtimeFeatures'
+import { sessionMcp } from './mcp'
 
 const rpc = () => transport.providers.codex
 
 export const codexCatalogs: RuntimeFeatures = {
+  ...sessionMcp('codex'),
+  manageHooks: { key: 'codex.hooks', session: true, manage: true, change: (id, hook) => rpc().changeHook(id, hook) },
   skills: {
     key: 'codex.skills', session: true,
     load: (sessionId, cwd) => rpc().skillsList({ sessionId, cwd }),
@@ -27,10 +30,4 @@ export const codexCatalogs: RuntimeFeatures = {
     key: 'codex.hooks', session: true,
     load: (sessionId, cwd) => rpc().hooksList({ sessionId, cwd }),
   },
-  mcp: {
-    key: 'codex.mcp', session: true,
-    list: (sessionId, cwd) => rpc().mcpList({ sessionId: sessionId!, cwd }),
-  },
-  mcpResource: { key: 'codex.mcp', session: true, read: params => rpc().mcpRead(params) },
-  mcpCall: { key: 'codex.mcp.call', session: true, idle: true, call: params => rpc().mcpCall(params) },
 }

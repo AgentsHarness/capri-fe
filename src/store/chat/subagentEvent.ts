@@ -5,6 +5,8 @@ import { activitySubagent } from '../../api/rpc/tasks'
 import { mergeSubagentProgress, subagentEntryFrom } from './subagentRegistry'
 import { nonBlankStr } from './util'
 import { sealSubagentStreaming } from './subagentView'
+import { historyReplayActive } from './globals'
+import { viewRuntime } from './runtimes'
 
 /**
  * Normalize a subagent_finished wire status to the entry status set.
@@ -181,11 +183,15 @@ export function handleSubagentEvent(
   }
 
   if (tag === 'subagent_spawned') {
+    // Codex can run another turn on the same child thread. Only a fresh
+    // registry transition may open a new row, never an older replay page.
+    const resumed = current?.kind === 'subagent' && !current.running && !childSid &&
+      !historyReplayActive() && viewRuntime(state) === 'codex'
     // 已有行可能是两种来源：(1) 本会话 live/回放已建过（幂等，直接返回），
     // (2) 活动注册表先补出来的行——它只有注册表
     // 字段，回放到这里的 spawn 才是 persona / role / 模型元信息的来源，
     // 必须补进去而不是丢弃（否则注册表补出的行永远缺 meta）。
-    if (entryId) {
+    if (entryId && !resumed) {
       const spawned = extractSpawnMeta(fields, get())
       set((s) => {
         const cur = s.entries.find((e) => e.id === entryId)
@@ -194,6 +200,8 @@ export function handleSubagentEvent(
           ...cur,
           ...(spawned.title ? { title: cur.title || spawned.title } : {}),
           ...spawned.meta,
+          ...(row.taskPreview && !cur.taskPreview ? { taskPreview: row.taskPreview } : {}),
+          ...(row.canMessage == null ? {} : { canMessage: row.canMessage }),
           ...(childSid ? { childSessionId: childSid } : {}),
         }
         const patch: Partial<ChatState> = {

@@ -25,6 +25,71 @@ function rpcThis(respond: unknown) {
   } as unknown as TransportCore
 }
 
+describe('原生全文搜索', () => {
+  const request = { runtimeId: 'codex', query: '会话', limit: 2 }
+  const a = { sessionId: 'a', cwd: '/repo', runtimeId: 'codex', summary: '会话 A', updatedAt: '', snippet: '初始' }
+  const b = { ...a, sessionId: 'b', summary: '会话 B' }
+  const frame = (packet: unknown) => `data: ${JSON.stringify(packet)}\r\n\r\n`
+  const eventStream = (source: UnderlyingDefaultSource<Uint8Array>) => {
+    const t = rpcThis(undefined)
+    vi.mocked(t.fetch).mockResolvedValue(new Response(new ReadableStream(source), {
+      headers: { 'Content-Type': 'text/event-stream; charset=UTF-8' },
+    }))
+    return t
+  }
+
+  it('处理跨数据块的中文、合并同会话的预览，最终按服务端的顺序和范围替换', async () => {
+    const updated = { ...a, snippet: '第二次' }
+    const data = new TextEncoder().encode(': ping\n\n' + frame({ ok: true, partial: true, result: [a] }) +
+      frame({ ok: true, partial: true, result: [updated, b] }) + frame({ ok: true, result: [b] }))
+    const t = eventStream({ start(stream) {
+      const boundary = data.findIndex(byte => byte > 127) + 1
+      stream.enqueue(data.slice(0, boundary))
+      stream.enqueue(data.slice(boundary))
+      stream.close()
+    } })
+    const preview = vi.fn()
+    const result = await sessionsRpc.searchNativeHistory.call(t, request, undefined, preview)
+    expect(preview.mock.calls).toEqual([[[a]], [[updated, b]]])
+    expect(result.hits).toEqual([b])
+    expect(t.fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      headers: expect.objectContaining({ Accept: 'text/event-stream' }), body: JSON.stringify(request),
+    }), expect.anything())
+  })
+
+  it('Hub 的单次 JSON 响应也要校验归属', async () => {
+    const read = (hit: object) => sessionsRpc.searchNativeHistory.call(rpcThis({ ok: true, result: [hit] }), request, undefined, vi.fn())
+    await expect(read(a)).resolves.toEqual({ hits: [a], bootstrapping: false })
+    await expect(read({ ...a, runtimeId: 'dsh' })).rejects.toThrow()
+  })
+
+  it.each([
+    { ok: true, partial: true, result: [a] },
+    { ok: true, partial: true, result: [{ ...a, runtimeId: 'dsh' }] },
+    { ok: false, error: 'offline' },
+  ])('拒绝只有预览、归属错误或失败的响应 %#', async packet => {
+    const t = eventStream({ start(stream) {
+      stream.enqueue(new TextEncoder().encode(frame(packet)))
+      stream.close()
+    } })
+    const preview = vi.fn()
+    await expect(sessionsRpc.searchNativeHistory.call(t, request, undefined, preview)).rejects.toThrow()
+    if (packet.result?.[0]?.runtimeId !== 'codex') expect(preview).not.toHaveBeenCalled()
+  })
+
+  it('收到首批结果后取消请求会释放仍在等下一帧的 reader', async () => {
+    const cancelled = vi.fn()
+    const controller = new AbortController()
+    const t = eventStream({
+      start(stream) { stream.enqueue(new TextEncoder().encode(frame({ ok: true, partial: true, result: [a] }))) },
+      cancel: cancelled,
+    })
+    const read = sessionsRpc.searchNativeHistory.call(t, request, controller.signal, () => queueMicrotask(() => controller.abort()))
+    await expect(read).rejects.toMatchObject({ name: 'AbortError' })
+    expect(cancelled).toHaveBeenCalledOnce()
+  })
+})
+
 describe('sessionState', () => {
   const row = { sessionId: 'opaque', runtimeId: 'sample', busy: true, awaitingInput: false,
     state: 'active', compacting: true, context: { used: 7, size: 100 }, reasoningEffort: 'high' }

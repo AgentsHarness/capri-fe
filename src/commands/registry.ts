@@ -1,14 +1,14 @@
 /** Slash menu, exact invocation and second-level argument completion. */
 import { findModel, modelAccess, modelBusy, modelRows, readModels } from '../store/chat/modelCatalog'
 import { modelTitle } from '../store/chat/model'
-import { workspaceScope } from '../store/chat/workspace'
+import { workspaceCwd, workspaceScope } from '../store/chat/workspace'
 import { catalogClaims, effectiveCommands, forInvocation, reservedTokens } from './runtime'
 import { loadBool, saveBool } from '../lib/storage'
 import { resolveEffort } from '../lib/modelEffort'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
-import { canShowCodexDialog, THEMES, useThemeStore } from '../store/theme'
-import type { ThemeId } from '../theme/tokens'
+import { canShowCodexDialog, useThemeStore } from '../store/theme'
+import { getTheme, THEMES } from '../theme/palettes'
 import type { ContentBlock } from '../api/types'
 import type { Extension } from '../store/chat/extensions'
 import { currentModel, effortItems, err, note, parseBudgetTokens, sendPrompt } from './shared'
@@ -100,9 +100,6 @@ export function registerModelMenuOpener(fn: (() => void) | null): void {
   modelMenuOpener = fn
 }
 
-/** /theme no-arg cycle order (concrete themes then auto). */
-const THEME_ORDER: ThemeId[] = [...THEMES.map((theme) => theme.id), 'auto']
-
 /** ── second-level argument candidates (TUI `suggest_args` builders) ─── */
 
 function modelItems(query: string): SlashArgItem[] {
@@ -160,28 +157,14 @@ async function chooseModel(args: string, effortOnly = false) {
   return get().setModel(model.modelId, effort?.value)
 }
 
-/** Theme rows: `auto` first, then the concrete palettes (TUI theme.rs). */
 function themeItems(): SlashArgItem[] {
-  const ts = useThemeStore.getState()
-  const autoActive = ts.preference === 'auto'
-  const items: SlashArgItem[] = [
-    {
-      display: `auto${autoActive ? ' (active)' : ''}`,
-      matchText: 'auto',
-      insertText: 'auto',
-      description: '跟随系统外观',
-    },
-  ]
-  for (const { id, name } of THEMES) {
-    const active = !autoActive && ts.resolved === id
-    items.push({
-      display: `${id}${active ? ' (active)' : ''}`,
-      matchText: `${id} ${name}`,
-      insertText: id,
-      description: name,
-    })
-  }
-  return items
+  const { family } = getTheme(useThemeStore.getState().preference)
+  return THEMES.map(({ id, name }) => ({
+    display: name,
+    description: id === family.id ? '当前主题' : '',
+    matchText: name,
+    insertText: id,
+  }))
 }
 
 /** on/off pair for the two-state commands. */
@@ -197,7 +180,10 @@ export const slashCommands: SlashCommand[] = [
     name: 'new',
     aliases: ['clear'],
     description: '新建会话',
-    run: () => void useChatStore.getState().newSession(),
+    run: () => {
+      const state = useChatStore.getState()
+      state.resetToEmpty(workspaceCwd(state))
+    },
   },
   {
     name: 'resume',
@@ -222,24 +208,18 @@ export const slashCommands: SlashCommand[] = [
     argHint: '[name]',
     suggestArgs: () => themeItems(),
     run: (args) => {
-      const themeStore = useThemeStore.getState()
-      if (!args.trim()) {
-        const i = THEME_ORDER.indexOf(themeStore.preference)
-        const next = THEME_ORDER[(i + 1) % THEME_ORDER.length]
-        themeStore.setTheme(next)
-        status(`主题: ${next}`)
+      const { preference, setTheme } = useThemeStore.getState()
+      const { family, polarity } = getTheme(preference)
+      const query = args.trim().toLowerCase()
+      const theme = query
+        ? THEMES.find(item => item.id.startsWith(query))
+        : THEMES.find(item => item.id !== family.id)
+      if (!theme) {
+        err(`未找到主题「${args.trim()}」。可用: Grok / Codex`)
         return
       }
-      const q = args.trim().toLowerCase()
-      const byId = THEME_ORDER.find((id) => id === q)
-      const byName = THEMES.find((t) => t.name.toLowerCase().includes(q))
-      const match = byId ?? byName?.id
-      if (!match) {
-        err(`未找到主题「${args.trim()}」。可用: ${THEME_ORDER.join(' / ')}`)
-        return
-      }
-      themeStore.setTheme(match)
-      status(`主题: ${match}`)
+      setTheme(theme[polarity])
+      status(`主题: ${theme.name}`)
     },
   },
   {

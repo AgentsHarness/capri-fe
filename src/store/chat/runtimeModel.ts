@@ -7,7 +7,8 @@ import { blockGuestWrite } from './guestMode'
 import { activeContextWindow, formatContextWindow, modelLabel, modelTitle } from './model'
 import { applyCatalog, modelAccess, modelBusy, modelRows, readModels, validChoice } from './modelCatalog'
 import { beginModelSwitch, endModelSwitch } from './modelSwitchEcho'
-import { setRuntimeDefault, viewRuntime } from './runtimes'
+import { usePins } from '../historyPins'
+import { viewRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
 import { markSessionInUse, workspaceScope } from './workspace'
 
@@ -20,15 +21,8 @@ function matchesSelection(state: ChatState, choice: Choice) {
     (!choice.contextWindow || activeContextWindow(model) === choice.contextWindow)
 }
 
-function remember(s: ChatState, choice: Choice) {
-  if (!choice.asDefault || !s.hostId || !modelAccess(s).preference) return
-  const { modelId, reasoningEffort, contextWindow } = choice
-  setRuntimeDefault(s.hostId, viewRuntime(s), { modelId, reasoningEffort, contextWindow })
-  pushToast('已设为此设备新对话的默认模型（当前浏览器）')
-}
-
 // A selection is committed once. Never retry a failed effort with another
-// write, and never persist an unconfirmed result as a browser preference.
+// write. Only explicit, confirmed selections update the Hub.
 export async function confirmSelection(get: () => ChatState, set: SetState, choice: Choice, result: Result) {
   const scope = workspaceScope(get())
   if (result.models) applyCatalog(get(), set, result.models)
@@ -46,7 +40,6 @@ export async function confirmSelection(get: () => ChatState, set: SetState, choi
     pushToast(warning, { type: 'warning' })
     return false
   }
-  remember(get(), choice)
   return true
 }
 
@@ -54,7 +47,7 @@ const writes = new Map<string, Promise<void>>()
 
 export async function selectRuntimeModel(
   get: () => ChatState, set: SetState, modelId: string, requested?: string,
-  opts?: { asDefault?: boolean; contextWindow?: number },
+  opts?: { contextWindow?: number },
 ) {
   const state = get()
   if (blockGuestWrite(state)) return
@@ -103,6 +96,7 @@ export async function selectRuntimeModel(
       if (!current()) return
       if (applied) {
         confirmed = true
+        if (modelAccess(get()).preference) usePins.getState().rememberModel(viewRuntime(get()), choice)
         const from = prevName && prevName !== name ? `从 ${prev} ` : ''
         const suffix = window ? ` · 上下文 ${formatContextWindow(window)}` : ''
         appendEntry(set, { kind: 'session_event', text: `模型已${from}切换到 ${modelLabel(name, get().reasoningEffort)}${suffix}`, warning: true })

@@ -15,14 +15,27 @@ import {
 } from './stream'
 import { armTurnBlipWatchdog } from './turnLifecycle'
 import { turnIsLive } from './turnStatus'
-import { pushToast } from '../toast'
+import { dismissToast, pushToast } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
 import { newRuntime } from './runtimes'
 import { queueAccess } from './queueAccess'
 
+export const DIRECTORY_TOAST = 'working-directory-required'
+
+export function needsWorkingDirectory(state: ChatState): boolean {
+  return !state.sessionId && !state.emptyCwd?.trim()
+}
+
 export function blockSessionSend(state: ChatState): boolean {
   if (state.hostUpgradeRequired || sessionInUse(state)) return true
+  if (state.emptyWorktreeBusy) { pushToast('正在创建 worktree，请稍候'); return true }
+  if (state.newSessionPending) return true
+  if (needsWorkingDirectory(state)) {
+    dismissToast(DIRECTORY_TOAST)
+    pushToast('请先选择工作目录', DIRECTORY_TOAST)
+    return true
+  }
   if (state.modeWriting) { pushToast('正在确认权限，请稍候'); return true }
   if (state.modelWriting) { pushToast('正在确认模型，请稍候'); return true }
   if (!state.compaction && !(state.sessionId && state.historyLoading)) return false
@@ -65,10 +78,6 @@ export async function sendPrompt(
   opts?: Parameters<ChatState['send']>[2]
 ): Promise<void> {
     if (get().hostUpgradeRequired || blockGuestWrite(get())) return
-    if (get().newSessionPending) {
-      pushToast('正在创建会话，请稍候再发送')
-      return
-    }
     // 回合身份在建会话之前 mint：无会话时 send() 会先 POST /api/session，
     // newSession 用 `promptId + ":session"` 作幂等键，prompt 用 promptId
     // ——同一次用户发送的「建会话 + 发 prompt」共享一个操作身份。promptId
@@ -85,27 +94,21 @@ export async function sendPrompt(
     const hasImages = blocks?.some((b) => b.type === 'image') ?? false
     if (!t && !hasImages) return
     // 空状态（无活动会话）：发送消息即开始新对话 — 先用空状态选择的
-    // 工作目录创建会话（目录留空 → 宿主默认），POST /api/session 响应
+    // 工作目录创建会话，POST /api/session 响应
     // 携带 sessionId，锚定后直接发送本条消息。
     const initial = get()
+    if (blockSessionSend(initial)) return
     if (hasImages && !canUseImages(initial)) { pushToast('当前模型不支持图片输入'); return }
-    let sendScope = captureAsyncScope(get, initial.sessionId, initial.cwd)
     if (!initial.sessionId) {
-      if (!newRuntime(initial)) return
-      const emptyCwd = initial.emptyCwd?.trim()
+      const emptyCwd = initial.emptyCwd
+      if (!emptyCwd || !newRuntime(initial)) return
       const hostAtStart = initial.hostId
-      // 建 worktree 在飞时再次回车：不重复建（第二个 worktree 会白占一个
-      // 目录），提示用户等这次收口。
-      if (initial.emptyWorktreeBusy) {
-        pushToast('正在创建 worktree，请稍候')
-        return
-      }
       // 空状态的 worktree 开关：真正建 worktree 放在这一刻（首条消息），
       // 而不是用户点开关时——TUI 的 worktree 模式同款语义：开关只表达
       // 意图，发消息才落盘。建失败不建会话，开关留在原处方便改目录重试。
       let createdWorktree: string | undefined
       let startCwd = emptyCwd
-      if (initial.emptyWorktree && emptyCwd) {
+      if (initial.emptyWorktree) {
         if (!workspaceCan(initial, 'worktree')) {
           pushToast('当前设备无法创建工作树')
           return
@@ -134,7 +137,7 @@ export async function sendPrompt(
       }
       let creationScope: string | undefined
       try {
-        const creating = get().newSession(startCwd || undefined, {
+        const creating = get().newSession(startCwd, {
           idempotencyKey: `${promptId}:session`,
         })
         // newSession synchronously resets the view before the first await.
@@ -153,7 +156,6 @@ export async function sendPrompt(
         ) {
           return
         }
-        sendScope = captureAsyncScope(get, createdSessionId, get().cwd)
       } catch (e) {
         if (get().hostId !== hostAtStart || (creationScope && workspaceScope(get()) !== creationScope)) return
         const msg = e instanceof Error ? e.message : String(e)
@@ -186,8 +188,8 @@ export async function sendPrompt(
     // 409）→ 行保留 degraded + 渲染错误行，手动重发。sendFollowUp /
     // slash 命令 / sendQueuedItem 竞态下忙时调用 send 也走这里。
     let live = get()
-    sendScope = captureAsyncScope(get, live.sessionId, live.cwd)
-    if (blockSessionSend(live)) return
+    if (!initial.sessionId && blockSessionSend(live)) return
+    const sendScope = captureAsyncScope(get, live.sessionId, live.cwd)
     if (hasImages && modelAccess(live).read && live.modelCatalogScope !== workspaceScope(live)) {
       const scope = workspaceScope(live)
       const catalog = await readModels(get, set).catch(() => undefined)

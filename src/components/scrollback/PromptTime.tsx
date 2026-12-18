@@ -1,5 +1,12 @@
 import { useUiStore } from '../../store/ui'
 
+const footerTime = new Intl.DateTimeFormat('zh-CN', {
+  weekday: 'long',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
 /** TUI prompt timestamp (scrollback_pane show_timestamps): "20:31". */
 function formatPromptTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('zh-CN', {
@@ -42,17 +49,23 @@ export function PromptTime({
   className = '',
   shiftRight = false,
   inline = false,
+  footer = false,
 }: {
   ts?: number
   className?: string
   shiftRight?: boolean
   /** Sit in a flex cluster (e.g. next to the 引导 badge) instead of overlay. */
   inline?: boolean
+  /** Codex 消息底栏，日期详情用原生提示，避免悬停挤动操作按钮。 */
+  footer?: boolean
 }) {
   // /timestamps toggle (TUI scrollback_pane show_timestamps) — one gate
   // here covers every PromptTime call site.
   const showTimestamps = useUiStore((s) => s.showTimestamps)
-  if (!showTimestamps || ts == null) return null
+  if (!showTimestamps || ts == null || !Number.isFinite(ts)) return null
+  if (footer) {
+    return <time title={formatPromptTimeFull(ts)}>{footerTime.format(ts).replace(/\s/g, '')}</time>
+  }
   return (
     <span
       aria-hidden

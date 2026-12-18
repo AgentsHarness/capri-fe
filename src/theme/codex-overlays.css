@@ -1,7 +1,6 @@
 /* Portals live outside .gn-app. Keep all surface styles on the resolved theme. */
-:root[data-theme='codex'] {
+:root[data-codex] {
   --dialog-pad: 20px;
-  --dialog-veil: rgb(18 23 30 / 22%);
 
   .gn-modal-dim:not(.gn-settings-overlay) {
     background: var(--dialog-veil);
@@ -15,6 +14,7 @@
   }
 
   .gn-modal-panel:not(.gn-settings-panel), .gn-card-rise {
+    background: var(--codex-surface);
     border: 1px solid var(--color-gn-prompt-border);
     border-radius: 18px;
     box-shadow: 0 18px 64px rgb(22 30 40 / 12%), var(--panel-shadow);
@@ -25,7 +25,7 @@
     border: 1px solid var(--color-gn-prompt-border);
     border-radius: 14px;
     box-shadow: var(--panel-shadow);
-    background: var(--color-gn-bg-base);
+    background: var(--codex-surface);
   }
 
   /* The shared views use explicit compact type sizes. Scale their labels and
@@ -101,7 +101,7 @@
     min-height: 56px;
     padding: 10px var(--dialog-pad);
     border-color: var(--color-gn-prompt-border);
-    background: var(--color-gn-bg-base);
+    background: var(--codex-surface);
 
     .font-bold.text-gn-fg, > strong {
       font: 600 17px/1.4 var(--font-ui);
@@ -156,7 +156,7 @@
   .gn-modal-footer, .gn-card-rise > footer {
     padding: 12px var(--dialog-pad);
     border-color: var(--color-gn-prompt-border);
-    background: var(--color-gn-bg-base);
+    background: var(--codex-surface);
     &:empty { display: none; }
     > button { min-height: 34px; }
   }
@@ -165,7 +165,7 @@
     > :is([role='tablist'], .gn-extension-tabs) {
       flex-shrink: 0;
       padding: 10px 12px;
-      background: var(--color-gn-bg-base);
+      background: var(--codex-surface);
       border-color: var(--color-gn-prompt-border);
     }
     [role='tab'], .gn-extension-tabs > button, .gn-filters > button, header > button[aria-pressed] {
@@ -190,7 +190,7 @@
         border-color: transparent;
         button { padding: 4px 9px; }
         [aria-selected='true'] {
-          background: var(--color-gn-bg-base);
+          background: var(--codex-segment, var(--color-gn-bg-base));
           box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
         }
       }
@@ -284,12 +284,12 @@
     color: var(--color-gn-red);
     border-color: transparent;
     background: var(--color-gn-diff-del-bg);
-    &:hover { background: color-mix(in srgb, var(--color-gn-red) 16%, white); }
+    &:hover { background: color-mix(in srgb, var(--color-gn-red) 16%, var(--color-gn-bg-base)); }
   }
   .gn-toast-card { padding: 12px 16px; }
   .gn-toast-progress { inset-inline: 12px; }
 
-  /* Inset rows leave a white gutter around the keyboard and pointer selection. */
+  /* Inset rows leave a gutter around the keyboard and pointer selection. */
   .gn-menu, .gn-guest-menu {
     padding: 5px;
     /* Menu dividers share the label inset, with room for rounded hover states. */
@@ -311,14 +311,13 @@
     }
     button.w-full:where(:enabled:hover, :focus-visible) { background-color: var(--color-gn-bg-hover); }
     .gn-theme-option {
-      .text-gn-muted.truncate { white-space: normal; }
       gap: 10px;
       padding: 9px 10px;
       font-size: 14px;
-      > span:first-child { width: 19px; height: 19px; border-radius: 50%; }
+      @media (width < 40rem) { min-height: 42px; }
       &[aria-pressed='true'] {
         background: var(--color-gn-bg-highlight);
-        .text-gn-magenta { color: var(--color-gn-fg); font-weight: 500; }
+        font-weight: 500;
       }
     }
   }
@@ -347,7 +346,7 @@
     @container (width < 346px) {
       .gn-history-toolbar > span:first-child { display: none; }
     }
-    @container (width < 300px) {
+    @container (width < 360px) {
       .gn-history-toolbar button, .gn-history-toolbar [aria-label='刷新完成'] {
         padding-inline: 4px;
         gap: 2px;
@@ -395,7 +394,7 @@
     > button.w-full { padding-right: 74px; }
     > button.absolute:has(+ button.absolute) { right: 38px; }
   }
-  .gn-theme-menu { width: min(300px, 90vw); }
+  .gn-theme-menu { width: min(208px, 90vw); }
   .gn-more > button.w-full { min-height: 42px; }
   .gn-menu-sel { background: var(--color-gn-bg-highlight); }
 

@@ -1,4 +1,11 @@
 import type { ToolCall } from '../api/types/tools'
+import { codexImageRef } from '../lib/nativeMedia'
+
+export function generatedImage(raw?: ToolCall) {
+  if (raw?.runtimeId !== 'codex' || raw.status !== 'completed' || !raw.generatedImage) return
+  const image = codexImageRef(raw.generatedImage)
+  if (image && image.itemId === raw.toolCallId && image.index === '0') return image
+}
 
 /** ACP images are nested alongside text in tool content, not in rawOutput. */
 export function toolImages(raw: ToolCall) {

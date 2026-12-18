@@ -103,6 +103,9 @@ export async function continueSession(
     const saved = !state.guestIdentity && sameHost && row?.cwd === cwd ? row : undefined
     set({
       historyOpen: false,
+      draftActive: false,
+      newSessionPending: false,
+      emptyWorktreeBusy: false,
       runtimeModeSnapshot: undefined,
       compaction: undefined,
       modelCatalogScope: undefined, modelWriting: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
@@ -185,7 +188,7 @@ export async function continueSession(
       // 网络往返重叠，回放应用仍严格等它完成。
       // The registry is authoritative only after the runtime owns the session.
       const tasksP = resumeP.then(() => current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
-      historyP = get().loadHistory(sessionId, cwd, { awaitBeforeReplay: tasksP, ...(prepared && { page: prepared.page }) })
+      historyP = get().loadHistory(sessionId, cwd, { resume: resumeP, awaitBeforeReplay: tasksP, ...(prepared && { page: prepared.page }) })
 
       const loaded = await resumeP
       // The user may have switched host / opened another session while we

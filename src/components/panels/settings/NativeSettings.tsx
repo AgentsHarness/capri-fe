@@ -16,7 +16,7 @@ import {
   syncDefaultModeFlagsFromUi,
   type PermissionModeLabel,
 } from '../../../store/chat/modePersist'
-import { currentRuntime } from '../../../store/chat/runtimes'
+import { currentRuntime, extensionGranted } from '../../../store/chat/runtimes'
 import { applyUiSettings } from '../../../store/settings'
 import { pushToast } from '../../../store/toast'
 import { ChoiceTabs, SettingRow, SettingsGroup, ToggleTabs } from './SettingsRows'
@@ -38,6 +38,12 @@ const PERM_CHOICES: { id: PermissionModeLabel; label: string }[] = [
   { id: 'auto', label: '自动' },
   { id: 'always-approve', label: '始终允许' },
 ]
+
+const TRACKING_CHOICES = [
+  { id: 'agent_only', label: 'Agent 改动' },
+  { id: 'all_dirty', label: '全部改动' },
+  { id: 'off', label: '关闭' },
+] as const
 
 export function NativeSettings({ runtimeId, scope }: { runtimeId: string; scope: string }) {
   const [defaultSelectedPermission, setDefaultSelectedPermission] = useState<DefaultSelectedPermission>(() => loadDefaultSelectedPermission())
@@ -118,6 +124,8 @@ export function NativeSettings({ runtimeId, scope }: { runtimeId: string; scope:
   const ui = data.ui
   const perm = effectivePermissionLabelFromUi(ui)
   const remember = ui?.remember_tool_approvals === true
+  const tracking = ui?.hunk_tracker_mode
+  const mode = tracking === 'all_dirty' || tracking === 'off' ? tracking : tracking === 'disabled' ? 'off' : 'agent_only'
   return (
     <>
       {feature(view, 'mode') && <SettingsGroup title="权限与审批">
@@ -160,6 +168,13 @@ export function NativeSettings({ runtimeId, scope }: { runtimeId: string; scope:
               setDefaultSelectedPermission(id)
             }}
           />
+        </SettingRow>
+      </SettingsGroup>}
+      {extensionGranted(currentRuntime(view), 'grok.changes') && <SettingsGroup title="代码审查">
+        <SettingRow label="补丁跟踪" code="hunk_tracker_mode" hint="重启 Grok 后生效。可在 Agent 操作中逐项审查补丁。" stackOnMobile>
+          <ChoiceTabs ariaLabel="补丁跟踪" choices={TRACKING_CHOICES} value={mode} disabled={disabled}
+            busyId={savingKey === 'hunk_tracker_mode' ? mode : undefined}
+            onPick={id => void onPatch({ hunk_tracker_mode: id })} />
         </SettingRow>
       </SettingsGroup>}
     </>

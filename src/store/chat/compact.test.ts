@@ -41,6 +41,17 @@ beforeEach(() => {
 })
 
 describe('compact session', () => {
+  it('keeps unsupported instructions out of a no-argument compact request', async () => {
+    set(runtimeCatalog('device', [runtimeInfo('fifth', { compact: true, compactNoArgs: true })]))
+    const command = matchSlash('/compact')!.cmd
+    expect(command.argHint).toBeUndefined()
+    await command.run('keep tests')
+    expect(request).not.toHaveBeenCalled()
+    await command.run('')
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ sessionId: 'opaque' })
+  })
+
   it.each(['grok', 'pi', 'fifth'])('routes %s using the standard schema', async runtime => {
     select(runtime, true)
     const command = matchSlash('/compact keep tests')!

@@ -1,30 +1,25 @@
 import {
   useCallback,
   useEffect,
-  useMemo,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent,
   type RefObject,
   type WheelEvent as ReactWheelEvent,
 } from 'react'
 import { useTouchUi } from '../../hooks/useTouchUi'
+import { mergeLiveText } from '../../scrollback/liveText'
+import { useChatStore } from '../../store/chat'
 
-/**
- * User-message directory rail (TUI timeline sidebar).
- *
- * Desktop: the collapsed tick rail is pinned visible; pointing at it expands
- * the message list, moving the pointer off collapses it. Click a row → jump.
- * Touch: reveal on scroll, tap to expand, idle 2s → fade out.
- *
- * Port of xai-grok-pager `views/timeline.rs` for the FE surface.
- */
-
-/** Minimum user messages before the rail appears (TUI MIN_TURNS). */
 const MIN_TURNS = 2
-/** Max visible ticks when collapsed (overflow windows around active). */
-const MAX_COLLAPSED_TICKS = 28
-/** After scroll stops, keep the rail visible this long then fade out. */
+const MAX_VISIBLE_TICKS = 28
+const TICK_HEIGHT = 10
+const REPLY_PREVIEW_CHARS = 240
 const SCROLL_IDLE_HIDE_MS = 2000
+const RAIL = '@container pointer-events-none absolute inset-0 z-20 flex items-center select-none'
+const PANEL = 'rounded-[14px] bg-gn-bg-base font-prose ring-[0.5px] ring-gn-fg/20 shadow-[0_2px_12px_rgb(0_0_0/0.05)]'
 
 export type UserMessageNavItem = {
   id: string
@@ -35,6 +30,8 @@ export type UserMessageNavItem = {
   seq?: number
   /** First non-empty line, char-capped. */
   preview: string
+  /** 该轮最后一条回答。流式正文由正在显示的预览单独订阅。 */
+  reply?: { id: string; text: string }
   /** 0-based turn ordinal among visible user messages. */
   turnIdx: number
   /** 该轮已在滚动区中；false = 点击会先加载该轮及之后全部内容再跳。 */
@@ -54,34 +51,92 @@ export type UserMessageNavProps = {
   scrollParentRef?: RefObject<HTMLElement | null>
 }
 
-export function UserMessageNav({
-  items,
-  activeId,
-  onJump,
-  scrollParentRef,
-}: UserMessageNavProps) {
-  const isTouch = useTouchUi()
-  /** Touch: tap rail → expand. Desktop expands on pointer-over instead. */
-  const [directoryOpen, setDirectoryOpen] = useState(false)
-  const [hoveredId, setHoveredId] = useState<string | null>(null)
-  /**
-   * Touch-only chrome: fade the rail in while scrolling, hold 2s after idle,
-   * then fade out. The desktop rail is pinned visible and ignores this.
-   */
-  const [scrollVisible, setScrollVisible] = useState(false)
-  /** Desktop: pointer is over the rail itself (hover = expand). */
-  const [areaHover, setAreaHover] = useState(false)
-  const hideTimerRef = useRef<number | null>(null)
-  const rootRef = useRef<HTMLDivElement>(null)
-  /** Stable callback so parent onScroll can bump without re-binding. */
-  const bumpScrollVisibleRef = useRef<() => void>(() => {})
+type RailProps = UserMessageNavProps & {
+  current: number
+  windowed: UserMessageNavItem[]
+}
 
-  const open = directoryOpen
-  /** Desktop rail is always shown; touch reveals it on scroll / tap. */
-  const visible = !isTouch || open || scrollVisible
-  /** Desktop expands while the pointer rests on the rail; touch expands on tap. */
-  const expanded = open || (!isTouch && areaHover)
-  const enabled = items.length >= MIN_TURNS
+export function UserMessageNav(props: UserMessageNavProps) {
+  const isTouch = useTouchUi()
+  const { items, activeId } = props
+  if (items.length < MIN_TURNS) return null
+
+  const activeIndex = items.findIndex((item) => item.id === activeId)
+  const current = activeIndex < 0 ? items.length - 1 : activeIndex
+  const start = Math.max(0, Math.min(current - MAX_VISIBLE_TICKS / 2, items.length - MAX_VISIBLE_TICKS))
+  const windowed = items.slice(start, start + MAX_VISIBLE_TICKS)
+  const Rail = isTouch ? TouchRail : DesktopRail
+  return <Rail {...props} current={current} windowed={windowed} />
+}
+
+function forwardWheel(ev: ReactWheelEvent<HTMLElement>, box: HTMLElement | null | undefined) {
+  // Long directories scroll independently of the transcript.
+  if (ev.currentTarget.scrollHeight > ev.currentTarget.clientHeight) return
+  if (!(box instanceof HTMLElement)) return
+  const prev = box.scrollTop
+  box.scrollTop += ev.deltaY
+  // Already at top/bottom: scrollTop clamps and no `scroll` fires.
+  // Re-dispatch a wheel on the box so Scrollback's onWheel can still
+  // run maybeLoadOlderHistory when deltaY < 0 near the top.
+  if (box.scrollTop === prev && ev.deltaY !== 0) {
+    box.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: ev.deltaY,
+        deltaX: ev.deltaX,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+  }
+}
+
+function jumpLabel(item: UserMessageNavItem) {
+  return `跳转到消息 ${item.turnIdx + 1}：${item.preview || '(无预览)'}`
+}
+
+function Tick({ active }: { active: boolean }) {
+  // 窄对话栏只用正文左内边距。侧栏收放会改变可用宽度，按对话栏宽度适配。
+  return (
+    <span
+      aria-hidden
+      className={`ml-[3px] block h-0.5 shrink-0 rounded-full transition-[width,background-color] duration-150 @min-[1000px]:ml-[7px] ${
+        active ? 'w-3 bg-gn-fg @min-[1000px]:w-5' : 'w-[7px] bg-gn-fg/18 @min-[1000px]:w-3'
+      }`}
+    />
+  )
+}
+
+function PreviewContent({ item }: { item: UserMessageNavItem }) {
+  const { reply } = item
+  const live = useChatStore((s) =>
+    reply && s.liveStream?.entryId === reply.id
+      ? s.liveStream.text.slice(0, REPLY_PREVIEW_CHARS)
+      : undefined,
+  )
+  const body = item.loaded
+    ? mergeLiveText(reply?.text ?? '', live).trim().slice(0, REPLY_PREVIEW_CHARS)
+    : '未加载，点击加载并跳转'
+  return (
+    <>
+      <span className="block truncate text-[13px] leading-5 font-semibold text-gn-fg">
+        {item.preview || '(无预览)'}
+      </span>
+      {body && (
+        <span className="mt-1 line-clamp-3 text-[12px] leading-[18px] wrap-anywhere text-[light-dark(#aab0b9,#a2a4aa)]">
+          {body}
+        </span>
+      )}
+    </>
+  )
+}
+
+function TouchRail({ items, activeId, current, windowed: ticks, onJump, scrollParentRef }: RailProps) {
+  const [directoryOpen, setDirectoryOpen] = useState(false)
+  const [scrollVisible, setScrollVisible] = useState(false)
+  const hideTimerRef = useRef<number | null>(null)
+  const rootRef = useRef<HTMLElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const visible = directoryOpen || scrollVisible
 
   const clearHideTimer = useCallback(() => {
     if (hideTimerRef.current != null) {
@@ -99,14 +154,10 @@ export function UserMessageNav({
       setScrollVisible(false)
     }, SCROLL_IDLE_HIDE_MS)
   }, [clearHideTimer])
-  bumpScrollVisibleRef.current = bumpScrollVisible
 
-  // Bind scroll → reveal. Re-run when the rail becomes eligible (history
-  // load crossing MIN_TURNS) so we never miss the listener after a null
-  // first paint. Prefer the explicit scrollParentRef from Scrollback.
-  // Desktop keeps the rail pinned, so this chrome stays touch-only.
+  // Touch only: reveal on scroll and keep the open directory visible.
   useEffect(() => {
-    if (!enabled || !isTouch) return
+    if (directoryOpen) return
     const resolveBox = (): HTMLElement | null => {
       const fromProp = scrollParentRef?.current
       if (fromProp instanceof HTMLElement) return fromProp
@@ -118,10 +169,8 @@ export function UserMessageNav({
     // Sibling may not be queryable until after layout if we only had the
     // early-return null shell before — one rAF covers that edge.
     let raf = 0
-    let onScroll: (() => void) | null = null
     const attach = (el: HTMLElement) => {
-      onScroll = () => bumpScrollVisibleRef.current()
-      el.addEventListener('scroll', onScroll, { passive: true })
+      el.addEventListener('scroll', bumpScrollVisible, { passive: true })
       box = el
     }
     if (box) {
@@ -134,309 +183,187 @@ export function UserMessageNav({
     }
     return () => {
       if (raf) cancelAnimationFrame(raf)
-      if (box && onScroll) box.removeEventListener('scroll', onScroll)
+      box?.removeEventListener('scroll', bumpScrollVisible)
       clearHideTimer()
     }
-  }, [enabled, isTouch, scrollParentRef, clearHideTimer])
+  }, [directoryOpen, scrollParentRef, bumpScrollVisible, clearHideTimer])
 
-  // While the directory is open, cancel the idle hide. On close (not initial
-  // mount), hold 2s then fade — same cadence as the post-scroll idle (touch).
-  const wasOpenRef = useRef(false)
-  useEffect(() => {
-    if (open) {
-      wasOpenRef.current = true
-      clearHideTimer()
-      setScrollVisible(true)
-      return
-    }
-    if (wasOpenRef.current) {
-      wasOpenRef.current = false
-      // Desktop stays visible regardless; touch fades unless still on the rail.
-      if (!areaHover) bumpScrollVisible()
-    }
-  }, [open, areaHover, clearHideTimer, bumpScrollVisible])
+  const closeDirectory = useCallback(() => {
+    setDirectoryOpen(false)
+    bumpScrollVisible()
+  }, [bumpScrollVisible])
 
-  // Close directory when tapping/clicking outside.
   useEffect(() => {
     if (!directoryOpen) return
-    const onDoc = (ev: MouseEvent | TouchEvent) => {
-      const el = rootRef.current
-      if (!el) return
-      const t = ev.target
-      if (t instanceof Node && el.contains(t)) return
-      setDirectoryOpen(false)
+    const onOutside = (ev: PointerEvent) => {
+      if (ev.target instanceof Node && !rootRef.current?.contains(ev.target)) closeDirectory()
     }
-    document.addEventListener('mousedown', onDoc)
-    document.addEventListener('touchstart', onDoc, { passive: true })
-    return () => {
-      document.removeEventListener('mousedown', onDoc)
-      document.removeEventListener('touchstart', onDoc)
+    document.addEventListener('pointerdown', onOutside)
+    return () => document.removeEventListener('pointerdown', onOutside)
+  }, [directoryOpen, closeDirectory])
+
+  // Center the active row inside the directory without scrolling its ancestors.
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const row = list?.children[current]
+    if (list && row instanceof HTMLElement) {
+      list.scrollTop = row.offsetTop + (row.offsetHeight - list.clientHeight) / 2
     }
-  }, [directoryOpen])
-
-  const activeIdx = useMemo(() => {
-    if (!activeId) return items.length > 0 ? items.length - 1 : -1
-    const i = items.findIndex((it) => it.id === activeId)
-    return i >= 0 ? i : items.length - 1
-  }, [items, activeId])
-
-  // Window ticks around active when there are more than MAX_COLLAPSED_TICKS.
-  const windowed = useMemo(() => {
-    if (items.length <= MAX_COLLAPSED_TICKS) {
-      return { start: 0, slice: items }
-    }
-    const half = Math.floor(MAX_COLLAPSED_TICKS / 2)
-    let start = Math.max(0, activeIdx - half)
-    if (start + MAX_COLLAPSED_TICKS > items.length) {
-      start = items.length - MAX_COLLAPSED_TICKS
-    }
-    return { start, slice: items.slice(start, start + MAX_COLLAPSED_TICKS) }
-  }, [items, activeIdx])
-
-  const handleJump = useCallback(
-    (item: UserMessageNavItem) => {
-      onJump(item)
-      setDirectoryOpen(false)
-      setHoveredId(null)
-    },
-    [onJump],
-  )
-
-  /** Touch tap on the collapsed rail → expand list (never jumps). */
-  const openDirectory = useCallback(() => {
-    setDirectoryOpen(true)
-    clearHideTimer()
-    setScrollVisible(true)
-  }, [clearHideTimer])
-
-  /** Forward wheel to the scrollback box so the collapsed rail never eats paging. */
-  const forwardWheel = useCallback(
-    (ev: ReactWheelEvent) => {
-      const box = scrollParentRef?.current
-      if (!(box instanceof HTMLElement)) return
-      const prev = box.scrollTop
-      box.scrollTop += ev.deltaY
-      // Already at top/bottom: scrollTop clamps and no `scroll` fires.
-      // Re-dispatch a wheel on the box so Scrollback's onWheel can still
-      // run maybeLoadOlderHistory when deltaY < 0 near the top.
-      if (box.scrollTop === prev && ev.deltaY !== 0) {
-        box.dispatchEvent(
-          new WheelEvent('wheel', {
-            deltaY: ev.deltaY,
-            deltaX: ev.deltaX,
-            bubbles: true,
-            cancelable: true,
-          }),
-        )
-      }
-    },
-    [scrollParentRef],
-  )
-
-  if (items.length < MIN_TURNS) return null
-
-  // Only the rail itself (ticks, or the expanded list) is hit-testable: the
-  // shell and the wrapper keep pointer-events-none, so the transcript under
-  // the right strip stays selectable and does not lose wheel/trackpad paging
-  // beyond the rail's own footprint.
-  const railInteractive = visible || expanded
+  }, [current, items.length, directoryOpen])
 
   return (
-    <div
+    <nav
       ref={rootRef}
-      className="pointer-events-none absolute inset-y-0 right-0 z-20 flex items-center pr-1 sm:pr-2.5"
       aria-label="用户消息目录"
+      aria-hidden={!visible}
+      className={`${RAIL} transition-opacity duration-300 ${visible ? 'opacity-100' : 'opacity-0'}`}
     >
-      <div
-        data-user-nav-zone=""
-        className="relative flex h-full min-w-[28px] items-center justify-end pl-2 sm:min-w-[36px]"
-        onMouseEnter={() => {
-          if (isTouch) return
-          setAreaHover(true)
-          clearHideTimer()
-        }}
-        onMouseLeave={() => {
-          if (isTouch) return
-          setAreaHover(false)
-          setHoveredId(null)
-        }}
-        // Collapsed ticks cover the transcript: forward the wheel so pointing
-        // near the right edge never eats scrollback paging. The expanded list
-        // scrolls itself, so forwarding there would drag the transcript with it.
-        onWheel={expanded ? undefined : forwardWheel}
+      <button
+        type="button"
+        aria-label="打开用户消息目录"
+        aria-expanded={directoryOpen}
+        disabled={!visible}
+        className="flex max-h-[80%] min-h-11 w-11 flex-col justify-between py-3 enabled:pointer-events-auto"
+        onClick={() => directoryOpen ? closeDirectory() : setDirectoryOpen(true)}
+        style={{ height: ticks.length * TICK_HEIGHT + 16 }}
+        onWheel={(ev) => forwardWheel(ev, scrollParentRef?.current)}
       >
-        <nav
-          className={`flex flex-col items-end select-none transition-[width,opacity] duration-300 ease-out ${
- visible ? 'opacity-100' : 'opacity-0'
-          } ${
- railInteractive ? 'pointer-events-auto' : 'pointer-events-none'
-          }`}
-          aria-hidden={!visible}
+        {ticks.map((item) => (
+          <Tick key={item.id} active={item.id === activeId} />
+        ))}
+      </button>
+      {directoryOpen && (
+        <ul
+          ref={listRef}
+          className={`${PANEL} gn-no-scrollbar pointer-events-auto relative max-h-[min(50vh,95%)] w-[min(300px,100%-52px)] touch-pan-y overflow-y-auto overscroll-contain`}
+          aria-label="用户消息目录"
         >
-          {expanded ? (
-            <ExpandedList
-              items={items}
-              activeId={activeId}
-              activeIdx={activeIdx}
-              hoveredId={hoveredId}
-              onHover={setHoveredId}
-              onJump={handleJump}
-              touchUi={isTouch}
-            />
-          ) : (
-            <CollapsedRail
-              items={windowed.slice}
-              activeId={activeId}
-              onOpen={openDirectory}
-              touchUi={isTouch}
-            />
-          )}
-        </nav>
-      </div>
-    </div>
+          {items.map((item) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                aria-label={jumpLabel(item)}
+                aria-current={item.id === activeId || undefined}
+                className="block min-h-11 w-full px-3 py-2.5 text-left active:bg-gn-bg-hover aria-[current=true]:bg-gn-bg-highlight"
+                onClick={() => {
+                  closeDirectory()
+                  onJump(item)
+                }}
+              >
+                {item.loaded ? <PreviewContent item={item} /> : (
+                  <span className="flex items-center gap-2">
+                    <span className="flex-1 truncate text-[13px] font-semibold text-gn-fg">{item.preview}</span>
+                    <span className="shrink-0 text-[11px] text-gn-gray">未加载</span>
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </nav>
   )
 }
 
-/**
- * Collapsed tick stack: whole control is one hit target.
- * Opening the directory never jumps from a tick — desktop expands it on
- * pointer-over, touch on click.
- */
-function CollapsedRail({
-  items,
-  activeId,
-  onOpen,
-  touchUi,
-}: {
-  items: UserMessageNavItem[]
-  activeId: string | null
-  onOpen: () => void
-  touchUi: boolean
-}) {
-  return (
-    <button
-      type="button"
-      onClick={(ev) => {
-        ev.stopPropagation()
-        onOpen()
-      }}
-      className={`flex flex-col items-end justify-center gap-[3px] pr-1 active:opacity-80 ${ touchUi ? 'min-h-[44px] min-w-[44px] py-3 pl-4' : 'min-h-[28px] min-w-[28px] py-2 pl-3 hover:opacity-90' }`}
-      aria-label="打开用户消息目录"
-      title={touchUi ? '打开消息目录' : '悬停展开消息目录'}
-    >
-      {items.map((it) => {
-        const isActive = it.id === activeId
-        const tick = isActive ? '━━' : '─'
-        return (
-          <span
-            key={it.id}
-            aria-hidden
-            className={`block min-h-[12px] leading-none tracking-tight ${
- isActive ? 'text-gn-fg' : 'text-gn-gray-dim'
-            }`}
-            style={{ fontSize: 11 }}
-          >
-            <span className="inline-block w-[2ch] text-right font-mono">{tick}</span>
-          </span>
-        )
-      })}
-    </button>
-  )
-}
-
-function ExpandedList({
-  items,
-  activeId,
-  activeIdx,
-  hoveredId,
-  onHover,
-  onJump,
-  touchUi,
-}: {
-  items: UserMessageNavItem[]
-  activeId: string | null
-  activeIdx: number
-  hoveredId: string | null
-  onHover: (id: string | null) => void
-  onJump: (item: UserMessageNavItem) => void
-  touchUi: boolean
-}) {
+function DesktopRail({ items, activeId, current, windowed, onJump, scrollParentRef }: RailProps) {
   const listRef = useRef<HTMLDivElement>(null)
-  const ordWidth = String(items.length).length
+  const previewId = useId()
+  const [preview, setPreview] = useState<{ id: string; offset: number } | null>(null)
+  const shown = preview && items.find((item) => item.id === preview.id)
+  // 跳转加载历史后，静止光标下的刻度会重建并触发 mouseenter。
+  // 等指针再次移动再预览，避免刚跳到的内容又被卡片盖住。
+  const jumped = useRef(false)
 
-  // Keep the active row in view inside THIS list only — never
-  // scrollIntoView (that walks ancestors and can yank the scrollback).
-  useEffect(() => {
-    const root = listRef.current
-    if (!root || activeIdx < 0) return
-    const id = items[activeIdx]?.id
-    if (!id) return
-    const row = root.querySelector(`[data-nav-id="${CSS.escape(id)}"]`)
-    if (!(row instanceof HTMLElement)) return
-    const rowTop = row.offsetTop
-    const rowBottom = rowTop + row.offsetHeight
-    const viewTop = root.scrollTop
-    const viewBottom = viewTop + root.clientHeight
-    if (rowTop < viewTop) root.scrollTop = rowTop
-    else if (rowBottom > viewBottom) root.scrollTop = rowBottom - root.clientHeight
-  }, [activeIdx, items])
+  // 按整条刻度居中。进入长对话时才挂载完整目录，鼠标底下的刻度保持原位。
+  const ticks = shown ? items : windowed
+  const index = shown ? current : current - windowed[0].turnIdx
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const half = Math.floor(list.clientHeight / (2 * TICK_HEIGHT))
+    list.scrollTop = (index - half) * TICK_HEIGHT
+  }, [index, ticks.length])
+
+  const show = (tick: HTMLButtonElement, item: UserMessageNavItem) => {
+    const list = listRef.current!
+    const offset = tick.offsetTop + tick.offsetHeight / 2 - list.scrollTop - list.clientHeight / 2
+    setPreview({ id: item.id, offset })
+  }
+  const jump = (item: UserMessageNavItem) => {
+    jumped.current = true
+    setPreview(null)
+    onJump(item)
+  }
+  const onKeyDown = (ev: KeyboardEvent<HTMLButtonElement>) => {
+    const button = ev.currentTarget
+    if (ev.key === 'Escape') {
+      ev.stopPropagation()
+      setPreview(null)
+      return
+    }
+    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return
+    ev.stopPropagation()
+    ev.preventDefault()
+    const next = ev.key === 'ArrowUp' ? button.previousElementSibling : button.nextElementSibling
+    if (next instanceof HTMLElement) next.focus()
+  }
 
   return (
-    <div
-      className={`gn-menu ${
- touchUi
-          ? 'w-[min(78vw,300px)]'
-          : 'w-[min(42vw,240px)] sm:w-[min(36vw,280px)]'
-      }`}
-      role="list"
+    <nav
       aria-label="用户消息目录"
+      className={RAIL}
+      data-user-nav-zone=""
+      onMouseLeave={() => setPreview(null)}
     >
-      {/* 滚动必须放在内层：gn-menu 的 overflow:hidden 是未分层样式，会压过
-          同一元素上的 overflow-y-auto（Tailwind utility 在 @layer utilities
-          里，未分层优先）。relative 给上面 offsetTop 计算提供基准。 */}
       <div
         ref={listRef}
-        className="relative gn-no-scrollbar max-h-[50vh] overflow-y-auto touch-pan-y overscroll-contain"
+        className="gn-no-scrollbar pointer-events-auto relative w-4 overflow-y-auto overscroll-contain sm:w-5 @min-[1000px]:w-9"
+        style={{ maxHeight: `min(80%, ${MAX_VISIBLE_TICKS * TICK_HEIGHT}px)` }}
+        onWheel={(ev) => forwardWheel(ev, scrollParentRef?.current)}
       >
-        {items.map((it) => {
-          const isActive = it.id === activeId
-          const isHover = it.id === hoveredId
-          const preview = it.preview || '(无预览)'
-          return (
-            <button
-              key={it.id}
-              type="button"
-              role="listitem"
-              data-nav-id={it.id}
-              title={
-                it.loaded
-                  ? preview
-                  : `${preview}（点击将加载该轮及之后全部内容）`
-              }
-              aria-label={`跳转到消息 ${it.turnIdx + 1}：${preview}`}
-              aria-current={isActive ? 'true' : undefined}
-              className={`flex w-full items-baseline gap-1.5 px-2 py-[5px] text-left font-ui text-[12px] leading-[1.35] transition-colors ${ isActive ? 'bg-gn-bg-highlight text-gn-fg font-semibold' : isHover ? 'bg-gn-bg-hover text-gn-fg' : it.loaded ? 'text-gn-fg2 hover:bg-gn-bg-hover hover:text-gn-fg active:bg-gn-bg-hover' : 'text-gn-gray hover:bg-gn-bg-hover hover:text-gn-fg active:bg-gn-bg-hover' }`}
-              onMouseEnter={() => onHover(it.id)}
-              onMouseLeave={() => onHover(null)}
-              onClick={(ev) => {
-                ev.stopPropagation()
-                onJump(it)
-              }}
-            >
-              <span
-                className="shrink-0 tabular-nums text-gn-gray"
-                style={{ width: `${ordWidth + 1}ch` }}
-              >
-                {it.turnIdx + 1}
-              </span>
-              <span className="min-w-0 flex-1 truncate">{preview}</span>
-              {!it.loaded && (
-                <span className="shrink-0 text-[10px] text-gn-gray-dim">未加载</span>
-              )}
-            </button>
-          )
-        })}
+        {ticks.map((item, i) => (
+          <button
+            key={item.id}
+            type="button"
+            data-nav-id={item.id}
+            aria-label={jumpLabel(item)}
+            aria-current={item.id === activeId || undefined}
+            aria-describedby={shown === item ? previewId : undefined}
+            tabIndex={i === index ? 0 : -1}
+            className="flex w-full cursor-pointer items-center focus-visible:outline-offset-[-2px]"
+            style={{ height: TICK_HEIGHT }}
+            onMouseEnter={(ev) => {
+              if (!jumped.current) show(ev.currentTarget, item)
+            }}
+            onMouseMove={(ev) => {
+              if (!jumped.current) return
+              jumped.current = false
+              show(ev.currentTarget, item)
+            }}
+            onFocus={(ev) => show(ev.currentTarget, item)}
+            onBlur={() => setPreview(null)}
+            onKeyDown={onKeyDown}
+            onClick={() => jump(item)}
+          >
+            <Tick active={item.id === (shown?.id ?? activeId)} />
+          </button>
+        ))}
       </div>
-    </div>
+      {shown && (
+        <button
+          type="button"
+          tabIndex={-1}
+          className="pointer-events-auto absolute left-4 w-[min(309px,100%-28px)] cursor-pointer pl-[9px] text-left sm:left-5 @min-[1000px]:left-9"
+          style={{ top: `clamp(0px, 50% + ${preview.offset - 16}px, 100% - 100px)` }}
+          onMouseDown={(ev) => ev.preventDefault()}
+          onWheel={(ev) => forwardWheel(ev, scrollParentRef?.current)}
+          onClick={() => jump(shown)}
+        >
+          <span id={previewId} className={`${PANEL} block px-3 py-2.5`}>
+            <PreviewContent item={shown} />
+          </span>
+        </button>
+      )}
+    </nav>
   )
 }

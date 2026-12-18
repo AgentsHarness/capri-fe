@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { buildComposerBlocks } from './composerBlocks'
+import { buildComposerBlocks, promptImageChips } from './composerBlocks'
 import type { PasteChip } from '../components/composer/pasteChips'
 
 function chip(over: Partial<PasteChip>): PasteChip {
@@ -8,6 +8,18 @@ function chip(over: Partial<PasteChip>): PasteChip {
 }
 
 describe('buildComposerBlocks', () => {
+  it('重新编辑图片消息时保留顺序和原始数据，不把预览地址当成图片载荷', () => {
+    const chips = promptImageChips([
+      { data: 'data:image/png;base64,YQ==', name: 'a.png' },
+      { data: 'data:image/jpeg;base64,YmM=' },
+    ])
+    expect(buildComposerBlocks('', chips).blocks).toEqual([
+      { type: 'text', text: '' },
+      { type: 'image', data: 'YQ==', mimeType: 'image/png' },
+      { type: 'image', data: 'YmM=', mimeType: 'image/jpeg' },
+    ])
+  })
+
   it('文本块展开 paste chips 的内容', () => {
     const { expandedText, blocks } = buildComposerBlocks('x [Pasted: 2 lines] y', [
       chip({}),

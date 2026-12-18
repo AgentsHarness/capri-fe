@@ -41,7 +41,7 @@ describe('空状态选的模型随新会话下发', () => {
       ...connectedRuntime('grok', { modelPreview: true, modelSwitch: true, modelCatalog: true, reasoningEffort: true }), conn: 'ready',
       sessionId: undefined,
       currentModelId: undefined, modelName: undefined, reasoningEffort: undefined,
-      cwd: undefined,
+      cwd: undefined, emptyCwd: '/selected',
       entries: [],
       pending: [],
       historyLoading: false,
@@ -71,7 +71,7 @@ describe('空状态选的模型随新会话下发', () => {
     })
     await useChatStore.getState().newSession()
     expect(transport.newSession).toHaveBeenCalledWith({
-      runtimeId: 'pi', runtimeModel: 'local/test', runtimeEffort: 'low',
+      runtimeId: 'pi', cwd: '/selected', runtimeModel: 'local/test', runtimeEffort: 'low',
     })
     expect(useChatStore.getState()).toMatchObject({ sessionId, cwd: '/home/pi', pendingModel: undefined })
     expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
@@ -106,8 +106,8 @@ describe('空状态选的模型随新会话下发', () => {
     expect(useChatStore.getState().modelName).toBe('Grok 4')
   })
 
-  it('未声明浏览器偏好，切换仅作用于当前会话', async () => {
-    await useChatStore.getState().setModel('grok-4', 'low', { asDefault: true })
+  it('未声明模型记忆能力时仍可单独选择本次的模型', async () => {
+    await useChatStore.getState().setModel('grok-4', 'low')
 
     await useChatStore.getState().newSession()
 

@@ -5,6 +5,7 @@ import { workspaceScope } from '../workspace'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hostActions, probeHostHeartbeat, resendUndeliveredPrompt, HOST_HEARTBEAT_STALE_MS } from './hosts'
 import { handleConnEvent } from '../events/conn'
+import { resetSessionState } from '../reset'
 import { handleSessionNotification } from '../events/sessionNotif'
 import { resetModelSwitchEcho } from '../modelSwitchEcho'
 import type { AcpEvent, HostInfo } from '../../../api/types'
@@ -287,18 +288,6 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     expect(state.entries).toHaveLength(0)
   })
 
-  it('空状态 + 设为默认 → 勾选一并记进待生效（锚定后落盘）', async () => {
-    const state = makeState({ sessionId: undefined, entries: [], models: CATALOG })
-    await bindWith(state).setModel('grok-4', 'low', { asDefault: true })
-    expect(transport.setModel).not.toHaveBeenCalled()
-    expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
-    expect(state.pendingModel).toEqual({
-      modelId: 'grok-4',
-      reasoningEffort: 'low',
-      asDefault: true,
-    })
-  })
-
   it('已锚定 → 请求携带当前 sessionId，成功按默认 effort 更新 caption', async () => {
     const state = makeState({
       sessionId: 'sess-1',
@@ -386,9 +375,9 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     expect(state.models.find((m) => m.modelId === 'grok-4')?.contextWindowSelection).toBe(500000)
   })
 
-  it('仅授权会话模型时只写会话窗口，不能把浏览器偏好写入原生配置', async () => {
+  it('仅授权会话模型时只写会话窗口，不写入原生配置', async () => {
     const state = makeState({ sessionId: 'sess-1', entries: [], models: CATALOG })
-    await bindWith(state).setModel('grok-4', 'low', { asDefault: true, contextWindow: 256000 })
+    await bindWith(state).setModel('grok-4', 'low', { contextWindow: 256000 })
     expect(transport.setModel).toHaveBeenCalledWith('grok-4', 'low', 'sess-1', 256000)
     expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
   })
@@ -486,6 +475,20 @@ describe('switchHost 请求发起时机', () => {
     const frame = vi.mocked(transport.emitLocal).mock.calls[0]?.[0]
     expect(frame).toMatchObject({ type: 'hello', busy, sessionId, agentDisplay, bootError: 'driver offline' })
     for (const key of ['authMeta', 'sessionMeta', 'mode', 'hubUrl', 'error']) expect(frame).not.toHaveProperty(key)
+  })
+
+  it('正在切换 Host 时新建草稿，仍完成设备握手并阻止旧会话覆盖草稿', async () => {
+    const state = makeState({ hosts: [host('a'), host('b')], selectedHostId: 'a', refreshSessionLists: vi.fn() })
+    const set: SetState = patch => { Object.assign(state, typeof patch === 'function' ? patch(state) : patch) }
+    vi.mocked(transport.status).mockResolvedValueOnce({ hostId: 'b', ready: true, sessionId: 'old', cwd: '/old',
+      capabilityVersion: CAPABILITY_VERSION, runtimes: connectedRuntime('pi').runtimes })
+    const switching = bindSwitch(state).switchHost('b')
+    resetSessionState(set, { draftActive: true, emptyCwd: '/draft' })
+    await switching
+    const frame = vi.mocked(transport.emitLocal).mock.calls[0]?.[0]
+    expect(frame).toMatchObject({ type: 'hello', hostId: 'b' })
+    handleConnEvent(set, () => state, frame)
+    expect(state).toMatchObject({ runtimeHost: 'b', runtimeChoice: 'pi', emptyCwd: '/draft', sessionId: undefined })
   })
 
   it('status 还没回，host 级数据（会话列表 / 工作区）已经发出', async () => {

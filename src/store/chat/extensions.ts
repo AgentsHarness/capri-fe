@@ -2,7 +2,7 @@ import { CAPABILITIES, type ExtensionKey } from '../../api/types/session.generat
 import { runtimeFeatures, type RuntimeFeatures } from './runtimeFeatures'
 import { currentRuntime, extensionGranted } from './runtimes'
 import type { ChatState } from './types'
-import { workspaceScope } from './workspace'
+import { workspaceCan, workspaceScope } from './workspace'
 
 export type Extension = Exclude<ExtensionKey, `${string}.manage`>
 
@@ -30,6 +30,7 @@ export function sessionExtension(s: ChatState, key: Extension, manage = false) {
 function grantedFeature<K extends keyof RuntimeFeatures>(s: ChatState, name: K): RuntimeFeatures[K] | undefined {
   const slot = runtimeFeatures(currentRuntime(s)?.id)?.[name]
   if (!slot || !extension(s, slot.key, slot.manage)) return
+  if (slot.workspaceWrite && !workspaceCan(s, 'mkdir')) return
   if (!slot.requires || extension(s, slot.requires)) return slot
 }
 

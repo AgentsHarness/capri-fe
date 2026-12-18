@@ -2,7 +2,8 @@ import { Check, Copy, X } from 'lucide-react'
 import type { Dispatch, SetStateAction } from 'react'
 import { Spinner } from '../../../ui/Spinner'
 import type { McpListServer } from '../../../../api/client'
-import type { McpRow } from '../../../../lib/mcpPanel'
+import type { McpResult, McpRow } from '../../../../lib/mcpPanel'
+import { NativeMedia } from '../NativeMedia'
 
 type AddServerFormState = {
   name: string
@@ -19,8 +20,11 @@ type AddServerPanelProps = {
   setForm: Dispatch<SetStateAction<AddServerFormState>>
   addTransport: 'stdio' | 'http'
   setAddTransport: (transport: 'stdio' | 'http') => void
+  onFillDsh?: () => void
+  detectingDsh: boolean
   formError?: string
   adding: boolean
+  paused: boolean
   onClose: () => void
   onSubmit: () => void
 }
@@ -31,8 +35,11 @@ export function AddServerPanel({
   setForm,
   addTransport,
   setAddTransport,
+  onFillDsh,
+  detectingDsh,
   formError,
   adding,
+  paused,
   onClose,
   onSubmit,
 }: AddServerPanelProps) {
@@ -64,6 +71,17 @@ export function AddServerPanel({
                   ))}
                 </div>
               </div>
+              {onFillDsh && addTransport === 'stdio' && !form.name && !form.command && !form.args && !form.env && (
+                <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-gn-muted">
+                  <button type="button" disabled={adding || detectingDsh} onClick={onFillDsh} className="min-h-7 text-gn-cyan hover:underline">
+                    填入 DSH 电脑操作
+                  </button>
+                  <span>macOS / Windows · 通过 MCP 请求授权</span>
+                </div>
+              )}
+              {addTransport === 'stdio' && form.name === 'dsh_cua' && !form.command && (
+                <p role="status" className="text-[11px] text-gn-muted">{detectingDsh ? '正在查找 DSH…' : '请在 command 中填写 Host 上 dsh 的绝对路径。'}</p>
+              )}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="block">
                   <span className="text-[10px] uppercase tracking-wider text-gn-gutter">name *</span>
@@ -164,7 +182,8 @@ export function AddServerPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={adding}
+                  disabled={adding || paused || (detectingDsh && addTransport === 'stdio' && !form.command)}
+                  title={paused && !adding ? '等待当前操作完成' : undefined}
                   onClick={() => onSubmit()}
                   className="gn-primary inline-flex items-center gap-1.5 rounded border border-gn-prompt-border bg-gn-bg-highlight px-3 py-1 text-[11px] font-medium text-gn-fg hover:bg-gn-bg-hover hover:border-gn-prompt-border-active disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -181,7 +200,7 @@ type CallToolPanelProps = {
   callForm: { server: string; tool: string; args: string }
   setCallForm: Dispatch<SetStateAction<{ server: string; tool: string; args: string }>>
   callError?: string
-  callResult?: string
+  callResult?: McpResult
   calling: boolean
   paused: boolean
   copiedResult: boolean
@@ -299,7 +318,7 @@ export function CallToolPanel({
                     <span>调用结果</span>
                     <button
                       type="button"
-                      onClick={() => onCopyResult(callResult)}
+                      onClick={() => onCopyResult(callResult.text)}
                       className="flex items-center gap-1 text-gn-muted hover:text-gn-fg"
                     >
                       {copiedResult ? <Check size={11} className="text-gn-green" /> : <Copy size={11} />}
@@ -307,8 +326,9 @@ export function CallToolPanel({
                     </button>
                   </div>
                   <pre className="gn-no-scrollbar max-h-44 overflow-auto whitespace-pre-wrap break-all rounded border border-gn-prompt-border bg-gn-bg-dark p-2 font-mono text-[10.5px] leading-snug text-gn-fg2">
-                    {callResult}
+                    {callResult.text}
                   </pre>
+                  {callResult.files.map((file, index) => <NativeMedia key={index} file={file} />)}
                 </div>
               ) : null}
             </div>  )
@@ -319,7 +339,7 @@ type ReadResourcePanelProps = {
   readForm: { server: string; uri: string }
   setReadForm: Dispatch<SetStateAction<{ server: string; uri: string }>>
   readError?: string
-  readResult?: string
+  readResult?: McpResult
   reading: boolean
   copiedResult: boolean
   onCopyResult: (text: string) => void
@@ -413,7 +433,7 @@ export function ReadResourcePanel({
                     <span>资源内容</span>
                     <button
                       type="button"
-                      onClick={() => onCopyResult(readResult)}
+                      onClick={() => onCopyResult(readResult.text)}
                       className="flex items-center gap-1 text-gn-muted hover:text-gn-fg"
                     >
                       {copiedResult ? <Check size={11} className="text-gn-green" /> : <Copy size={11} />}
@@ -421,8 +441,9 @@ export function ReadResourcePanel({
                     </button>
                   </div>
                   <pre className="gn-no-scrollbar max-h-44 overflow-auto whitespace-pre-wrap break-all rounded border border-gn-prompt-border bg-gn-bg-dark p-2 font-mono text-[10.5px] leading-snug text-gn-fg2">
-                    {readResult}
+                    {readResult.text}
                   </pre>
+                  {readResult.files.map((file, index) => <NativeMedia key={index} file={file} />)}
                 </div>
               ) : null}
             </div>  )

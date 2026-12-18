@@ -33,7 +33,7 @@ export function queueView() { return view() }
 export function rowActions(row: QueuedPrompt, access: QueueAccess, snapshotReady: boolean) {
   const local = row.degraded === true
   const writable = access.writable && !row.optimistic && !row.uncertain && !row.pending &&
-    (local || (snapshotReady && row.behavior !== 'steer'))
+    (local || (snapshotReady && row.behavior !== 'steer' && !row.submitted))
   const texts = row.blocks.filter(b => b.type === 'text')
   const editable = row.editable !== false && texts.length <= 1 && row.blocks.every(b => b.type === 'text' || b.type === 'image') &&
     !texts.some(b => (b as { _meta?: Record<string, unknown> })._meta?.bash_command != null)

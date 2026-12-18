@@ -17,6 +17,7 @@ import { useSessionSpinner } from '../../hooks/sessionState'
 import { TodoMark, CheckMarkIcon } from './todoMark'
 import { ProgressBar } from '../ui/ProgressBar'
 import { InlineAction } from '../ui/InlineAction'
+import { SubagentMessage } from './SubagentMessage'
 import { ChipDropdown } from '../ui/ChipDropdown'
 import { KillTaskAction } from './KillTaskAction'
 import { fmtTok, fmtElapsedCompact, filterRunningEntries, subagentMeta, type RunningEntry } from '../../format'
@@ -869,6 +870,7 @@ export function RunningTasksBar({
                     {e.detail}
                   </span>
                 )}
+                {e.kind === 'subagent' && e.subagentId && !readonly && <SubagentMessage id={e.subagentId} title={e.title} canMessage={e.canMessage} />}
                 {e.kind === 'subagent' && e.subagentId && !readonly && canCancel && (
                   <InlineAction
                     label="cancel"
@@ -880,14 +882,7 @@ export function RunningTasksBar({
                       if (cancellingId != null) return
                       setCancellingId(id)
                       const pending = cancelSubagent(id)
-                      if (pending && typeof pending.then === 'function') {
-                        void pending.then(
-                          () => setCancellingId(null),
-                          () => setCancellingId(null),
-                        )
-                        return
-                      }
-                      setCancellingId(null)
+                      void Promise.resolve(pending).finally(() => setCancellingId(null))
                     }}
                   />
                 )}

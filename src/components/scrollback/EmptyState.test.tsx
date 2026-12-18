@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
-import { EmptyStatePicker } from './EmptyState'
+import { DraftHeading, EmptyStatePicker } from './EmptyState'
 
 vi.mock('../../api/client', () => ({
   transport: {
@@ -80,8 +80,10 @@ describe('EmptyStatePicker', () => {
       emptyWorktree: true,
       pendingModel: { modelId: 'grok-old' },
     })
-    render(<EmptyStatePicker />)
-    fireEvent.click(screen.getByRole('button', { name: 'pi' }))
+    render(<DraftHeading />)
+    fireEvent.click(screen.getByRole('button', { name: 'grok', pressed: true }))
+    expect(useChatStore.getState().pendingModel).toEqual({ modelId: 'grok-old' })
+    fireEvent.click(screen.getByRole('button', { name: 'pi', pressed: false }))
     expect(useChatStore.getState()).toMatchObject({
       emptyCwd: '/project',
       emptyWorktree: true,
@@ -90,31 +92,9 @@ describe('EmptyStatePicker', () => {
     })
   })
 
-  it('渲染 AGENTS / HERNESS 字符画（两段 pre）与引导文案', () => {
-    const { container } = render(<EmptyStatePicker />)
-    // 字符画是 figlet 风格 ASCII（非字母组块），断言两段 pre 与关键行。
-    const pres = container.querySelectorAll('pre')
-    expect(pres).toHaveLength(2)
-    expect(pres[0].textContent).toContain('|___/')
-    expect(pres[1].textContent).toContain('\\__,_|_|')
-    expect(screen.queryByText('Grok Build')).toBeNull()
-    // 未选目录 → 引导提示
-    expect(
-      screen.getByText('发送消息即可从此工作目录开始新对话'),
-    ).toBeInTheDocument()
-  })
-
-  it('已选 emptyCwd → 触发器显示短名，下方显示完整路径', () => {
-    useChatStore.setState({ emptyCwd: '~/ccwork/acp-fe' })
-    const { container } = render(<EmptyStatePicker />)
-    expect(container.textContent).toContain('~/ccwork/acp-fe')
-    // 触发器本身用侧边栏短名（末两段），不把整条路径塞进按钮。
-    expect(screen.getByRole('button', { name: /acp-fe/ }).textContent).not.toContain('~/ccwork')
-  })
-
   it('没有已知目录 → 触发器直接打开浏览弹窗（不弹只有一个选项的下拉）', () => {
     const { container } = render(<EmptyStatePicker />)
-    expect(cwdTrigger().getAttribute('aria-haspopup')).toBeNull()
+    expect(cwdTrigger()).toHaveAttribute('aria-haspopup', 'dialog')
     fireEvent.click(cwdTrigger())
     expect(container.querySelector('[data-testid="dir-modal"]')?.getAttribute('data-open')).toBe(
       'true',
@@ -160,7 +140,7 @@ describe('EmptyStatePicker', () => {
     fireEvent.click(within(openCwdMenu()).getByText('选择其他目录…'))
     fireEvent.click(screen.getByText('pick'))
     expect(useChatStore.getState().emptyCwd).toBe('/tmp/picked')
-    expect(cwdTrigger().textContent).toContain('tmp-picked')
+    expect(cwdTrigger()).toHaveAccessibleName(/\/tmp\/picked/)
     expect(container.querySelector('[data-testid="dir-modal"]')).not.toBeNull()
   })
 

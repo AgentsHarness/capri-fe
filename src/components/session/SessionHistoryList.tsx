@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { buildSessionRowIndex, type SessionRow } from '../../store/chat/sessionRows'
@@ -11,6 +12,7 @@ import {
 import {
   frozenSortRank,
   sessionGroupKey,
+  sessionRuntimeId,
   workspaceGroupLabel,
 } from '../../store/historyGroups'
 import { sortSessionsWithPins, sortWorkspacesWithPins, useFePrefs, usePins } from '../../store/historyPins'
@@ -27,11 +29,12 @@ import {
   type ListSection,
   type MergedGroup,
 } from './sessionListShared'
+import { SessionAgentFilter } from './SessionAgentFilter'
 import { SessionSection } from './SessionSection'
 import { SessionListMenu } from './SessionListMenu'
 import { useSessionListMenu } from './useSessionListMenu'
 
-export function SessionHistoryList() {
+export function SessionHistoryList({ filterSlot }: { filterSlot?: HTMLSpanElement | null }) {
   const codex = useCodexTheme()
   const sessions = useChatStore((s) => s.sessions)
   const workspaces = useChatStore((s) => s.workspaces)
@@ -59,6 +62,10 @@ export function SessionHistoryList() {
   // 锚点只在同一台 host 内有意义：换 host 即整表重锚（见 historyOrder）。
   const selectedHostId = useChatStore((s) => s.selectedHostId)
   const hostScope = selectedHostId ?? 'local'
+  const filterHost = useChatStore(s => s.selectedHostId ?? s.hostId ?? '')
+  const runtimes = useChatStore(s => s.runtimes)
+  const picked = useHistoryView(s => s.agentFilters.get(filterHost))
+  const setAgentFilter = useHistoryView(s => s.setAgentFilter)
   /**
    * 「分享只读链接」的可用条件：hub 模式 + 已登录（有门禁令牌）+ 选中了
    * 一台 host。local 模式没有 hub 承载白名单，直接禁用并给出提示。
@@ -219,7 +226,7 @@ export function SessionHistoryList() {
   }, [rowById, pinnedSessions, todos, completedNotices, sessionId, byOrderKey])
 
   /** 当前形态下的分区列表（统一渲染入口）。 */
-  const sections = useMemo((): ListSection[] => {
+  const allSections = useMemo((): ListSection[] => {
     if (listMode === 'marked') return markedSections
     return workspaceGroups.map((g) => ({
       key: g.cwd,
@@ -229,6 +236,47 @@ export function SessionHistoryList() {
       sessions: g.sessions,
     }))
   }, [listMode, markedSections, workspaceGroups])
+
+  // 两种视图共享选项，仅计数随视图变化。标记中同一会话可能同时在思考中和置顶/待办。
+  const { all, agents } = useMemo(() => {
+    const totals = new Map<string, number>()
+    let total = 0
+    const count = (row: SessionRow, inView: boolean) => {
+      const id = sessionRuntimeId(row, runtimes)
+      totals.set(id, (totals.get(id) ?? 0) + (inView ? 1 : 0))
+      if (inView) total++
+    }
+    for (const group of workspaceGroups) {
+      for (const row of group.sessions) count(row, listMode === 'workspace')
+    }
+    const seen = new Set<string>()
+    for (const group of markedSections) {
+      for (const row of group.sessions) {
+        if (seen.has(row.sessionId)) continue
+        seen.add(row.sessionId)
+        count(row, listMode === 'marked')
+      }
+    }
+    const agents = Array.from(totals, ([id, count]) => {
+      const name = runtimes?.find(r => r.id === id)?.name?.trim()
+      const label = name || (id ? id.charAt(0).toUpperCase() + id.slice(1) : '待确认')
+      return { id, label, total: count }
+    })
+    return { all: { id: null, label: '全部', total }, agents }
+  }, [workspaceGroups, markedSections, listMode, runtimes])
+  const selected = agents.find(item => item.id === picked) ?? all
+  useEffect(() => {
+    if (!workspaceLoading && picked != null && selected.id === null) setAgentFilter(filterHost, null)
+  }, [workspaceLoading, picked, selected.id, filterHost, setAgentFilter])
+
+  const agentId = selected.id
+  const sections = useMemo(() => {
+    if (agentId === null) return allSections
+    return allSections.flatMap(group => {
+      const sessions = group.sessions.filter(row => sessionRuntimeId(row, runtimes) === agentId)
+      return sessions.length ? [{ ...group, sessions }] : []
+    })
+  }, [allSections, agentId, runtimes])
 
   /**
    * 默认收起判定：
@@ -242,7 +290,7 @@ export function SessionHistoryList() {
     const map = new Map<string, boolean>()
     const frozenDefaults = collapseDefaultRef.current
     const now = Date.now()
-    for (const s of sections) {
+    for (const s of allSections) {
       const held = frozenDefaults.get(s.key)
       if (held != null) {
         map.set(s.key, held)
@@ -262,7 +310,7 @@ export function SessionHistoryList() {
       map.set(s.key, value)
     }
     return map
-  }, [sections, listMode])
+  }, [allSections, listMode])
 
   /** 用户手动折叠/展开、加载更多时跳过 useScrollAnchor 的 delta 补偿。 */
   const skipAnchorRef = useRef(false)
@@ -314,13 +362,13 @@ export function SessionHistoryList() {
    */
   useEffect(() => {
     const rows: OrderSeed[] = []
-    for (const section of sections) {
+    for (const section of allSections) {
       for (const row of section.sessions) {
         rows.push({ sessionId: row.sessionId, ms: activityMs(row) })
       }
     }
     seedOrder(rows, hostScope)
-  }, [sections, hostScope, seedOrder])
+  }, [allSections, hostScope, seedOrder])
 
   /**
    * 组内默认展开的行数：置顶 / 待办（未完成）会话不占普通名额——
@@ -447,19 +495,27 @@ export function SessionHistoryList() {
     centeredLoading || workspaceRecentLoadingMore,
   )
 
-  // 标记形态空态：未加载中且没有可显示的标记会话。
-  const markedEmpty =
-    listMode === 'marked' && sections.length === 0 && !workspaceLoading
-  // 工作区形态空态。
-  const workspaceEmpty =
-    listMode === 'workspace' && sections.length === 0 && !workspaceLoading
+  const empty = sections.length === 0 && !workspaceLoading
 
   return (
     <div ref={listRootRef} className="relative min-h-full">
-      {workspaceEmpty && (
+      {filterSlot && agents.length > 1 && createPortal(
+        <SessionAgentFilter
+          key={filterHost}
+          listRootRef={listRootRef}
+          options={[all, ...agents]}
+          selected={selected}
+          onSelect={id => setAgentFilter(filterHost, id)}
+        />,
+        filterSlot,
+      )}
+      {empty && agentId !== null && (
+        <div className="px-3 py-2 text-[11px] text-gn-muted">当前视图没有符合筛选条件的会话</div>
+      )}
+      {empty && agentId === null && listMode === 'workspace' && (
         <div className="px-3 py-2 text-[11px] text-gn-muted">没有历史会话</div>
       )}
-      {markedEmpty && (
+      {empty && agentId === null && listMode === 'marked' && (
         <div className="px-3 py-2 text-[11px] leading-relaxed text-gn-muted">
           没有标记或运行中的会话
           <span className="mt-0.5 block text-[10px] text-gn-gutter">
@@ -473,6 +529,7 @@ export function SessionHistoryList() {
           <SessionSection
             key={g.key}
             g={g}
+            agentFiltered={agentId !== null}
             isCollapsed={isGroupCollapsed(g.key)}
             defaultShown={defaultShown}
             shown={visibleCount.get(g.key) ?? defaultShown}
@@ -493,13 +550,13 @@ export function SessionHistoryList() {
           （真实条数）；第二行「加载更多」+「切换全量 / 切换最近」tab
           （当前模式高亮）。顺序默认且固定为钉住顺序，不再在底部提供选择。
           切换偏好持久化到 localStorage。仅 workspace 形态且有数据时显示。 */}
-      {listMode === 'workspace' && sections.length > 0 && (
+      {listMode === 'workspace' && allSections.length > 0 && (
         <div className="gn-history-pages py-1.5">
           <div className="flex items-center justify-center">
             <span className="text-[10.5px] tabular-nums text-gn-gutter">
               {workspaceListMode === 'recent'
-                ? `已加载最近 ${sections.reduce((n, g) => n + g.sessions.length, 0)} 条会话`
-                : `已加载全部 ${sections.reduce((n, g) => n + g.sessions.length, 0)} 条会话`}
+                ? `已加载最近 ${all.total} 条会话`
+                : `已加载全部 ${all.total} 条会话`}
             </span>
           </div>
           <div className="mt-1 flex gap-1">
@@ -559,7 +616,6 @@ export function SessionHistoryList() {
         menuPos={menuState.menuPos}
         menuRef={menuState.menuRef}
         closeMenu={menuState.closeMenu}
-        toggleAgentPicker={menuState.toggleAgentPicker}
         startRename={menuState.startRename}
         applyMark={menuState.applyMark}
         canShare={canShare}

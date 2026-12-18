@@ -106,14 +106,10 @@ type ExplicitEvent =
   | {
       type: 'thought'
       text: string
-      /**
-       * Server-reported original duration (ms) carried by history replay:
-       * `_meta.agentTimestampMs - streamStartMs` of the persisted envelope.
-       * Without it the replayed thought seals against the replay wall-clock
-       * (~0ms) and renders a bogus "Thought for 0.0s" (TUI
-       * ThinkingBlock::streaming_replay parity).
-       */
-      elapsedMs?: number
+      /** A streamed item may end with a timing-only event (empty text). */
+      thoughtId?: string
+      thoughtStartMs?: number
+      thoughtEndMs?: number
       /** Agent-side turn identity stamped by the shell. */
       turnStartMs?: number
       /** Agent-side generation stream identity. */

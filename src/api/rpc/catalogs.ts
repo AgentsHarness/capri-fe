@@ -10,6 +10,43 @@ import { publicCommands } from './runtimes'
 type Row = Record<string, unknown> & { name: string }
 type ResourceRequest = { sessionId: string; server: string; uri: string }
 
+function mcpCall(runtimeId: string, path: string) {
+  return async function (this: TransportCore, params: { sessionId: string; server: string; tool: string; args?: unknown }) {
+    const { sessionId, server, tool, args } = params
+    const result = await postResult(this, path, { sessionId, server, tool, args, runtimeId }, {
+      idempotencyKey: newIdempotencyKey(),
+      // A call may pause for the user to complete an MCP elicitation.
+      timeoutMs: 120_000,
+    })
+    if (!isJsonObject(result)) throw new Error('未返回 MCP 调用结果')
+    if (result.isError === true) throw new Error(JSON.stringify(result.content))
+    return result
+  }
+}
+
+type McpChange = { name: string } & (
+  | { action: 'add'; command?: string; url?: string; args?: string[]; type?: string; env?: Record<string, string>; headers?: Record<string, string> }
+  | { action: 'remove' }
+  | { action: 'toggle'; enabled: boolean }
+  | { action: 'toggleTool'; tool: string; enabled: boolean }
+)
+
+function mcpManagement(runtimeId: string, managePath: string, authPath: string) {
+  return {
+    async changeMcp(this: TransportCore, target: Target | undefined, change: McpChange) {
+      if (!target?.sessionId) throw new Error('请先打开会话')
+      return postResult(this, managePath, { ...change, ...target, runtimeId }, { idempotencyKey: newIdempotencyKey() })
+    },
+    async loginMcp(this: TransportCore, target: Target | undefined, name: string) {
+      if (!target?.sessionId) throw new Error('请先打开会话')
+      const response = await postResult(this, authPath, { ...target, runtimeId, name }, { idempotencyKey: newIdempotencyKey() })
+      if (!isJsonObject(response)) throw new Error('MCP 未返回登录信息')
+      const { url, message, code } = response
+      return { url: text(url), code: text(code), message: text(message) }
+    },
+  }
+}
+
 function namedRows(input: unknown): Row[] {
   if (!Array.isArray(input) || input.some(item => !isJsonObject(item) || typeof item.name !== 'string' || !item.name.trim())) {
     throw new Error('运行时目录格式错误')
@@ -51,6 +88,7 @@ function servers(raw: unknown): McpListServer[] {
       enabled: state !== 'disabled', status, setupRequired, authRequired,
       tools: namedRows(row.tools).map(tool => ({
         name: tool.name, description: text(tool.description),
+        enabled: typeof tool.enabled === 'boolean' ? tool.enabled : undefined,
         inputSchema: isJsonObject(tool.inputSchema) ? tool.inputSchema : undefined,
       })),
       toolCount: typeof row.toolCount === 'number' ? row.toolCount : undefined,
@@ -61,6 +99,14 @@ function servers(raw: unknown): McpListServer[] {
 }
 
 export const codexCatalogRpc = {
+  ...mcpManagement('codex', SESSION_PATH.CodexMcpManage, SESSION_PATH.CodexMcpAuth),
+
+  async changeHook(this: TransportCore, sessionId: string, hook?: ExtensionHook) {
+    const change = hook ? { action: 'toggle', name: hook.name, enabled: hook.disabled === true } : { action: 'reload' }
+    return postResult(this, SESSION_PATH.CodexHooksManage, { sessionId, runtimeId: 'codex', ...change }, {
+      idempotencyKey: newIdempotencyKey(),
+    })
+  },
   async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
     const result = namedRows(await postResult(this, SESSION_PATH.CodexSkills, { ...target, runtimeId: 'codex' }))
     const rows = publicCommands(result)
@@ -112,18 +158,13 @@ export const codexCatalogRpc = {
     return postResult(this, SESSION_PATH.CodexMcpRead, { ...params, runtimeId: 'codex' })
   },
 
-  async mcpCall(this: TransportCore, params: { sessionId: string; server: string; tool: string; args?: unknown }) {
-    const { sessionId, server, tool, args } = params
-    const result = await postResult(this, SESSION_PATH.CodexMcpCall, { sessionId, server, tool, args, runtimeId: 'codex' }, {
-      idempotencyKey: newIdempotencyKey(),
-    })
-    if (!isJsonObject(result)) throw new Error('Codex 未返回 MCP 调用结果')
-    if (result.isError === true) throw new Error(JSON.stringify(result.content))
-    return result
-  },
+  mcpCall: mcpCall('codex', SESSION_PATH.CodexMcpCall),
 }
 
 export const dshCatalogRpc = {
+  ...mcpManagement('dsh', SESSION_PATH.DSHMcpManage, SESSION_PATH.DSHMcpAuth),
+  mcpCall: mcpCall('dsh', SESSION_PATH.DSHMcpCall),
+
   async mcpList(this: TransportCore, target: Target) {
     return servers(await postResult(this, SESSION_PATH.DSHMcp, { ...target, runtimeId: 'dsh' }))
   },
@@ -156,5 +197,29 @@ export const dshCatalogRpc = {
       })
       return { name: row.name, runId: text(row.runId), source: text(row.status) ?? '未结束', members, description: '' }
     })
+  },
+}
+
+export const piCatalogRpc = {
+  ...mcpManagement('pi', SESSION_PATH.PiMcpManage, SESSION_PATH.PiMcpAuth),
+  mcpCall: mcpCall('pi', SESSION_PATH.PiMcpCall),
+
+  async mcpList(this: TransportCore, target: Target) {
+    return servers(await postResult(this, SESSION_PATH.PiMcp, { ...target, runtimeId: 'pi' }))
+  },
+
+  async mcpRead(this: TransportCore, params: ResourceRequest) {
+    return postResult(this, SESSION_PATH.PiMcpRead, { ...params, runtimeId: 'pi' })
+  },
+
+  async pluginsList(this: TransportCore, target: Target) {
+    return plugins(await postResult(this, SESSION_PATH.PiPlugins, { ...target, runtimeId: 'pi' }))
+  },
+
+  async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
+    const rows = namedRows(await postResult(this, SESSION_PATH.PiSkills, { ...target, runtimeId: 'pi' }))
+    return publicCommands(rows).filter(row => row.source === 'skill').map(({ name, scope, description, enabled }) => ({
+      name, scope, description, enabled, userInvocable: true,
+    }))
   },
 }

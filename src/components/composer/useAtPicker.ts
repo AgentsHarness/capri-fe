@@ -148,6 +148,7 @@ export function useAtPicker(opts: AtPickerOpts) {
 
   return {
     picked,
+    setPicked,
     fileSearch: snapshot,
     atOpen,
     atQuery,

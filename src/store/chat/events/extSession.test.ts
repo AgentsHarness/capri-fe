@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type { AcpEvent } from '../../../api/types'
+import { connectedRuntime } from '../../../test/runtime'
 import type { ChatState, SetState } from '../types'
 import { handleExtSessionEvent } from './extSession'
 
@@ -18,6 +19,18 @@ function makeStore(initial: Partial<ChatState> = {}) {
 const sessionsChanged = (params?: Record<string, unknown>) =>
   ({ type: 'sessions_changed', params }) as AcpEvent
 
+it('a delayed Grok config_removed event keeps a deleted server out of the list and preserves disabled entries', () => {
+  const servers = [{ name: 'paused', enabled: false }]
+  const { set, get } = makeStore({ mcpServers: servers, mcpVersion: 1, syncMcpServers: vi.fn() })
+  for (const name of ['deleted', 'paused']) {
+    handleExtSessionEvent(set, get, {
+      type: 'mcp_server_status', sessionId: 's1', params: { name, status: 'unavailable', reason: 'config_removed' },
+    } as AcpEvent)
+  }
+  expect(get().mcpServers).toEqual(servers)
+  expect(get().mcpVersion).toBeGreaterThan(1)
+})
+
 it('file restoration invalidates diffs without replacing branch metadata', () => {
   const gitInfo = { branch: 'feature', isWorktree: true, mainRepo: '/repo' }
   const { set, get } = makeStore({ cwd: '/ws', gitInfo, refreshGitInfo: vi.fn() })
@@ -30,6 +43,22 @@ it('file restoration invalidates diffs without replacing branch metadata', () =>
 })
 
 describe('sessions_changed 的分流', () => {
+  it('reloads a committed background turn only for its idle recipient', () => {
+    const loadHistory = vi.fn(async () => undefined)
+    const { set, get } = makeStore({ ...connectedRuntime('dsh'), conn: 'ready', selectedHostId: 'h',
+      sessions: [{ sessionId: 's1', cwd: '/w', runtimeId: 'dsh' }], cwd: '/w', loadHistory,
+      topTasks: [], detachedTasks: [], refreshSessionLists: vi.fn(), prefetchRunningTasks: vi.fn(async () => []) })
+    const commit = sessionsChanged({ historySessionId: 's1' })
+    handleExtSessionEvent(set, get, sessionsChanged({ historySessionId: 's2' }))
+    set({ conn: 'busy' })
+    handleExtSessionEvent(set, get, commit)
+    expect(loadHistory).not.toHaveBeenCalled()
+    set({ conn: 'ready' })
+    handleExtSessionEvent(set, get, commit)
+    expect(loadHistory).toHaveBeenCalledTimes(1)
+    expect(loadHistory).toHaveBeenCalledWith('s1', '/w', expect.objectContaining({ awaitBeforeReplay: expect.any(Promise) }))
+  })
+
   it('带 upserted 的行级补丁：合并进列表，不触发整表重拉', () => {
     const refreshSessionLists = vi.fn()
     const { set, get, state } = makeStore({

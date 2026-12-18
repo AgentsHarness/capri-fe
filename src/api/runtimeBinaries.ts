@@ -12,10 +12,10 @@ export type RuntimeID = typeof runtimeBinaries[number]['id']
 export const binaryKeys = runtimeBinaries.map(runtime => `${runtime.id}_bin` as const)
 export type RuntimeConfig = Partial<Record<typeof binaryKeys[number] | 'default_runtime', string>>
 
-export async function detectBinary(target: RuntimeID): Promise<string> {
+export async function detectBinary(target: RuntimeID, options?: { configured: boolean }): Promise<string> {
   const response = await transport.apiFetch(SESSION_PATH.DetectRuntime, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ target }),
+    body: JSON.stringify({ target, configured: options?.configured }),
   })
   const data = await response.json()
   if (!response.ok || !data.ok || typeof data.path !== 'string' || !data.path) {

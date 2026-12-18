@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { Check, FolderTree, ListChecks, RefreshCw, Search } from 'lucide-react'
+import { type Ref, useEffect, useRef, useState } from 'react'
+import { Archive, Check, FolderTree, ListChecks, RefreshCw, Search } from 'lucide-react'
+import { hostRuntimes } from '../../store/chat/runtimes'
+import { useUiStore } from '../../store/ui'
 import { useChatStore } from '../../store/chat'
 import { SPINNER_FRAMES } from '../../theme/glyphs'
 import { useSessionSpinner } from '../../hooks/sessionState'
@@ -19,11 +21,13 @@ import { useHistoryOrder } from '../../store/historyOrder'
  * 紧凑图标控件，移动端下拉传 labeled 换成「图标 + 文字」大热区按钮。
  */
 export function SessionListHeader({
+  filterRef,
   alignRight = false,
   labeled = false,
   searchOpen = false,
   onToggleSearch,
 }: {
+  filterRef?: Ref<HTMLSpanElement>
   alignRight?: boolean
   /** 移动端下拉传 true：按钮带文字加大热区，标题/形态切换文字统一
    *  11px；桌面侧边栏保持紧凑图标。 */
@@ -35,6 +39,7 @@ export function SessionListHeader({
 }) {
   const refreshSessionLists = useChatStore((s) => s.refreshSessionLists)
   const workspaceLoading = useChatStore((s) => s.workspaceLoading)
+  const archiveHost = useChatStore(s => !s.guestIdentity && hostRuntimes(s)?.some(r => r.available && r.capabilities.nativeArchive) ? s.hostId : undefined)
 
   const mode = useHistoryView((s) => s.mode)
   const setMode = useHistoryView((s) => s.setMode)
@@ -112,6 +117,7 @@ export function SessionListHeader({
           <ListChecks size={11} strokeWidth={2.5} aria-hidden />
           标记
         </ModeTab>
+        <span ref={filterRef} className="contents" />
       </div>
 
       {/* 刷新 + 搜索按钮组：刷新 idle 常驻可点；点击后转圈直到刷新完成，
@@ -155,6 +161,16 @@ export function SessionListHeader({
               <RefreshCw size={labeled ? 13 : 11} strokeWidth={2.5} />
             )}
             {labeled && '刷新'}
+          </button>
+        )}
+        {archiveHost && (
+          <button type="button" aria-label="已归档会话" title="已归档会话" aria-haspopup="dialog"
+            className="inline-flex min-h-[19px] min-w-[19px] items-center justify-center rounded text-gn-gutter hover:bg-gn-bg-highlight hover:text-gn-cyan"
+            onClick={() => {
+              useChatStore.getState().closeHistory()
+              useUiStore.getState().openOverlay({ kind: 'archive', hostId: archiveHost })
+            }}>
+            <Archive size={labeled ? 13 : 11} strokeWidth={2.5} />
           </button>
         )}
         {onToggleSearch && (

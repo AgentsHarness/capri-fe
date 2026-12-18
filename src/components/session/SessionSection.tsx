@@ -1,12 +1,10 @@
-import { type RefObject, useEffect } from 'react'
+import type { RefObject } from 'react'
 import { ChevronDown, ChevronRight, Folder, FolderOpen, MoreVertical, Pin } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { sessionGroupKey, sessionRuntimeId } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
-import { useHistoryView } from '../../store/historyView'
 import { AgentIcon } from '../ui/AgentIcon'
-import { SessionAgentFilter } from './SessionAgentFilter'
 import type { SessionRow } from '../../store/chat/sessionRows'
 import { SessionStateIcon } from './SessionStateIcon'
 import { SessionRowView } from './SessionRowView'
@@ -15,6 +13,7 @@ import type { MenuAnchor } from './useSessionListMenu'
 
 type SessionSectionProps = {
   g: ListSection
+  agentFiltered: boolean
   isCollapsed: boolean
   defaultShown: number
   shown: number
@@ -36,6 +35,7 @@ type SessionSectionProps = {
 /** 一个列表分区：sticky 组头 + 可见行 + 「收起 / 显示更多」。 */
 export function SessionSection({
   g,
+  agentFiltered,
   isCollapsed,
   defaultShown,
   shown,
@@ -58,34 +58,7 @@ export function SessionSection({
     ? (isCollapsed ? Folder : FolderOpen)
     : (isCollapsed ? ChevronRight : ChevronDown)
   const runtimes = useChatStore((st) => st.runtimes)
-  const hostId = useChatStore(st => st.selectedHostId ?? st.hostId)
-  const filterKey = JSON.stringify([hostId, g.key])
-  const picked = useHistoryView(st => st.agentFilters.get(filterKey))
-  const setAgentFilter = useHistoryView(st => st.setAgentFilter)
-
-  // 计数来自完整目录，筛选只影响可见行。Map 保持原有的会话排序。
-  const totals = new Map<string, number>()
-  if (isWorkspace) {
-    for (const session of g.sessions) {
-      const id = sessionRuntimeId(session, runtimes)
-      totals.set(id, (totals.get(id) ?? 0) + 1)
-    }
-  }
-  const all = { id: null, label: '全部', total: g.sessions.length }
-  const agents = Array.from(totals, ([id, total]) => {
-    const name = runtimes?.find(r => r.id === id)?.name?.trim()
-    const label = name || (id ? id.charAt(0).toUpperCase() + id.slice(1) : '待确认')
-    return { id, label, total }
-  })
-  const selected = agents.find(item => item.id === picked) ?? all
-  useEffect(() => {
-    // 刷新后原 Agent 已消失，清除旧选择，避免它稍后又隐藏其他会话。
-    if (isWorkspace && picked != null && selected.id === null) setAgentFilter(filterKey, null)
-  }, [filterKey, isWorkspace, picked, selected.id, setAgentFilter])
-  const filteredSessions = selected.id === null
-    ? g.sessions
-    : g.sessions.filter(session => sessionRuntimeId(session, runtimes) === selected.id)
-  const rows = filteredSessions.slice(0, shown)
+  const rows = g.sessions.slice(0, shown)
         // 钉住形态下在跑的会话不会自己浮上来，组头带一个在跑数量：既保住
         // 「哪个目录在干活」一眼可见，也不因状态翻转挪动任何一行。
         const busyCount = isWorkspace
@@ -157,14 +130,6 @@ export function SessionSection({
                   {g.sessions.length}
                 </span>
               </button>
-              {!isCollapsed && agents.length > 1 && (
-                <SessionAgentFilter
-                  key={filterKey}
-                  options={[all, ...agents]}
-                  selected={selected}
-                  onSelect={id => setAgentFilter(filterKey, id)}
-                />
-              )}
               {/* Mobile/touch group actions — only for workspace groups. */}
               {isWorkspace && g.cwd && (
                 <button
@@ -187,7 +152,7 @@ export function SessionSection({
             {!isCollapsed && (
               <>
                 {rows.map((s) => {
-                  const agentId = selected.id === null ? sessionRuntimeId(s, runtimes) : ''
+                  const agentId = agentFiltered ? '' : sessionRuntimeId(s, runtimes)
                   return (
                     <SessionRowView
                       key={s.sessionId}
@@ -205,7 +170,7 @@ export function SessionSection({
                     />
                   )
                 })}
-                {filteredSessions.length > defaultShown && (
+                {g.sessions.length > defaultShown && (
                   <div className="gn-group-pages flex">
                     {shown > defaultShown && (
                       <button
@@ -217,14 +182,14 @@ export function SessionSection({
                         收起
                       </button>
                     )}
-                    {filteredSessions.length > shown && (
+                    {g.sessions.length > shown && (
                       <button
                         type="button"
                         onClick={() => onExpandMore(g.key)}
                         className="flex flex-1 cursor-pointer items-center justify-center gap-2 px-3 py-1 text-center text-[10.5px] text-gn-cyan hover:bg-gn-bg-highlight"
-                        title={`显示更多 ${Math.min(LOAD_MORE_STEP, filteredSessions.length - shown)} 个会话`}
+                        title={`显示更多 ${Math.min(LOAD_MORE_STEP, g.sessions.length - shown)} 个会话`}
                       >
-                        显示更多 {Math.min(LOAD_MORE_STEP, filteredSessions.length - shown)} 个
+                        显示更多 {Math.min(LOAD_MORE_STEP, g.sessions.length - shown)} 个
                       </button>
                     )}
                   </div>

@@ -10,6 +10,7 @@ import { clearContinueSessionTimer, runtime } from './globals'
 import { resetToolFillCache } from './historyFill'
 import { persistConfirmedPermission, saveModeFlags, savePlanMode, clearPlanMode } from './modePersist'
 import { sessionInUse, workspaceScope } from './workspace'
+import { hasActions } from './native'
 
 vi.mock('../../api/client', () => ({
   transport: {
@@ -234,6 +235,28 @@ describe('continueSession 恢复推理档位', () => {
 // ── continueSession 并行切会话（2026-09 性能）────────────────────────
 // 恢复与历史页并行，活动查询使用确认后的运行时归属。
 describe('continueSession 并行切会话', () => {
+  it('慢启动时先显示已有历史，原生操作等会话恢复后再开放', async () => {
+    vi.useFakeTimers()
+    const { getState: get, setState: set } = useChatStore
+    set(connectedRuntime('grok', { 'grok.feedback': true }))
+    const resume = deferred<Awaited<ReturnType<typeof transport.sessionResume>>>()
+    vi.mocked(transport.sessionResume).mockReturnValue(resume.p)
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage())
+    try {
+      const pending = get().continueSession(SID, CWD)
+      await vi.advanceTimersByTimeAsync(1200)
+      expect(get().entries.length).toBeGreaterThan(0)
+      expect(hasActions(get(), '反馈')).toBe(false)
+      expect(transport.queueStatus).not.toHaveBeenCalled()
+      resume.resolve({ runtimeId: 'grok' })
+      await pending
+      await vi.advanceTimersByTimeAsync(500)
+      expect(hasActions(get(), '反馈')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('先显示目标历史模型，再按恢复响应清除已失效的推理档位', async () => {
     const resume = deferred<Awaited<ReturnType<typeof transport.sessionResume>>>()
     vi.mocked(transport.sessionResume).mockReturnValue(resume.p)

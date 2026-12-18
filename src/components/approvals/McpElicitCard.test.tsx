@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
 import { McpElicitCard } from './McpElicitCard'
-import { clearUrlWait } from '../../lib/mcpElicitWait'
+import { clearUrlWait, urlWaitSnapshot } from '../../lib/mcpElicitWait'
 
 const respondXai = vi.fn(async () => {
   useChatStore.setState({ xaiRequests: [] })
@@ -35,6 +35,23 @@ beforeEach(() => {
 })
 
 describe('McpElicitCard', () => {
+  it.each([true, false])('only waits when a completion event is expected (%s)', (waitForCompletion) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      const req = useChatStore.getState().xaiRequests[0]
+      const url = 'https://example.test/verify'
+      const params = { mode: 'url', url, serverName: 'test', elicitationId: 'url-1', waitForCompletion }
+      useChatStore.setState({ xaiRequests: [{ ...req, params }] })
+      render(<McpElicitCard />)
+      fireEvent.click(screen.getByRole('button', { name: '接受' }))
+      expect(open).toHaveBeenCalledWith(url, '_blank', 'noopener,noreferrer')
+      expect(respondXai).toHaveBeenCalledWith('el-1', { outcome: 'accept' })
+      expect(Boolean(urlWaitSnapshot())).toBe(waitForCompletion)
+    } finally {
+      open.mockRestore()
+    }
+  })
+
   it('uses the same card chrome as the question and permission cards', () => {
     const { container } = render(<McpElicitCard />)
     const card = container.querySelector('.gn-card-rise')

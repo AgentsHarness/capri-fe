@@ -62,6 +62,7 @@ export function BlockViewer() {
     if (!viewerId && !taskView) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (e.target instanceof Element && e.target.closest('[aria-modal="true"]') && !panelRef.current?.contains(e.target)) return
         // 图片放大预览叠在本弹窗上：这一下 Esc 只关预览。
         if (hasOpenLightbox() || document.querySelector('dialog[open]')) return
         e.preventDefault()

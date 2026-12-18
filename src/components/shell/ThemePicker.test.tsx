@@ -1,39 +1,50 @@
-import { describe, expect, it, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, expect, it, afterEach } from 'vitest'
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { ThemePicker, ThemeOptions } from './ThemePicker'
 import { useThemeStore } from '../../store/theme'
 
-describe('ThemeOptions', () => {
-  it('渲染全部主题选项；点击切换主题并回调 onSelect', () => {
-    const onSelect = vi.fn()
-    render(<ThemeOptions onSelect={onSelect} />)
-    fireEvent.click(screen.getByText('Tokyo Night'))
-    expect(useThemeStore.getState().preference).toBe('tokyonight')
-    expect(onSelect).toHaveBeenCalledWith('tokyonight')
-  })
+afterEach(() => {
+  cleanup()
+  useThemeStore.getState().setTheme('groknight')
+})
 
-  it('当前主题高亮标记', () => {
-    useThemeStore.getState().setTheme('grokday')
-    const { container } = render(<ThemeOptions />)
-    expect(container.textContent).toContain('Grok Day ·')
+describe('ThemeOptions', () => {
+  it('同一开关分别切换两种主题的明暗配色，选择主题时保留明暗状态', () => {
+    render(<ThemeOptions />)
+    const root = document.documentElement
+    const toggle = screen.getByRole('switch')
+    const grok = screen.getByRole('button', { name: 'Grok' })
+    const codex = screen.getByRole('button', { name: 'Codex' })
+    expect(screen.getAllByRole('button')).toHaveLength(2)
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(codex)
+    expect(codex).toHaveAttribute('aria-pressed', 'true')
+    expect(root).toHaveAttribute('data-codex')
+    expect(root.dataset.theme).toBe('codex-night')
+    expect(root.style.colorScheme).toBe('dark')
+    expect(document.body.style.background).toBe('rgb(31, 31, 32)')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(root).toHaveAttribute('data-codex')
+    expect(root.dataset.theme).toBe('codex')
+    expect(root.style.colorScheme).toBe('light')
+    fireEvent.click(grok)
+    expect(root).not.toHaveAttribute('data-codex')
+    expect(root.dataset.theme).toBe('grokday')
+    fireEvent.click(toggle)
+    expect(root.dataset.theme).toBe('groknight')
   })
 })
 
 describe('ThemePicker', () => {
-  it('默认显示当前主题名；点击展开；选择后收起', () => {
-    useThemeStore.getState().setTheme('groknight')
+  it('切换深色模式保留菜单，选定主题后关闭菜单', () => {
     render(<ThemePicker />)
-    expect(screen.getByText('Grok Night')).not.toBeNull()
     const trigger = screen.getByTitle('Theme')
-    expect(trigger).not.toHaveClass('bg-gn-bg-highlight')
     fireEvent.click(trigger)
-    // 菜单打开后触发器与 mcp/git 等共用选中高亮
-    expect(trigger).toHaveClass('bg-gn-bg-highlight')
-    // 菜单打开后出现 theme 标题与选项
-    expect(screen.getByText('Auto')).not.toBeNull()
-    fireEvent.click(screen.getByText('Rose Pine Moon'))
-    expect(useThemeStore.getState().preference).toBe('rosepine-moon')
-    // 菜单已收起：选项不再可见（触发关闭的 backdrop 消失）
-    expect(screen.queryByRole('button', { name: /close theme menu/i })).toBeNull()
+    fireEvent.click(screen.getByRole('switch'))
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Codex' }))
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(useThemeStore.getState().preference).toBe('codex')
   })
 })
