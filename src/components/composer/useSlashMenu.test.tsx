@@ -43,7 +43,7 @@ type FakeChat = {
   sessionId: string | null
   appendLocalEntry: ReturnType<typeof vi.fn>
   setModel: ReturnType<typeof vi.fn>
-  newSession: ReturnType<typeof vi.fn>
+  resetToEmpty: ReturnType<typeof vi.fn>
 }
 
 const fakeChat: FakeChat = {
@@ -55,7 +55,7 @@ const fakeChat: FakeChat = {
   sessionId: 's1',
   appendLocalEntry: vi.fn(),
   setModel: vi.fn(() => Promise.resolve()),
-  newSession: vi.fn(),
+  resetToEmpty: vi.fn(),
 }
 
 beforeEach(() => {
@@ -65,7 +65,7 @@ beforeEach(() => {
   fakeChat.reasoningEffort = undefined
   fakeChat.appendLocalEntry.mockClear()
   fakeChat.setModel.mockClear()
-  fakeChat.newSession.mockClear()
+  fakeChat.resetToEmpty.mockClear()
   window.localStorage.clear()
 })
 
@@ -179,8 +179,8 @@ describe('useSlashMenu — 两层下拉的 Enter 路由', () => {
   it('模糊命中先补全再执行（/ne 一轮 Enter 就清掉草稿）', () => {
     const h = harness('/ne')
     expect(h.pressEnter()).toBe(true)
-    // /new 无参：补全成 `/new` 后立即执行 → 执行路径清空草稿
-    expect(fakeChat.newSession).toHaveBeenCalled()
+    // /new 无参：补全成 `/new` 后立即执行 → 回到空会话页
+    expect(fakeChat.resetToEmpty).toHaveBeenCalled()
     expect(h.state.text).toBe('')
   })
 
