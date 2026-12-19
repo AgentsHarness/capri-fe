@@ -59,7 +59,7 @@ export function SubagentView({
   const { useChatStore } = usePane()
   const childSid = entry.childSessionId
   const view = useChatStore(s => childSid ? s.subagentViews[childSid] : undefined)
-  const items = useMemo(() => childSid ? view?.items ?? [] : subagentSummary(entry), [childSid, view, entry])
+  const items = useMemo(() => subagentSummary(entry, view?.items), [entry, view?.items])
 
   return (
     <div className="flex h-full min-h-0 flex-col">

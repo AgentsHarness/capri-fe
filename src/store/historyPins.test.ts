@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HubPrefsDoc, PrefsEntries, SessionInfo, WorkspaceGroup } from '../api/types'
 import { transport } from '../api/client'
-import { sortSessionsWithPins, sortWorkspacesWithPins, usePins } from './historyPins'
+import { clearHubPreferences, sortSessionsWithPins, sortWorkspacesWithPins, usePins } from './historyPins'
+import { agentDefaults, setAgentDefaults } from './agentDefaults'
+import { setGuestActive } from './chat/guestMode'
 import {
+  agentDefaultKey,
   alive as entryAlive,
   entriesFromView,
   feKey,
@@ -153,6 +156,106 @@ it('每个 Agent 最近的选择立即写入 Hub，清空内存后可同步恢�
   expect(rememberedModel(localEntries(), 'codex')?.modelId).toBe('demo/codex')
   usePins.getState().toggleSessionPin('sample')
   expect(window.localStorage.getItem(KEY.historyPins)).not.toContain('demo/')
+})
+
+describe('仅 Hub 持久化的新对话默认值', () => {
+  const key = agentDefaultKey('laptop', 'pi', 'model')
+  const pair = { modelId: 'project/test', reasoningEffort: 'x-high' }
+
+  it('模型和强度只有一条记录，跨端同步、清除或迟到的旧广播都不影响独立权限', async () => {
+    wireHub()
+    setAgentDefaults('laptop', 'pi', pair)
+    expect(hub.writes).toHaveLength(1)
+    expect(Object.keys(hub.entries)).toEqual([key])
+    expect(JSON.parse(hub.entries[key].v)).toEqual(pair)
+    setAgentDefaults('laptop', 'pi', { permission: 'read-only' })
+    setAgentDefaults('desktop', 'pi', { modelId: 'other' })
+    await vi.advanceTimersByTimeAsync(0)
+    const stale = hubDoc()
+    clearHubPreferences()
+    expect(agentDefaults('laptop', 'pi')).toBeUndefined()
+    await usePins.getState().syncPrefsFromHub()
+    expect(agentDefaults('laptop', 'pi')).toEqual({ ...pair, permission: 'read-only' })
+    expect(agentDefaults('laptop', 'codex')).toBeUndefined()
+    expect(agentDefaults('desktop', 'pi')?.modelId).toBe('other')
+    otherClientWrites({ [key]: { at: Date.now() + 100, site: 'remote', v: JSON.stringify({ modelId: 'fast' }) } })
+    expect(agentDefaults('laptop', 'pi')).toEqual({ modelId: 'fast', permission: 'read-only' })
+    setAgentDefaults('laptop', 'pi', { modelId: undefined })
+    await vi.advanceTimersByTimeAsync(0)
+    fireBroadcast(stale, 1)
+    expect(hub.entries[key].d).toBe(true)
+    expect(agentDefaults('laptop', 'pi')).toEqual({ permission: 'read-only' })
+    usePins.getState().toggleSessionPin('sample')
+    expect(localStorage.getItem(KEY.historyPins)).not.toContain('agentDefault:')
+    expect(localStorage.getItem('capri-fe.agentDefaults')).toBeNull()
+  })
+
+  it('本地模式和访客均不能写默认值，也不接收浏览器缓存注入的权限和模型', () => {
+    hub.online = false
+    wireHub()
+    setAgentDefaults('laptop', 'pi', pair)
+    hub.online = true
+    wireHub()
+    setGuestActive(true)
+    try {
+      setAgentDefaults('laptop', 'pi', { permission: 'full' })
+      fireBroadcast({ entries: { [key]: { v: JSON.stringify(pair), at: 1, site: 'guest' } } }, 1)
+    } finally {
+      setGuestActive(false)
+    }
+    expect(transport.putPrefs).not.toHaveBeenCalled()
+    const payload = JSON.stringify({ v: 3, entries: {
+      [key]: { v: JSON.stringify(pair), at: 200, site: 'tab' },
+      [agentDefaultKey('laptop', 'pi', 'permission')]: { v: 'full', at: 201, site: 'tab' },
+    } })
+    localStorage.setItem(KEY.historyPins, payload)
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY.historyPins, newValue: payload }))
+    expect(agentDefaults('laptop', 'pi')).toBeUndefined()
+    expect(localStorage.getItem(KEY.historyPins)).not.toContain('agentDefault:')
+  })
+
+  it('写入失败只在内存保留并重试，不随本地偏好落盘', async () => {
+    wireHub()
+    vi.mocked(transport.putPrefs).mockRejectedValueOnce(new Error('offline'))
+    setAgentDefaults('laptop', 'pi', pair)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(usePins.getState().defaultsSync).toBe('retry')
+    expect(hub.entries[key]).toBeUndefined()
+    expect(localStorage.getItem(KEY.historyPins) ?? '').not.toContain('project/test')
+    await vi.advanceTimersByTimeAsync(HUB_PUSH_RETRY_MS)
+    expect(JSON.parse(hub.entries[key].v)).toEqual(pair)
+    expect(usePins.getState().defaultsSync).toBeUndefined()
+  })
+
+  it('Hub 只回显其他偏好时不误报保存成功，重试不依赖浏览器的待推标记', async () => {
+    wireHub()
+    vi.mocked(transport.putPrefs).mockResolvedValueOnce({ version: 1, prefs: { entries: {
+      [sessionKey('other')]: { v: '1', at: 1, site: 'remote' },
+    } } })
+    setAgentDefaults('laptop', 'pi', pair)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(usePins.getState().defaultsSync).toBe('retry')
+    expect(pending()).toBe(false)
+    await vi.advanceTimersByTimeAsync(HUB_PUSH_RETRY_MS)
+    expect(JSON.parse(hub.entries[key].v)).toEqual(pair)
+    expect(usePins.getState().defaultsSync).toBeUndefined()
+  })
+
+  it('切换身份后旧的 GET 和 PUT 应答均不能把上一账号的默认值推给新账号', async () => {
+    wireHub()
+    const stale = { version: 1, prefs: { entries: { [key]: { v: JSON.stringify(pair), at: 1, site: 'old' } } } }
+    vi.mocked(transport.getPrefs).mockResolvedValueOnce(stale)
+    vi.mocked(transport.putPrefs).mockResolvedValueOnce(stale)
+    const sync = usePins.getState().syncPrefsFromHub()
+    setAgentDefaults('laptop', 'pi', pair)
+    clearHubPreferences()
+    await sync
+    usePins.getState().toggleSessionPin('new-user')
+    await vi.advanceTimersByTimeAsync(HUB_PUSH_DEBOUNCE_MS)
+    expect(agentDefaults('laptop', 'pi')).toBeUndefined()
+    expect(hub.entries[key]).toBeUndefined()
+    expect(hubPinned()).toEqual(['new-user'])
+  })
 })
 
 describe('本地置顶/待办', () => {

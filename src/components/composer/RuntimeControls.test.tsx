@@ -4,6 +4,8 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 vi.mock('../../api/client', () => ({
   transport: {
     runtimeModels: vi.fn(),
+    prefsOrigin: () => 'https://hub.test',
+    reportViewingSession: vi.fn(),
     runtimeModes: vi.fn(),
     setModel: vi.fn(async () => ({})),
     onEvent: vi.fn(() => () => {}),
@@ -12,6 +14,8 @@ vi.mock('../../api/client', () => ({
 
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { usePins } from '../../store/historyPins'
+import { agentDefaultKey } from '../../store/prefsEntries'
 import { chooseRuntime } from '../../store/chat/runtimes'
 import { useModeMenu } from './useModeMenu'
 import { RuntimeControls } from './RuntimeControls'
@@ -26,9 +30,11 @@ const CATALOG = {
 }
 
 beforeEach(() => {
+  usePins.setState({ entries: {} })
   vi.mocked(transport.runtimeModels).mockReset().mockResolvedValue(CATALOG)
   vi.mocked(transport.setModel).mockClear()
   useChatStore.setState({
+    mode: 'local',
     conn: 'ready', hostId: 'test', runtimeHost: 'test', runtimeChoice: 'pi', selectedHostId: undefined, historyLoading: false,
     sessions: [{ sessionId: 's1', runtimeId: 'pi' }], models: [], modelCatalogScope: undefined, modelWriting: undefined,
     currentModelId: undefined, modelName: undefined, reasoningEffort: undefined,
@@ -47,6 +53,21 @@ beforeEach(() => {
 })
 
 describe('RuntimeControls', () => {
+  it('空白草稿跟随 Hub 更新同一默认模型的档位，不改变当前会话', async () => {
+    useChatStore.setState({ mode: 'hub', sessionId: undefined })
+    const key = agentDefaultKey('test', 'pi', 'model')
+    const sync = (reasoningEffort: string, at: number) => act(() => {
+      const pair = { modelId: 'openai/gpt-5', reasoningEffort }
+      usePins.getState().absorb({ entries: { [key]: { v: JSON.stringify(pair), site: 'other', at } } })
+    })
+    sync('low', 1)
+    render(<RuntimeControls runtimeId="pi" guest={false} />)
+    expect(await screen.findByRole('button', { name: /GPT-5.*low/ })).toBeEnabled()
+    sync('high', 2)
+    expect(await screen.findByRole('button', { name: /GPT-5.*high/ })).toBeEnabled()
+    expect(transport.setModel).not.toHaveBeenCalled()
+  })
+
   it('Codex 草稿关闭权限菜单后选目录，仍显示手动选择的权限', async () => {
     const runtime = useChatStore.getState().runtimes![0]
     useChatStore.setState({ sessionId: undefined, runtimeChoice: 'codex', emptyCwd: undefined,

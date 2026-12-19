@@ -72,6 +72,7 @@ describe('useFittedModeLabel', () => {
     })
     return {
       rowRef: { current: row },
+      modeRef: { current: child },
       fullProbeRef: { current: fullProbe },
       shortProbeRef: { current: shortProbe },
       modelNameRef: { current: modelName },
@@ -97,6 +98,23 @@ describe('useFittedModeLabel', () => {
 
   it('内容溢出可用宽度 → 短名（截图里的手机宽度）', () => {
     expect(render(292, 277).result.current).toBe('always')
+  })
+
+  it('权限靠左时，模型缩短空出的间距足够恢复完整模式名', () => {
+    const layout = refs(300, 300, 28, 40)
+    document.body.append(layout.rowRef.current)
+    const { result, rerender } = renderHook((model: string) => useFittedModeLabel({
+      ...layout,
+      full: 'always-approve',
+      short: 'always',
+      contentKey: model,
+    }), { initialProps: 'long' })
+    expect(result.current).toBe('always')
+    layout.modelNameRef.current = document.createElement('span')
+    layout.modeRef.current.style.marginRight = '48px'
+    rerender('short')
+    layout.rowRef.current.remove()
+    expect(result.current).toBe('always-approve')
   })
 
   it('放得下 → 完整名（宽屏不该被缩写）', () => {

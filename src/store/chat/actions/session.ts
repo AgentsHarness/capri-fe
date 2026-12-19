@@ -488,7 +488,6 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     clearSuppressedTools()
     clearStreamBuf()
     const target = { ...cur, sessionId: undefined }
-    const defaults = agentDefaults(cur.hostId, runtimeId)
     const access = modelAccess(target)
     const pending = !cur.sessionId && access.write ? cur.pendingModel : undefined
     if (cur.pendingModel && !pending && !cur.sessionId) {
@@ -496,19 +495,9 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       return
     }
     const draft = draftMode(cur)
-    const permission = draft?.grokOverride || draft?.patch?.permission ? undefined : defaults?.permission
-    const grokMode = feature(target, 'mode')
-    const inheritMeta = grokMode && permission
-      ? { yoloMode: permission === 'always-approve', autoMode: permission === 'auto' }
-      : grokMode && feature(cur, 'mode') ? permissionSeedMeta(cur) : undefined
-    const runtimeMode = permission && !grokMode ? { ...draft?.patch, permission } : draft?.patch
     const agentPreset = draft?.agentPreset?.id
     if (agentPreset && !canChooseAgentPreset(cur)) {
       pushToast('当前运行时无法确认所选对话模式')
-      return
-    }
-    if (runtimeMode && currentRuntime(target)?.capabilities.sessionModes !== true) {
-      pushToast('当前运行时无法确认所选权限')
       return
     }
     resetSessionState(set, { draftActive: true, newSessionPending: true, pendingModel: pending, emptyCwd: startCwd })
@@ -517,6 +506,20 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     const creationScope = workspaceScope(get())
     if (draft) set({ pendingMode: { ...draft, scope: creationScope } })
     try {
+      const sync = pendingPrefsSync()
+      if (sync) await sync
+      if (workspaceScope(get()) !== creationScope) return
+      const defaults = agentDefaults(cur.hostId, runtimeId)
+      const permission = draft?.grokOverride || draft?.patch?.permission ? undefined : defaults?.permission
+      const grokMode = feature(target, 'mode')
+      const inheritMeta = grokMode && permission
+        ? { yoloMode: permission === 'always-approve', autoMode: permission === 'auto' }
+        : grokMode && feature(cur, 'mode') ? permissionSeedMeta(cur) : undefined
+      const runtimeMode = permission && !grokMode ? { ...draft?.patch, permission } : draft?.patch
+      if (runtimeMode && currentRuntime(target)?.capabilities.sessionModes !== true) {
+        pushToast('当前运行时无法确认所选权限')
+        return
+      }
       if (permission && runtimeMode) {
         const modes = await transport.runtimeModes(runtimeId)
         if (workspaceScope(get()) !== creationScope) return
@@ -525,9 +528,6 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           return
         }
       }
-      const sync = !pending && !defaults?.modelId && access.preference && pendingPrefsSync()
-      if (sync) await sync
-      if (workspaceScope(get()) !== creationScope) return
       let runtimeModel = pending ?? preferredModel(get())
       if (runtimeModel) {
         // 显式选择必须确认。Hub 记忆在这台设备上无法验证时仍可用 Agent 默认值建会话。
@@ -541,7 +541,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           if (runtimeModel?.modelId !== pending.modelId) return
         } else {
           runtimeModel = preview ? preferredModel(get(), get().models) : undefined
-          if (!runtimeModel) pushToast('所选模型在当前设备上不可用，将使用 Agent 默认模型', { type: 'info' })
+          if (!runtimeModel) pushToast('所选模型或思考强度在当前设备上不可用，将使用 Agent 默认模型', { type: 'info' })
         }
       }
       const res = await transport.newSession({

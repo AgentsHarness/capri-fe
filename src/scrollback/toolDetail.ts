@@ -332,11 +332,9 @@ function bodyStr(v: unknown): string | undefined {
 
 /** host 的投影标记 `_meta.lite = {omitted, fields}`（注意它不止一个键）。 */
 function liteMarkPresent(lite: unknown): boolean {
-  return (
-    isObj(lite) &&
-    typeof (lite as Record<string, unknown>).omitted === 'number' &&
-    Number.isFinite((lite as Record<string, unknown>).omitted as number)
-  )
+  if (!isObj(lite)) return false
+  const { omitted } = lite
+  return typeof omitted === 'number' && Number.isFinite(omitted) && omitted > 0
 }
 
 /** 值本身（含其子树）里是否还留着 lite 占位。 */

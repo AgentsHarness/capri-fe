@@ -188,6 +188,21 @@ describe('extractToolDetail — read', () => {
     expect(detailIsEmpty(lite)).toBe(true)
   })
 
+  it('合并工具信封但未省略正文时，仍能读取当前图片', () => {
+    const path = '/tmp/overview.png'
+    const read = tc({
+      title: 'imageView',
+      status: 'completed',
+      rawInput: { path },
+      _meta: { lite: { omitted: 0, msgSeqEnd: 8 } },
+    })
+    expect(toolBodyStillOwed(read)).toBe(false)
+    expect(extractToolDetail(read, 'read')).toMatchObject({ media: 'image', workspacePath: path })
+    const pending = { ...read, _meta: { lite: { omitted: 120, msgSeqEnd: 8 } } }
+    expect(toolBodyStillOwed(pending)).toBe(true)
+    expect(extractToolDetail(pending, 'read')).toMatchObject({ workspacePath: undefined })
+  })
+
   it('仅真实文件路径可打开当前文件，明确的空内容和展示标题不触发回读', () => {
     const read = { status: 'completed', rawInput: { file_path: '/tmp/report.txt' } }
     expect(detail(read, 'read')).toMatchObject({ workspacePath: '/tmp/report.txt', media: undefined })

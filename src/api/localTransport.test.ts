@@ -221,6 +221,7 @@ describe('getPrefs (same-origin)', () => {
       ),
     )
     const { prefs, version } = await t.getPrefs()
+    expect(fetch).toHaveBeenCalledWith(`${location.origin}/api/prefs`, expect.objectContaining({ cache: 'no-store' }))
     expect(prefs).toEqual({ pinnedWorkspaces: ['/x'] })
     expect(version).toBe(7)
   })

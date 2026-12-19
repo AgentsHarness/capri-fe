@@ -60,6 +60,13 @@ describe('migrateStorageKeys', () => {
     expect(store.getItem('acpfe.multiline')).toBeNull()
   })
 
+  it('废弃的浏览器新对话权限不会迁入共享偏好缓存', () => {
+    seedLegacy({ 'capri-fe.agentDefaults': JSON.stringify({ permission: 'always-approve' }) })
+    migrateStorageKeys(store)
+    expect(store.getItem('capri-fe.agentDefaults')).toBeNull()
+    expect(store.getItem(KEY.historyPins)).toBeNull()
+  })
+
   it('清除废弃的 pins 同步副产物键（acpfe.* 与 capri-fe.* 两个前缀）', () => {
     const deadPins = [
       'acpfe.historyPins.synced',

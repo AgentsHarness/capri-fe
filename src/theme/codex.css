@@ -565,13 +565,6 @@
     line-height: 1.3;
   }
 
-  /* Keep the intrinsic row width for the narrow-screen mode label probe. */
-  @container capri (width < 64rem) {
-    .gn-composer-tools > div > div {
-      width: auto;
-    }
-  }
-
   .gn-composer-tools > div > div > span > button {
     min-height: 30px;
     padding-inline: 6px;

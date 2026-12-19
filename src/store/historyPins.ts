@@ -12,6 +12,7 @@ import {
   createSiteId,
   entriesFromView,
   feKey,
+  hubOnlyKey,
   maxAt,
   mergeEntries,
   modelKey,
@@ -223,7 +224,7 @@ function load(): { entries: PrefsEntries; site: string } {
   const site = loadSiteId()
   const parsed = loadJSON<Record<string, unknown>>(PIN_KEY, {})
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { entries: {}, site }
-  if (parsed.v === 3) return { entries: sanitizeEntries(parsed.entries), site }
+  if (parsed.v === 3) return { entries: readCache(parsed.entries), site }
   const view =
     'todos' in parsed
       ? {
@@ -242,10 +243,20 @@ function load(): { entries: PrefsEntries; site: string } {
   return { entries: entriesFromView(view, 0, `${site}-legacy`), site }
 }
 
+function cacheableEntries(entries: PrefsEntries): PrefsEntries {
+  return Object.fromEntries(Object.entries(entries).filter(([key]) => !hubOnlyKey(key)))
+}
+
+function readCache(raw: unknown): PrefsEntries {
+  const entries = sanitizeEntries(raw)
+  if (!Object.keys(entries).some(hubOnlyKey)) return entries
+  const cached = cacheableEntries(entries)
+  saveJSON(PIN_KEY, { v: 3, entries: cached })
+  return cached
+}
+
 function persist(entries: PrefsEntries): void {
-  // 模型记忆只由 Hub 持久化，不随同源的离线缓存跨 Hub 恢复。
-  const cached = Object.entries(pruneTombstones(entries)).filter(([key]) => !key.startsWith(PREFS_KEY.model))
-  saveJSON(PIN_KEY, { v: 3, entries: Object.fromEntries(cached) })
+  saveJSON(PIN_KEY, { v: 3, entries: cacheableEntries(pruneTombstones(entries)) })
 }
 
 // ── hub 文档 ↔ 条目 ──────────────────────────────────────────────────
@@ -277,8 +288,9 @@ export type HubPrefsState = PrefsView & {
   /** 更新 FE 前端偏好（与置顶/待办同一 hub prefs 文档同步）。 */
   setFePrefs: (patch: Partial<FePrefs>) => void
   rememberModel: (runtimeId: string, choice: ModelChoice) => void
+  defaultsSync?: 'saving' | 'retry'
   /** 把一份 hub 文档按条目并进本地（广播 / GET / PUT 响应共用）。 */
-  absorb: (doc: HubPrefsDoc | undefined) => void
+  absorb: (doc: HubPrefsDoc | undefined) => boolean
   /** 从 hub 拉取并对齐（启动 / WS 重连时）。 */
   syncPrefsFromHub: () => Promise<void>
 }
@@ -340,17 +352,9 @@ export const usePins = create<HubPrefsState>((set, get) => {
       }),
 
     rememberModel: (runtimeId, choice) => {
-      if (!runtimeId || isGuestActive() || !transport.prefsOrigin?.()) return
-      const { entries, site } = get()
-      const stamp = { site, at: Math.max(Date.now(), maxAt(entries) + 1) }
-      set({ entries: putEntry(entries, modelKey(runtimeId), JSON.stringify(choice), stamp) })
-      // 模型不落本地缓存，选定后立即上推，避免刷新丢失防抖中的选择。
-      setPending(true)
-      void pushToHub()
+      if (runtimeId) writeHubPreferences({ [modelKey(runtimeId)]: JSON.stringify(choice) })
     },
-    absorb: (doc) => {
-      mergeDoc(doc)
-    },
+    absorb: mergeDoc,
 
     syncPrefsFromHub: async () => {
       // 访客只读：置顶/待办是管理员的视图偏好，访客不读也不写 hub 文档。
@@ -384,6 +388,34 @@ let hubPushAgain = false
 let hubPushDone: Promise<void> = Promise.resolve()
 /** 进行中的启动/重连同步（去重：StrictMode 双挂载 + 相邻触发共享一次）。 */
 let syncInFlight: Promise<void> | null = null
+let hubEpoch = 0
+
+export function clearHubPreferences() {
+  hubEpoch++
+  syncInFlight = null
+  hubPushRunning = false
+  hubPushAgain = false
+  if (hubPushTimer != null) clearTimeout(hubPushTimer)
+  hubPushTimer = null
+  usePins.setState(state => ({ entries: cacheableEntries(state.entries), defaultsSync: undefined }))
+}
+
+export function writeHubPreferences(changes: Record<string, string | null>) {
+  if (isGuestActive() || !transport.prefsOrigin?.()) return
+  const state = usePins.getState()
+  const stamp = { site: state.site, at: Math.max(Date.now(), maxAt(state.entries) + 1) }
+  let entries = state.entries
+  let defaultsSync = state.defaultsSync
+  for (const [key, value] of Object.entries(changes)) {
+    if (!hubOnlyKey(key)) continue
+    entries = putEntry(entries, key, value, stamp)
+    if (key.startsWith(PREFS_KEY.agentDefault)) defaultsSync = 'saving'
+  }
+  if (entries === state.entries) return
+  usePins.setState({ entries, defaultsSync })
+  if (!defaultsSync) setPending(true)
+  void pushToHub()
+}
 
 /** 新建会话复用启动时已发起的拉取，避免比 Hub 的模型记忆先到。 */
 export function pendingPrefsSync() {
@@ -413,12 +445,15 @@ function armPushRetry(): void {
 }
 
 function isPending(): boolean {
-  return loadStr(PENDING_KEY) === '1'
+  return !!usePins.getState().defaultsSync || loadStr(PENDING_KEY) === '1'
 }
 
 function setPending(v: boolean): void {
   if (v) saveStr(PENDING_KEY, '1')
-  else removeKey(PENDING_KEY)
+  else {
+    removeKey(PENDING_KEY)
+    if (usePins.getState().defaultsSync) usePins.setState({ defaultsSync: undefined })
+  }
 }
 
 /** hub 回包里的文档是否带回条目（合并后的权威文档）。 */
@@ -436,11 +471,13 @@ function docHasEntries(doc: HubPrefsDoc | undefined): doc is HubPrefsDoc & { ent
  * （旧 hub / 代理截断）保持 PENDING，等下一次同步或重试再推。
  */
 function pushToHub(): Promise<void> {
+  if (isGuestActive()) return Promise.resolve()
   if (hubPushRunning) {
     hubPushAgain = true
     return hubPushDone
   }
   hubPushRunning = true
+  const epoch = hubEpoch
   hubPushDone = (async () => {
     let settled = false
     try {
@@ -453,19 +490,23 @@ function pushToHub(): Promise<void> {
         }
         const s = usePins.getState()
         const res = await transport.putPrefs(toWire(s.entries))
+        if (epoch !== hubEpoch) return
         const echoed = res?.prefs
-        if (docHasEntries(echoed)) usePins.getState().absorb(echoed)
-        settled = docHasEntries(echoed)
+        settled = docHasEntries(echoed) && !usePins.getState().absorb(echoed)
       } while (hubPushAgain)
     } catch (err) {
+      if (epoch !== hubEpoch) return
       // 写失败（网络 / 缺密钥 / 旧 hub 持续冲突）：本地状态与 PENDING 都保留。
-      console.warn('[pins] hub 持久化失败（本地已保留，稍后重试）', err)
+      console.warn('[pins] hub 持久化失败，稍后重试', err)
       settled = false
     } finally {
-      hubPushRunning = false
+      if (epoch === hubEpoch) hubPushRunning = false
     }
     if (settled) setPending(false)
-    else armPushRetry()
+    else {
+      if (usePins.getState().defaultsSync) usePins.setState({ defaultsSync: 'retry' })
+      armPushRetry()
+    }
   })()
   return hubPushDone
 }
@@ -477,12 +518,14 @@ function pushToHub(): Promise<void> {
  */
 async function runHubSync(mergeDoc: (doc: HubPrefsDoc | undefined) => boolean): Promise<void> {
   if (syncInFlight) return syncInFlight
+  const epoch = hubEpoch
   syncInFlight = (async () => {
     try {
       const pull = await transport.getPrefs()
+      if (epoch !== hubEpoch) return
       const localAhead = mergeDoc(pull.prefs)
       if (localAhead) {
-        setPending(true)
+        if (!isPending()) setPending(true)
         await pushToHub()
       } else {
         // 本地完全被 hub 文档覆盖：还有 PENDING 说明上一轮没确认落地，
@@ -490,12 +533,13 @@ async function runHubSync(mergeDoc: (doc: HubPrefsDoc | undefined) => boolean): 
         setPending(false)
       }
     } catch (err) {
+      if (epoch !== hubEpoch) return
       // 拉取失败（hub 未升级 / 网络 / 缺密钥）：保留本地，功能照常；
       // 有未落地的写入就照常试一次上推（可能是拉取失败而非写失败）。
       console.warn('[pins] hub 同步失败（保留本地）', err)
       if (isPending()) await pushToHub()
     } finally {
-      syncInFlight = null
+      if (epoch === hubEpoch) syncInFlight = null
     }
   })()
   return syncInFlight
@@ -510,7 +554,7 @@ transport.onEvent((ev) => {
     }
     return
   }
-  if (ev.type !== 'prefs_changed') return
+  if (ev.type !== 'prefs_changed' || isGuestActive()) return
   const params = (ev as { params?: { prefs?: HubPrefsDoc } }).params
   const raw = params?.prefs
   if (!raw) return
@@ -523,7 +567,7 @@ if (typeof window !== 'undefined') {
     if (e.key === PIN_KEY && e.newValue) {
       const parsed = loadJSON<Record<string, unknown>>(PIN_KEY, {})
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.v === 3) {
-        const incoming = sanitizeEntries(parsed.entries)
+        const incoming = readCache(parsed.entries)
         const cur = usePins.getState().entries
         const merged = pruneTombstones(mergeEntries(cur, incoming))
         if (!sameEntries(merged, cur)) {

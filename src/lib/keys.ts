@@ -30,7 +30,6 @@ export const KEY = {
 
   // ── 界面偏好 ─────────────────────────────────────────────────
   theme: 'capri-fe.theme',
-  agentDefaults: 'capri-fe.agentDefaults',
   /** 会话列表展示模式：'recent' | 'full'。 */
   workspaceMode: 'capri-fe.workspaceMode',
   /** 历史侧边栏视图模式。 */
@@ -116,6 +115,7 @@ export const LEGACY_KEYS: Record<string, string> = {
  * 前缀都清，因为历史上它们曾被从 acpfe.* 搬到 capri-fe.*。
  */
 export const DEAD_KEYS: string[] = [
+  'capri-fe.agentDefaults',
   'acp-fe-token',
   'acpfe.lastViewedAt',
   'acpfe.historyPins.synced',

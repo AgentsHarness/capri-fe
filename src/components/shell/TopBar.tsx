@@ -233,7 +233,8 @@ export function TopBar({
         <div className={`gn-top-actions hidden shrink-0 items-center gap-2 ${compact ? '' : 'lg:flex'}`}>
           {onSplit && (
             <button type="button" title="分屏查看会话" onClick={onSplit} className={chromeBtnClass()}>
-              <Columns2 size={14} aria-hidden />分屏
+              <Columns2 size={14} aria-hidden />
+              <span className="sr-only">分屏</span>
             </button>
           )}
           <ThemePicker />

@@ -5,7 +5,9 @@ import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
 import { useThemeStore } from '../../../store/theme'
 import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
+import type { HubPrefsDoc } from '../../../api/types'
 import { usePins } from '../../../store/historyPins'
+import { agentDefaultKey } from '../../../store/prefsEntries'
 import { useToastStore } from '../../../store/toast'
 import { loadDefaultSelectedPermission } from '../../../lib/defaultSelectedPermission'
 import { permissionOf } from '../../../store/chat/modeView'
@@ -27,6 +29,7 @@ const settingsMock = vi.hoisted(() => ({
   onEvent: () => () => {},
   getHubUrl: () => '',
   prefsOrigin: vi.fn(() => ''),
+  putPrefs: vi.fn(async (prefs: HubPrefsDoc) => ({ prefs, version: 1 })),
   hubInfo: vi.fn(async () => ({ service: 'capri-hub', version: 'dev' })),
 }))
 
@@ -67,6 +70,7 @@ beforeEach(() => {
   vi.mocked(transport.runtimeModels).mockReset().mockResolvedValue({ availableModels: [] })
   vi.mocked(transport.providers.grok.settings).mockResolvedValue({ ui: { ...uiData }, session: {} })
   useChatStore.setState({
+    mode: 'local',
     ...connectedRuntime('grok', {
       'grok.settings': true, 'grok.settings.manage': true,
       'grok.models': true, 'grok.personas': true,
@@ -82,6 +86,7 @@ beforeEach(() => {
   useUiStore.setState({ overlay: null })
   useToastStore.setState({ toasts: [] })
   usePins.setState({
+    entries: {}, defaultsSync: undefined,
     fePrefs: {
       liteReplay: false,
       autoTodoNewSession: false,
@@ -532,6 +537,38 @@ const grok = runtimeInfo('grok', {
 })
 
 describe('Agent settings scope', () => {
+  it('只提供各模型自身支持的档位，切换和清除时向 Hub 整对提交', async () => {
+    vi.mocked(transport.prefsOrigin).mockReturnValue('https://hub.test')
+    vi.mocked(transport.runtimeModels).mockResolvedValue({ availableModels: [
+      { modelId: 'first', name: 'A', reasoningEfforts: ['x-high', 'low'] },
+      { modelId: 'second', name: 'B', reasoningEfforts: ['medium'] },
+      { modelId: 'other', name: 'Lite', supportsReasoning: false, reasoningEfforts: ['high'] },
+      { modelId: 'offline', name: 'Unavailable', available: false },
+    ] })
+    useChatStore.setState({ mode: 'hub', ...connectedRuntime('pi', modelCaps) })
+    await openAt('通用设置')
+    fireEvent.click(screen.getByRole('button', { name: 'pi' }))
+    const select = screen.getByRole('combobox', { name: '默认模型与思考强度' })
+    const options = within(select)
+    const high = await options.findByRole<HTMLOptionElement>('option', { name: 'A · xhigh' })
+    expect(options.getAllByRole('option')).toHaveLength(5)
+    const key = agentDefaultKey('h', 'pi', 'model')
+    const choose = async (value: string) => {
+      settingsMock.putPrefs.mockClear()
+      await act(async () => { fireEvent.change(select, { target: { value } }) })
+      expect(select).toHaveValue(value)
+      const entries = settingsMock.putPrefs.mock.calls[0][0].entries!
+      expect(Object.keys(entries)).toEqual([key])
+      return entries[key]
+    }
+    expect(JSON.parse((await choose(high.value)).v)).toEqual({ modelId: 'first', reasoningEffort: 'x-high' })
+    const medium = options.getByRole<HTMLOptionElement>('option', { name: 'B · medium' })
+    expect(JSON.parse((await choose(medium.value)).v)).toEqual({ modelId: 'second', reasoningEffort: 'medium' })
+    const lite = options.getByRole<HTMLOptionElement>('option', { name: 'Lite' })
+    expect(JSON.parse((await choose(lite.value)).v)).toEqual({ modelId: 'other' })
+    expect((await choose('')).d).toBe(true)
+  })
+
   it('从 Pi 查看 Grok 并修改原生权限和自定义模型，保留 Pi 的缓存和会话', async () => {
     useChatStore.setState({
       runtimes: [grok, pi], runtimeChoice: 'pi', sessions: [{ sessionId: 'sess-1', runtimeId: 'pi' }],

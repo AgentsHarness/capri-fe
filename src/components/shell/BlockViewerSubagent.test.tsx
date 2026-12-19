@@ -59,6 +59,25 @@ describe('BlockViewer Subagent Composer', () => {
     fetch.mockRestore()
   })
 
+  it('子会话历史尚未返回回复时显示完成事件的结果，回放补齐后只展示一次', () => {
+    const { getState, setState } = useChatStore
+    const child = { subagent_id: 'grok-run', child_session_id: 'grok-child' }
+    handleSubagentEvent(getState, setState, 'subagent_spawned', child)
+    setState({ viewerEntryId: getState().subagentIndex['grok-run'],
+      subagentViews: { 'grok-child': { fetchState: 'loaded', items: [] } } })
+    render(<BlockViewer />)
+    act(() => handleSubagentEvent(getState, setState, 'subagent_finished', {
+      ...child, status: 'completed', output: '来自完成事件的回复',
+    }))
+    expect(screen.getByText('来自完成事件的回复')).toBeVisible()
+    act(() => setState({ subagentViews: { 'grok-child': { fetchState: 'loaded', items: [
+      { id: 'request', kind: 'user', text: '任务原文' },
+      { id: 'answer', kind: 'assistant', text: '来自完成事件的回复' },
+    ] } } }))
+    expect(screen.getByText('任务原文')).toBeVisible()
+    expect(screen.getByText('来自完成事件的回复')).toBeVisible()
+  })
+
   it('已结束的子代理弹窗同样不渲染 composer', () => {
     useChatStore.setState({
       entries: [

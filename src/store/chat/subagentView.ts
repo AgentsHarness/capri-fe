@@ -17,14 +17,15 @@ import { toolDefaultDisplay } from '../../scrollback/toolDefault'
 import { toolDisplayMode } from '../../scrollback/entryState'
 import { isEditToolKind } from '../../theme/toolFamily'
 
-/** A run without a public child history can still report its task and final answer. */
-export function subagentSummary(entry: Extract<ScrollEntry, { kind: 'subagent' }>): ScrollEntry[] {
-  const items: ScrollEntry[] = []
-  if (entry.taskPreview) {
-    items.push({ id: entry.id + '-task', kind: 'user', text: entry.taskPreview })
-  }
-  if (entry.output) {
-    items.push({ id: entry.id + '-answer', kind: 'assistant', text: entry.output })
+export function subagentSummary(
+  entry: Extract<ScrollEntry, { kind: 'subagent' }>,
+  history: ScrollEntry[] = [],
+): ScrollEntry[] {
+  const items: ScrollEntry[] = !history.length && entry.taskPreview
+    ? [{ id: entry.id + '-task', kind: 'user', text: entry.taskPreview }]
+    : history
+  if (entry.output && !items.some(item => item.kind === 'assistant')) {
+    return [...items, { id: entry.id + '-answer', kind: 'assistant', text: entry.output }]
   }
   return items
 }

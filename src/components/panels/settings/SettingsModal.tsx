@@ -27,8 +27,8 @@ type Category = {
 const categoryDetails = {
   general: {
     icon: Settings,
-    description: '设置新对话的默认权限和模型、会话行为、工具显示和提问超时',
-    keywords: '会话行为 新对话自动待办 默认模型 默认权限 提问超时 超时秒数 忙时处理 排队 引导 工具调用密度 发送后翻页',
+    description: '设置新对话的默认权限、模型与思考强度组合，以及会话行为与工具显示',
+    keywords: '会话行为 新对话自动待办 新对话默认值 默认模型 思考强度 推理强度 默认权限 提问超时 超时秒数 忙时处理 排队 引导 工具调用密度 发送后翻页',
   },
   display: {
     icon: Sun,

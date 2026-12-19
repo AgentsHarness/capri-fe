@@ -72,6 +72,28 @@ export type SplitTask = {
   detail?: string
 }
 
+type TaskHost = {
+  hostId: string
+  hostName: string
+  directories: Map<string, SplitTask[]>
+}
+
+export function groupSplitTasks(tasks: SplitTask[]): TaskHost[] {
+  const hosts = new Map<string, TaskHost>()
+  for (const task of tasks) {
+    const { hostId, hostName, cwd } = task
+    let host = hosts.get(hostId)
+    if (!host) {
+      host = { hostId, hostName, directories: new Map() }
+      hosts.set(hostId, host)
+    }
+    const rows = host.directories.get(cwd)
+    if (rows) rows.push(task)
+    else host.directories.set(cwd, [task])
+  }
+  return [...hosts.values()]
+}
+
 const actions: Record<string, string> = {
   permission: '待审批', plan: '确认计划', diff_review: '审阅修改',
   folder_trust: '确认目录', mcp_elicit: 'MCP 请求',

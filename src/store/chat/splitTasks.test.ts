@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionInfo } from '../../api/types/sessions'
 import { chatFor } from './store'
-import { collectTasks, nextPane, paneSnapshot, taskPaneIndex, type HostSessions, type PaneSnapshot } from './splitTasks'
+import { collectTasks, groupSplitTasks, nextPane, paneSnapshot, taskPaneIndex, type HostSessions, type PaneSnapshot } from './splitTasks'
 
 const active: SessionInfo = { sessionId: 'shared', status: { state: 'active', busy: true } }
 const idle: SessionInfo = { sessionId: 'shared', status: { state: 'idle' } }
@@ -13,6 +13,24 @@ const view: PaneSnapshot = {
 }
 
 describe('分屏任务总览', () => {
+  it('同名 Host 分开，同一 Host 按完整目录合并不同状态的任务，保留无目录任务', () => {
+    const [build, other, review, unknown, remote] = collectTasks([], [
+      { ...host, sessions: [
+        { ...active, cwd: '/work/app' },
+        { ...active, sessionId: 'other', cwd: '/test/app' },
+        { sessionId: 'review', cwd: '/work/app', status: { state: 'awaiting' } },
+        { ...active, sessionId: 'unknown' },
+      ] },
+      { ...host, hostId: 'two', sessions: [{ ...active, cwd: '/work/app' }] },
+    ])
+    const groups = groupSplitTasks([build, remote, other, review, unknown])
+    expect(groups.map(group => group.hostId)).toEqual(['one', 'two'])
+    expect([...groups[0].directories]).toEqual([
+      ['/work/app', [build, review]], ['/test/app', [other]], ['', [unknown]],
+    ])
+    expect([...groups[1].directories]).toEqual([['/work/app', [remote]]])
+  })
+
   it('同一会话按设备归属去重，实际审批卡优先于尚未更新的忙碌状态', () => {
     const tasks = collectTasks([], [
       { ...host, views: [view, { ...view, waiting: 'permission' }] },

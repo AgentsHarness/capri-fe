@@ -4,7 +4,9 @@ import { ChevronRight } from 'lucide-react'
 import type { RuntimeInfo } from '../../../api/rpc/runtimes'
 import type { ModeOption } from '../../../api/types/session.payloads.generated'
 import type { ModelOption } from '../../../api/types'
+import { effortWeight, formatEffortLabel, resolveEffort } from '../../../lib/modelEffort'
 import { setAgentDefaults, useAgentDefaults } from '../../../store/agentDefaults'
+import { usePins } from '../../../store/historyPins'
 import { extensionGranted } from '../../../store/chat/runtimes'
 import { catalogOptions } from '../../../store/chat/modelCatalog'
 import { modelTitle } from '../../../store/chat/model'
@@ -14,12 +16,19 @@ import { AgentIcon } from '../../ui/AgentIcon'
 import { SettingRow, SettingsGroup, settingSelectClass } from './SettingsRows'
 
 export function AgentDefaults({ agents }: { agents: RuntimeInfo[] }) {
-  const { useChatStore } = usePane()
+  const { transport, useChatStore } = usePane()
   const hostId = useChatStore(state => state.hostId)
+  const hub = useChatStore(state => state.mode === 'hub' && !state.guestIdentity)
+  const sync = usePins(state => state.defaultsSync)
   const [expanded, setExpanded] = useState<string>()
   if (!hostId) return null
+  if (!hub || !transport.prefsOrigin?.()) {
+    return <SettingsGroup title="新对话默认值" hint="连接 Hub 后可设置，不在浏览器保存">{null}</SettingsGroup>
+  }
+  const hint = sync === 'saving' ? '正在保存到 Hub…'
+    : sync === 'retry' ? '尚未保存到 Hub，正在重试' : '保存在 Hub，按 Host 和 Agent 跨端同步'
   return (
-    <SettingsGroup title="新对话默认值" hint="保存在此浏览器，按 Host 生效">
+    <SettingsGroup title="新对话默认值" hint={hint}>
       {agents.map(agent => {
         const open = expanded === agent.id
         return (
@@ -64,9 +73,27 @@ function DefaultFields({ hostId, agent }: { hostId: string; agent: RuntimeInfo }
   const permissions = grok ? grokModes : modes
   const selected = permissions?.find(row => row.value === defaults?.permission)
   const model = models?.find(row => row.modelId === defaults?.modelId)
+  const choices = models?.flatMap(row => {
+    const title = modelTitle(models, row)
+    const levels = capabilities.reasoningEffort ? row.reasoningEfforts : undefined
+    const sorted = levels?.length ? [...levels].sort((left, right) => effortWeight(left) - effortWeight(right)) : [undefined]
+    return sorted.map(level => ({
+      value: JSON.stringify([row.modelId, level?.value]),
+      label: level ? `${title} · ${formatEffortLabel(level)}` : title,
+      modelId: row.modelId, reasoningEffort: level?.value,
+    }))
+  })
+  const effort = resolveEffort(model?.reasoningEfforts, defaults?.reasoningEffort)?.value ?? defaults?.reasoningEffort
+  const selectedModel = defaults?.modelId ? JSON.stringify([defaults.modelId, effort]) : ''
+  const missing = !!selectedModel && !choices?.some(row => row.value === selectedModel)
+  const saveModel = (value: string) => {
+    const choice = choices?.find(row => row.value === value)
+    setAgentDefaults(hostId, id, choice
+      ? { modelId: choice.modelId, reasoningEffort: choice.reasoningEffort } : { modelId: undefined })
+  }
   const save = (permission: string) => {
     const option = permissions?.find(row => row.value === permission)
-    if (option?.unrestricted && !window.confirm('将 ' + agent.name + ' 的新对话默认设为「' + option.name + '」？' + (option.description ?? ''))) return
+    if (option?.unrestricted && !window.confirm('将 ' + agent.name + ' 的新对话默认设为「' + option.name + '」？该设置将通过 Hub 同步到其他设备。' + (option.description ?? ''))) return
     setAgentDefaults(hostId, id, { permission: permission || undefined })
   }
   return (
@@ -82,12 +109,15 @@ function DefaultFields({ hostId, agent }: { hostId: string; agent: RuntimeInfo }
         </SettingRow>
       )}
       {(preview || defaults?.modelId) && (
-        <SettingRow label="默认模型" stackOnMobile>
-          <select aria-label="默认模型" className={settingSelectClass} value={defaults?.modelId ?? ''}
-            onChange={event => setAgentDefaults(hostId, id, { modelId: event.target.value || undefined })}>
+        <SettingRow label="默认模型与思考强度" stackOnMobile
+          hint={missing && (models?.length || !preview) ? '组合已不可用，请重新选择。新对话将跟随 Agent。' : undefined}>
+          <select aria-label="默认模型与思考强度" className={settingSelectClass} value={selectedModel}
+            onChange={event => saveModel(event.target.value)}>
             <option value="">{models || !preview ? '自动选择' : '读取模型…'}</option>
-            {defaults?.modelId && !model && <option disabled value={defaults.modelId}>{defaults.modelId}</option>}
-            {models?.map(row => <option key={row.modelId} value={row.modelId}>{modelTitle(models, row)}</option>)}
+            {missing && (
+              <option disabled value={selectedModel}>{[defaults?.modelId, effort].filter(Boolean).join(' · ')}</option>
+            )}
+            {choices?.map(row => <option key={row.value} value={row.value}>{row.label}</option>)}
           </select>
         </SettingRow>
       )}

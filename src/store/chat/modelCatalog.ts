@@ -104,14 +104,17 @@ export function preferredModel(s: ChatState, models?: ModelOption[]): Choice | u
   if (s.sessionId) return
   const access = modelAccess(s)
   if (!access.write) return
-  const modelId = agentDefaults(s.hostId, viewRuntime(s))?.modelId
-  if (modelId) return !models || validChoice(models, { modelId }) ? { modelId } : undefined
-  if (!access.preference) return
-  const saved = rememberedModel(usePins.getState().entries, viewRuntime(s))
+  const runtimeId = viewRuntime(s)
+  const defaults = agentDefaults(s.hostId, runtimeId)
+  const saved: Choice | undefined = defaults?.modelId
+    ? { modelId: defaults.modelId, reasoningEffort: defaults.reasoningEffort }
+    : access.preference ? rememberedModel(usePins.getState().entries, runtimeId) : undefined
   if (!saved || !models) return saved
   const row = models.find(m => m.modelId === saved.modelId && m.available !== false)
   if (!row) return
-  const effort = access.effort ? resolveEffort(row.reasoningEfforts, saved.reasoningEffort) : undefined
+  const levels = access.effort ? row.reasoningEfforts : undefined
+  const effort = resolveEffort(levels, saved.reasoningEffort)
+  if (defaults?.modelId && !effort && (levels?.length || defaults.reasoningEffort)) return
   return {
     modelId: saved.modelId,
     reasoningEffort: effort?.value,

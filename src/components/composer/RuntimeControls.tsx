@@ -40,7 +40,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const pending = useChatStore(s => s.pendingModel)
   const defaults = useAgentDefaults(state.hostId, runtimeId)
   const remembered = usePins(s => !sessionId && remember ? s.entries[modelKey(runtimeId)]?.v : undefined)
-  const saved = !sessionId && defaults?.modelId ? defaults.modelId : remembered
+  const saved = !sessionId && defaults?.modelId ? JSON.stringify([defaults.modelId, defaults.reasoningEffort]) : remembered
   const lastPreview = useRef(saved)
   const models = modelRows(state)
   const disconnected = useChatStore(hostDisconnected)
@@ -121,13 +121,13 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     <AgentIcon id={runtimeId} size={13} />
     <span className="sr-only @min-[30rem]/footer:not-sr-only">{name}</span>
   </> : name
-  const agentClass = 'mr-1.5 inline-flex shrink-0 items-center gap-1 text-gn-cyan'
+  const agentClass = 'pr-1.5 inline-flex shrink-0 items-center gap-1 text-gn-cyan'
   const agent = sessionId && showInfo && !guest ? (
     <button type="button" disabled={!canOpenInfo || disconnected} className={agentClass + ' pointer-events-auto hover:underline'} title={name + ' · 查看会话信息'}
       onClick={() => useUiStore.getState().openOverlay({ kind: 'session-info' })}>{label}</button>
   ) : <span className={agentClass} title={name}>{label}</span>
   if (inline) return <>
-    {sessionId && agent}
+    {agent}
     {picker}
   </>
   return (

@@ -11,7 +11,7 @@ import { handleExtMiscEvent } from './events/extMisc'
 import { workspaceScope } from './workspace'
 
 vi.mock('../../api/client', () => ({ transport: {
-  reportViewingSession: vi.fn(), getPrefs: vi.fn(), prefsOrigin: () => 'https://hub.test', putPrefs: async (prefs: unknown) => ({ prefs }),
+  reportViewingSession: vi.fn(), getPrefs: vi.fn(), prefsOrigin: vi.fn(() => 'https://hub.test'), putPrefs: async (prefs: unknown) => ({ prefs }),
   onEvent: vi.fn(), runtimeModels: vi.fn(), setModel: vi.fn(), providers: { grok: { setDefaultModel: vi.fn() } }, newSession: vi.fn(), prompt: vi.fn(),
 } }))
 const get = useChatStore.getState
@@ -117,11 +117,21 @@ it('coalesces reads and discards results after leaving and returning to the same
   expect(rememberedModel(usePins.getState().entries, 'other')?.modelId).toBe('q/a')
 })
 
-it.each(['local', 'hub'] as const)('applies the %s default before Hub memory and behind draft choices', async mode => {
+it('纯本机模式不会应用之前 Hub 的模型和权限', async () => {
+  setAgentDefaults('one', 'third', { modelId: 'q/a', permission: 'full' })
+  vi.mocked(transport.prefsOrigin).mockReturnValue('')
+  set({ mode: 'local', sessionId: undefined, emptyCwd: '/work' })
+  applyCatalog(get(), set, data)
+  expect(get().currentModelId).toBe('p/a')
+  vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'created', runtimeId: 'third' })
+  await get().newSession('/work')
+  expect(transport.newSession).toHaveBeenCalledWith({ cwd: '/work', runtimeId: 'third' })
+})
+
+it('applies the Hub default before model memory and behind draft choices', async () => {
   setAgentDefaults('one', 'third', { modelId: 'q/a' })
   try {
     usePins.getState().rememberModel('third', { modelId: 'p/a' })
-    set({ mode })
     applyCatalog(get(), set, data)
     expect(get().currentModelId).toBe('p/a')
     set({ sessionId: undefined, emptyCwd: '/work' })
@@ -137,6 +147,31 @@ it.each(['local', 'hub'] as const)('applies the %s default before Hub memory and
   } finally {
     setAgentDefaults('one', 'third', { modelId: undefined })
   }
+})
+
+it('默认模型和强度成对回显与创建，手动选择的模型不会继承默认强度', async () => {
+  setAgentDefaults('one', 'third', { modelId: 'p/a', reasoningEffort: 'low' })
+  set({ sessionId: undefined, emptyCwd: '/work' })
+  applyCatalog(get(), set, data)
+  expect(get()).toMatchObject({ currentModelId: 'p/a', reasoningEffort: 'low' })
+  vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'created', runtimeId: 'third', models: { ...data, reasoningEffort: 'low' } })
+  await get().send('first')
+  expect(transport.newSession).toHaveBeenCalledWith({
+    cwd: '/work', runtimeId: 'third', runtimeModel: 'p/a', runtimeEffort: 'low', idempotencyKey: expect.stringMatching(/:session$/),
+  })
+  expect(transport.prompt).toHaveBeenCalledOnce()
+  set({ sessionId: undefined, pendingModel: { modelId: 'q/a' } })
+  vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'second', runtimeId: 'third', models: plain })
+  await get().newSession('/work')
+  expect(transport.newSession).toHaveBeenLastCalledWith({ cwd: '/work', runtimeId: 'third', runtimeModel: 'q/a' })
+})
+
+it.each(['retired', undefined])('默认档位 %s 不可用时不单独下发支持档位的模型', async reasoningEffort => {
+  setAgentDefaults('one', 'third', { modelId: 'p/a', reasoningEffort })
+  set({ sessionId: undefined, emptyCwd: '/work' })
+  vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'new', runtimeId: 'third' })
+  await get().newSession('/work')
+  expect(transport.newSession).toHaveBeenCalledWith({ cwd: '/work', runtimeId: 'third' })
 })
 
 it('右键新建等待启动时的 Hub 同步，按所选 Agent 取模型', async () => {

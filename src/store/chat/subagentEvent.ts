@@ -171,7 +171,7 @@ export function handleSubagentEvent(
   }, state.sessionId)
   if (!row) return
   const { subagentId: id, childSessionId: childSid } = row
-  const entryId = Object.hasOwn(state.subagentIndex, id) ? state.subagentIndex[id] : undefined
+  let entryId = Object.hasOwn(state.subagentIndex, id) ? state.subagentIndex[id] : undefined
   if (childSid && Object.hasOwn(state.subagentChildIndex, childSid) && state.subagentChildIndex[childSid] !== entryId) return
   const current = entryId ? state.entries.find(entry => entry.id === entryId) : undefined
   if (current?.kind === 'subagent' && current.childSessionId && childSid && current.childSessionId !== childSid) return
@@ -183,7 +183,9 @@ export function handleSubagentEvent(
     return
   }
 
-  if (tag === 'subagent_spawned') {
+  const standaloneFinish = tag === 'subagent_finished' && !entryId && !childSid &&
+    !historyReplayActive() && fields.parentSessionId === state.sessionId && row.startedAtEpochMs != null
+  if (tag === 'subagent_spawned' || standaloneFinish) {
     // Codex can run another turn on the same child thread. Only a fresh
     // registry transition may open a new row, never an older replay page.
     const resumed = current?.kind === 'subagent' && !current.running && !childSid &&
@@ -210,7 +212,7 @@ export function handleSubagentEvent(
         }
         // 注册表补行时若缺 child_session_id，spawn 这次补上索引与视图占位。
         if (childSid && !s.subagentChildIndex[childSid]) {
-          patch.subagentChildIndex = { ...s.subagentChildIndex, [childSid]: entryId }
+          patch.subagentChildIndex = { ...s.subagentChildIndex, [childSid]: cur.id }
           if (!s.subagentViews[childSid]) {
             patch.subagentViews = {
               ...s.subagentViews,
@@ -263,7 +265,8 @@ export function handleSubagentEvent(
         return { pendingSubagentFinishes: next }
       })
     }
-    return
+    if (!standaloneFinish) return
+    entryId = eid
   }
 
   // finished
@@ -281,8 +284,6 @@ export function handleSubagentEvent(
   if (!entryId) {
     // History replay can deliver the finish before its spawn (page
     // boundary, newest page first) — buffer it until the spawn replays.
-    // Live finishes never orphan (spawn always precedes finish in real
-    // time). Cleared by every loadHistory / session reset.
     set((s) => ({
       pendingSubagentFinishes: {
         ...s.pendingSubagentFinishes,

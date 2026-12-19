@@ -134,6 +134,20 @@ describe('session activity', () => {
 
 
 describe('activity freshness and replay', () => {
+  it.each(['codex', 'dsh'])('restores a live %s result when reconnection missed the spawn', runtimeId => {
+    set({ sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId }], runtimes: [{ ...catalog, id: runtimeId }] })
+    const finish = { parentSessionId: 'opaque', subagentId: 'returned', startedAtEpochMs: 100,
+      description: 'Reviewer', status: 'completed', output: 'Recovered result' }
+    handleSubagentEvent(get, set, 'subagent_finished', { ...finish, parentSessionId: 'other' })
+    expect(get().entries).toHaveLength(0)
+    handleSubagentEvent(get, set, 'subagent_finished', finish)
+    handleSubagentEvent(get, set, 'subagent_finished', finish)
+    get().applyRunningSubagents([finish])
+    expect(get().entries).toMatchObject([
+      { title: 'Reviewer', status: 'completed', running: false, output: 'Recovered result' },
+    ])
+  })
+
   it('opens a new active turn for a resumed Codex child, preserving the finished turn across replay', () => {
     set({ sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId: 'codex' }], runtimes: [{ ...catalog, id: 'codex' }] })
     const child = { subagentId: 'reply', parentSessionId: 'opaque', canMessage: true }

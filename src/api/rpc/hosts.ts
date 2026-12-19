@@ -238,7 +238,7 @@ export const hostsRpc = {
     // hubLevel：hub 级请求，不参与 host 切换的 abortInflight 风暴——
     // 否则启动时与 refreshHosts（自动选中 host → setHost → abort）并发
     // 的 prefs 拉取每次都被中止，置顶/待办永远同步不过来。
-    const res = await this.fetch(`${origin}/api/prefs`, {}, { hubLevel: true })
+    const res = await this.fetch(`${origin}/api/prefs`, { cache: 'no-store' }, { hubLevel: true })
     const data = (await readRpcJson(res)) as
       | { prefs?: HubPrefsDoc; version?: number }
       | undefined

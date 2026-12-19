@@ -141,6 +141,7 @@ export function ComposerFooter({
   )
   const fittedModeLabel = useFittedModeLabel({
     rowRef: footerRowRef,
+    modeRef,
     fullProbeRef: modeFullProbeRef,
     shortProbeRef: modeShortProbeRef,
     modelNameRef,
@@ -160,7 +161,7 @@ export function ComposerFooter({
           <div className="@container/footer pointer-events-none absolute -bottom-[5px] left-8 right-2 flex justify-end lg:left-0">
             <div
               ref={footerRowRef}
-              className="flex min-w-0 max-w-full items-center gap-0 bg-gn-bg-base text-[11px] leading-none"
+              className="gn-composer-footer flex min-w-0 max-w-full items-center gap-0 bg-gn-bg-base text-[11px] leading-none"
               title={[modelLabel, currentModeLabel, ...otherFlags.map((f) => f.text)].filter(Boolean).join(' · ')}
             >
             {/* 模式名宽度探针：量完整名/短名各自占多少 px（绝对定位，不
@@ -192,9 +193,9 @@ export function ComposerFooter({
 
 
             {/* 模式按钮（点击弹出弹窗，在弹窗内提供 Plan 独立开关与权限模式切换） */}
-            <span ref={modeRef} className="gn-mode relative z-30 inline-flex shrink-0 items-center">
+            <span ref={modeRef} className="gn-mode relative z-30 inline-flex shrink-0 items-center max-sm:order-first max-sm:mr-auto">
               {!codex && (
-                <span style={{ color: sepColor }} className="px-1">
+                <span style={{ color: sepColor }} className="px-1 max-sm:hidden">
                   {Glyphs.middleDot}
                 </span>
               )}

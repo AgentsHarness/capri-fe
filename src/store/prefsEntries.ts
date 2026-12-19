@@ -39,6 +39,7 @@ export const PREFS_KEY = {
   todo: 'todo:',
   fe: 'fe:',
   model: 'model:',
+  agentDefault: 'agentDefault:',
 } as const
 
 export const wsKey = (cwd: string): string => `${PREFS_KEY.workspace}${cwd}`
@@ -47,11 +48,20 @@ export const todoKey = (sessionId: string): string => `${PREFS_KEY.todo}${sessio
 export const feKey = (field: string): string => `${PREFS_KEY.fe}${field}`
 
 export const modelKey = (runtimeId: string) => PREFS_KEY.model + runtimeId
+export const agentDefaultKey = (hostId: string, runtimeId: string, field: 'model' | 'permission') =>
+  PREFS_KEY.agentDefault + JSON.stringify([hostId, runtimeId, field])
+
+export function hubOnlyKey(key: string) {
+  return key.startsWith(PREFS_KEY.model) || key.startsWith(PREFS_KEY.agentDefault)
+}
 
 export type ModelChoice = { modelId: string; reasoningEffort?: string; contextWindow?: number }
 
 export function rememberedModel(entries: PrefsEntries, runtimeId: string): ModelChoice | undefined {
-  const entry = entries[modelKey(runtimeId)]
+  return modelChoice(entries[modelKey(runtimeId)])
+}
+
+export function modelChoice(entry: PrefsEntry | undefined): ModelChoice | undefined {
   if (!entry || entry.d) return
   try {
     const value = JSON.parse(entry.v) as ModelChoice | null

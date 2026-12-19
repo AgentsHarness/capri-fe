@@ -675,6 +675,15 @@ dialog.gn-link-dialog {
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
 }
 
+@container capri (width < 40rem) {
+  :root:not([data-codex]) .gn-composer-footer {
+    width: 100%;
+    background: transparent;
+
+    > :is(span, button) { background-color: var(--color-gn-bg-base); }
+  }
+}
+
 /* 移动端触屏隐藏键盘按键提示 */
 @container capri (width < 640px) {
   .gn-kbd {

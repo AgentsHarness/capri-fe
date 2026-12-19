@@ -6,7 +6,7 @@ import { useChatStore } from './store/chat'
 import { canRespond } from './store/chat/pending'
 import { initUiNotifications } from './store/notifications'
 import { useThemeStore } from './store/theme'
-import { useFePrefs } from './store/historyPins'
+import { clearHubPreferences, useFePrefs } from './store/historyPins'
 import { transport } from './api/client'
 import { AccessTokenGate } from './components/shell/AccessTokenGate'
 import { TopBar } from './components/shell/TopBar'
@@ -501,7 +501,13 @@ type ShellProps = {
 
 function AppShell(props: ShellProps) {
   const init = useChatStore((s) => s.init)
-  useEffect(() => init(), [init])
+  useEffect(() => {
+    const disconnect = init()
+    return () => {
+      disconnect()
+      clearHubPreferences()
+    }
+  }, [init])
   useEffect(() => {
     initUiNotifications()
   }, [])

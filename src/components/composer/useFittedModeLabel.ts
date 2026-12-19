@@ -92,6 +92,7 @@ export function rowAvailableWidth(row: HTMLElement): number {
  */
 export function useFittedModeLabel(args: {
   rowRef: RefObject<HTMLElement | null>
+  modeRef: RefObject<HTMLElement | null>
   fullProbeRef: RefObject<HTMLElement | null>
   shortProbeRef: RefObject<HTMLElement | null>
   /** 模型名 span：被截断时用 scrollWidth-clientWidth 补回完整宽度。 */
@@ -102,6 +103,7 @@ export function useFittedModeLabel(args: {
 }): string {
   const {
     rowRef,
+    modeRef,
     fullProbeRef,
     shortProbeRef,
     modelNameRef,
@@ -125,8 +127,10 @@ export function useFittedModeLabel(args: {
       const modelDelta = name
         ? Math.max(0, name.scrollWidth - name.clientWidth)
         : 0
+      const mode = modeRef.current
+      const freeSpace = mode ? Number.parseFloat(getComputedStyle(mode).marginRight) || 0 : 0
       const contentW = projectFullWidth(
-        rowContentWidth(row) + modelDelta,
+        rowContentWidth(row) - freeSpace + modelDelta,
         showingFull,
         delta,
       )
@@ -147,6 +151,7 @@ export function useFittedModeLabel(args: {
     }
   }, [
     rowRef,
+    modeRef,
     fullProbeRef,
     shortProbeRef,
     modelNameRef,

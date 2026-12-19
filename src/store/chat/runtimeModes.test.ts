@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
 import { setAgentDefaults } from '../agentDefaults'
+import { usePins } from '../historyPins'
+import { agentDefaultKey } from '../prefsEntries'
 import { handleExtMiscEvent } from './events/extMisc'
 import { chooseRuntime } from './runtimes'
 import { changeRuntimeMode, modeAccess, restoreRuntimeMode, selectAgentPreset } from './runtimeModes'
@@ -9,6 +11,7 @@ import { workspaceScope } from './workspace'
 import { canUseImages } from './modelCatalog'
 
 vi.mock('../../api/client', () => ({ transport: {
+  prefsOrigin: () => 'https://hub.test', putPrefs: async (prefs: unknown) => ({ prefs }), getPrefs: vi.fn(), reportViewingSession: vi.fn(),
   onEvent: vi.fn(), runtimeModes: vi.fn(), setRuntimeMode: vi.fn(), newSession: vi.fn(), prompt: vi.fn(), sessionState: vi.fn(),
   providers: { grok: { setMode: vi.fn() } },
 } }))
@@ -20,13 +23,23 @@ const runtimes = ['a', 'b'].map(id => ({ id, name: id, available: true, capabili
 
 beforeEach(() => {
   vi.resetAllMocks()
+  usePins.setState({ entries: {} })
   set({
-    hostId: 'test', runtimeHost: 'test', selectedHostId: 'test', runtimes, runtimeChoice: 'a',
+    mode: 'hub', hostId: 'test', runtimeHost: 'test', selectedHostId: 'test', runtimes, runtimeChoice: 'a',
     conn: 'ready', sessionId: undefined, emptyCwd: '/project', sessions: [{ sessionId: 's', runtimeId: 'a' }],
     guestIdentity: undefined, pendingMode: undefined, modeWriting: undefined, workspaceEpoch: 2,
     newSessionPending: false, historyLoading: false, compaction: undefined, turnStartedAt: undefined,
     permissionMode: 'normal', planMode: false, refreshSessions: vi.fn(), refreshSessionStats: vi.fn(), refreshGitInfo: vi.fn(),
   })
+})
+
+it('新建会话等待 Hub 返回权限，即使 Agent 不支持模型记忆', async () => {
+  const entries = { [agentDefaultKey('test', 'a', 'permission')]: { v: 'read-only', at: 1, site: 'other' } }
+  vi.mocked(transport.getPrefs).mockResolvedValue({ prefs: { entries }, version: 1 })
+  vi.mocked(transport.runtimeModes).mockResolvedValue(modes)
+  vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'a' })
+  await Promise.all([usePins.getState().syncPrefsFromHub(), get().newSession()])
+  expect(vi.mocked(transport.newSession).mock.calls[0][0]?.runtimeMode).toEqual({ permission: 'read-only' })
 })
 
 it('applies only this device and agent’s permission and keeps a separately selected plan', async () => {
