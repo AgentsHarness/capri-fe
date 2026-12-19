@@ -205,7 +205,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   /** Composer chrome frame — outside clicks dismiss the slash menu / @ picker. */
   const composerChromeRef = useRef<HTMLDivElement>(null)
-  /** 触控端的选图入口（移动端剪贴板基本不带图片数据，粘贴不是可行路径）。 */
   const imgPickRef = useRef<HTMLInputElement>(null)
 
   const slashState = useSlashMenu({
@@ -511,9 +510,9 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   const onKeyDown = useComposerKeydown({
     guest,
-    onRuntimeMode: modeMenu.native && !modeMenu.disabled ? () => {
+    onRuntimeMode: modeMenu.native && (!modeMenu.disabled || modeMenu.planDisabled) ? () => {
       if (modeMenu.error) modeMenu.retry()
-      else if (modeMenu.hasPlan) modeMenu.togglePlan()
+      else if (modeMenu.hasPlan && !modeMenu.planDisabled) modeMenu.togglePlan()
       else setModeOpen(open => !open)
     } : undefined,
     taRef,

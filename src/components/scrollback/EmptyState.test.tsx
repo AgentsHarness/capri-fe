@@ -6,6 +6,7 @@ import { DraftHeading, EmptyStatePicker } from './EmptyState'
 
 vi.mock('../../api/client', () => ({
   transport: {
+    runtimeModes: vi.fn(),
     workspaceGitStatus: vi.fn(),
     // worktree 现在只在发送时创建；picker 侧不该碰这个端点（用例断言）。
     workspaceWorktreeCreate: vi.fn(),
@@ -107,6 +108,29 @@ describe('EmptyStatePicker', () => {
       runtimeChoice: 'pi',
       pendingModel: undefined,
     })
+  })
+
+  it('按需读取 DSH 原生模式，选中自定义模式后切换 Agent 会清掉草稿选择', async () => {
+    useChatStore.setState({
+      runtimes: [
+        { id: 'dsh', name: 'DSH', available: true, capabilities: { agentPresets: true, sessionModes: true } },
+        { id: 'pi', name: 'Pi', available: true, capabilities: {} },
+      ],
+      runtimeChoice: 'dsh', sessionId: undefined, pendingMode: undefined,
+    })
+    vi.mocked(transport.runtimeModes).mockResolvedValueOnce({
+      permission: 'auto', options: [{ value: 'auto', name: 'Auto' }], agentPreset: 'standard',
+      agentPresets: [{ id: 'standard', supportsPlan: true }, { id: 'mine', name: 'My preset', supportsPlan: false }],
+    })
+    render(<DraftHeading />)
+    expect(transport.runtimeModes).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '选择对话模式' }))
+    expect(await screen.findByRole('menuitemradio', { checked: true })).toBeVisible()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'My preset', checked: false }))
+    expect(useChatStore.getState().pendingMode?.agentPreset?.id).toBe('mine')
+    fireEvent.click(screen.getByRole('button', { name: 'Pi' }))
+    expect(useChatStore.getState().pendingMode).toBeUndefined()
+    expect(screen.queryByRole('button', { name: /对话模式/ })).toBeNull()
   })
 
   it('没有已知目录 → 触发器直接打开浏览弹窗（不弹只有一个选项的下拉）', () => {

@@ -767,9 +767,7 @@ function AskUserQaBody({ pairs }: { pairs: AskUserQaPair[] }) {
       {pairs.map((p, i) => {
         const indent = `${String(i + 1).length + 2}ch`
         const hasOptions = p.options && p.options.length > 0
-        const selectedAnswers = p.answer
-          ? p.answer.split(',').map((s) => s.trim())
-          : []
+        const selectedAnswers = p.selected ?? p.answer?.split(',').map(label => label.trim()) ?? []
 
         return (
           <div key={i} className="px-2 space-y-1.5 font-mono text-[12px] leading-[1.4]">
@@ -790,10 +788,7 @@ function AskUserQaBody({ pairs }: { pairs: AskUserQaPair[] }) {
             {hasOptions ? (
               <div className="space-y-0.5" style={{ paddingLeft: indent }}>
                 {p.options!.map((opt, optIdx) => {
-                  const isSelected =
-                    !p.cancelled &&
-                    (selectedAnswers.includes(opt.label) ||
-                      (selectedAnswers.length === 0 && p.answer === opt.label))
+                  const isSelected = !p.cancelled && selectedAnswers.includes(opt.label)
 
                   return (
                     <div

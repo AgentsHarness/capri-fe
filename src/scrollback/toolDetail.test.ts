@@ -624,6 +624,29 @@ describe('extractToolDetail — use_tool / mcp', () => {
 })
 
 describe('extractToolDetail — ask_user（AskUserQuestion 问答输出）', () => {
+  it('DSH 按题目 ID 还原多选和补充回答，跳过的题目保持空白', () => {
+    const questions = [
+      { id: 'colors', question: 'Colors?', multi_select: true },
+      { id: 'skip', question: 'Skip?' },
+      { id: 'name', question: 'Name?' },
+    ]
+    const answers = [
+      { id: 'name', selected: [], custom: 'QA report' },
+      { id: 'colors', selected: ['Green', 'Blue, gray'], custom: 'Pastel' },
+      { id: 'skip', selected: [] },
+    ]
+    expect(detail({
+      runtimeId: 'dsh', title: 'ask_user_question', status: 'completed', rawInput: { questions },
+      content: [{ type: 'content', content: { type: 'text', text: JSON.stringify({ answers }) } }],
+    }, 'other')).toMatchObject({
+      qaPairs: [
+        { question: 'Colors?', multiSelect: true, selected: ['Green', 'Blue, gray'], answer: 'Green, Blue, gray', notes: 'Pastel' },
+        { question: 'Skip?', answer: undefined },
+        { question: 'Name?', answer: 'QA report' },
+      ],
+    })
+  })
+
   const answered =
     'User has answered your questions: "Which framework?"="React", "Package manager?"="pnpm". You can now continue with the user\'s answers in mind.'
 

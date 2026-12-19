@@ -54,13 +54,21 @@ export function activeModel(s: ChatState) {
   return s.currentModelId ? rows.find((row) => row.modelId === s.currentModelId) : findModel(rows, s.modelName || '')
 }
 
-export function canUseImages(s: ChatState) {
+export function imageInputSupport(s: ChatState): boolean | undefined {
   if (s.guestIdentity || (s.conn !== 'ready' && s.conn !== 'busy')) return false
   const caps = currentRuntime(s)?.capabilities
   if (caps?.images !== true) return false
-  const negotiated = s.modelCatalogScope === workspaceScope(s) ? s.modelImages : undefined
-  if (caps.imageHandshake && (negotiated !== true || (!s.sessionId && !caps.modelPreview))) return false
+  const loaded = s.modelCatalogScope === workspaceScope(s)
+  const negotiated = loaded ? s.modelImages : undefined
+  if (caps.imageHandshake) {
+    if (!loaded && modelAccess(s).read) return undefined
+    if (negotiated !== true || (!s.sessionId && !caps.modelPreview)) return false
+  }
   return negotiated !== false && activeModel(s)?.supportsImages !== false
+}
+
+export function canUseImages(s: ChatState) {
+  return imageInputSupport(s) === true
 }
 
 export function catalogOptions(data: RuntimeModels): ModelOption[] {

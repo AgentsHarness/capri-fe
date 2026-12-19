@@ -3,12 +3,13 @@ import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
 import { handleExtMiscEvent } from './events/extMisc'
 import { chooseRuntime } from './runtimes'
-import { changeRuntimeMode, modeAccess, restoreRuntimeMode } from './runtimeModes'
+import { changeRuntimeMode, modeAccess, restoreRuntimeMode, selectAgentPreset } from './runtimeModes'
 import { workspaceScope } from './workspace'
 import { canUseImages } from './modelCatalog'
 
 vi.mock('../../api/client', () => ({ transport: {
   onEvent: vi.fn(), setRuntimeMode: vi.fn(), newSession: vi.fn(), prompt: vi.fn(), sessionState: vi.fn(),
+  providers: { grok: { setMode: vi.fn() } },
 } }))
 const get = useChatStore.getState
 const set = useChatStore.setState
@@ -53,6 +54,86 @@ it('invalidates draft permissions and negotiated images when switching agents an
   expect(get().pendingMode).toBeUndefined()
   set({ hostId: 'switched' })
   expect(modeAccess(get()).enabled).toBe(false)
+})
+
+it('keeps the DSH preset across directory and permission changes and sends it only on creation', async () => {
+  const dsh = { id: 'dsh', name: 'DSH', available: true, capabilities: { ...caps, agentPresets: true } }
+  set({ runtimeChoice: 'dsh', runtimes: [dsh], emptyCwd: undefined })
+  const scope = workspaceScope(get())
+  await changeRuntimeMode(get, set, scope, { plan: true, permission: 'auto' })
+  set(selectAgentPreset(get(), scope, { id: 'chat', supportsPlan: false }))
+  get().setEmptyCwd('/repo')
+  expect(get().pendingMode?.patch).toEqual({ permission: 'auto' })
+  await changeRuntimeMode(get, set, workspaceScope(get()), { permission: 'read-only' })
+  set(selectAgentPreset(get(), scope, { id: 'stale', supportsPlan: true }))
+  vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'fresh', runtimeId: 'dsh', cwd: '/repo' })
+  await get().send('first prompt')
+  expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({
+    runtimeId: 'dsh', cwd: '/repo', agentPreset: 'chat', runtimeMode: { permission: 'read-only' },
+  }))
+  expect(transport.setRuntimeMode).not.toHaveBeenCalled()
+  expect(transport.prompt).toHaveBeenCalledOnce()
+  expect(get().pendingMode).toBeUndefined()
+})
+
+it('retries with the chosen DSH preset after creation fails and omits an empty permission patch', async () => {
+  set({ runtimeChoice: 'dsh', runtimes: [{ ...runtimes[0], id: 'dsh', capabilities: { ...caps, agentPresets: true } }] })
+  set(selectAgentPreset(get(), workspaceScope(get()), { id: 'mine', supportsPlan: true }))
+  vi.mocked(transport.newSession).mockRejectedValueOnce(new Error('preset unavailable'))
+    .mockResolvedValueOnce({ sessionId: 'next', runtimeId: 'dsh' })
+  await get().send('first prompt')
+  expect(transport.prompt).not.toHaveBeenCalled()
+  await get().send('second prompt')
+  const retry = vi.mocked(transport.newSession).mock.calls[1]?.[0]
+  expect(retry?.agentPreset).toBe('mine')
+  expect(retry?.runtimeMode).toBeUndefined()
+  expect(transport.prompt).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['normal', undefined],
+  ['auto', { yoloMode: false, autoMode: true }],
+  ['always-approve', { yoloMode: true, autoMode: false }],
+] as const)('switches Grok to %s before creation and inherits the shared mode', async (permission, meta) => {
+  set({ runtimeChoice: 'grok', permissionMode: 'always-approve', runtimes: [
+    { ...runtimes[0], id: 'grok', capabilities: { permissions: true, 'grok.mode': true } },
+  ] })
+  await get().selectMode(permission)
+  expect(transport.providers.grok.setMode).toHaveBeenCalledWith(permission, undefined)
+  expect(get().permissionMode).toBe(permission === 'normal' ? undefined : permission)
+  vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'grok', cwd: '/project' })
+  await get().send('hello')
+  const config = vi.mocked(transport.newSession).mock.calls[0][0]
+  expect(config?.meta).toEqual(meta)
+  expect(config).not.toHaveProperty('runtimeMode')
+  expect(transport.prompt).toHaveBeenCalledOnce()
+})
+
+it('keeps the previous Grok permission after a rejected draft change and blocks sending during the write', async () => {
+  set({ runtimeChoice: 'grok', permissionMode: 'auto', runtimes: [
+    { ...runtimes[0], id: 'grok', capabilities: { permissions: true, 'grok.mode': true } },
+  ] })
+  vi.mocked(transport.providers.grok.setMode).mockRejectedValueOnce(new Error('rejected'))
+  const change = get().selectMode('always-approve')
+  await get().send('wait')
+  await change
+  expect(transport.newSession).not.toHaveBeenCalled()
+  expect(get()).toMatchObject({ permissionMode: 'auto', modeWriting: undefined })
+})
+
+it('requires explicit live support even for roster-only busy sessions and keeps other write locks', async () => {
+  const options = [{ value: 'auto', name: 'Auto', duringTurn: true }]
+  set({ sessionId: 's', sessions: [{ sessionId: 's', runtimeId: 'a', status: { state: 'active', busy: true } }] })
+  const scope = workspaceScope(get())
+  await changeRuntimeMode(get, set, scope, { permission: 'auto' })
+  await changeRuntimeMode(get, set, scope, { permission: 'read-only' }, options)
+  await changeRuntimeMode(get, set, scope, { permission: 'auto', plan: true }, options)
+  set({ compaction: { sessionId: 's' } })
+  await changeRuntimeMode(get, set, scope, { permission: 'auto' }, options)
+  expect(transport.setRuntimeMode).not.toHaveBeenCalled()
+  set({ compaction: undefined })
+  await changeRuntimeMode(get, set, scope, { permission: 'auto' }, options)
+  expect(transport.setRuntimeMode).toHaveBeenCalledWith('a', 's', { permission: 'auto' })
 })
 
 it('restores the current mode on reconnect and rejects a stale state response after a live change', async () => {

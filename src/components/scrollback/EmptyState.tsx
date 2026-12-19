@@ -3,6 +3,7 @@ import { Check, ChevronDown, Folder, FolderOpen, FolderPlus, GitFork, Laptop } f
 import { baseCwd } from '../../format'
 import { useChatStore } from '../../store/chat'
 import { chooseRuntime, hostDisconnected, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
+import { canChooseAgentPreset } from '../../store/chat/runtimeModes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
 import { repoNameFromCwd } from '../../store/historyGroups'
@@ -10,6 +11,7 @@ import { recentWorkspaceDirs } from '../../store/workspaceDirs'
 import { AgentIcon } from '../ui/AgentIcon'
 import { ChipDropdown } from '../ui/ChipDropdown'
 import { DirectoryPickerModal } from './DirectoryPickerModal'
+import { DraftAgentPreset } from './DraftAgentPreset'
 import { useWorktreeGate } from './useWorktreeGate'
 
 /** 两个入口共用一份草稿。切换 Agent 只更新草稿，发送时才创建会话。 */
@@ -19,6 +21,7 @@ export function DraftHeading() {
     runtimeId: useChatStore(newRuntime), runtimes: useChatStore(hostRuntimes),
   })
   const locked = useChatStore(s => hostDisconnected(s) || s.emptyWorktreeBusy || s.newSessionPending)
+  const showPresets = useHostDisplay(useChatStore(canChooseAgentPreset))
   const agents = runtimes?.filter(item => item.available)
   return (
     <div className="flex flex-auto flex-col items-center justify-center gap-5 px-4 py-5 text-center font-ui sm:gap-6">
@@ -42,6 +45,7 @@ export function DraftHeading() {
         {!agents?.length && <span className="text-sm text-gn-muted">{agents ? '暂无可用 Agent' : '正在连接 Host…'}</span>}
       </div>
       <DirectoryMenu key={scope} heading />
+      {showPresets && <DraftAgentPreset key={'preset-' + scope} disabled={locked} />}
       {agents?.some(item => item.id === runtimeId && item.capabilities.permissions === false) && (
         <p className="text-xs text-gn-muted">当前 Agent 未启用工具审批</p>
       )}
@@ -80,7 +84,7 @@ function DirectoryMenu({ heading = false }: { heading?: boolean }) {
   const [picking, setPicking] = useState(false)
   const [cwdOpen, setCwdOpen] = useState(false)
   const cwdRef = useRef<HTMLButtonElement>(null)
-  const recentDirs = recentWorkspaceDirs(workspaces, sessions)
+  const dirOptions = recentWorkspaceDirs(workspaces, sessions)
   const hasDir = !!currentDir
   const pickDir = (dir: string) => {
     if (currentDir !== dir) setEmptyCwd(dir)
@@ -97,9 +101,9 @@ function DirectoryMenu({ heading = false }: { heading?: boolean }) {
       disabled={!canBrowse || locked}
       aria-label={hasDir ? (heading ? '更换目录' : `工作目录：${currentDir}`) : '选择工作目录'}
       title={hasDir ? currentDir : '请先选择工作目录'}
-      onClick={() => recentDirs.length ? setCwdOpen(v => !v) : openPicker()}
-      aria-expanded={recentDirs.length ? cwdOpen : undefined}
-      aria-haspopup={recentDirs.length ? 'menu' : 'dialog'}
+      onClick={() => dirOptions.length ? setCwdOpen(v => !v) : openPicker()}
+      aria-expanded={dirOptions.length ? cwdOpen : undefined}
+      aria-haspopup={dirOptions.length ? 'menu' : 'dialog'}
       className={heading
         ? 'mx-1 max-w-[min(52%,24rem)] truncate align-bottom underline decoration-gn-muted/60 decoration-dotted decoration-1 underline-offset-4 hover:decoration-gn-fg'
         : 'inline-flex min-h-8 min-w-0 max-w-full items-center gap-1.5 rounded-lg px-1.5 transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-60'}
@@ -134,7 +138,7 @@ function DirectoryMenu({ heading = false }: { heading?: boolean }) {
           </button>
         }
       >
-        {recentDirs.map((dir) => {
+        {dirOptions.map((dir) => {
           const active = dir === currentDir
           return (
             <button

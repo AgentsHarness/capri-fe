@@ -1,27 +1,29 @@
 import { useEffect, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.generated'
 import { useChatStore } from '../../store/chat'
-import { changeRuntimeMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
+import { changeRuntimeMode, draftMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
 import { markSessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { viewRuntime } from '../../store/chat/runtimes'
-import { turnIsLive } from '../../store/chat/turnStatus'
 import { pushToast } from '../../store/toast'
 
 export function useRuntimeModes(open: boolean) {
   const runtimeId = useChatStore(viewRuntime)
   const deferred = !open && (runtimeId === 'codex' || runtimeId === 'dsh')
   const scope = useChatStore(workspaceScope)
-  const enabled = useChatStore(s => modeAccess(s).enabled)
-  const read = useChatStore(s => modeAccess(s).read && !s.modeWriting)
-  const reason = useChatStore(s => modeAccess(s).reason)
   const restored = useChatStore(s => s.runtimeModeSnapshot?.scope === scope ? s.runtimeModeSnapshot : undefined)
-  const pending = useChatStore(s => !s.sessionId && s.pendingMode?.scope === scope ? s.pendingMode.patch : undefined)
+  const draft = useChatStore(draftMode)
+  const pending = draft?.patch
   const revision = useChatStore(s => s.runtimeModeRevision)
-  const live = useChatStore(turnIsLive)
   const [retry, setRetry] = useState(0)
   const [snapshot, setSnapshot] = useState<{ scope: string; revision?: number; state?: RuntimeModes; error?: string }>()
+  const current = snapshot?.scope === scope && snapshot.revision === revision ? snapshot : undefined
+  const state = current?.state && { ...current.state, ...pending }
+  if (state && draft?.agentPreset) state.plan = draft.agentPreset.supportsPlan ? pending?.plan ?? false : undefined
+  const { enabled, live, read, reason } = useChatStore(useShallow(s => modeAccess(s, state?.options)))
+  const writing = useChatStore(s => !!s.modeWriting)
   useEffect(() => {
-    if (!read || deferred) return
+    if (!read || deferred || writing) return
     let active = true
     const current = () => active && workspaceScope(useChatStore.getState()) === scope
     void readRuntimeModes(useChatStore.getState()).then(state => {
@@ -31,13 +33,11 @@ export function useRuntimeModes(open: boolean) {
       setSnapshot({ scope, revision, error: error instanceof Error ? error.message : '读取权限失败' })
     })
     return () => { active = false }
-  }, [scope, read, deferred, live, revision, retry])
+  }, [scope, read, deferred, writing, live, revision, retry])
 
-  const current = snapshot?.scope === scope && snapshot.revision === revision ? snapshot : undefined
-  const state = current?.state && { ...current.state, ...pending }
   const apply = async (patch: ModePatch) => {
     try {
-      const result = await changeRuntimeMode(useChatStore.getState, useChatStore.setState, scope, patch)
+      const result = await changeRuntimeMode(useChatStore.getState, useChatStore.setState, scope, patch, state?.options)
       if (result) setSnapshot({ scope, revision, state: result })
     } catch (error) {
       const s = useChatStore.getState()
@@ -46,7 +46,7 @@ export function useRuntimeModes(open: boolean) {
     }
   }
   return {
-    runtimeId, enabled, deferred, reason, state, selection: state ?? restored, apply, error: current?.error,
+    runtimeId, enabled, live, deferred, writing, reason, state, selection: state ?? pending ?? restored, apply, error: current?.error,
     retry: () => { setSnapshot(undefined); setRetry(n => n + 1) },
   }
 }

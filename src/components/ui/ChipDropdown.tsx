@@ -80,7 +80,7 @@ export function ChipDropdown({
     if (anchorTop == null) return
     const next = Math.max(pad, anchorTop - gap - h)
     if (Math.abs(next - pos.top) > 1) setPos({ ...pos, top: next })
-  }, [open, pos, anchorRef])
+  }, [open, pos, anchorRef, children, footer])
 
   if (!open) return null
   return (

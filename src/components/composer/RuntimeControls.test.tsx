@@ -33,7 +33,7 @@ beforeEach(() => {
     sessions: [{ sessionId: 's1', runtimeId: 'pi' }], models: [], modelCatalogScope: undefined, modelWriting: undefined,
     currentModelId: undefined, modelName: undefined, reasoningEffort: undefined,
     sessionId: 'pi_0123456789abcdef0123456789abcdef',
-    pendingModel: undefined,
+    pendingModel: undefined, pendingMode: undefined,
     refreshSessionStats: vi.fn(),
     runtimes: [
       {
@@ -47,6 +47,19 @@ beforeEach(() => {
 })
 
 describe('RuntimeControls', () => {
+  it('Codex 草稿关闭权限菜单后选目录，仍显示手动选择的权限', async () => {
+    const runtime = useChatStore.getState().runtimes![0]
+    useChatStore.setState({ sessionId: undefined, runtimeChoice: 'codex', emptyCwd: undefined,
+      runtimes: [{ ...runtime, id: 'codex', capabilities: { sessionModes: true } }] })
+    vi.mocked(transport.runtimeModes).mockResolvedValue({ permission: 'workspace-write', options: [] })
+    const modes = renderHook(() => useModeMenu())
+    act(() => modes.result.current.setModeOpen(true))
+    await waitFor(() => expect(modes.result.current.currentPermId).toBe('workspace-write'))
+    act(() => modes.result.current.switchPerm('read-only'))
+    act(() => useChatStore.getState().setEmptyCwd('/project'))
+    expect(modes.result.current.currentPermId).toBe('read-only')
+  })
+
   it.each(['codex', 'dsh'])('%s 回放仅用预览目录补全名称，保留会话选中的模型和档位', async runtimeId => {
     const runtime = useChatStore.getState().runtimes![0]
     const sessionId = runtimeId + '_0123456789abcdef0123456789abcdef'

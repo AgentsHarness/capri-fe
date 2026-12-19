@@ -2,7 +2,9 @@
 import { connectedRuntime } from '../../test/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
-import { readModels } from './modelCatalog'
+import { activeModel, readModels } from './modelCatalog'
+import { changeRuntimeMode } from './runtimeModes'
+import { workspaceScope } from './workspace'
 import { useChatStore } from '../chat'
 
 vi.mock('../../api/client', () => ({
@@ -32,20 +34,21 @@ vi.mock('../../api/client', () => ({
 const NEW_SID = 's-new'
 const catalog = { currentModelId: 'grok-4', reasoningEffort: 'high', availableModels: [
   { modelId: 'grok-4', name: 'Grok 4', defaultEffort: 'high', reasoningEfforts: ['high', 'low'] },
+  { modelId: 'other', name: 'Other', reasoningEfforts: ['low', 'high'] },
 ] }
 
 describe('空状态选的模型随新会话下发', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     useChatStore.setState({
-      ...connectedRuntime('grok', { modelPreview: true, modelSwitch: true, modelCatalog: true, reasoningEffort: true }), conn: 'ready',
-      sessionId: undefined,
+      ...connectedRuntime('grok', { modelPreview: true, modelSwitch: true, modelCatalog: true, reasoningEffort: true, sessionModes: true }), conn: 'ready',
+      sessionId: undefined, turnStartedAt: undefined,
       currentModelId: undefined, modelName: undefined, reasoningEffort: undefined,
       cwd: undefined, emptyCwd: '/selected',
       entries: [],
       pending: [],
       historyLoading: false,
-      pendingModel: undefined, models: [],
+      pendingModel: undefined, pendingMode: undefined, models: [],
     })
     vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
     await readModels(useChatStore.getState, useChatStore.setState)
@@ -87,6 +90,38 @@ describe('空状态选的模型随新会话下发', () => {
     await readModels(useChatStore.getState, useChatStore.setState)
     await useChatStore.getState().setModel('grok-4', 'low')
     expect(useChatStore.getState().pendingModel).toMatchObject({ modelId: 'grok-4', reasoningEffort: 'low' })
+  })
+
+  it.each(['setEmptyCwd', 'resetToEmpty'] as const)('%s 选择和更换目录后，首条消息沿用草稿权限、模型和强度', async (selectDir) => {
+    const { getState, setState } = useChatStore
+    getState().resetToEmpty()
+    await readModels(getState, setState)
+    await getState().setModel('other', 'low')
+    const mode = { permission: 'read-only', plan: true }
+    await changeRuntimeMode(getState, setState, workspaceScope(getState()), mode)
+
+    getState()[selectDir]('/first')
+    getState()[selectDir]('/second')
+    expect(activeModel(getState())?.modelId).toBe('other')
+    expect(getState().reasoningEffort).toBe('low')
+    vi.mocked(transport.newSession).mockResolvedValueOnce({
+      sessionId: NEW_SID, runtimeId: 'grok', models: { ...catalog, currentModelId: 'other', reasoningEffort: 'low' },
+    })
+    await getState().send('hello')
+    expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({
+      cwd: '/second', runtimeMode: mode, runtimeModel: 'other', runtimeEffort: 'low',
+    }))
+    expect(transport.prompt).toHaveBeenCalledOnce()
+  })
+
+  it('选择目录不会恢复已失效的草稿权限和模型列表', async () => {
+    const { getState, setState } = useChatStore
+    await getState().setModel('other', 'low')
+    await changeRuntimeMode(getState, setState, workspaceScope(getState()), { permission: 'full' })
+    setState({ workspaceEpoch: (getState().workspaceEpoch ?? 0) + 1 })
+    getState().setEmptyCwd('/other')
+    expect(getState().pendingMode).toBeUndefined()
+    expect(activeModel(getState())).toBeUndefined()
   })
 
   it('创建时带上待选模型，锚定后清空 pendingModel', async () => {

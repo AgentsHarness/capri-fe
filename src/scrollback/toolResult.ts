@@ -1,5 +1,5 @@
 import type { ToolCall } from '../api/types/tools'
-import type { DiffLine } from './toolDetail'
+import type { AskUserQaPair, DiffLine } from './toolDetail'
 import { parseUnifiedDiffBlocks } from '../lib/gitPanel'
 import { formatTurnDuration } from '../store/chat/format'
 import { normalizePiTool, piEditHunks } from './piTool'
@@ -120,6 +120,29 @@ function record(value: unknown): Record<string, unknown> {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+export function dshQuestionAnswers(tc: ToolCall, output?: string) {
+  if (tc.runtimeId !== 'dsh' || tc.status !== 'completed' || !output) return
+  let answers: unknown
+  try {
+    answers = record(JSON.parse(output)).answers
+  } catch {
+    return
+  }
+  if (!Array.isArray(answers)) return
+  const byId = new Map<string, Pick<AskUserQaPair, 'answer' | 'selected' | 'notes'>>()
+  for (const item of answers) {
+    const { id, selected, custom } = record(item)
+    if (typeof id !== 'string' || !id || !Array.isArray(selected) || !selected.every(label => typeof label === 'string')) continue
+    const notes = text(custom) || undefined
+    byId.set(id, {
+      selected,
+      answer: selected.length ? selected.join(', ') : notes,
+      notes: selected.length ? notes : undefined,
+    })
+  }
+  return byId
 }
 
 export function toolResultSummary(tc: ToolCall, merged?: ToolCall[]): string {

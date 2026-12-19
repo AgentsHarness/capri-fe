@@ -54,9 +54,16 @@ export type RewindRequest = WireRewindRequest & HistoryTarget
 
 function confirmedModes(raw: unknown, patch: ModePatch = {}): RuntimeModes {
   const modes = raw as RuntimeModes
+  const presets = modes?.agentPresets
+  if (presets !== undefined && (!Array.isArray(presets) || presets.some(row =>
+    typeof row?.id !== 'string' || !row.id.trim() || typeof row.supportsPlan !== 'boolean' ||
+    (row.name !== undefined && typeof row.name !== 'string') ||
+    (row.description !== undefined && typeof row.description !== 'string')) ||
+    new Set(presets.map(row => row.id)).size !== presets.length)) throw new Error('对话模式列表格式错误')
   if (!token(modes?.permission) || !Array.isArray(modes.options) || !modes.options.length ||
       modes.options.some(o => !token(o?.value) || typeof o.name !== 'string' || !o.name.trim() ||
         (o.description !== undefined && typeof o.description !== 'string') ||
+        (o.duringTurn !== undefined && typeof o.duringTurn !== 'boolean') ||
         (o.unrestricted !== undefined && typeof o.unrestricted !== 'boolean')) ||
       new Set(modes.options.map(o => o.value)).size !== modes.options.length ||
       (modes.plan !== undefined && typeof modes.plan !== 'boolean') ||

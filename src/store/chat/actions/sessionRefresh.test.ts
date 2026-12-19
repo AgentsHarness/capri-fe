@@ -45,6 +45,15 @@ beforeEach(() => {
   ;(transport.getHost as ReturnType<typeof vi.fn>).mockReturnValue('h1')
 })
 
+it('历史列表尚未收录新对话时保留当前 Agent 归属，清掉旧的忙碌状态', async () => {
+  const current = state({ sessions: [
+    { sessionId: 's1', runtimeId: 'grok', cwd: '/work', status: { state: 'active', busy: true } },
+    { sessionId: 'old', runtimeId: 'codex' },
+  ] })
+  await bind(current).refreshSessions()
+  expect(current.sessions).toEqual([{ sessionId: 's1', runtimeId: 'grok', cwd: '/work' }])
+})
+
 describe('工作区列表拉取失败时的收口', () => {
   beforeEach(() => {
     vi.useFakeTimers()

@@ -2,7 +2,7 @@ import { feature } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, hubModel, modelAccess, readModels } from '../modelCatalog'
 import { confirmSelection } from '../runtimeModel'
-import { runtimeModeSnapshot } from '../runtimeModes'
+import { canChooseAgentPreset, draftMode, runtimeModeSnapshot } from '../runtimeModes'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../workspace'
 import { transport } from '../../../api/client'
@@ -40,6 +40,20 @@ const RETRY_DELAY_MS = 4000
 const WORKSPACE_MODE_KEY = KEY.workspaceMode
 
 type ListOptions = Parameters<ChatState['refreshSessionLists']>[1]
+
+function draftSelections(state: ChatState, previousScope: string, update: Partial<ChatState>): Partial<ChatState> {
+  if (state.sessionId || !update.emptyCwd) return {}
+  const scope = workspaceScope({ ...state, ...update })
+  const pendingMode = state.pendingMode?.scope === previousScope
+    ? { ...state.pendingMode, scope } : undefined
+  const pendingModel = state.pendingModel
+  if (!pendingModel || state.modelCatalogScope !== previousScope) return { pendingMode, pendingModel }
+  return {
+    pendingMode, pendingModel, modelCatalogScope: scope,
+    models: state.models, currentModelId: state.currentModelId,
+    modelName: state.modelName, reasoningEffort: state.reasoningEffort,
+  }
+}
 
 /**
  * recent 增量合并：新响应（top-N 摘要）与现有列表按 sessionId 合并——
@@ -193,7 +207,12 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // 订阅（store/notifications.ts）比较 busy 转移，见 sessionCompletion.ts。
       // `/api/sessions` 不带 lastTurnSummary：与上一份按会话合并，保住
       // live `last_turn_summary` 写进副行的摘要（见 preserveLiveSessionSummary）。
-      set({ sessions: preserveLiveSessionSummary(get().sessions, sessions) })
+      const current = get()
+      const active = current.sessions.find(row => row.sessionId === current.sessionId)
+      const rows = active?.runtimeId && !sessions.some(row => row.sessionId === active.sessionId)
+        ? [...sessions, { sessionId: active.sessionId, runtimeId: active.runtimeId, cwd: active.cwd }]
+        : sessions
+      set({ sessions: preserveLiveSessionSummary(current.sessions, rows) })
     } catch (e) {
       // 主动 abort（StrictMode 双挂载的 disconnect / host 切换）：请求
       // 作废而非失败，不补试——新一轮挂载/切换自会重新拉取。
@@ -484,7 +503,13 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       pushToast('当前设备或运行时尚未确认所选模型')
       return
     }
-    const runtimeMode = !cur.sessionId && cur.pendingMode?.scope === workspaceScope(cur) ? cur.pendingMode.patch : undefined
+    const draft = draftMode(cur)
+    const runtimeMode = draft?.patch
+    const agentPreset = draft?.agentPreset?.id
+    if (agentPreset && !canChooseAgentPreset(cur)) {
+      pushToast('当前运行时无法确认所选对话模式')
+      return
+    }
     if (runtimeMode && currentRuntime(target)?.capabilities.sessionModes !== true) {
       pushToast('当前运行时无法确认所选权限')
       return
@@ -493,7 +518,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     const newSessionGen = runtime.sessionSwitchGen
     const hostScope = captureAsyncScope(get)
     const creationScope = workspaceScope(get())
-    if (runtimeMode) set({ pendingMode: { scope: creationScope, patch: runtimeMode } })
+    if (draft) set({ pendingMode: { ...draft, scope: creationScope } })
     try {
       const sync = !pending && access.preference && pendingPrefsSync()
       if (sync) await sync
@@ -516,6 +541,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       }
       const res = await transport.newSession({
         runtimeId,
+        ...(agentPreset ? { agentPreset } : {}),
         ...(runtimeMode ? { runtimeMode } : {}),
         ...(runtimeModel ? {
           runtimeModel: runtimeModel.modelId,
@@ -613,26 +639,28 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     state.stopTopTaskPolling()
     clearSuppressedTools()
     clearStreamBuf()
-    resetSessionState(set, {
+    const previousScope = workspaceScope(state)
+    resetSessionState(reset => set({ ...reset, ...draftSelections(state, previousScope, reset) }), {
       draftActive: true,
       historyOpen: false,
       emptyCwd: cwd,
       emptyCwdByHost: cwd ? { [state.hostId ?? 'default']: cwd } : {},
-      pendingModel: cwd && !state.sessionId ? state.pendingModel : undefined,
     })
   },
 
   setEmptyCwd: (cwd) => {
     // 目录属于具体某台 host 的文件系统：按当前 hostId 记忆，切换 host
     // 时互不污染。local 模式 hostId 为空 → 'default' 单键，语义不变。
-    const hostKey = get().hostId ?? 'default'
-    set((st) => ({
+    const state = get()
+    const hostKey = state.hostId ?? 'default'
+    const update = {
       draftActive: true,
       emptyCwd: cwd,
-      workspaceEpoch: (st.workspaceEpoch ?? 0) + 1,
+      workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
       emptyWorktree: false, emptyWorktreeBusy: false, emptyWorktreeLabel: undefined,
-      emptyCwdByHost: { ...(st.emptyCwdByHost ?? {}), [hostKey]: cwd },
-    }))
+      emptyCwdByHost: { ...state.emptyCwdByHost, [hostKey]: cwd },
+    }
+    set({ ...update, ...draftSelections(state, workspaceScope(state), update) })
   },
 
   setEmptyWorktree: (on) => {

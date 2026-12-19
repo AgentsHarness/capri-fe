@@ -21,6 +21,7 @@ vi.mock('../../api/client', () => ({
     newSession: vi.fn(),
     runtimeModels: vi.fn(async () => ({ availableModels: [] })),
     runtimeModes: vi.fn(async () => ({ permission: 'read-only', options: [] })),
+    setRuntimeMode: vi.fn(),
     gitInfo: vi.fn(),
     sessionResume: vi.fn(),
     sessionStats: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock('../../api/client', () => ({
     isLocalDirect: vi.fn(() => false),
     lastLiveEventAt: vi.fn(() => undefined),
     listHosts: vi.fn(async () => ({ hosts: [] })),
-    providers: { grok: { extensions: vi.fn(async () => ({ skills: [] })) } },
+    providers: { grok: { extensions: vi.fn(async () => ({ skills: [] })), setMode: vi.fn() } },
     queueInterject: vi.fn(async () => {}),
     interject: vi.fn(async () => {}),
   },
@@ -136,6 +137,41 @@ describe('会话被其他客户端占用', () => {
     act(() => useChatStore.setState({ sessionId: 'free' }))
     expect(screen.getByRole('textbox')).toBeEnabled()
     expect(screen.queryByText('占用中')).toBeNull()
+  })
+
+  it('回合中只开放运行时允许的权限，保持 Plan 和沙箱禁用', async () => {
+    const modes = { permission: 'workspace-write', plan: false, options: [
+      { value: 'workspace-write', name: 'Workspace Write', duringTurn: true },
+      { value: 'auto', name: 'Auto', duringTurn: true },
+      { value: 'read-only', name: 'Read Only' },
+    ] }
+    useChatStore.setState({ conn: 'busy' })
+    vi.mocked(transport.runtimeModes).mockResolvedValueOnce(modes)
+    vi.mocked(transport.setRuntimeMode).mockResolvedValueOnce({ ...modes, permission: 'auto' })
+    render(<Composer />)
+    fireEvent.click(screen.getByRole('button', { name: '查看权限' }))
+    expect((await screen.findByText('Read Only')).closest('button')).toBeDisabled()
+    expect(screen.getByText('Plan').closest('button')).toBeDisabled()
+    fireEvent.click(screen.getByText('Auto'))
+    expect(transport.setRuntimeMode).toHaveBeenCalledWith('codex', 'locked', { permission: 'auto' })
+    expect(await screen.findByRole('button', { name: '帮我审批' })).toBeEnabled()
+    expect(useChatStore.getState().conn).toBe('busy')
+  })
+
+  it('Grok 新对话在选择目录前可以切换进程权限，Plan 仍要求会话', async () => {
+    useChatStore.setState({ ...connectedRuntime('grok', { permissions: true, 'grok.mode': true }),
+      sessionId: undefined, emptyCwd: undefined, permissionMode: 'auto', pendingMode: undefined })
+    render(<Composer />)
+    fireEvent.click(screen.getByRole('button', { name: '帮我审批' }))
+    expect(screen.queryByText('Plan')).toBeNull()
+    fireEvent.click(screen.getByText('Normal'))
+    expect(transport.providers.grok.setMode).toHaveBeenCalledWith('normal', undefined)
+    await screen.findByRole('button', { name: 'normal' })
+    act(() => useChatStore.getState().setEmptyCwd('/project'))
+    expect(screen.getByRole('button', { name: 'normal' })).toBeEnabled()
+    expect(useChatStore.getState().permissionMode).toBeUndefined()
+    expect(transport.runtimeModes).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })
 
   it('回放权限直接可见，忙时能打开菜单查看，空闲后才能修改', async () => {
@@ -617,7 +653,7 @@ describe('Composer 切换会话中发送不吞内容', () => {
       )
     })
 
-    it('桌面设备下：不渲染选图入口（粘贴与拖拽已可用）', () => {
+    it.each([true, false])('桌面 DSH 选图时按需确认当前模型图片能力 (%s)', async supportsImages => {
       window.matchMedia = vi.fn().mockImplementation((query: string) => ({
         matches: false,
         media: query,
@@ -625,9 +661,30 @@ describe('Composer 切换会话中发送不吞内容', () => {
         removeEventListener: vi.fn(),
       }))
 
+      useChatStore.setState({
+        ...connectedRuntime('dsh', { images: true, imageHandshake: true, modelCatalog: true }),
+        modelCatalogScope: undefined, modelImages: undefined, currentModelId: 'selected', modelName: 'Selected',
+      })
+      vi.mocked(transport.runtimeModels).mockResolvedValueOnce({
+        currentModelId: 'selected', supportsImages: true,
+        availableModels: [{ modelId: 'selected', name: 'Selected', supportsImages }],
+      })
       const { container } = render(<Composer />)
-      expect(container.querySelector('input[type=file]')).toBeNull()
-      expect(screen.queryByLabelText('选择图片')).toBeNull()
+      const picker = container.querySelector<HTMLInputElement>('input[type=file]')!
+      const click = vi.spyOn(picker, 'click')
+      fireEvent.click(screen.getByRole('button', { name: '选择图片' }))
+      expect(click).toHaveBeenCalledOnce()
+      const image = new File(['png'], 'desktop.png', { type: 'image/png' })
+      const other = new File(['text'], 'notes.txt', { type: 'text/plain' })
+      fireEvent.change(picker, { target: { files: [image, other] } })
+      if (supportsImages) {
+        expect(await screen.findByAltText('desktop.png')).toBeVisible()
+        expect(screen.queryByAltText('notes.txt')).toBeNull()
+      } else {
+        await waitFor(() => expect(pushToast).toHaveBeenCalledWith('当前模型不支持图片输入'))
+        expect(screen.queryByAltText('desktop.png')).toBeNull()
+        expect(screen.queryByLabelText('选择图片')).toBeNull()
+      }
     })
 
     it('桌面设备下：初次挂载不偷抢焦点，focusMode 切回 prompt 时响应聚焦', async () => {

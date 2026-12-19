@@ -98,6 +98,13 @@ export type AgentDisplay = {
   showResolvedModel?: boolean
 }
 
+export type AgentPresetOption = {
+  id: string
+  name?: string
+  description?: string
+  supportsPlan: boolean
+}
+
 export type ArchiveChange = Target & {
   runtimeId: string
   action: ArchiveAction
@@ -375,6 +382,7 @@ export type ModeOption = {
   name: string
   description?: string
   unrestricted?: boolean
+  duringTurn?: boolean
 }
 
 export type ModePatch = {
@@ -543,6 +551,8 @@ export type RuntimeModes = {
   permission: string
   options: ModeOption[]
   plan?: boolean
+  agentPreset?: string
+  agentPresets?: AgentPresetOption[]
 }
 
 export type RuntimeModesRequest = {
@@ -562,6 +572,7 @@ export type SessionBtw = {
 }
 
 export type SessionConfig = {
+  agentPreset?: string
   runtimeMode?: ModePatch
   runtimeId?: string
   runtimeContextWindow?: number

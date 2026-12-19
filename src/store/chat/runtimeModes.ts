@@ -1,8 +1,8 @@
 import { transport } from '../../api/client'
-import type { ModePatch } from '../../api/types/session.payloads.generated'
+import type { AgentPresetOption, ModeOption, ModePatch } from '../../api/types/session.payloads.generated'
 import { commandAccess } from './commandAccess'
-import { modelBusy } from './modelCatalog'
 import { currentRuntime, viewRuntime } from './runtimes'
+import { rosterSessionBusy, turnIsLive } from './turnStatus'
 import type { ChatState, SetState } from './types'
 import { workspaceScope } from './workspace'
 
@@ -36,11 +36,15 @@ export function restoreRuntimeMode(get: () => ChatState, set: SetState, raw: unk
   }, () => { /* The menu can still query the runtime on demand. */ })
 }
 
-export function modeAccess(state: ChatState) {
+export function modeAccess(state: ChatState, options?: ModeOption[], patch?: ModePatch) {
   const access = commandAccess(state)
   const enabled = currentRuntime(state)?.capabilities.sessionModes === true && access.ready
   const read = enabled && !state.newSessionPending && !state.historyLoading
-  const write = read && !modelBusy(state) && !state.modelWriting && (!state.sessionId || access.idle)
+  const live = turnIsLive(state) || rosterSessionBusy(state, state.sessionId)
+  const livePermission = !!state.sessionId && patch?.plan === undefined &&
+    options?.some(option => option.duringTurn && (!patch || option.value === patch.permission)) === true
+  const write = read && (!live || livePermission) && !state.modeWriting && !state.modelWriting &&
+    !state.compaction && !state.emptyWorktreeBusy && !state.historyLoadingMore
   const reason = write ? undefined
     : state.modeWriting ? '正在更新权限…'
     : state.modelWriting ? '正在切换模型…'
@@ -48,21 +52,41 @@ export function modeAccess(state: ChatState) {
     : state.historyLoading || state.historyLoadingMore ? '历史加载完成后可切换权限'
     : state.compaction ? '上下文压缩完成后可切换权限'
     : '当前回合结束后可切换权限'
-  return { enabled, read, write, reason }
+  return { enabled, read, write, reason, live }
 }
 
 export function readRuntimeModes(state: ChatState) {
   return transport.runtimeModes(viewRuntime(state), state.sessionId)
 }
 
+export function draftMode(state: ChatState) {
+  if (!state.sessionId && state.pendingMode?.scope === workspaceScope(state)) return state.pendingMode
+}
+
+export function canChooseAgentPreset(state: ChatState) {
+  const runtime = currentRuntime(state)
+  return !state.sessionId && !state.guestIdentity && runtime?.capabilities.agentPresets === true &&
+    runtime.capabilities.sessionModes === true
+}
+
+export function selectAgentPreset(state: ChatState, scope: string, agentPreset: AgentPresetOption): Partial<ChatState> {
+  if (workspaceScope(state) !== scope || !canChooseAgentPreset(state) || !modeAccess(state).write) return {}
+  let patch = draftMode(state)?.patch
+  if (!agentPreset.supportsPlan && patch?.plan !== undefined) {
+    patch = patch.permission ? { permission: patch.permission } : undefined
+  }
+  return { pendingMode: { scope, patch, agentPreset } }
+}
+
 // A draft selection belongs to one empty workspace. A live selection only
 // becomes visible after the owning session has confirmed it.
-export async function changeRuntimeMode(get: () => ChatState, set: SetState, scope: string, patch: ModePatch) {
+export async function changeRuntimeMode(get: () => ChatState, set: SetState, scope: string, patch: ModePatch, options?: ModeOption[]) {
   const state = get()
-  if (workspaceScope(state) !== scope || !modeAccess(state).write) return
+  if (workspaceScope(state) !== scope || !modeAccess(state, options, patch).write) return
   if (!state.sessionId) {
-    const prior = state.pendingMode?.scope === scope ? state.pendingMode.patch : undefined
-    set({ pendingMode: { scope, patch: { ...prior, ...patch } } })
+    const prior = draftMode(state)
+    if (patch.plan !== undefined && prior?.agentPreset?.supportsPlan === false) return
+    set({ pendingMode: { ...prior, scope, patch: { ...prior?.patch, ...patch } } })
     return
   }
   set({ modeWriting: scope })

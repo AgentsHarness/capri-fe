@@ -1,5 +1,7 @@
 import { currentExtension } from '../extensions'
-import { modeControl } from '../commandAccess'
+import { draftPermissionControl, modeControl } from '../commandAccess'
+import { workspaceScope } from '../workspace'
+import { pushToast } from '../../toast'
 import type { ChatState, SetState } from '../types'
 import {
   bumpReseedGen,
@@ -134,11 +136,30 @@ export function modeActions(set: SetState, get: () => ChatState) {
 
   selectMode: async (target: 'normal' | 'plan' | 'auto' | 'always-approve') => {
     if (blockGuestWrite(get())) return
-    const modes = modeControl(get())
-    if (!modes) return
-    const live = currentExtension(get, modes.key)
     const s = get()
     const sid = s.sessionId
+    if (!sid) {
+      const modes = draftPermissionControl(s)
+      if (!modes || target === 'plan' || s.modeWriting || s.emptyWorktreeBusy || s.modelWriting) return
+      const scope = workspaceScope(s)
+      const generation = bumpReseedGen()
+      set({ modeWriting: scope })
+      try {
+        await modes.set(target)
+        if (get().modeWriting !== scope || generation !== currentReseedGen() || !draftPermissionControl(get())) return
+        const permissionMode = target === 'normal' ? undefined : target
+        set({ permissionMode })
+        persistConfirmedPermission({ permissionMode })
+      } catch (error) {
+        if (get().modeWriting === scope) pushToast(error instanceof Error ? error.message : '切换权限失败')
+      } finally {
+        if (get().modeWriting === scope) set({ modeWriting: undefined })
+      }
+      return
+    }
+    const modes = modeControl(s)
+    if (!modes) return
+    const live = currentExtension(get, modes.key)
     const planOn = inPlan(s)
 
     if (target === 'plan') {

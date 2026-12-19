@@ -1,4 +1,4 @@
-import { canUseImages } from '../../store/chat/modelCatalog'
+import { imageInputSupport } from '../../store/chat/modelCatalog'
 import { useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, ImagePlus, Plus, X } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
@@ -85,9 +85,9 @@ export function ComposerPrompt({
   const codex = useCodexTheme()
   const [previewImage, setPreviewImage] = useState<number | null>(null)
   const disabled = useChatStore(hostDisconnected) || guest
-  const images = useHostDisplay(useChatStore(canUseImages))
+  const images = useHostDisplay(useChatStore(state => imageInputSupport(state) !== false))
   const creating = useChatStore(s => s.emptyWorktreeBusy || s.newSessionPending)
-  const canPickImage = !guest && images && (isTouch || codex)
+  const canPickImage = !guest && images
   const canStop = useChatStore((s) => !s.historyLoading && !s.newSessionPending &&
     (s.conn === 'busy' || (s.conn === 'ready' && !!s.compaction)))
   const {
@@ -440,7 +440,7 @@ export function ComposerPrompt({
                   onClick={() => imgPickRef.current?.click()}
                   className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded text-gn-gray transition-colors hover:bg-gn-bg-highlight hover:text-gn-cyan"
                   aria-label="选择图片"
-                  title="从相册或相机选择图片"
+                  title="选择图片"
                 >
                   <ImagePlus size={16} aria-hidden />
                 </button>

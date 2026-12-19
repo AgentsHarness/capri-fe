@@ -9,7 +9,7 @@
 import type { ToolCall } from '../api/types'
 import { isExecuteToolFunctionName, toolRawInput } from './toolInput'
 import { toolImages } from './toolImages'
-import { fileEditFallback, normalizeResult, resultEdits, resultFields } from './toolResult'
+import { dshQuestionAnswers, fileEditFallback, normalizeResult, resultEdits, resultFields } from './toolResult'
 import { splitMcpToolName, uniqueDomains, workflowScriptName } from './toolPaths'
 
 /** Truncation windows matching TUI defaults. */
@@ -48,6 +48,7 @@ export type AskUserOption = {
 export type AskUserQaPair = {
   question: string
   answer?: string
+  selected?: string[]
   notes?: string
   preview?: string
   options?: AskUserOption[]
@@ -1552,6 +1553,8 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
 
   if (isAskUser) {
     const rawQuestions = Array.isArray(ri?.questions) ? ri.questions : []
+    const answers = dshQuestionAnswers(tc, output)
+    const isCancelled = output?.startsWith('User declined to answer')
     const inputQuestions: AskUserQaPair[] = []
     for (const qItem of rawQuestions) {
       if (!isObj(qItem)) continue
@@ -1569,31 +1572,21 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
         }
       }
       const multiSelect = Boolean(qItem.multi_select ?? qItem.multiSelect)
+      const matched = qaPairs.find(pair => pair.question === qText) ?? qaPairs[inputQuestions.length]
+      const answer = typeof qItem.id === 'string' ? answers?.get(qItem.id) : undefined
       inputQuestions.push({
         question: qText,
         options: options.length > 0 ? options : undefined,
         multiSelect: multiSelect ? true : undefined,
+        answer: answer?.answer ?? matched?.answer,
+        selected: answer?.selected,
+        notes: answer?.notes ?? matched?.notes,
+        preview: matched?.preview,
+        cancelled: isCancelled || undefined,
       })
     }
 
-    const isCancelled =
-      typeof output === 'string' && output.startsWith('User declined to answer')
-    let finalPairs: AskUserQaPair[] = []
-    if (inputQuestions.length > 0) {
-      finalPairs = inputQuestions.map((iq, idx) => {
-        const matched = qaPairs.find((p) => p.question === iq.question) || qaPairs[idx]
-        return {
-          ...iq,
-          answer: matched?.answer,
-          notes: matched?.notes,
-          preview: matched?.preview,
-          cancelled: isCancelled || undefined,
-        }
-      })
-    } else if (qaPairs.length > 0) {
-      finalPairs = qaPairs
-    }
-
+    const finalPairs = inputQuestions.length > 0 ? inputQuestions : qaPairs
     if (finalPairs.length > 0) {
       return {
         kind: 'generic',

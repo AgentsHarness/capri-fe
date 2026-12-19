@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useWorkspaceMenu } from './useWorkspaceMenu'
 import { useRuntimeModes } from './useRuntimeModes'
 import { useChatStore } from '../../store/chat'
+import { draftPermissionControl } from '../../store/chat/commandAccess'
 import { useCodexTheme } from '../../store/theme'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
 import {
@@ -38,6 +39,7 @@ function modeLabel(
 
 export type PermOption = {
   id: string
+  disabled?: boolean
   unrestricted?: boolean
   label: string
   desc: string
@@ -77,6 +79,7 @@ export function useModeMenu() {
   const modeRef = useRef<HTMLSpanElement>(null)
   const modeBtnRef = useRef<HTMLButtonElement>(null)
 
+  const grokDraft = useChatStore(s => !!draftPermissionControl(s))
   const mode = { planMode, permissionMode }
   const planOn = inPlan(mode)
   const currentPermId = permissionModeId(permissionOf(mode))
@@ -117,6 +120,7 @@ export function useModeMenu() {
     : runtime.error ? '权限 · 重试' : runtime.deferred ? '查看权限' : '读取权限…'
   const options = runtime.state?.options.map(option => ({
     id: option.value,
+    disabled: runtime.live && !option.duringTurn,
     label: codex && runtime.runtimeId === 'codex' ? permissionPresetLabel(option.value, option.name) : option.name,
     desc: option.description || '',
     unrestricted: option.unrestricted,
@@ -127,13 +131,15 @@ export function useModeMenu() {
     modeRef,
     modeBtnRef,
     modeMenuPos,
-    native: runtime.enabled,
+    native: runtime.enabled || grokDraft,
     restoredLabel: selected ? caption : undefined,
     error: runtime.error,
     retry: () => { setModeOpen(true); runtime.retry() },
-    disabled: runtime.enabled && (!!runtime.reason || (modeOpen && !runtime.state)),
-    notice: runtime.enabled ? runtime.reason ?? (!runtime.state ? '读取权限…' : undefined) : undefined,
-    hasPlan: !runtime.enabled || runtime.state?.plan !== undefined,
+    disabled: runtime.writing || (runtime.enabled && (!!runtime.reason || (modeOpen && !runtime.state))),
+    notice: runtime.enabled ? runtime.reason ?? (!runtime.state ? '读取权限…' : undefined)
+      : runtime.runtimeId === 'grok' ? '切换权限会影响同一 Grok 进程中的所有对话。' : undefined,
+    hasPlan: !grokDraft && (!runtime.enabled || runtime.state?.plan !== undefined),
+    planDisabled: runtime.enabled && runtime.live,
     options: runtime.enabled ? options ?? [] : PERMISSION_OPTIONS,
     inPlan: runtime.enabled ? plan : planOn,
     currentModeLabel: runtime.enabled ? caption : currentModeLabel,

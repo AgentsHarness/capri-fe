@@ -312,6 +312,7 @@ export const SESSION_PATH = {
 } as const
 
 export const CAPABILITIES = [
+  "agentPresets",
   "billing",
   "branchTree",
   "clientResponse",

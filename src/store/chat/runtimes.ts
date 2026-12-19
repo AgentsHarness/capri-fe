@@ -1,6 +1,6 @@
 import type { WorkspaceCapabilities } from '../../api/types/events'
 import type { ScrollEntry } from '../../api/types/scroll'
-import type { ModePatch } from '../../api/types/session.payloads.generated'
+import type { AgentPresetOption, ModePatch } from '../../api/types/session.payloads.generated'
 import type { RuntimeInfo } from '../../api/rpc/runtimes'
 import { EXTENSION_REQUIRES, type Capability, type ExtensionKey } from '../../api/types/session.generated'
 import { loadStr, saveStr } from '../../lib/storage'
@@ -17,7 +17,7 @@ export type RuntimeSelection = {
   modelCatalogScope?: string
   currentModelId?: string
   modelImages?: boolean
-  pendingMode?: { scope: string; patch: ModePatch }
+  pendingMode?: { scope: string; patch?: ModePatch; agentPreset?: AgentPresetOption }
   runtimeModeSnapshot?: { scope: string; permission: string; plan?: boolean }
   modeWriting?: string
   runtimeModeRevision?: number

@@ -1,5 +1,5 @@
 import { workspaceScope } from '../../store/chat/workspace'
-import { canUseImages } from '../../store/chat/modelCatalog'
+import { canUseImages, imageInputSupport, readModels } from '../../store/chat/modelCatalog'
 import { pushToast } from '../../store/toast'
 import {
   useEffect,
@@ -60,8 +60,18 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
    * queued row renders its images from the wire blocks instead.
    */
   const insertImageChips = async (files: File[]) => {
+    const state = useChatStore.getState()
+    const scope = workspaceScope(state)
+    if (imageInputSupport(state) === undefined) {
+      try {
+        await readModels(useChatStore.getState, useChatStore.setState)
+      } catch {
+        if (workspaceScope(useChatStore.getState()) === scope) pushToast('读取模型图片能力失败，请重试')
+        return
+      }
+      if (workspaceScope(useChatStore.getState()) !== scope) return
+    }
     if (!canUseImages(useChatStore.getState())) { pushToast('当前模型不支持图片输入'); return }
-    const scope = workspaceScope(useChatStore.getState())
     const newChips: PasteChip[] = []
     for (const f of files) {
       try {

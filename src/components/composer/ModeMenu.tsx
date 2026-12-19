@@ -46,10 +46,10 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
       <div>
         <button
           type="button"
-          disabled={menu.disabled}
+          disabled={menu.disabled || menu.planDisabled}
           aria-pressed={inPlan}
           onClick={() => { setConfirm(undefined); togglePlan() }}
-          className={`block w-full cursor-pointer px-3 py-2 text-left transition-colors hover:bg-gn-bg-highlight/80 ${
+          className={`block w-full cursor-pointer px-3 py-2 text-left transition-colors hover:bg-gn-bg-highlight/80 disabled:cursor-default disabled:opacity-50 ${
             inPlan ? 'bg-gn-bg-highlight/60' : ''
           }`}
         >
@@ -89,12 +89,12 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
               key={item.id}
               aria-pressed={active}
               type="button"
-              disabled={menu.disabled}
+              disabled={menu.disabled || item.disabled}
               onClick={() => {
                 if (item.unrestricted && !active && confirm !== item.id) setConfirm(item.id)
                 else switchPerm(item.id)
               }}
-              className={`block w-full cursor-pointer border-b border-gn-prompt-border/30 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-gn-bg-highlight/80 ${
+              className={`block w-full cursor-pointer border-b border-gn-prompt-border/30 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-gn-bg-highlight/80 disabled:cursor-default disabled:opacity-50 ${
                 active ? 'bg-gn-bg-highlight/60' : ''
               }`}
             >
