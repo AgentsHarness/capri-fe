@@ -1,5 +1,6 @@
 import { type Ref, useEffect, useState } from 'react'
 import { Plus, SquarePen } from 'lucide-react'
+import type { WorkspaceSummary } from '../../api/types'
 import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
@@ -54,6 +55,19 @@ export function HistorySidebar({ hostRef }: { hostRef?: Ref<HTMLDivElement> }) {
   const [filterSlot, setFilterSlot] = useState<HTMLSpanElement | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchActive, setSearchActive] = useState(false)
+  const [createdSession, setCreatedSession] = useState<WorkspaceSummary>()
+
+  useEffect(() => useChatStore.subscribe((state, previous) => {
+    if (state.sessionId === previous.sessionId) return
+    const { sessionId, cwd } = state
+    if (!state.newSessionPending || !sessionId || !cwd) {
+      setCreatedSession(undefined)
+      return
+    }
+    const runtimeId = state.sessions.find(row => row.sessionId === sessionId)?.runtimeId
+    setSearchOpen(false)
+    setCreatedSession({ sessionId, cwd, runtimeId, updatedAt: new Date().toISOString() })
+  }), [])
 
   useEffect(() => {
     void refreshSessionLists()
@@ -111,7 +125,9 @@ export function HistorySidebar({ hostRef }: { hostRef?: Ref<HTMLDivElement> }) {
         className="gn-history-scroll gn-no-scrollbar flex-1 overflow-y-auto"
         style={{ overflowAnchor: 'none' }}
       >
-        {searchOpen && searchActive ? null : <SessionHistoryList filterSlot={filterSlot} />}
+        {searchOpen && searchActive ? null : (
+          <SessionHistoryList filterSlot={filterSlot} createdSession={createdSession} />
+        )}
       </div>
     </aside>
   )

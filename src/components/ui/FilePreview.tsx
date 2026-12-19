@@ -1,5 +1,22 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import { usePreviewUrl } from '../../hooks/usePreviewUrl'
+import { videoBlob } from '../../lib/fileTransfer'
+
+export function VideoPlayer({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <span className="my-2 block max-w-full" data-no-fold="">
+      <video
+        controls playsInline preload="metadata" aria-label={name} src={src}
+        className="max-h-[60dvh] max-w-full rounded-xl bg-black"
+        onError={() => setFailed(true)}
+        onLoadedMetadata={() => setFailed(false)}
+        onKeyDown={event => event.stopPropagation()}
+      />
+      {failed && <span role="alert" className="text-[13px] text-gn-muted">视频无法播放，请检查文件或浏览器支持的格式。</span>}
+    </span>
+  )
+}
 
 const pageSize = 256 * 1024
 
@@ -48,11 +65,13 @@ export const FilePreview = memo(function FilePreview({ file, name }: { file: Blo
       return new Blob([policy, file], { type: 'text/html' })
     }
     if (file.type.startsWith('image/') || file.type === 'application/pdf') return file
-  }, [file])
+    return videoBlob(file, name)
+  }, [file, name])
   const url = usePreviewUrl(source)
   if (file.type === 'text/plain') return <TextPreview file={file} />
   if (!source) return <p className="p-5 text-gn-muted">此格式暂时无法预览，请下载后查看。</p>
   if (!url) return null
+  if (source.type.startsWith('video/')) return <VideoPlayer src={url} name={name} />
   if (file.type.startsWith('image/')) {
     return <img className="mx-auto max-h-[65dvh] max-w-full object-contain" src={url} alt={name} />
   }

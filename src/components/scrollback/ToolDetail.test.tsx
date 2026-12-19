@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent } from '@testing-library/react'
 import type { ToolCall } from '../../api/types'
+import { transport } from '../../api/client'
+import { useChatStore } from '../../store/chat'
 import { ToolDetail } from './ToolDetail'
 
 /** 最小 ToolCall 构造器（同 scrollback/toolDetail.test.ts 约定）。 */
@@ -139,7 +141,7 @@ describe('ToolDetail — read', () => {
     expect(c2.textContent).not.toContain('… +')
   })
 
-  it('error / no content 分支；(empty)/(pdf) 占位只在行头，正文不再重复', () => {
+  it('显示读取错误，等待结果、空文件和 PDF 只显示行头', () => {
     const { container } = renderDetail(
       { rawInput: { path: 'a' }, rawOutput: { Read: { NotFound: 'no such file' } } },
       'read',
@@ -152,8 +154,8 @@ describe('ToolDetail — read', () => {
     )
     expect(c2.textContent).not.toContain('(empty)')
 
-    const { container: c3 } = renderDetail({ rawInput: { path: 'a' } }, 'read')
-    expect(c3.textContent).toContain('(no content)')
+    const { container: c3 } = renderDetail({ status: 'in_progress', rawInput: { path: 'a' } }, 'read')
+    expect(c3.textContent).toBe('')
 
     const { container: c4 } = renderDetail(
       { rawInput: { path: 'a.pdf' }, rawOutput: { Read: { Pdf: { data: 'x' } } } },
@@ -161,6 +163,46 @@ describe('ToolDetail — read', () => {
     )
     expect(c4.textContent).not.toContain('(pdf)')
     expect(c4.textContent).not.toContain('pages')
+  })
+
+  it('Codex imageView 只返回路径时读取当前会话图片，内嵌和裁剪中的结果不读磁盘', async () => {
+    const initial = useChatStore.getState()
+    const path = '/tmp/out #1%.png'
+    const raw = { kind: 'read', runtimeId: 'codex', status: 'completed', title: 'imageView', rawInput: { path } }
+    useChatStore.setState({
+      hostId: 'h1', selectedHostId: 'h1', runtimeHost: 'h1', sessionId: 's1', cwd: '/project',
+      workspace: { version: 1, filePreview: true, dirs: true, pathSearch: true, contentSearch: true,
+        mkdir: false, gitRead: false, gitWrite: false, gitSync: false, worktree: false },
+    })
+    vi.stubGlobal('IntersectionObserver', undefined)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:image')
+    const read = vi.spyOn(transport, 'workspaceFile').mockResolvedValue(new Blob(['png'], { type: 'image/png' }))
+    try {
+      const view = render(<ToolDetail raw={{ ...raw, content: [{ type: 'image', mimeType: 'image/png', data: 'aGk=' }] }} />)
+      expect(view.container.querySelector('img')?.src).toBe('data:image/png;base64,aGk=')
+      view.rerender(<ToolDetail raw={{ ...raw, _meta: { lite: { omitted: 1000 } } }} />)
+      expect(read).not.toHaveBeenCalled()
+      view.rerender(<ToolDetail raw={raw} />)
+      expect((await screen.findByRole('img')).getAttribute('src')).toBe('blob:image')
+      expect(read).toHaveBeenCalledExactlyOnceWith({ hostId: 'h1', sessionId: 's1', cwd: '/project', path, imageOnly: true }, expect.any(AbortSignal))
+    } finally {
+      cleanup()
+      useChatStore.setState(initial, true)
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('ACP 单独返回图片块时只展示图片，混合输出保留文字', () => {
+    const image = { type: 'content', content: { type: 'image', data: 'aGk=', mimeType: 'image/png' } }
+    const raw = { kind: 'read', status: 'completed', rawInput: { path: 'a.png' }, content: [image] }
+    const { container, rerender } = render(<ToolDetail raw={raw} />)
+    expect(container.textContent).toBe('')
+    expect(container.querySelectorAll('img')).toHaveLength(1)
+    expect(container.querySelector('img')?.src).toBe('data:image/png;base64,aGk=')
+    rerender(<ToolDetail raw={{ ...raw, content: [{ type: 'text', text: 'caption' }, image] }} />)
+    expect(container.textContent).toContain('caption')
+    expect(container.querySelectorAll('img')).toHaveLength(1)
   })
 
   it('图片 base64 内容 → 渲染 <img>，点击放大预览', () => {
@@ -365,8 +407,9 @@ describe('ToolDetail — list_dir / fetch / web_search / use_tool / generic', ()
     expect(container.textContent).toContain('status 200 · text/html · 12 B')
     expect(container.textContent).toContain('<html>')
 
-    const { container: c2 } = renderDetail({ rawInput: { url: 'https://x.dev' } }, 'fetch')
-    expect(c2.textContent).toContain('(no content)')
+    const { container: c2 } = renderDetail({ rawOutput, content: { type: 'image', data: 'aGk=', mime_type: 'image/png' } }, 'fetch')
+    expect(c2.querySelector('img')?.src).toBe('data:image/png;base64,aGk=')
+    expect(c2.textContent).toBe('status 200 · text/html · 12 B')
 
     const { container: c3 } = renderDetail(
       { status: 'failed', rawInput: { url: 'u' } },

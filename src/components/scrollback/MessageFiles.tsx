@@ -1,14 +1,17 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Paperclip } from 'lucide-react'
 import { native } from '../../api/rpc/native'
 import { useNativeRead } from '../../hooks/useNativeRead'
+import { usePreviewFile } from '../../hooks/usePreviewFile'
+import { videoMimeType } from '../../lib/fileTransfer'
 import { nativeMedia, type NativeFile } from '../../lib/nativeMedia'
 import { messageFiles, type Attachment, type Delivery, type MessageFile } from '../../scrollback/messageFiles'
 import { useChatStore } from '../../store/chat'
+import { historyViaHubRelay } from '../../store/historyPins'
 import { nativeScope, runNative } from '../../store/chat/native'
 import { turnIsLive } from '../../store/chat/turnStatus'
 import { NativeMedia } from '../panels/tools/NativeMedia'
-import { AssistantLink } from '../ui/AssistantLink'
+import { AssistantFileLink } from '../ui/AssistantVideo'
 
 const Files = createContext(new Map<string, MessageFile[]>())
 const linked = { linked: true }
@@ -35,29 +38,53 @@ export function MessageFiles({ id }: { id: string }) {
   if (!files?.length) return null
   return <div className="my-2 flex flex-col items-start gap-1 break-all text-xs" onClick={e => e.stopPropagation()}>
     {files.map((file, i) => 'path' in file
-      ? <AssistantLink key={file.path + i} href={file.path}><Paperclip className="mr-1 inline" size={13} />{file.title || file.path.split('/').pop()}</AssistantLink>
+      ? <AssistantFileLink key={file.path + i} href={file.path}><Paperclip className="mr-1 inline" size={13} />{file.title || file.path.split('/').pop()}</AssistantFileLink>
       : <AttachmentLink key={file.attachmentId + i} attachment={file} />)}
   </div>
 }
 
 function AttachmentLink({ attachment }: { attachment: Attachment }) {
+  const scope = useChatStore(state => nativeScope(state, native.attachments))
+  const relay = useChatStore(historyViaHubRelay)
+  if (!scope) return null
+  const video = attachment.role === 'assistant' && (attachment.mediaType?.startsWith('video/') || videoMimeType(attachment.name ?? ''))
+  const key = JSON.stringify([scope, attachment.attachmentId, relay])
+  if (video && !relay) return <VideoAttachment key={key} scope={scope} attachment={attachment} />
+  return <ManualAttachment key={key} scope={scope} attachment={attachment} confirmVideo={!!video} />
+}
+
+async function readAttachment(scope: string, attachmentId: string, signal?: AbortSignal) {
+  const data = await runNative(scope, native.attachments, { attachmentId }, signal)
+  const media = nativeMedia(data)?.files[0]
+  if (!media) throw new Error('无法读取附件')
+  return media
+}
+
+function VideoAttachment({ scope, attachment }: { scope: string; attachment: Attachment }) {
+  const read = useCallback(async (signal: AbortSignal) => {
+    if (historyViaHubRelay()) return
+    return readAttachment(scope, attachment.attachmentId, signal)
+  }, [scope, attachment.attachmentId])
+  const { placeholder, file, failed, retry } = usePreviewFile(read)
+  if (file) return <NativeMedia file={file} />
+  if (failed) return <button type="button" className="text-gn-red" onClick={retry}>视频加载失败，点击重试</button>
+  return <span ref={placeholder} role="status">{attachment.name || '视频'} · 加载中…</span>
+}
+
+function ManualAttachment({ attachment, scope, confirmVideo }: { attachment: Attachment; scope: string; confirmVideo: boolean }) {
   const [file, setFile] = useState<NativeFile>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const scope = useChatStore(s => nativeScope(s, native.attachments))
-  if (!scope) return null
   if (file) return <NativeMedia file={file} />
   return <button type="button" className="py-1 text-left text-gn-cyan" disabled={loading} onClick={async () => {
     setLoading(true)
     setError('')
     try {
-      const data = await runNative(scope, native.attachments, { attachmentId: attachment.attachmentId })
-      const media = nativeMedia(data)?.files[0]
-      if (!media) throw new Error('无法读取附件')
-      setFile(media)
+      setFile(await readAttachment(scope, attachment.attachmentId))
     } catch (error) { setError(String(error)) }
     finally { setLoading(false) }
-  }}><Paperclip className="mr-1 inline" size={13} />{attachment.name || '附件'}{loading && ' · 加载中…'}
+  }}><Paperclip className="mr-1 inline" size={13} />{attachment.name || '附件'}
+    {loading ? ' · 加载中…' : confirmVideo && ' · 中继模式 · 点击加载视频'}
     {error && <span role="alert" className="ml-2 text-gn-red">{error} · 重试</span>}
   </button>
 }

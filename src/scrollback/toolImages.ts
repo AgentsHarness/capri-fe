@@ -10,12 +10,13 @@ export function generatedImage(raw?: ToolCall) {
 /** ACP images are nested alongside text in tool content, not in rawOutput. */
 export function toolImages(raw: ToolCall) {
   const images: Array<{ data: string; mimeType: string }> = []
-  if (!Array.isArray(raw.content)) return images
-  for (const block of raw.content) {
+  const blocks = Array.isArray(raw.content) ? raw.content : [raw.content]
+  for (const block of blocks) {
     const image = block?.type === 'content' ? block.content : block
     if (image?.type !== 'image' || !image.data || typeof image.data !== 'string') continue
-    if (typeof image.mimeType !== 'string' || !/^image\/[\w.+-]+$/i.test(image.mimeType)) continue
-    images.push({ data: image.data, mimeType: image.mimeType })
+    const mimeType = image.mimeType ?? image.mime_type
+    if (typeof mimeType !== 'string' || !/^image\/[\w.+-]+$/i.test(mimeType)) continue
+    images.push({ data: image.data, mimeType })
   }
   return images
 }

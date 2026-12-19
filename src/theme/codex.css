@@ -93,10 +93,9 @@
     }
 
     .gn-topbar-row {
-      min-height: 52px;
       column-gap: 2px;
-      padding-inline: 8px;
-      font-size: 14px;
+      padding: 2px 8px 0;
+      font-size: 13px;
 
       > button, > :where(div) > button:first-child {
         justify-content: center;
@@ -104,7 +103,7 @@
         min-height: 40px;
         padding-inline: 6px;
         border-radius: 10px;
-        font: 500 14px/1.4 var(--font-ui);
+        font: 500 1em/1.4 var(--font-ui);
 
         &:not(.text-gn-red, .gn-subscribers) { color: var(--color-gn-fg2); }
         &:is(:active, [aria-expanded='true'], [aria-pressed='true']) {
@@ -113,20 +112,18 @@
         }
 
         > svg {
-          width: 18px;
-          height: 18px;
+          width: 16px;
+          height: 16px;
           stroke-width: 1.8;
           flex-shrink: 0;
         }
 
-        > .lucide-chevron-down { width: 14px; height: 14px; }
+        > .lucide-chevron-down { width: 12px; height: 12px; }
       }
 
       > .gn-subscribers {
-        font-size: 13px;
+        font-size: 12px;
         font-variant-numeric: tabular-nums;
-
-        > svg { width: 16px; height: 16px; }
       }
 
       .gn-guest-host { max-width: 25vw; }
@@ -310,6 +307,10 @@
     /* Page flips and jumps align to this measured edge. Keep the space inside the bar. */
     padding-bottom: 8px;
 
+    @media (width < 40rem) {
+      padding-bottom: 4px;
+    }
+
     > div:first-child {
       height: 40px;
       gap: 12px;
@@ -327,7 +328,7 @@
       > .gn-no-scrollbar button { border-radius: 7px; }
 
       @media (width < 40rem) {
-        height: 36px;
+        height: 32px;
         gap: 6px;
         .font-mono { font-size: 12px; }
         > .gn-no-scrollbar { gap: 4px; }
@@ -424,7 +425,6 @@
       border-radius: 18px;
       background: color-mix(in srgb, var(--codex-surface) 94%, transparent);
       backdrop-filter: blur(14px);
-      box-shadow: 0 4px 16px rgb(20 30 45 / 8%), 0 1px 3px rgb(20 30 45 / 4%);
       color: var(--color-gn-fg2);
       font: 400 13px/20px var(--font-ui);
 
@@ -441,7 +441,7 @@
     }
 
     @media (width < 40rem) {
-      padding: 2px 0 8px;
+      padding: 0 0 12px;
       > button { padding: 7px 11px; gap: 6px; }
     }
   }

@@ -8,6 +8,7 @@
 
 import type { ToolCall } from '../api/types'
 import { isExecuteToolFunctionName, toolRawInput } from './toolInput'
+import { toolImages } from './toolImages'
 import { fileEditFallback, normalizeResult, resultEdits, resultFields } from './toolResult'
 import { splitMcpToolName, uniqueDomains, workflowScriptName } from './toolPaths'
 
@@ -76,6 +77,7 @@ export type ToolDetail =
       error?: string
       empty?: boolean
       media?: 'image' | 'pdf'
+      workspacePath?: string
       /** Image read: wire mime (e.g. image/png) — used to wrap bare base64. */
       imageMime?: string
       /** Image read: wire uri (file path / object URL) — http(s) fallback src. */
@@ -214,14 +216,14 @@ function rawField(ri: Record<string, unknown> | undefined, ...keys: string[]): s
   return undefined
 }
 
-/**
- * Read-target path of a tool call: rawInput path keys (camelCase or
- * snake_case wire), else the display title. Same precedence the read
- * detail branch uses.
- */
+function readFilePath(tc: ToolCall): string | undefined {
+  const location = Array.isArray(tc.locations) ? tc.locations[0] : undefined
+  return rawField(toolRawInput(tc), 'file_path', 'target_file', 'path', 'filePath', 'targetFile') ||
+    (isObj(location) ? asStr(location.path) : undefined)
+}
+
 export function readPathOf(tc: ToolCall): string {
-  const p = rawField(toolRawInput(tc), 'file_path', 'target_file', 'path', 'filePath', 'targetFile')
-  return p || tc.title || ''
+  return readFilePath(tc) || tc.title || ''
 }
 
 /**
@@ -255,8 +257,6 @@ function rawBool(ri: Record<string, unknown> | undefined, ...keys: string[]): bo
 /**
  * host lite 投影留下的正文占位：`{"omitted": <字节>}`（契约 [C]1/2，形状
  * 固定为只有 omitted 一个键，避免把工具自己的 `omitted` 字段误判成占位）。
- * 它不是真实正文——当成空值往下传会渲染出 "(no matches)" / "(no content)"
- * 这类假空态，所以正文提取一律先认它。
  */
 export function liteOmittedBytes(v: unknown): number | undefined {
   if (!isObj(v)) return undefined
@@ -407,14 +407,13 @@ export function toolBodyOmitted(tc: ToolCall): boolean {
 }
 
 /**
- * 解析结果里「没有任何可看正文」——各分支的空态文案（(no content) /
- * (no results) / (no diff) …）都以此为前提。lite 裁过正文时这个判断不可信
+ * 解析结果里「没有任何可看正文」。lite 裁过正文时这个判断不可信
  * （宿主只是没给，不是真的空），调用方必须改说「已省略」。
  */
 export function detailIsEmpty(d: ToolDetail): boolean {
   switch (d.kind) {
     case 'read':
-      return !d.content && !d.media && !d.error
+      return !d.content && !d.imageUri && !d.workspacePath && d.media !== 'pdf' && !d.error
     case 'execute':
       return !d.output && !d.error
     case 'edit':
@@ -692,7 +691,7 @@ function extractReadFile(raw: unknown): {
   // ——先剥掉 type 键,让 payload 键名成为 outer tag,与 externally-
   // tagged {"Read":{…}} 汇流到同一解析路径。
   let body: unknown = raw
-  if (isObj(raw) && typeof raw.type === 'string') {
+  if (isObj(raw) && typeof raw.type === 'string' && !/^image$/i.test(raw.type)) {
     const { type: _type, ...rest } = raw as Record<string, unknown>
     if (Object.keys(rest).length === 1) body = rest
   }
@@ -714,7 +713,7 @@ function extractReadFile(raw: unknown): {
             : undefined
       return { media: 'pdf', pages }
     }
-    if (/^Image(Content)?$/.test(tag)) {
+    if (/^Image(Content)?$/i.test(tag)) {
       // Wire carries the payload itself (base64 `data`, `mime_type`, optional
       // `uri`) — keep it so ReadBody can render the real image instead of
       // falling back to the "(image)" placeholder.
@@ -730,26 +729,7 @@ function extractReadFile(raw: unknown): {
         imageUri: b ? asStr(b.uri) : undefined,
       }
     }
-    // NOTE: ImageContent 必须先于 FileContent/content 判定——后者含
-    // "content" 子串，先判会吞掉图片标签（media 永远为空）。
-    if (/FileContent|content/i.test(tag) && isObj(nested.body)) {
-      const b = nested.body
-      return {
-        content:
-          bodyStr(b.raw_output) ??
-          bodyStr(b.rawOutput) ??
-          bodyStr(b.content) ??
-          bodyStr(b.text),
-        totalLines:
-          typeof b.total_lines === 'number'
-            ? b.total_lines
-            : typeof b.totalLines === 'number'
-              ? b.totalLines
-              : undefined,
-        offset: typeof b.offset === 'number' ? b.offset : undefined,
-        limit: typeof b.limit === 'number' ? b.limit : undefined,
-      }
-    }
+    if (/^file$|content/i.test(tag) && isObj(nested.body)) body = nested.body
     if (
       /NotFound|Directory|Permission|TooLarge|Error|Denied/i.test(tag) &&
       (typeof nested.body === 'string' || isObj(nested.body))
@@ -763,27 +743,21 @@ function extractReadFile(raw: unknown): {
       return { error: msg }
     }
   }
-  if (isObj(body)) {
-    const content =
-      asStr(body.raw_output) ??
-      asStr(body.rawOutput) ??
-      asStr(body.content) ??
-      asStr(body.text)
-    if (content != null) {
-      return {
-        content,
-        totalLines:
-          typeof body.total_lines === 'number'
-            ? body.total_lines
-            : typeof body.totalLines === 'number'
-              ? body.totalLines
-              : undefined,
-        offset: typeof body.offset === 'number' ? body.offset : undefined,
-        limit: typeof body.limit === 'number' ? body.limit : undefined,
-      }
-    }
+  if (!isObj(body)) return null
+  const total = body.total_lines ?? body.totalLines
+  return {
+    content: bodyStr(body.raw_output) ?? bodyStr(body.rawOutput) ?? bodyStr(body.content) ?? bodyStr(body.text),
+    totalLines: typeof total === 'number' ? total : undefined,
+    offset: typeof body.offset === 'number' ? body.offset : undefined,
+    limit: typeof body.limit === 'number' ? body.limit : undefined,
   }
-  return null
+}
+
+function resultText(raw: unknown): string | undefined {
+  if (typeof raw === 'string') return raw
+  if (Array.isArray(raw)) return contentText({ content: raw }) || undefined
+  if (!isObj(raw)) return
+  return rawField(raw, 'content', 'text', 'output', 'body') || contentText({ content: raw.content }) || undefined
 }
 
 // ── search / grep ────────────────────────────────────────────────────
@@ -1298,7 +1272,8 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
 
   // ── read ──
   if (kind === 'read' || kind === 'file') {
-    const path = readPathOf(tc)
+    const filePath = readFilePath(tc)
+    const path = filePath || title
     const rf = extractReadFile(raw)
     let lineStart: number | undefined
     let lineEnd: number | undefined
@@ -1318,8 +1293,24 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
         if (lim != null) lineEnd = o + lim
       }
     }
-    const content = rf?.content
-    const error = fields.interrupted ?? rf?.error ?? (isFail ? contentText(tc) || 'Read failed' : undefined)
+    const error = fields.interrupted ?? rf?.error ??
+      (isFail ? contentText(tc) || resultText(raw) || 'Read failed' : undefined)
+    let content = rf?.content
+    if (content == null && !error && !rf?.media && tc.toolFormat == null) {
+      content = contentText(tc) || resultText(raw)
+    }
+    const missingBody = content == null && !error && rf?.media !== 'pdf'
+    const image = missingBody ? toolImages(tc)[0] : undefined
+    let workspacePath: string | undefined
+    let media = rf?.media
+    if (image) media = 'image'
+    if (missingBody && !image && tc.status === 'completed' && !toolBodyOmitted(tc)) {
+      const source = rf?.imageUri || filePath
+      if (source && !/^(?:https?:|data:|\/\/)/i.test(source)) {
+        workspacePath = source
+        if (title === 'imageView' || /\.(?:png|jpe?g|gif|bmp|webp|svg)$/i.test(source)) media = 'image'
+      }
+    }
     return {
       kind: 'read',
       path,
@@ -1327,11 +1318,12 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       lineStart,
       lineEnd,
       totalLines: rf?.totalLines,
-      content,
+      content: content ?? image?.data,
       error,
       empty: content === '',
-      media: rf?.media,
-      imageMime: rf?.imageMime,
+      media,
+      workspacePath,
+      imageMime: image?.mimeType ?? rf?.imageMime,
       imageUri: rf?.imageUri,
       pages: rf?.pages,
     }
@@ -1411,17 +1403,10 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       if (raw) {
         const tagged = unwrapTagged(raw)
         const body = tagged && /web|search/i.test(tagged.tag) ? tagged.body : raw
-        if (isObj(body)) {
-          content = asStr(body.content)
-          if (Array.isArray(body.citations)) {
-            citations = body.citations.map(String)
-          }
-        }
+        content = resultText(body)
+        if (isObj(body) && Array.isArray(body.citations)) citations = body.citations.map(String)
       }
-      if (!content) {
-        const t = contentText(tc)
-        if (t) content = t
-      }
+      content ||= contentText(tc) || undefined
       return {
         kind: 'web_search',
         query,
@@ -1493,11 +1478,13 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
     let statusCode: number | undefined
     let contentType: string | undefined
     let bytes: number | undefined
+    let output = contentText(tc)
     if (raw) {
       const tagged = unwrapTagged(raw)
       let body: unknown = tagged && /fetch|web/i.test(tagged.tag) ? tagged.body : raw
       const n = unwrapTagged(body)
-      if (n) body = n.body
+      if (n && (isObj(n.body) || /^(ok|okayoutput)$/i.test(n.tag))) body = n.body
+      output ||= resultText(body) ?? ''
       if (isObj(body)) {
         statusCode =
           typeof body.status_code === 'number'
@@ -1515,7 +1502,7 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       statusCode,
       contentType,
       bytes,
-      output: contentText(tc) || undefined,
+      output: output || undefined,
       error: isFail ? 'Fetch failed' : undefined,
     }
   }

@@ -64,7 +64,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     if (needsDirectory) return () => dismissToast(DIRECTORY_TOAST)
   }, [needsDirectory])
 
-  const draft = useComposerDraft({ taRef, guest: disabled, isTouch })
+  const draft = useComposerDraft({ taRef, guest, isTouch })
   const {
     text,
     setText,
@@ -510,7 +510,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   })
 
   const onKeyDown = useComposerKeydown({
-    guest: disabled,
+    guest,
     onRuntimeMode: modeMenu.native && !modeMenu.disabled ? () => {
       if (modeMenu.error) modeMenu.retry()
       else if (modeMenu.hasPlan) modeMenu.togglePlan()
@@ -568,12 +568,13 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   // Keep the draft mounted while hiding every prompt control and menu.
   if (occupied) return <SessionInUseNotice mode={modeMenu.restoredLabel} />
   return (
-    <fieldset
-      disabled={disconnected}
-      className="safe-pb min-w-0 bg-gn-bg-base pt-1 touch-pan-x overscroll-none disabled:[&_button]:cursor-not-allowed disabled:[&_.gn-composer]:opacity-60"
+    <div
+      data-disconnected={disconnected || undefined}
+      className={`safe-pb min-w-0 bg-gn-bg-base pt-1 touch-pan-x overscroll-none ${disconnected ? '[&_button]:cursor-not-allowed [&_.gn-composer]:opacity-60' : ''}`}
       style={gutterPx ? { paddingRight: `${gutterPx}px` } : undefined}
     >
       <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
+        <fieldset disabled={disconnected} className="contents">
         <ModeSwitchBanner />
         {pendingBranch && <div className="flex items-center gap-2 break-all px-2 py-1 text-xs text-gn-fg2" role="status">
           <span>已创建 {pendingBranch.sessionId} · {pendingBranch.cwd}</span>
@@ -660,6 +661,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           </div>
         )}
         {drafting && <EmptyStatePicker />}
+        </fieldset>
         <ComposerPrompt
           drafting={drafting}
           needsDirectory={needsDirectory}
@@ -693,7 +695,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           at={atState}
           onKeyDown={onKeyDown}
           onPaste={(e) => {
-            if (disabled) {
+            if (guest) {
               e.preventDefault()
               return
             }
@@ -722,6 +724,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           />
         </ComposerPrompt>
       </div>
-    </fieldset>
+    </div>
   )
 }

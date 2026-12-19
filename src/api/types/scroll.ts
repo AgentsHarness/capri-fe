@@ -10,7 +10,6 @@ export type ScrollEntry =
       id: string
       kind: 'user'
       text: string
-      turnPermission?: string
       /** Expanded past COLLAPSED_MAX_LINES (TUI DisplayMode::Expanded). */
       expanded?: boolean
       /** Prompt send time (epoch ms) — TUI right-aligned prompt timestamp. */

@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { ArrowUp, Check, Download, ExternalLink, Eye, FileText, FileX, Folder, Globe, LoaderCircle, X } from 'lucide-react'
 import { transport } from '../../api/client'
-import { fileAction, workspaceFileKey, type TransferProgress, type WorkspaceFileInfo } from '../../lib/fileTransfer'
+import { fileAction, videoMimeType, workspaceFileKey, type TransferProgress, type WorkspaceFileInfo } from '../../lib/fileTransfer'
 import { isRootedLocalPath, workspaceFilePath } from '../../lib/localPaths'
 import { useChatStore } from '../../store/chat'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { downloadWebFile, FileChanged, resumePoint } from '../../lib/rangeTransfer'
-import { FilePreview } from './FilePreview'
+import { FilePreview, VideoPlayer } from './FilePreview'
 import { pushToast } from '../../store/toast'
 
 const linkClass = 'text-gn-link underline decoration-gn-link/40 underline-offset-2 hover:decoration-gn-link'
@@ -48,11 +48,13 @@ export function AssistantLink({ href, children }: { href?: string; children?: Re
     <>
       <a
         href={url?.href ?? '#'}
+        target={url ? '_blank' : undefined}
         title={url?.href ?? href}
         aria-haspopup="dialog"
         className={linkClass}
         rel="noreferrer"
         onClickCapture={event => {
+          if (url && (event.metaKey || event.ctrlKey || event.shiftKey)) return
           if (event.target instanceof Element && event.target.closest('button')) return
           event.preventDefault()
           event.stopPropagation()
@@ -164,7 +166,8 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
   const name = url ? fileName(url) : (info?.path ?? path)?.split('/').pop() || '文件'
   const unavailable = !url && (!context || !path)
   const action = path ? fileAction(path) : 'unknown'
-  const downloadOnly = file ? file.type === 'application/octet-stream' : action === 'download'
+  const video = videoMimeType(name)
+  const downloadOnly = file ? file.type === 'application/octet-stream' && !video : action === 'download'
 
   const key = url?.href ?? (context && path ? workspaceFileKey({ ...context, path }) : undefined)
   const paused = transfer === 'paused'
@@ -213,7 +216,7 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
     setError('')
     if (!paused) setProgress(undefined)
     if (url && operation === 'preview') {
-      setFrameLoading(true)
+      setFrameLoading(!video)
       setPreview(true)
       return
     }
@@ -279,7 +282,7 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
 
   const destination = url?.href ?? info?.path ?? (path && context && !isRootedLocalPath(path) ? context.cwd + '/' + path : path ?? href)
   const canTransfer = !unavailable && !inspecting && !inspectError && !info?.directory
-  const question = downloadOnly ? '下载文件？' : '在当前页面加载' + (url ? '网页' : '文件') + '？'
+  const question = downloadOnly ? '下载文件？' : url ? '打开链接' : '在当前页面加载文件？'
   let title = canTransfer ? question : '文件或目录'
   if (preview) title = url?.hostname || name
   if (info?.directory) title = `目录 · ${info.total} 项`
@@ -335,9 +338,9 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
           </div>
         )}
         {info?.directory && <DirectoryList info={info} selection={selection} select={select} />}
-        {preview && url && (
+        {preview && url && (video ? <VideoPlayer src={url.href} name={name} /> : (
           <iframe title={url.hostname} src={url.href} sandbox="allow-scripts" referrerPolicy="no-referrer" className="h-[62dvh] w-full bg-white" onLoad={() => setFrameLoading(false)} />
-        )}
+        ))}
         {file && <FilePreview file={file} name={name} />}
       </div>
       {(unavailable || error || inspectError) && <p role="alert" className="shrink-0 px-5 pb-4 text-gn-red">{inspectError || error || '当前会话无法访问此文件。'}</p>}
@@ -347,8 +350,8 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
             {status()}
           </span>
         )}
-        {url && (preview || error) && (
-          <a className="mr-auto inline-flex items-center gap-1 text-gn-link" href={url.href} target="_blank" rel="noreferrer">
+        {url && (
+          <a className="mr-auto inline-flex min-h-8 items-center gap-1 text-gn-link" href={url.href} target="_blank" rel="noopener noreferrer">
             新标签页打开<ExternalLink size={14} aria-hidden />
           </a>
         )}

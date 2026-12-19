@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ToolCall } from '../api/types'
 import {
   contentText,
+  detailIsEmpty,
   extractToolDetail,
   hunkGapSeparator,
   liteFoldStats,
@@ -162,6 +163,36 @@ describe('extractToolDetail — read', () => {
     })
     expect(detail({ rawInput: { target_file: 'x.ts' } }, 'read')).toMatchObject({ path: 'x.ts' })
     expect(detail({ rawInput: { filePath: 'y.ts' } }, 'read')).toMatchObject({ path: 'y.ts' })
+  })
+
+  it('读取 ACP 正文和历史字符串，保留原始文件内容及明确的空文件', () => {
+    const content = [{ type: 'content', content: { type: 'text', text: '  first' } }, { type: 'text', text: 'second' }]
+    expect(detail({ content }, 'read')).toMatchObject({ content: '  first\nsecond' })
+    expect(detail({ rawOutput: 'legacy' }, 'read')).toMatchObject({ content: 'legacy' })
+    const rawOutput = { type: 'file', file: { content: 'original', total_lines: 20 } }
+    expect(detail({ rawOutput, content }, 'read')).toMatchObject({ content: 'original', totalLines: 20 })
+    expect(detail({ rawOutput: { FileContent: { content: '' } }, content }, 'read')).toMatchObject({ content: '', empty: true })
+  })
+
+  it('图片只在成功且缺少原始结果时使用工作区路径', () => {
+    const path = '/tmp/screenshot.PNG'
+    const read = { status: 'completed', locations: [{ path }] }
+    expect(detail(read, 'read')).toMatchObject({ path, media: 'image', workspacePath: path })
+    expect(detail({ ...read, rawOutput: { type: 'image', data: 'aGk=', mimeType: 'image/png' } }, 'read'))
+      .toMatchObject({ media: 'image', content: 'aGk=', workspacePath: undefined })
+    expect(detail({ ...read, content: 'text instead' }, 'read')).toMatchObject({ content: 'text instead', media: undefined, workspacePath: undefined })
+    expect(detail({ ...read, status: 'failed', content: 'denied' }, 'read')).toMatchObject({ error: 'denied', workspacePath: undefined })
+    expect(detail({ ...read, status: 'in_progress' }, 'read')).toMatchObject({ workspacePath: undefined })
+    expect(detail({ ...read, content: [{ omitted: 2048, type: 'content' }] }, 'read')).toMatchObject({ workspacePath: undefined })
+    const lite = detail({ ...read, rawOutput: { type: 'image', mimeType: 'image/png', data: { omitted: 2048 } } }, 'read')
+    expect(detailIsEmpty(lite)).toBe(true)
+  })
+
+  it('仅真实文件路径可打开当前文件，明确的空内容和展示标题不触发回读', () => {
+    const read = { status: 'completed', rawInput: { file_path: '/tmp/report.txt' } }
+    expect(detail(read, 'read')).toMatchObject({ workspacePath: '/tmp/report.txt', media: undefined })
+    expect(detail({ ...read, rawOutput: '' }, 'read')).toMatchObject({ empty: true, workspacePath: undefined })
+    expect(detail({ title: 'Read /tmp/report.txt', status: 'completed' }, 'read')).toMatchObject({ workspacePath: undefined })
   })
 
   it('FileContent tagged → content + totalLines', () => {
@@ -507,6 +538,14 @@ describe('extractToolDetail — list_dir', () => {
 })
 
 describe('extractToolDetail — fetch', () => {
+  it('保留抓取和搜索的原始正文，避免把状态字段当作正文', () => {
+    const rawOutput = { WebFetch: { Ok: { status_code: 200, body: 'article' } } }
+    expect(detail({ rawOutput }, 'fetch')).toMatchObject({ output: 'article', statusCode: 200 })
+    expect(detail({ rawOutput, content: 'live' }, 'fetch')).toMatchObject({ output: 'live' })
+    expect(detail({ rawOutput: { content_type: 'text/plain' } }, 'fetch')).toMatchObject({ output: undefined })
+    expect(detail({ title: 'Web search: test', rawOutput: 'summary' }, 'search')).toMatchObject({ content: 'summary' })
+  })
+
   it('statusCode / contentType / bytes 提取（多层 unwrap）', () => {
     const d = detail(
       { rawInput: { url: 'https://x.dev' }, rawOutput: { Fetch: { Ok: { status_code: 200, content_type: 'text/html', bytes: 12 } } } },

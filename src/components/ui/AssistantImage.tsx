@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { ImageOff, LoaderCircle, RotateCw } from 'lucide-react'
 import { transport } from '../../api/client'
@@ -9,6 +9,9 @@ import { useChatStore } from '../../store/chat'
 import { nativeScope, runNative } from '../../store/chat/native'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { usePreviewUrl } from '../../hooks/usePreviewUrl'
+import { usePreviewFile } from '../../hooks/usePreviewFile'
+import { videoMimeType } from '../../lib/fileTransfer'
+import { AssistantVideo } from './AssistantVideo'
 import { ZoomableImage } from './ImageLightbox'
 import { AssistantLink } from './AssistantLink'
 
@@ -16,6 +19,7 @@ const imageClass = 'my-1.5 max-w-full rounded border border-gn-prompt-border'
 
 export function AssistantImage({ src, alt }: { src?: string | Blob; alt?: string }) {
   if (!src || typeof src !== 'string') return alt || null
+  if (videoMimeType(src)) return <AssistantVideo href={src}>{alt}</AssistantVideo>
   if (/^(?:https?:)?\/\//i.test(src) || src.startsWith('data:image/')) {
     return <ZoomableImage src={src} alt={alt || ''} className={imageClass} />
   }
@@ -54,52 +58,10 @@ export function GeneratedImage({ image }: { image: Record<string, string> }) {
 
 type PreviewProps = { read: (signal: AbortSignal) => Promise<NativeFile | undefined>; path?: string; href?: string; label: string }
 
-// Leave one of the Host's four workspace query slots free for interactive searches.
-const loading = new Set<Promise<void>>()
-
 function ImagePreview({ read, path, href, label }: PreviewProps) {
-  const placeholder = useRef<HTMLSpanElement>(null)
-  const [image, setImage] = useState<NativeFile>()
+  const { placeholder, file: image, failed, setFailed, unsupported, retry } = usePreviewFile(read)
   const src = usePreviewUrl(image?.blob)
-  const [failed, setFailed] = useState(false)
-  const [showLink, setShowLink] = useState(false)
-  const [retry, setRetry] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    async function load() {
-      while (loading.size >= 3 && !signal.aborted) await Promise.race(loading)
-      if (signal.aborted) return
-      const request = read(signal).then(file => {
-        if (!signal.aborted) setImage(file)
-      }).catch(error => {
-        if (signal.aborted) return
-        if (href && error?.httpStatus === 422 && !placeholder.current?.closest('a')) setShowLink(true)
-        else setFailed(true)
-      })
-      loading.add(request)
-      await request
-      loading.delete(request)
-    }
-    let observer: IntersectionObserver | undefined
-    if (placeholder.current && typeof IntersectionObserver !== 'undefined' && !retry) {
-      observer = new IntersectionObserver(entries => {
-        if (!entries.some(entry => entry.isIntersecting)) return
-        observer?.disconnect()
-        void load()
-      }, { rootMargin: '320px' })
-      observer.observe(placeholder.current)
-    } else {
-      void load()
-    }
-    return () => {
-      observer?.disconnect()
-      controller.abort()
-    }
-  }, [read, retry, href])
-
-  if (showLink) return <AssistantLink href={href}>{label}</AssistantLink>
+  if (unsupported && href) return <AssistantLink href={href}>{label}</AssistantLink>
   if (src && !failed) {
     return <ZoomableImage src={src} downloadName={image?.name} alt={label} className={path ? imageClass : imageClass + ' max-h-[60vh] object-contain'} onError={() => setFailed(true)} />
   }
@@ -115,9 +77,7 @@ function ImagePreview({ read, path, href, label }: PreviewProps) {
           onClick={event => {
             event.preventDefault()
             event.stopPropagation()
-            setImage(undefined)
-            setFailed(false)
-            setRetry(n => n + 1)
+            retry()
           }}
         >
           <RotateCw size={12} aria-hidden />重新加载

@@ -22,7 +22,6 @@ import { useCodexTheme } from '../../../store/theme'
 import { FileReferences } from '../../ui/FileReferences'
 import { useChatStore } from '../../../store/chat'
 import { hostDisconnected } from '../../../store/chat/runtimes'
-import { permissionPresetLabel } from '../../../store/chat/modeView'
 import { workspaceScope } from '../../../store/chat/workspace'
 import type { EntryChrome } from '../chrome'
 
@@ -76,11 +75,6 @@ export function UserEntry({
   // Shell-mode submissions carry the isShell marker from the store's send().
   const isShell = e.isShell === true
   const isInterjection = e.isInterjection === true
-  const permission = e.turnPermission && !isInterjection && (
-    <span className="gn-turn-permission text-[11px] text-gn-muted" title="本轮使用的权限">
-      {permissionPresetLabel(e.turnPermission)}
-    </span>
-  )
   const prefixGlyph = isShell ? '$' : Glyphs.promptArrow
   const prefixColor = isShell
     ? 'var(--color-gn-cyan)'
@@ -175,10 +169,8 @@ export function UserEntry({
         </div>
       ) : null}
       {!inMini && <MessageFiles id={e.id} />}
-      {!codex && permission && <div className="pl-[22px] pb-1">{permission}</div>}
       {codex && (
         <MessageFooter ts={e.ts}>
-          {permission}
           <ViewButton visible={showView} iconOnly onOpen={() => openViewer(e.id)} />
           {!e.imageOnly && e.text && <MessageCopyButton text={e.text} />}
           {!readonly && !inMini && (

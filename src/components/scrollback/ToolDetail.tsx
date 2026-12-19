@@ -28,6 +28,8 @@ import { makeRelativePath, mcpTitleizeSegment } from '../../scrollback/toolPaths
 import { useChatStore } from '../../store/chat'
 import { IconGlyph } from '../ui/IconGlyph'
 import { ZoomableImage } from '../ui/ImageLightbox'
+import { AssistantImage } from '../ui/AssistantImage'
+import { AssistantLink } from '../ui/AssistantLink'
 import { OmittedToolBody } from './LiteToolFill'
 import { fmtBytes } from '../../format'
 import { Ansi } from '../ui/Ansi'
@@ -117,10 +119,6 @@ type Props = {
    */
   mergedRaws?: ToolCall[]
   className?: string
-  /**
-   * 正文被 host 的 lite 投影裁过（还没补回）：空正文一律不报 "(no content)"
-   * / "(no results)" 这类假空态，改说「输出已省略」。
-   */
   bodyOmitted?: boolean
   /** 手动补全入口（无坐标时不给）；补全态决定按钮显隐与 [重试]。 */
   onLoad?: () => void
@@ -146,9 +144,8 @@ export function ToolDetail({
     .map((r) => extractToolDetail(r, kindName))
     .filter((x): x is Extract<Detail, { kind: 'edit' }> => x.kind === 'edit')
   // lite 只裁正文、不改行数：正文没补回来时「空」不代表没有内容，各分支的
-  // (no content) / (no results) / (no diff) 一律换成省略提示。
   const omitted = bodyOmitted ?? toolBodyOmitted(raw)
-  if (omitted && detailIsEmpty(d) && extras.length === 0) {
+  if (omitted && !images.length && detailIsEmpty(d) && extras.length === 0) {
     return <OmittedToolBody className={className ?? 'mt-1'} onLoad={onLoad} loadState={loadState} />
   }
   return (
@@ -314,30 +311,29 @@ function ReadBody({
   // mounting all of them at once. Unconditional hook (early returns below).
   const [visible, setVisible] = useState(VIEWER_PAGE_LINES)
   if (d.error) return <ErrorLine text={d.error} />
+  if (d.workspacePath) {
+    const href = encodeURIComponent(d.workspacePath)
+    if (d.media !== 'image') return <AssistantLink href={href}>查看当前文件</AssistantLink>
+    return (
+      <div className="[&_img]:mx-auto [&_img]:max-h-[55vh] [&_img]:object-contain">
+        <AssistantImage src={href} />
+      </div>
+    )
+  }
   if (d.media === 'image') {
     const src =
       readImageSrc(d.content, d.imageMime) ??
       (d.imageUri && /^https?:\/\//i.test(d.imageUri) ? d.imageUri : undefined)
-    if (src) {
-      // Real image preview (base64 / data URI content) — no max-h clip
-      // like text panels; the image caps itself at 55vh.
-      return (
-        <div className="bg-gn-bg-dark px-0 py-1">
-          <ZoomableImage
-            src={src}
-            mimeType={d.imageMime}
-            alt="read image"
-            className="mx-auto max-h-[55vh] max-w-full rounded object-contain"
-          />
-        </div>
-      )
-    }
-    // (image) 占位只在行头后缀（toolHeaderExtra）显示一次，正文不重复。
-    return null
+    if (!src) return null
+    return (
+      <div className="bg-gn-bg-dark px-0 py-1">
+        <ZoomableImage src={src} mimeType={d.imageMime} alt="read image"
+          className="mx-auto max-h-[55vh] max-w-full rounded object-contain" />
+      </div>
+    )
   }
   // (N pages)/(pdf)/(empty) 同样只在行头后缀显示；正文没有可画的内容。
-  if (d.media === 'pdf' || d.empty) return null
-  if (!d.content) return <MetaLine>(no content)</MetaLine>
+  if (d.media === 'pdf' || !d.content) return null
 
   const base = d.lineStart ?? 1
   const rawLines = d.content.replace(/\n$/, '').split('\n')
@@ -655,10 +651,8 @@ function FetchBody({
   return (
     <div className="space-y-1">
       {meta.length ? <MetaLine>{meta.join(' · ')}</MetaLine> : null}
-      {d.output ? (
+      {d.output && (
         <StdoutPanel text={d.output} full={full} first={INLINE_MAX} last={0} />
-      ) : (
-        <MetaLine>(no content)</MetaLine>
       )}
     </div>
   )
@@ -679,10 +673,8 @@ function WebSearchBody({
   const remaining = Math.max(0, d.sites.length - MAX_INLINE_SOURCES)
   return (
     <div className="space-y-1">
-      {d.content ? (
+      {d.content && (
         <StdoutPanel text={d.content} full={full} first={INLINE_MAX} last={0} />
-      ) : (
-        <MetaLine>(no content)</MetaLine>
       )}
       {shown.length > 0 ? (
         <div className="px-1 text-[12px] text-gn-muted">

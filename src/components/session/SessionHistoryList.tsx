@@ -18,6 +18,7 @@ import {
 import { sortSessionsWithPins, sortWorkspacesWithPins, useFePrefs, usePins } from '../../store/historyPins'
 import { useHistoryView } from '../../store/historyView'
 import { transport } from '../../api/client'
+import type { WorkspaceSummary } from '../../api/types'
 import { byAnchoredDesc, findGroupEl } from '../../lib/sessionList'
 import { scrollAncestor, useScrollAnchor } from '../../hooks/useScrollAnchor'
 import { useSessionSpinner } from '../../hooks/sessionState'
@@ -34,10 +35,13 @@ import { SessionSection } from './SessionSection'
 import { SessionListMenu } from './SessionListMenu'
 import { useSessionListMenu } from './useSessionListMenu'
 
-export function SessionHistoryList({ filterSlot }: { filterSlot?: HTMLSpanElement | null }) {
+export function SessionHistoryList({ filterSlot, createdSession }: {
+  filterSlot?: HTMLSpanElement | null
+  createdSession?: WorkspaceSummary
+}) {
   const codex = useCodexTheme()
   const sessions = useChatStore((s) => s.sessions)
-  const workspaces = useChatStore((s) => s.workspaces)
+  const workspaceSummaries = useChatStore((s) => s.workspaces)
   const workspaceLoading = useChatStore((s) => s.workspaceLoading)
   const workspaceRecentLoadingMore = useChatStore((s) => s.workspaceRecentLoadingMore)
   const workspaceRecentHasMore = useChatStore((s) => s.workspaceRecentHasMore)
@@ -82,8 +86,21 @@ export function SessionHistoryList({ filterSlot }: { filterSlot?: HTMLSpanElemen
         : '需要先选中一台 Host'
   /** 列表根节点（其可滚动祖先是侧栏 / 移动端下拉的滚动容器）。 */
   const listRootRef = useRef<HTMLDivElement>(null)
+  const revealedSession = useRef<WorkspaceSummary>(undefined)
   /** 组「默认是否收起」的钉住表：本次挂载内算一次就不再随时间翻转。 */
   const collapseDefaultRef = useRef(new Map<string, boolean>())
+
+  const workspaces = useMemo(() => {
+    if (!createdSession || createdSession.sessionId !== sessionId) return workspaceSummaries
+    const group = workspaceSummaries.find(item => item.cwd === createdSession.cwd)
+    if (!group) {
+      return [...workspaceSummaries, { cwd: createdSession.cwd, label: createdSession.cwd, sessions: [createdSession] }]
+    }
+    if (group.sessions.some(row => row.sessionId === sessionId)) return workspaceSummaries
+    return workspaceSummaries.map(item => item === group
+      ? { ...group, sessions: [createdSession, ...group.sessions] }
+      : item)
+  }, [workspaceSummaries, createdSession, sessionId])
 
   /**
    * 单一行投影：`sessions` 是 live 事实源，`workspaces` 只补分组所需的
@@ -393,28 +410,23 @@ export function SessionHistoryList({ filterSlot }: { filterSlot?: HTMLSpanElemen
    * 点击回到 defaultShownCount，无需等全部加载完。
    */
   const [visibleCount, setVisibleCount] = useState<ReadonlyMap<string, number>>(new Map())
+  const showRows = (key: string, count: number) => {
+    setVisibleCount(previous => new Map(previous).set(key, count))
+  }
   const expandMore = (key: string) => {
     skipAnchorRef.current = true
     expandingGroupRef.current = key
     const base = sectionByKey(key)
       ? defaultShownCount(sectionByKey(key)!)
       : WORKSPACE_ROWS_LIMIT
-    setVisibleCount((prev) => {
-      const next = new Map(prev)
-      next.set(key, (prev.get(key) ?? base) + LOAD_MORE_STEP)
-      return next
-    })
+    showRows(key, (visibleCount.get(key) ?? base) + LOAD_MORE_STEP)
   }
   const collapseMore = (key: string) => {
     skipAnchorRef.current = true
     const base = sectionByKey(key)
       ? defaultShownCount(sectionByKey(key)!)
       : WORKSPACE_ROWS_LIMIT
-    setVisibleCount((prev) => {
-      const next = new Map(prev)
-      next.set(key, base)
-      return next
-    })
+    showRows(key, base)
   }
 
   /**
@@ -440,6 +452,34 @@ export function SessionHistoryList({ filterSlot }: { filterSlot?: HTMLSpanElemen
     const root = listRootRef.current
     const scroller = scrollAncestor(root)
     if (!scroller) return
+
+    if (createdSession && createdSession.sessionId === sessionId && revealedSession.current !== createdSession) {
+      if (agentId && agentId !== createdSession.runtimeId) {
+        setAgentFilter(filterHost, null)
+        return
+      }
+      const section = sections.find(group => group.sessions.some(row => row.sessionId === sessionId))
+      if (section && isGroupCollapsed(section.key)) {
+        setCollapsePref(section.key, false)
+        return
+      }
+      if (section) {
+        const required = section.sessions.findIndex(row => row.sessionId === sessionId) + 1
+        if (required > (visibleCount.get(section.key) ?? defaultShownCount(section))) {
+          showRows(section.key, required)
+          return
+        }
+      }
+      revealedSession.current = createdSession
+      scroller.scrollTop = 0
+      const row = root?.querySelector<HTMLElement>('[aria-current="page"]')
+      if (row) {
+        const overflow = row.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom
+        if (overflow > 0) scroller.scrollTop = overflow
+      }
+      reanchor()
+      return
+    }
 
     // 1. 折叠吸顶组：把 scrollTop 拉回到组头顶部，保证组头仍然停在视口最上方
     if (collapseStickyTargetRef.current != null) {

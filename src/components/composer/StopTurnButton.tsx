@@ -4,6 +4,7 @@ import { pushToast } from '../../store/toast'
 import { useEffect, useState } from 'react'
 import { Square } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { hostDisconnected } from '../../store/chat/runtimes'
 import { useCodexTheme } from '../../store/theme'
 import { Spinner } from '../ui/Spinner'
 
@@ -25,13 +26,14 @@ export function StopTurnButton() {
   }, [scope, recovering])
   const retry = scope && retrying
   const label = retry ? '停止重试' : '停止当前回合'
+  const disconnected = useChatStore(hostDisconnected)
   const [cancelling, setCancelling] = useState(false)
   return (
     <button
       type="button"
       title={label}
       aria-label={label}
-      disabled={cancelling}
+      disabled={cancelling || disconnected}
       onClick={async () => {
         setCancelling(true)
         try {

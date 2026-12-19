@@ -256,11 +256,6 @@
     justify-content: flex-end;
     padding-right: 4px;
     time { order: -1; }
-    .gn-turn-permission { order: 1; margin-left: 6px; }
-    &:where(:has(.gn-turn-permission)) {
-      opacity: 1;
-      > :not(.gn-turn-permission) { opacity: 0; }
-    }
   }
 
   .gn-reply .gn-message-footer { margin-left: -4px; }
@@ -277,7 +272,6 @@
   :is(.gn-entry, .gn-user-with-gallery):is(:hover, :has(:focus-visible, .gn-message-action[aria-expanded='true'])) .gn-message-footer {
     opacity: 1;
     pointer-events: auto;
-    > :not(.gn-turn-permission) { opacity: 1; }
   }
 
   .gn-message-action {
@@ -316,7 +310,6 @@
     .gn-entry[aria-selected='true'] .gn-message-footer {
       opacity: 1;
       pointer-events: auto;
-      > :not(.gn-turn-permission) { opacity: 1; }
     }
   }
 

@@ -47,6 +47,61 @@ describe('助手回复中的文件', () => {
     expect(screen.getByLabelText('下载图片').getAttribute('download')).toBe('a.png')
   })
 
+  it('直连只在回复收口后加载视频，兼容 Host 返回的二进制文件，离开时释放地址', async () => {
+    vi.spyOn(transport, 'getConnectionMode').mockReturnValue('hub')
+    vi.spyOn(transport, 'isLocalDirect').mockReturnValue(true)
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:video')
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    vi.mocked(transport.workspaceFile).mockResolvedValue(new Blob(['mp4'], { type: 'application/octet-stream' }))
+    const props = { workspaceFiles: true, source: '[演示](file:///project/out/demo%201.MP4)' }
+    const view = render(<Markdown {...props} streaming />)
+    expect(transport.workspaceFile).not.toHaveBeenCalled()
+    view.rerender(<Markdown {...props} />)
+    const video = await screen.findByLabelText('demo 1.MP4')
+    expect(video).toHaveAttribute('src', 'blob:video')
+    expect(video).toHaveAttribute('controls')
+    expect(create.mock.calls[0][0]).toMatchObject({ type: 'video/mp4', size: 3 })
+    expect(transport.workspaceFile).toHaveBeenCalledExactlyOnceWith({ hostId: 'h1', sessionId: 's1', cwd: '/project', path: 'out/demo 1.MP4' }, expect.any(AbortSignal), expect.any(Function))
+    view.unmount()
+    expect(revoke).toHaveBeenCalledWith('blob:video')
+  })
+
+  it('中继逐个确认，切换会话取消读取且同名视频需要重新确认', () => {
+    vi.spyOn(transport, 'getConnectionMode').mockReturnValue('hub')
+    vi.spyOn(transport, 'isLocalDirect').mockReturnValue(false)
+    vi.mocked(transport.workspaceFile).mockImplementation((_request, signal) => new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+    const { container } = render(<Markdown workspaceFiles source="![本地](a.webm) [远程](https://example.org/b.mp4?token=test)" />)
+    const buttons = () => screen.getAllByRole('button', { name: /点击加载视频/ })
+    expect(buttons()).toHaveLength(2)
+    expect(container.querySelector('video')).toBeNull()
+    expect(transport.workspaceFile).not.toHaveBeenCalled()
+    fireEvent.click(buttons()[1])
+    expect(container.querySelector('video')).toHaveAttribute('src', 'https://example.org/b.mp4?token=test')
+    expect(transport.workspaceFile).not.toHaveBeenCalled()
+    fireEvent.click(buttons()[0])
+    expect(transport.workspaceFile).toHaveBeenCalledOnce()
+    const signal = vi.mocked(transport.workspaceFile).mock.calls[0][1]
+    act(() => useChatStore.setState({ sessionId: 's2' }))
+    expect(signal.aborted).toBe(true)
+    expect(buttons()).toHaveLength(2)
+    expect(container.querySelector('video')).toBeNull()
+    expect(transport.workspaceFile).toHaveBeenCalledOnce()
+  })
+
+  it('视频读取失败可原位重试，失去工作区访问权限后撤下播放器', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:retry')
+    vi.mocked(transport.workspaceFile).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(new Blob(['webm'], { type: 'video/webm' }))
+    render(<Markdown workspaceFiles source="![演示](clip.webm)" />)
+    fireEvent.click(await screen.findByRole('button', { name: /点击重试/ }))
+    expect(await screen.findByLabelText('clip.webm')).toHaveAttribute('src', 'blob:retry')
+    act(() => useChatStore.setState({ workspace: undefined }))
+    expect(document.querySelector('video')).toBeNull()
+    expect(transport.workspaceFile).toHaveBeenCalledTimes(2)
+  })
+
   it('点击和取消均不取文件，确认预览后可直接下载同一份内容', async () => {
     render(<Markdown workspaceFiles source="[报告](file:///project/报告%201.txt:23)" />)
     click('报告')
@@ -95,7 +150,7 @@ describe('助手回复中的文件', () => {
       workspace: { ...useChatStore.getState().workspace!, fileBrowse: true },
       guestIdentity: { role: 'guest', guest: { id: 'guest', label: '', expiresAt: 0 }, sessions: [] },
     }))
-    render(<Markdown workspaceFiles source="[文件](/tmp) ![访客](../in.png)" />)
+    render(<Markdown workspaceFiles source="[文件](/tmp) ![访客](../in.png) [视频](../demo.mp4)" />)
     click('文件')
     expect(screen.queryByText('当前页预览')).toBeNull()
     expect(inspect).not.toHaveBeenCalled()
@@ -167,9 +222,12 @@ describe('助手回复中的文件', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('外部网页只在确认后嵌入，不经过 Host', () => {
+  it('外部网页可直接跳转，也可确认后在当前页预览', () => {
     render(<Markdown workspaceFiles source="[站点](https://example.org/a)" />)
     click('站点')
+    const jump = screen.getByRole('link', { name: '新标签页打开' })
+    expect(jump).toHaveAttribute('href', 'https://example.org/a')
+    expect(jump).toHaveAttribute('target', '_blank')
     expect(document.querySelector('iframe')).toBeNull()
     click('当前页预览')
     expect(document.querySelector('iframe')?.src).toBe('https://example.org/a')

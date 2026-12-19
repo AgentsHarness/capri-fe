@@ -24,20 +24,6 @@ it('uses absolute envelope coordinates for a tail page, leaving unanchored messa
   expect(stamped[1]).not.toHaveProperty('branchEntryId')
 })
 
-it('按消息序号恢复每轮权限，旧消息不继承相邻回合的权限', () => {
-  const rows: ChatState['entries'] = [
-    { id: 'old', kind: 'user', text: 'same', msgSeq: 0 },
-    { id: 'first', kind: 'user', text: 'same', msgSeq: 1 },
-    { id: 'next', kind: 'user', text: 'same' },
-  ]
-  const updates = [
-    { msgSeq: 5, ...env('user_message_chunk', {}, { permission: 'read-only' }) },
-    { msgSeq: 1, ...env('user_message_chunk', {}, { permission: 'auto' }) },
-  ]
-  const stamped = applyEntryMsgSeq(rows, new Map([['next', 5]]), updates)
-  expect(stamped.map(row => row.kind === 'user' && row.turnPermission)).toEqual([undefined, 'auto', 'read-only'])
-})
-
 describe('reorderLateAgentEvents', () => {
   it('正常顺序不变', () => {
     const updates = [env('user_message_chunk', { content: 'q' }), env('agent_message_chunk', { content: 'a' }), env('turn_completed')]

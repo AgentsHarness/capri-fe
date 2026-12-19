@@ -6,6 +6,9 @@ import { useThemeStore } from '../../../store/theme'
 import type { ScrollEntry } from '../../../api/types'
 import type { EntryChrome } from '../chrome'
 import { AssistantEntry } from './AssistantEntry'
+import { transport } from '../../../api/client'
+import { connectedRuntime } from '../../../test/runtime'
+import { MessageFilesProvider } from '../MessageFiles'
 
 /** 最小 chrome：AssistantEntry 只消费 shell.selected / openViewer /
  *  liveText / inMini；其余字段给安全默认值。 */
@@ -51,6 +54,38 @@ const entry = (o: Partial<ScrollEntry> & { id: string; kind: ScrollEntry['kind']
 
 /** AssistantEntry 的 e 只收 assistant 变体；测试数组混排 user/tool 行。 */
 const asAssistant = (e: ScrollEntry) => e as Extract<ScrollEntry, { kind: 'assistant' }>
+
+it.each([true, false])('助手视频附件按连接方式加载，中继 %s', async relay => {
+  const previous = useChatStore.getState()
+  const reply = asAssistant({ id: 'reply', kind: 'assistant', text: '视频已生成' })
+  useChatStore.setState({
+    ...connectedRuntime('dsh', { 'dsh.documents': true }), conn: 'ready', sessionId: 'session',
+    cwd: '/ws', entries: [reply], sessions: [{ sessionId: 'session', runtimeId: 'dsh', cwd: '/ws' }],
+  })
+  vi.spyOn(transport, 'getConnectionMode').mockReturnValue(relay ? 'hub' : 'local')
+  vi.spyOn(transport, 'isLocalDirect').mockReturnValue(false)
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:attachment')
+  const read = vi.fn(() => ({ media: [{ name: 'clip.mp4', mime: 'application/octet-stream', base64: 'AQI=' }] }))
+  vi.spyOn(transport.providers.dsh, 'native').mockImplementation(async (item, _target, params) => {
+    if (item.action === 'delivered') return []
+    if (params.attachmentId === 'clip') return read()
+    return [{ attachmentId: 'clip', name: 'clip.mp4', role: 'assistant', text: reply.text }]
+  })
+  const view = render(<MessageFilesProvider><AssistantEntry e={reply} chrome={makeChrome(reply)} /></MessageFilesProvider>)
+  try {
+    if (relay) {
+      const button = await screen.findByRole('button', { name: /点击加载视频/ })
+      expect(read).not.toHaveBeenCalled()
+      fireEvent.click(button)
+    }
+    expect(await screen.findByLabelText('clip.mp4')).toHaveAttribute('src', 'blob:attachment')
+    expect(read).toHaveBeenCalledOnce()
+  } finally {
+    view.unmount()
+    vi.restoreAllMocks()
+    useChatStore.setState(previous, true)
+  }
+})
 
 describe('AssistantEntry — 消息级 Fork', () => {
   beforeEach(() => {

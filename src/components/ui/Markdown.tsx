@@ -11,7 +11,7 @@ import type { Mermaid } from 'mermaid'
 import { useActiveTheme } from '../../store/theme'
 import { normalizeMathDelimiters } from '../../lib/mathDelimiters'
 import { ZoomableImage } from './ImageLightbox'
-import { AssistantLink } from './AssistantLink'
+import { AssistantFileLink } from './AssistantVideo'
 import { AssistantImage } from './AssistantImage'
 import { AssistantActionCard } from './AssistantActionCard'
 import { SmoothStreamText } from './SmoothStreamText'
@@ -432,7 +432,7 @@ const MarkdownBody = memo(function MarkdownBody({
   const closedMermaid = closedMermaidBodies(source)
   const components: Components = {
     ...baseComponents,
-    a: workspaceFiles ? AssistantLink : baseComponents.a,
+    a: workspaceFiles ? AssistantFileLink : baseComponents.a,
     img: workspaceFiles ? AssistantImage : baseComponents.img,
     code: ({ className, children }) => {
       const isBlock = typeof className === 'string' && className.includes('language-')

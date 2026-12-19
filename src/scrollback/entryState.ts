@@ -122,7 +122,7 @@ export function toolHasExpandableBody(
     const d = extractToolDetail(raw, kindName)
     switch (d.kind) {
       case 'read':
-        return !!(d.content || d.error || d.media)
+        return !!(d.content || d.error || d.media || d.workspacePath)
       case 'execute':
         return !!(d.output || d.error)
       case 'edit':

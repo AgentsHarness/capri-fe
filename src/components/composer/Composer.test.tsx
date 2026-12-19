@@ -79,17 +79,21 @@ describe('断线时保留输入区', () => {
         else await refreshHosts({ hosts: [{ ...host, online: false }] })
       })
       act(() => dismissNotice())
-      for (const control of [input, ...controls]) {
+      for (const control of controls) {
         expect(control).toBeVisible()
         expect(control).toBeDisabled()
       }
+      expect(input).toBeVisible()
+      expect(input).toBeEnabled()
+      fireEvent.change(input, { target: { value: '断线时改的草稿' } })
+      expect(input).toHaveValue('断线时改的草稿')
       fireEvent.keyDown(input, { key: 'Enter' })
       fireEvent.click(controls[3])
       await useChatStore.getState().send('禁止发送')
       expect(transport.prompt).not.toHaveBeenCalled()
-      expect(input).toHaveValue('断线前的草稿')
+      expect(input).toHaveValue('断线时改的草稿')
       if (source === 'Hub') act(() => handleEvent({ type: 'hub_conn', online: true }))
-      expect(input).toBeDisabled()
+      expect(input).toBeEnabled()
       vi.mocked(transport.status).mockResolvedValueOnce({
         hostId: 'h', ready: true, capabilityVersion: CAPABILITY_VERSION,
         runtimes: [runtimeInfo('codex', { modelCatalog: true })],
@@ -99,7 +103,7 @@ describe('断线时保留输入区', () => {
       expect(screen.queryByRole('button', { name: '选择图片' })).toBeNull()
       expect(screen.queryByRole('button', { name: '帮我审批' })).toBeNull()
       await act(async () => fireEvent.click(screen.getByRole('button', { name: '发送消息' })))
-      expect(transport.prompt).toHaveBeenCalledExactlyOnceWith([{ type: 'text', text: '断线前的草稿' }], expect.anything())
+      expect(transport.prompt).toHaveBeenCalledExactlyOnceWith([{ type: 'text', text: '断线时改的草稿' }], expect.anything())
     } finally {
       view.unmount()
       useThemeStore.getState().setTheme(previous)
@@ -247,7 +251,7 @@ describe('Composer 插话会话隔离', () => {
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: '单次引导' } })
     act(() => useChatStore.setState({ runtimeHost: undefined }))
-    expect(input).toBeDisabled()
+    expect(input).toBeEnabled()
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(input).toHaveValue('单次引导')
     expect(transport.prompt).not.toHaveBeenCalled()

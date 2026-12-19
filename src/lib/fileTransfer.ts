@@ -1,6 +1,25 @@
+const videoTypes = new Map([
+  ['mp4', 'video/mp4'], ['m4v', 'video/mp4'], ['webm', 'video/webm'],
+  ['mov', 'video/quicktime'], ['ogv', 'video/ogg'], ['mkv', 'video/x-matroska'],
+])
+
+export function videoMimeType(path: string) {
+  const extension = /\.([a-z0-9]+)$/i.exec(path.split(/[?#]/, 1)[0])?.[1]
+  return extension && videoTypes.get(extension.toLowerCase())
+}
+
+export function videoBlob(file: Blob, name: string) {
+  if (file.type.startsWith('video/')) return file
+  const type = videoMimeType(name)
+  if (type && (!file.type || file.type === 'application/octet-stream')) {
+    return file.slice(0, file.size, type)
+  }
+}
+
 /** File type hints only. The Host determines the actual type after confirmation. */
 export function fileAction(path: string) {
-  if (/\.(?:zip|rar|7z|tar|gz|bz2|xz|dmg|exe|bin|apk|docx?|xlsx?|pptx?|mp[34]|mov|avi|wav|woff2?|ttf)$/i.test(path)) {
+  if (videoMimeType(path)) return 'preview'
+  if (/\.(?:zip|rar|7z|tar|gz|bz2|xz|dmg|exe|bin|apk|docx?|xlsx?|pptx?|mp3|avi|wav|woff2?|ttf)$/i.test(path)) {
     return 'download'
   }
   if (/\.(?:png|jpe?g|gif|bmp|webp|svg|pdf|html?|txt|mdx?|csv|tsv|log|jsonl?|toml|ya?ml|xml|css|s[ac]ss|[cm]?[jt]sx?|vue|py|rs|go|java|c|cpp|h|sh|sql|swift|rb|php)$/i.test(path)) {

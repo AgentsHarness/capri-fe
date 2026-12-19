@@ -1,5 +1,6 @@
 import { isJsonObject } from '../api/rpc/core'
 import { fromBase64, readPCM, wave } from './agentAudio'
+import { videoBlob } from './fileTransfer'
 
 const preview = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/mp4'])
 const extensions: Record<string, string> = { 'image/jpeg': 'jpg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a' }
@@ -19,8 +20,11 @@ function file(value: unknown): NativeFile | undefined {
   const name = value.name.split(/[\\/]/).pop() || 'download'
   if (value.blob instanceof Blob) return { name, blob: value.blob }
   if (typeof value.base64 !== 'string' || typeof value.mime !== 'string') return
-  const type = preview.has(value.mime) ? value.mime : 'application/octet-stream'
-  try { return { name, blob: new Blob([fromBase64(value.base64)], { type }) } } catch { return }
+  const type = preview.has(value.mime) || value.mime.startsWith('video/') ? value.mime : 'application/octet-stream'
+  try {
+    const blob = new Blob([fromBase64(value.base64)], { type })
+    return { name, blob: videoBlob(blob, name) ?? blob }
+  } catch { return }
 }
 
 export function nativeMedia(value: unknown): { files: NativeFile[]; metadata?: unknown } | undefined {

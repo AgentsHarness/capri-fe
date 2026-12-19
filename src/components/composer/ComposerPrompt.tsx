@@ -155,7 +155,7 @@ export function ComposerPrompt({
           data-prompt-focused={promptFocused ? '1' : '0'}
           onMouseDown={(e) => {
             // Clicking chrome focuses the textarea on desktop (don't steal from buttons; skip on touch devices).
-            if (disabled || isTouch || (e.target as HTMLElement).closest('button, a')) return
+            if (guest || isTouch || (e.target as HTMLElement).closest('button, a')) return
             taRef.current?.focus()
           }}
         >
@@ -251,6 +251,7 @@ export function ComposerPrompt({
                   />
                   <button
                     type="button"
+                    disabled={disabled}
                     onClick={() =>
                       setChips((cs) => cs.filter((x) => x.id !== c.id))
                     }
@@ -310,10 +311,10 @@ export function ComposerPrompt({
                 value={text}
                 // 访客只读：禁用输入（disabled 连键盘事件都不派发），下面
                 // 的处理器再各留一道守卫，避免以后把 disabled 换回 readOnly
-                // 时粘贴/拖拽绕过受控值。
-                disabled={disabled}
+                // 时粘贴/拖拽绕过受控值。断线时文字编辑保持可用，只读态才禁用。
+                disabled={guest}
                 onChange={(e) => {
-                  if (disabled) return
+                  if (guest) return
                   const v = e.target.value
                   // TUI shell mode: typing `!` into an empty buffer enters
                   // shell mode — the `!` lives in the prefix, not the buffer.
@@ -334,14 +335,14 @@ export function ComposerPrompt({
                   detectAtToken(v, e.target.selectionStart ?? v.length)
                 }}
                 onFocus={() => {
-                  if (disabled) return
+                  if (guest) return
                   setFocused(true)
                   useChatStore.getState().setFocus('prompt')
                 }}
                 onBlur={() => setFocused(false)}
                 onKeyDown={onKeyDown}
                 onBeforeInput={(e) => {
-                  if (disabled) return
+                  if (guest) return
                   // IME / drag-drop inserts into a chip label are swallowed.
                   const el = taRef.current
                   if (!el) return
@@ -350,7 +351,7 @@ export function ComposerPrompt({
                   }
                 }}
                 onPaste={(e) => {
-                  if (disabled) {
+                  if (guest) {
                     e.preventDefault()
                     return
                   }
@@ -363,7 +364,7 @@ export function ComposerPrompt({
                 }}
                 onDrop={(e) => {
                   e.preventDefault()
-                  if (disabled) return
+                  if (guest) return
                   const files = Array.from(e.dataTransfer.files).filter((f) =>
                     f.type.startsWith('image/'),
                   )
@@ -396,7 +397,7 @@ export function ComposerPrompt({
                   if (t) setCaretPos(t.selectionStart)
                 }}
                 onDoubleClick={(e) => {
-                  if (disabled) return
+                  if (guest) return
                   // TUI: double-click expands a paste chip (from either position).
                   const t = taRef.current
                   if (!t) return
@@ -435,6 +436,7 @@ export function ComposerPrompt({
               {!codex && canPickImage && (
                 <button
                   type="button"
+                  disabled={disabled}
                   onClick={() => imgPickRef.current?.click()}
                   className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded text-gn-gray transition-colors hover:bg-gn-bg-highlight hover:text-gn-cyan"
                   aria-label="选择图片"
@@ -456,6 +458,7 @@ export function ComposerPrompt({
               accept="image/*"
               multiple
               className="sr-only"
+              disabled={disabled}
               tabIndex={-1}
               aria-hidden
               onChange={(e) => {
@@ -474,6 +477,7 @@ export function ComposerPrompt({
             {codex && canPickImage && (
               <button
                 type="button"
+                disabled={disabled}
                 onClick={() => imgPickRef.current?.click()}
                 className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-gn-bg-highlight"
                 aria-label="选择图片"

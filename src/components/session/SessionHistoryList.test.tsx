@@ -723,6 +723,39 @@ describe('从分组目录新建会话', () => {
     expect(useChatStore.getState()).toMatchObject({ sessionId: 'created', cwd: '/x', runtimeChoice: 'pi' })
   })
 
+  it('侧栏仅在创建成功时回顶，摘要晚到也能看到新会话且不会再次回顶', async () => {
+    vi.spyOn(transport, 'newSession')
+      .mockRejectedValueOnce(new Error('创建失败'))
+      .mockResolvedValueOnce({ sessionId: 'created', runtimeId: 'codex' })
+    useChatStore.setState({
+      newSession: useChatStore.getInitialState().newSession,
+      refreshSessionLists: vi.fn(), refreshSessions: vi.fn(), refreshGitInfo: vi.fn(),
+    })
+    const { container } = render(<HistorySidebar />)
+    const scroller = container.querySelector<HTMLElement>('.gn-history-scroll')!
+    scroller.style.overflowY = 'auto'
+    scroller.scrollTop = 240
+    act(() => useChatStore.getState().resetToEmpty('/x'))
+    expect(scroller.scrollTop).toBe(240)
+    await act(async () => {
+      await expect(useChatStore.getState().newSession('/x')).rejects.toThrow('创建失败')
+    })
+    expect(scroller.scrollTop).toBe(240)
+    await act(async () => { await useChatStore.getState().newSession('/x') })
+    expect(scroller.scrollTop).toBe(0)
+    expect(scroller.querySelector('[aria-current="page"]')).toHaveAttribute('data-hkey', 'created')
+
+    scroller.scrollTop = 120
+    const [group] = useChatStore.getState().workspaces
+    const summary = { sessionId: 'created', cwd: '/x', title: '新会话标题', updatedAt: T_NEW }
+    act(() => useChatStore.setState({ workspaces: [{ ...group, sessions: [summary, ...group.sessions] }] }))
+    expect(scroller.querySelectorAll('[data-hkey="created"]')).toHaveLength(1)
+    expect(row('新会话标题')).toHaveAttribute('aria-current', 'page')
+    expect(scroller.scrollTop).toBe(120)
+    act(() => useChatStore.setState({ sessionId: 'idle' }))
+    expect(scroller.scrollTop).toBe(120)
+  })
+
   it('手机分组菜单可以取消，切换设备后不能沿用旧目录', () => {
     render(<SessionHistoryList />)
     const open = () => fireEvent.click(screen.getAllByLabelText('更多操作')[0])
