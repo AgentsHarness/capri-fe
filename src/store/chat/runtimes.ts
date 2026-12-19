@@ -84,6 +84,11 @@ export function hostRuntimes(state: RuntimeView): RuntimeInfo[] | undefined {
   return state.runtimes
 }
 
+export function hostDisconnected(state: ChatState) {
+  return (state.conn !== 'ready' && state.conn !== 'busy') || !state.hostId ||
+    state.runtimeHost !== state.hostId || (!!state.selectedHostId && state.selectedHostId !== state.hostId)
+}
+
 export function currentRuntime(state: RuntimeView): RuntimeInfo | undefined {
   const runtimes = hostRuntimes(state)
   if (!runtimes) return

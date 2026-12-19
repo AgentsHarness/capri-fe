@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ChevronDown, LogOut, ShieldQuestion, TriangleAlert } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useCodexTheme } from '../../store/theme'
 import type { GuestSessionItem } from '../../api/types'
 import { ThemePicker } from './ThemePicker'
 import { formatGuestExpiry } from '../../api/rpc/guestTokens'
@@ -16,6 +17,7 @@ import { LayerErrNotice } from './LayerErrNotice'
  * 直接把标题摊在行里（分享链接的常见形态，少一层多余的可点区域）。
  */
 export function GuestTopBar({ onExit }: { onExit: () => void }) {
+  const codex = useCodexTheme()
   const sessions = useChatStore((s) => s.guestSessions)
   const sessionId = useChatStore((s) => s.sessionId)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
@@ -59,11 +61,9 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
       {/* 窄屏布局：第一行只放 host / 只读徽标 / 图标按钮，会话下拉（标题
           动辄二三十个字）整行落到第二行。让下拉留在第一行会被压成几个
           字，什么都读不出来。只有一条会话时没有下拉，标题在第一行截断。 */}
-      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-[6px] text-[12px] text-gn-muted sm:px-4">
+      <div className="gn-topbar-row flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-[6px] text-[12px] text-gn-muted sm:px-4">
         {/* Host：访客只有这一台（当前会话所在的），不提供切换。 */}
-        {layerErr && (
-          // 与管理员顶栏同一套：host 名保持原样，前面加告警图标，
-          // 错误文案单独一条在右侧（见下方 LayerErrNotice）。
+        {layerErr && !codex && (
           <TriangleAlert
             size={12}
             strokeWidth={2}
@@ -72,12 +72,12 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
           />
         )}
         <span
-          className="inline-flex min-w-0 max-w-[40vw] shrink select-none items-center gap-1 rounded px-1 py-0.5 font-medium text-gn-fg sm:max-w-[28vw] sm:px-1.5"
+          className="gn-guest-host inline-flex min-w-0 max-w-[40vw] shrink select-none items-center gap-1 rounded px-1 py-0.5 font-medium text-gn-fg sm:max-w-[28vw] sm:px-1.5"
           title={`Host：${currentHost}`}
         >
           <span className="truncate">{currentHost}</span>
         </span>
-        <span className="shrink-0 rounded bg-gn-bg-highlight px-1.5 py-0.5 text-[10.5px] text-gn-muted">
+        <span className="gn-readonly-badge shrink-0 rounded bg-gn-bg-highlight px-1.5 py-0.5 text-[10.5px] text-gn-muted">
           <span className="sm:hidden">只读</span>
           <span className="hidden sm:inline">访客 · 只读</span>
         </span>
@@ -96,7 +96,7 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
         ) : (
           <>
             {/* 会话下拉（窄屏第二行 / 桌面行内） */}
-            <div className="relative order-last w-full min-w-0 sm:order-none sm:w-auto">
+            <div className="gn-guest-sessions relative order-last w-full min-w-0 sm:order-none sm:w-auto">
               <button
                 type="button"
                 onClick={() => setOpen((v) => !v)}
@@ -170,8 +170,7 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
           <LogOut size={13} strokeWidth={2} aria-hidden />
           <span className="hidden sm:inline">退出</span>
         </button>
-        {/* hub / host 层错误：与管理员顶栏同一条提示，窄屏整行落到第二行。
-            重启按钮是写操作 —— allowRestart=false，访客只看到原因 + ✕。 */}
+        {/* 重启按钮是写操作 —— allowRestart=false，访客只看到原因 + ✕。 */}
         {layerErr && (
           <LayerErrNotice
             key={`${layerErr.layer}:${layerErr.err.at}`}

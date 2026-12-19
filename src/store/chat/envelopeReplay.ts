@@ -570,19 +570,30 @@ export function applyEntryMsgSeq<T extends ScrollEntry>(
   updates?: unknown[],
 ): T[] {
   const anchors = new Map<number, string>()
+  const permissions = new Map<number, string>()
   for (const raw of updates ?? []) {
-    const env = raw as { msgSeq?: number; branchEntryId?: string } | null
-    if (env?.msgSeq != null && typeof env.branchEntryId === 'string' && env.branchEntryId) anchors.set(env.msgSeq, env.branchEntryId)
+    const env = raw as RawEnvelope & { msgSeq?: number; branchEntryId?: string }
+    if (env?.msgSeq == null) continue
+    if (typeof env.branchEntryId === 'string' && env.branchEntryId) anchors.set(env.msgSeq, env.branchEntryId)
+    const permission = env.params?._meta?.permission
+    if (env.params?.update?.sessionUpdate === 'user_message_chunk' && typeof permission === 'string' && permission) {
+      permissions.set(env.msgSeq, permission)
+    }
   }
-  if (!stamps?.size && !anchors.size) return entries
+  if (!stamps?.size && !anchors.size && !permissions.size) return entries
   let changed = false
   const next = entries.map((e) => {
     const seq = e.msgSeq ?? stamps?.get(e.id)
     if (seq == null) return e
     const branchEntryId = e.kind === 'assistant' ? anchors.get(seq) : undefined
-    if (e.msgSeq != null && !branchEntryId) return e
+    const turnPermission = e.kind === 'user' ? permissions.get(seq) : undefined
+    if (e.msgSeq != null && !branchEntryId && !turnPermission) return e
     changed = true
-    return { ...e, msgSeq: seq, ...(branchEntryId ? { branchEntryId } : {}) } as T
+    return {
+      ...e, msgSeq: seq,
+      ...(branchEntryId ? { branchEntryId } : {}),
+      ...(turnPermission ? { turnPermission } : {}),
+    } as T
   })
   return changed ? next : entries
 }

@@ -87,19 +87,73 @@ describe('助手回复中的文件', () => {
     expect(useToastStore.getState().toasts.at(-1)?.text).toBe('已发起下载 · backup.zip')
   })
 
-  it('不读取越界文件和访客文件，过滤危险协议', () => {
-    render(<Markdown workspaceFiles source="[越界](/project2/x) [脚本](javascript:alert) ![图片](../x.png)" />)
-    click('越界')
-    expect(screen.queryByText('单独下载')).toBeNull()
+  it('过滤危险协议，访客无法浏览目录或读取文件', () => {
+    const inspect = vi.spyOn(transport, 'workspaceFileInfo')
+    render(<Markdown workspaceFiles source="[脚本](javascript:alert)" />)
     expect(screen.getByText('脚本').closest('a')).toBeNull()
-    click('取消')
     act(() => useChatStore.setState({
+      workspace: { ...useChatStore.getState().workspace!, fileBrowse: true },
       guestIdentity: { role: 'guest', guest: { id: 'guest', label: '', expiresAt: 0 }, sessions: [] },
     }))
-    render(<Markdown workspaceFiles source="[文件](out.txt) ![访客](in.png)" />)
+    render(<Markdown workspaceFiles source="[文件](/tmp) ![访客](../in.png)" />)
     click('文件')
     expect(screen.queryByText('当前页预览')).toBeNull()
+    expect(inspect).not.toHaveBeenCalled()
     expect(transport.workspaceFile).not.toHaveBeenCalled()
+  })
+
+  it('临时图片和文件链接沿用当前会话，弹窗展示实际路径', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:image')
+    vi.mocked(transport.workspaceFile).mockResolvedValue(new Blob(['image'], { type: 'image/png' }))
+    const path = '/tmp/capri-subscribers.GQn1va/mobile-final.png'
+    const request = { hostId: 'h1', sessionId: 's1', cwd: '/project', path }
+    render(<Markdown workspaceFiles source={`![缩略图](${path}) [移动端效果](${path})`} />)
+    await screen.findByAltText('缩略图')
+    click('移动端效果')
+    expect(screen.getByText(path)).toBeTruthy()
+    expect(transport.workspaceFile).toHaveBeenCalledExactlyOnceWith({ ...request, imageOnly: true }, expect.any(AbortSignal))
+    click('当前页预览')
+    await screen.findByAltText('mobile-final.png')
+    expect(transport.workspaceFile).toHaveBeenLastCalledWith(request, expect.any(AbortSignal), expect.any(Function))
+  })
+
+  it('图片语法指向目录时可以继续浏览', async () => {
+    useChatStore.setState({ workspace: { ...useChatStore.getState().workspace!, fileBrowse: true } })
+    vi.mocked(transport.workspaceFile).mockRejectedValue(Object.assign(new Error('unsupported'), { httpStatus: 422 }))
+    vi.spyOn(transport, 'workspaceFileInfo').mockResolvedValue({ path: '/tmp/output', directory: true, total: 0 })
+    render(<Markdown workspaceFiles source="![输出](/tmp/output)" />)
+    fireEvent.click(await screen.findByRole('link', { name: /输出/ }))
+    await screen.findByText('空目录')
+    expect(screen.queryByText('单独下载')).toBeNull()
+  })
+
+  it('目录翻页后打开特殊文件名，预览后能逐级返回', async () => {
+    useChatStore.setState({ workspace: { ...useChatStore.getState().workspace!, fileBrowse: true } })
+    const child = '图 #1%?.txt'
+    const path = '/other/.hidden/' + child
+    vi.spyOn(transport, 'workspaceFileInfo').mockImplementation(async request => {
+      if (request.path === '../other') {
+        return { path: '/other', directory: true, total: 1, entries: [{ name: '.hidden', directory: true }] }
+      }
+      if (request.path === '/other/.hidden') {
+        return { path: request.path, directory: true, total: 2, pageSize: 1,
+          entries: [{ name: request.offset ? child : 'a', directory: false }] }
+      }
+      return { path: request.path, directory: false, total: 0 }
+    })
+    render(<Markdown workspaceFiles source="[目录链接](../other)" />)
+    click('目录链接')
+    fireEvent.click(await screen.findByText('.hidden'))
+    fireEvent.click(await screen.findByText('下一页'))
+    fireEvent.click(await screen.findByText(child))
+    expect(transport.workspaceFile).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByText('当前页预览'))
+    await screen.findByText('summary')
+    expect(transport.workspaceFile).toHaveBeenCalledExactlyOnceWith({ hostId: 'h1', sessionId: 's1', cwd: '/project', path }, expect.any(AbortSignal), expect.any(Function))
+    fireEvent.click(screen.getByLabelText('返回上级目录'))
+    await screen.findByText(child)
+    fireEvent.click(screen.getByLabelText('返回上级目录'))
+    await screen.findByText('.hidden')
   })
 
   it('切换会话时取消正在下载的请求', () => {

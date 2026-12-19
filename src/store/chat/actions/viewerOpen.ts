@@ -70,6 +70,7 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
           command: e.command,
           outputFile: e.outputFile,
           output: e.output,
+          ...(e.status !== 'started' ? { completed: true, failed: e.status === 'failed' } : {}),
         })
       }
       return
@@ -107,6 +108,8 @@ export function viewerOpenActions(set: SetState, get: () => ChatState) {
         outputFile: opts?.outputFile,
         output: opts?.output ?? '',
         running: false,
+        completed: opts?.completed,
+        failed: opts?.failed,
         sessionId,
         cwd,
       },

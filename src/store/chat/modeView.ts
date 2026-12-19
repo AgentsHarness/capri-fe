@@ -12,6 +12,17 @@ export type PermissionMode = 'ask' | 'auto' | 'always-approve'
 /** 权限菜单 / setMode 的 id 拼写：ask 在 UI 上是 normal。 */
 export type PermissionModeId = 'normal' | 'auto' | 'always-approve'
 
+export function permissionPresetLabel(id: string, fallback = id) {
+  switch (id) {
+    case 'read-only': return '只读'
+    case 'workspace-write': return '工作区可写'
+    case 'danger-full-access': return '完全访问'
+    case 'auto': return '帮我审批'
+    case 'custom': return '自定义权限'
+    default: return fallback
+  }
+}
+
 export interface ModeView {
   planMode?: boolean
   permissionMode?: string

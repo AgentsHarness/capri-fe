@@ -12,7 +12,6 @@ import { useEffect, useRef } from 'react'
 import { useChatStore } from '../../store/chat'
 import { hasOpenLightbox } from '../../lib/lightboxState'
 import { mergeLiveText } from '../../scrollback/liveText'
-import { useSessionSpinner } from '../../hooks/sessionState'
 import { useStickToBottom } from '../../hooks/useStickToBottom'
 import { useLiveTick } from '../../hooks/useLiveTick'
 import { taskViewToEntry } from '../../scrollback/bgTaskView'
@@ -55,7 +54,6 @@ export function BlockViewer() {
   // 同一时钟驱动标题栏状态图标（spinner / ✓ / ✗）。
   const subRunning = active?.kind === 'subagent' && !!active.running
   const now = useLiveTick(subRunning)
-  const spinnerFrame = useSessionSpinner(subRunning)
 
   // Focus trap + Esc
   useEffect(() => {
@@ -126,7 +124,7 @@ export function BlockViewer() {
   // 子代理标题栏：状态图标 + 状态动词 + 任务描述 + 耗时，次行汇总模型/统计/进度。
   const subChrome =
     active.kind === 'subagent'
-      ? subagentChrome(active, now, spinnerFrame)
+      ? subagentChrome(active, now)
       : null
   const { title, subtitle } = subChrome
     ? {

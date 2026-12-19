@@ -116,6 +116,7 @@ export function useDisplayRows(
   suppressPreviewIds?: ReadonlySet<string>,
 ): {
   rows: DisplayRow[]
+  lastAssistantIndex: number
   spans: GroupSpan[]
   scope: GroupScope
   /** 当前处于新块预览停留窗口、需要保持可见的工具 id。 */
@@ -172,6 +173,7 @@ export function useDisplayRows(
 
   return {
     rows,
+    lastAssistantIndex: rows.findLastIndex(row => row.type === 'entry' && row.entry.kind === 'assistant'),
     spans: grouped.spans,
     scope,
     previewIds,

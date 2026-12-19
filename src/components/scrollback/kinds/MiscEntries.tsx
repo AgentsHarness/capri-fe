@@ -1,9 +1,13 @@
 import { SideAction } from '../SideQuestions'
 import { feature } from '../../../store/chat/extensions'
 import { useState } from 'react'
-import { CornerDownLeft, TriangleAlert } from 'lucide-react'
+import {
+  BookOpen, ChevronDown, ChevronRight, CircleAlert, CornerDownLeft, FileText, Info,
+  ListChecks, LoaderCircle, MessageCircleQuestion, SquareTerminal, TriangleAlert,
+} from 'lucide-react'
 import type { ScrollEntry } from '../../../api/types'
 import { planTodos, useChatStore } from '../../../store/chat'
+import { hostDisconnected } from '../../../store/chat/runtimes'
 import { useFePrefs } from '../../../store/historyPins'
 import { entryExpanded } from '../../../scrollback/entryState'
 import { splitHookAnnotation } from '../../../scrollback/hookRuns'
@@ -70,6 +74,7 @@ export function ErrorEntry({
   const restartAllowed = useChatStore(s => !!feature(s, 'restart'))
   const restartAgent = useChatStore((s) => s.restartAgent)
   const resend = useChatStore((s) => s.resendUndeliveredPrompt)
+  const disconnected = useChatStore(hostDisconnected)
   const [restarting, setRestarting] = useState(false)
   /** 重发在飞：行内 `[重发]` 自己转圈（沿用原 promptId，不会重复执行）。 */
   const [resending, setResending] = useState(false)
@@ -94,7 +99,7 @@ export function ErrorEntry({
   return (
     <EntryShell {...shell}>
       <div className="flex items-start gap-1.5 py-0.5 text-[13px] leading-[1.35]">
-        <Bullet color={Accents.error} glyph={Glyphs.ballotX} />
+        <Bullet color={Accents.error} glyph={Glyphs.ballotX} codexIcon={CircleAlert} />
         <div className="min-w-0 flex-1 whitespace-pre-wrap break-words" style={{ color: Accents.error }}>
           {e.text}
         </div>
@@ -117,6 +122,7 @@ export function ErrorEntry({
             label="重发"
             busyLabel="重发"
             busy={resending}
+            disabled={disconnected}
             title="使用原消息 ID 重试"
             onRun={() => void onResend()}
           />
@@ -139,6 +145,7 @@ export function StatusEntry({
     return (
       <div
         data-entry-id={e.id}
+        data-entry-kind="status"
         className="px-4 py-1.5 font-mono text-[12px] leading-[1.55] whitespace-pre-wrap break-words text-gn-muted"
       >
         {e.text}
@@ -146,7 +153,7 @@ export function StatusEntry({
     )
   }
   return (
-    <div className="px-4 py-1 text-center text-[11px] text-gn-muted" data-entry-id={e.id}>
+    <div className="px-4 py-1 text-center text-[11px] text-gn-muted" data-entry-id={e.id} data-entry-kind="status">
       {e.text}
     </div>
   )
@@ -164,11 +171,13 @@ export function PlanEntry({
   // TUI todo pane: plan updates render as a structured todo list
   // (status mark + content), not the raw wire JSON.
   const items = planTodos(e.entries).items
+  const codex = useCodexTheme()
   return (
     <EntryShell {...shell}>
-      <div>
+      <div className="gn-plan">
         <div className="mb-1 flex items-center gap-1">
-          <div className="text-[12px] font-bold" style={{ color: Accents.plan }}>
+          {codex && <RowIcon Icon={ListChecks} color={Accents.gray} />}
+          <div className="gn-event-label text-[12px] font-bold" style={{ color: codex ? Accents.gray : Accents.plan }}>
             Plan
           </div>
           <ViewButton visible={showView} onOpen={() => openViewer(e.id)} />
@@ -247,6 +256,7 @@ export function SessionEventEntry({
 }) {
   const { shell, bullet } = chrome
   const expanded = entryExpanded(e)
+  const codex = useCodexTheme()
   // Recap events are two-part (TUI session_event recap_output): bold
   // "Recap" header + muted summary body, foldable via `open` (←/→).
   // Default expanded: the full summary renders with line breaks
@@ -257,13 +267,13 @@ export function SessionEventEntry({
     return (
       <EntryShell {...shell}>
         <div className="flex items-start gap-1.5 py-[2px] text-[13px] leading-[1.35]">
-          <Bullet color={bullet.color} animated={bullet.animated} />
+          <Bullet {...bullet} codexIcon={chrome.caret ? ChevronRight : FileText} />
           <div className="min-w-0">
             <AnimatedCollapse open animate={!e.streaming}>
               {expanded && e.text ? (
                 <>
                   <div
-                    className="text-[12.5px] font-bold leading-[1.35]"
+                    className="gn-event-label text-[12.5px] font-bold leading-[1.35]"
                     style={{ color: Accents.gray }}
                   >
                     Recap
@@ -274,7 +284,7 @@ export function SessionEventEntry({
                 </>
               ) : (
                 <div className="flex min-w-0 items-baseline gap-0 text-[12.5px] leading-[1.35]">
-                  <span className="shrink-0 font-bold" style={{ color: Accents.gray }}>
+                  <span className="gn-event-label shrink-0 font-bold" style={{ color: Accents.gray }}>
                     Recap
                   </span>
                   {e.text.trim() ? (
@@ -301,11 +311,11 @@ export function SessionEventEntry({
     return (
       <EntryShell {...shell}>
         <div className="flex items-start gap-1.5 py-[2px] text-[13px] leading-[1.35]">
-          <Bullet color={bullet.color} animated={bullet.animated} />
+          <Bullet {...bullet} codexIcon={chrome.caret ? ChevronRight : BookOpen} />
           <div className="min-w-0">
             <AnimatedCollapse open>
               <div
-                className={`text-[12.5px] font-bold leading-[1.35] ${
+                className={`gn-event-label text-[12.5px] font-bold leading-[1.35] ${
                   expanded ? 'text-gn-fg' : 'text-gn-muted'
                 }`}
               >
@@ -318,7 +328,7 @@ export function SessionEventEntry({
                       key={`${o.path}-${i}`}
                       className="border-t border-gn-prompt-border/50 pt-1.5"
                     >
-                      <div className="text-[11.5px] font-bold text-gn-muted">
+                      <div className="gn-event-label text-[11.5px] font-bold text-gn-muted">
                         不可信模型生成观察 {i + 1}
                       </div>
                       <div className="mt-0.5 whitespace-pre-wrap break-words text-[12.5px] leading-[1.45] text-gn-fg">
@@ -329,7 +339,7 @@ export function SessionEventEntry({
                           {o.body}
                         </div>
                       ) : null}
-                      <div className="mt-0.5 font-mono text-[11.5px] text-gn-muted">
+                      <div className="mt-0.5 break-words font-mono text-[11.5px] text-gn-muted">
                         {o.path}
                       </div>
                     </div>
@@ -349,13 +359,17 @@ export function SessionEventEntry({
   // two marks on one row.
   const outcome = e.hookOutcome === true
   const leading = splitHookAnnotation(e.text).lead
+  const ansi = (e as { ansi?: boolean }).ansi
+  const EventIcon = e.warning ? TriangleAlert : ansi ? SquareTerminal : e.streaming ? LoaderCircle : Info
   return (
     <EntryShell {...shell}>
-      <div className="flex w-full min-w-0 flex-wrap items-baseline gap-x-2 py-[2px] text-[13px] leading-[1.35]">
-        {(e.streaming || (outcome && !leading)) && (
-          <Bullet color={bullet.color} animated={bullet.animated} />
+      <div className="gn-session-event flex w-full min-w-0 flex-wrap items-baseline gap-x-2 py-[2px] text-[13px] leading-[1.35]">
+        {codex ? (
+          (!leading || ansi) && <RowIcon Icon={EventIcon} color={e.warning ? Accents.warning : Accents.gray} />
+        ) : (e.streaming || (outcome && !leading)) && (
+          <Bullet {...bullet} />
         )}
-        {(e as { ansi?: boolean }).ansi ? (
+        {ansi ? (
           // Raw command output (`!` shell exec) — render ANSI-colored.
           <span className="min-w-0 font-mono text-[12px] whitespace-pre-wrap break-words">
             <Ansi text={e.text} />
@@ -377,12 +391,13 @@ export function BtwEntry({
 }) {
   const { shell, bullet, openViewer } = chrome
   const smoothStream = useFePrefs((s) => s.fePrefs.streamTextSmooth)
+  const codex = useCodexTheme()
   const expanded = entryExpanded(e)
   const showView = expanded
   const body = expanded ? (
     <>
       {/* 头部一行 /btw <问题>（TUI btw.rs header，金色粗体）；长问题可环绕，不断行外溢。 */}
-      <div className="font-bold leading-[1.35] break-words" style={{ color: Accents.plan }}>
+      <div className="gn-event-label font-bold leading-[1.35] break-words" style={{ color: codex ? 'var(--color-gn-fg)' : Accents.plan }}>
         /btw {e.question}
         {e.sideId && <SideAction entry={e} />}
       </div>
@@ -413,7 +428,7 @@ export function BtwEntry({
     // 折叠态只有一行（TUI Collapsed）：muted 头部；问题过长行内
     // 截断（shrink-0 会顶破块边界），错误时行内截断露出错误摘要，
     // 折叠中也能直接看到失败。
-    <div className="flex min-w-0 items-baseline gap-1 font-bold text-gn-muted">
+    <div className="gn-event-label flex min-w-0 items-baseline gap-1 font-bold text-gn-muted">
       <span className="min-w-0 truncate">/btw {e.question}</span>
       {e.error ? (
         <span
@@ -432,7 +447,11 @@ export function BtwEntry({
           className="flex min-w-0 flex-1 items-start gap-1.5 py-[2px] text-[13px] leading-[1.35]"
           title="click fold · 查看 / enter view"
         >
-          <Bullet color={bullet.color} animated={bullet.animated} />
+          <Bullet
+            color={codex && !e.error ? Accents.gray : bullet.color}
+            animated={bullet.animated}
+            codexIcon={chrome.caret ? ChevronRight : MessageCircleQuestion}
+          />
           <div className="min-w-0 flex-1">
             {/* 侧问通过轮询整体替换内容，使用自然高度，避免在尺寸回调里再次改变父行高度。 */}
             {e.sideId ? body : <AnimatedCollapse open animate={!e.streaming}>{body}</AnimatedCollapse>}
@@ -466,9 +485,10 @@ export function GroupHeaderEntry({
           color={bullet.color}
           animated={bullet.animated}
           glyph={Glyphs.diamondDotted}
+          codexIcon={e.collapse ? ChevronDown : ChevronRight}
         />
         <span
-          className="font-bold"
+          className="gn-event-label font-bold"
           style={{ color: 'var(--color-gn-gray)' }}
         >
           {label}

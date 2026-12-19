@@ -8,19 +8,11 @@ import {
   inPlan,
   permissionModeId,
   permissionOf,
+  permissionPresetLabel,
   type PermissionModeId,
 } from '../../store/chat/modeView'
 
 export type PermId = PermissionModeId
-
-function presetLabel(id: string) {
-  switch (id) {
-    case 'read-only': return '只读'
-    case 'workspace-write': return '工作区可写'
-    case 'danger-full-access': return '完全访问'
-    default: return id
-  }
-}
 
 /**
  * 底栏模式标签的两种写法：TUI 全名（'always-approve'）与窄屏短名（'always'）。
@@ -31,7 +23,7 @@ function presetLabel(id: string) {
  */
 const PERM_LABEL: Record<PermId, { full: string; short: string }> = {
   normal: { full: 'normal', short: 'normal' },
-  auto: { full: 'auto', short: 'auto' },
+  auto: { full: '帮我审批', short: '帮我审批' },
   'always-approve': { full: 'always-approve', short: 'always' },
 }
 
@@ -59,7 +51,7 @@ export const PERMISSION_OPTIONS: PermOption[] = [
   },
   {
     id: 'auto',
-    label: 'Auto',
+    label: '帮我审批',
     desc: '自动模式，自动执行常用安全工具',
   },
   {
@@ -101,7 +93,7 @@ export function useModeMenu() {
     menuRef: modeRef,
     setOpen: setModeOpen,
     minHeight: 140,
-    maxHeight: 360,
+    maxHeight: codex ? 480 : 360,
     maxWidth: 280,
     gap: 6,
     pad: 8,
@@ -120,10 +112,15 @@ export function useModeMenu() {
 
   const selected = runtime.selection?.permission
   const plan = !!runtime.selection?.plan
-  const preset = codex && selected ? presetLabel(selected) : selected
+  const preset = selected && (codex || selected === 'auto') ? permissionPresetLabel(selected) : selected
   const caption = preset ? (plan ? 'plan·' + preset : preset)
     : runtime.error ? '权限 · 重试' : runtime.deferred ? '查看权限' : '读取权限…'
-  const options = runtime.state?.options.map(o => ({ id: o.value, label: o.name, desc: o.description || '', unrestricted: o.unrestricted }))
+  const options = runtime.state?.options.map(option => ({
+    id: option.value,
+    label: codex && runtime.runtimeId === 'codex' ? permissionPresetLabel(option.value, option.name) : option.name,
+    desc: option.description || '',
+    unrestricted: option.unrestricted,
+  }))
   return {
     modeOpen,
     setModeOpen,
@@ -131,6 +128,7 @@ export function useModeMenu() {
     modeBtnRef,
     modeMenuPos,
     native: runtime.enabled,
+    restoredLabel: selected ? caption : undefined,
     error: runtime.error,
     retry: () => { setModeOpen(true); runtime.retry() },
     disabled: runtime.enabled && (!!runtime.reason || (modeOpen && !runtime.state)),

@@ -11,6 +11,15 @@ export function fileAction(path: string) {
 
 export type WorkspaceFileRequest = { hostId: string; cwd: string; sessionId: string; path: string; imageOnly?: boolean }
 
+export type WorkspaceFileInfo = {
+  path: string
+  parent?: string
+  directory: boolean
+  total: number
+  pageSize?: number
+  entries?: { name: string; directory: boolean }[]
+}
+
 export function workspaceFileKey({ hostId, cwd, sessionId, path, imageOnly }: WorkspaceFileRequest) {
   return JSON.stringify([hostId, sessionId, cwd, path, !!imageOnly])
 }

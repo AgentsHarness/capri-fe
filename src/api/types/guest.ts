@@ -82,6 +82,7 @@ export type HubRelayStats = {
   inflight: number
   avgMs: number
   maxMs: number
+  percentileSamples?: number
   p50Ms: number
   p95Ms: number
   p99Ms: number

@@ -333,14 +333,15 @@ describe('McpChip', () => {
       mcpServers: [
         { name: 's1', status: 'ready' },
         { name: 's2', status: 'failed' },
+        { name: 'disabled', status: 'ready', enabled: false },
       ],
     })
     render(<McpChip onOpen={onOpen} />)
-    const btn = screen.getByTitle(/MCP 服务器 1\/2 已连接/)
+    const btn = screen.getByTitle(/MCP 服务器 1\/3 已连接/)
     expect(btn).toBeInTheDocument()
     expect(btn.className).toContain('inline-flex')
     expect(btn.className).toContain('items-center')
-    expect(btn.textContent).toBe('MCP(1/2)')
+    expect(btn.textContent).toBe('MCP(1/3)')
     fireEvent.click(btn)
     expect(onOpen).toHaveBeenCalledTimes(1)
   })

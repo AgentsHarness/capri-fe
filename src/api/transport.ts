@@ -70,24 +70,16 @@ export type McpResourceInfo = {
 /** One configured server or a registration visible on this session. */
 export type McpListServer = {
   name: string
-  authStatus?: string
   resources?: McpResourceInfo[]
   resourceTemplates?: McpResourceInfo[]
   resourceError?: string
   toolsError?: string
   /** Agent `displayName` — human label; `name` stays the stable id. */
   displayName?: string
-  command?: string
-  args?: string[]
-  env?: Record<string, string>
   enabled?: boolean
   source?: string
   /** Agent `sourceLabel` — display overlay for `source` (e.g. "plugin: foo"). */
   sourceLabel?: string
-  url?: string
-  /** Agent-side HTTP transport type marker ("http" | "sse") for `[mcp_servers.*]` `type`. */
-  type?: string
-  headers?: Record<string, string>
   status?: string
   /** Session flags explaining WHY a server has no tools (agent wire
    *  `session.authRequired` / `session.setupRequired`; the agent omits
@@ -99,7 +91,7 @@ export type McpListServer = {
   /**
    * Tools of the server's live session (agent wire `session.tools`,
    * camelCase). Undefined = the wire carried no tool info (config-only
-   * entry / older agent) — the panel degrades to 无工具信息.
+   * entry / older agent) — the list may still include a count.
    */
   tools?: McpToolInfo[]
 }

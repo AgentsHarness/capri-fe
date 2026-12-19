@@ -9,10 +9,19 @@ describe('workspaceFilePath', () => {
     expect(workspaceFilePath('./lib/a.ts:3:5', '/repo')).toBe('lib/a.ts')
   })
 
-  it('拒绝越界、远端文件地址、Git 元数据以及无效转义', () => {
-    for (const path of ['/repo2/a', 'file://other/repo/a', '%2e%2e/x', '.git/config', 'broken%']) {
-      expect(workspaceFilePath(path, '/repo')).toBeUndefined()
+  it('保留跨目录、隐藏目录、根目录及其他盘符，交给 Host 解析', () => {
+    for (const path of ['/repo2/a', '../sibling', '.git/config', '/', '.', 'broken%', '/tmp/out.png']) {
+      expect(workspaceFilePath(path, '/repo')).toBe(path)
     }
+    expect(workspaceFilePath('%2e%2e/x', '/repo')).toBe('../x')
+    expect(workspaceFilePath('/repo/', '/repo')).toBe('.')
+    expect(workspaceFilePath('file:///private/tmp/a%20b.png', '/repo')).toBe('/private/tmp/a b.png')
+    expect(workspaceFilePath('file:///D:/Temp/out.png', 'C:/repo')).toBe('D:/Temp/out.png')
+    expect(workspaceFilePath('file://server/share/out.png', 'C:/repo')).toBe('//server/share/out.png')
+    expect(workspaceFilePath('~', '/repo', '/Users/me')).toBe('/Users/me')
+    expect(workspaceFilePath('file://other/repo/a', '/repo')).toBeUndefined()
+    expect(workspaceFilePath('javascript:alert', '/repo')).toBeUndefined()
+    expect(workspaceFilePath('a%00b', '/repo')).toBeUndefined()
   })
 })
 

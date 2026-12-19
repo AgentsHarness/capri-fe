@@ -3,7 +3,7 @@ import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { feature } from '../extensions'
 import { runtimeCatalog, viewRuntime } from '../runtimes'
-import { restoreModeOnHello } from '../runtimeModes'
+import { restoreRuntimeMode } from '../runtimeModes'
 import { acceptHost } from '../hostProtocol'
 import { resetSessionState } from '../reset'
 import {
@@ -33,8 +33,8 @@ import { appendEntry } from '../entries'
  * the modelState fallback can only guess from each model's default. Empty when
  * the array carries neither selector, so spreading it is always safe.
  */
-function configOptionsPatch(opts: unknown): Partial<ChatState> {
-  const patch = parseConfigOptions(opts)
+function configOptionsPatch(opts: unknown, snapshot: Partial<ChatState>): Partial<ChatState> {
+  const patch = parseConfigOptions(opts, snapshot)
   const out: Partial<ChatState> = {}
   if (patch.modelId) out.currentModelId = patch.modelId
   if (patch.modelName) out.modelName = patch.modelName
@@ -166,7 +166,7 @@ export function handleConnEvent(
             conn: ev.bootError ? 'error' : busy ? 'busy' : 'ready',
             phaseText: ev.bootError ? '' : compacting ? 'Compacting…' : busy ? get().phaseText : '就绪',
           })
-          restoreModeOnHello(get, set, row?.runtimeMode)
+          restoreRuntimeMode(get, set, row?.runtimeMode)
           const cwd = get().cwd
           if (!get().historyLoading && cwd) {
             void get().refreshGitInfo()
@@ -214,7 +214,7 @@ export function handleConnEvent(
         // current model + reasoning effort for the anchored session; the
         // modelState fallback above can only offer each model's *default*
         // effort. Applied after modelSnap so the explicit selection wins.
-        const configSnap = configOptionsPatch(ev.configOptions)
+        const configSnap = configOptionsPatch(ev.configOptions, modelSnap)
         // 本地真相守卫：reconnect/hello 竞态下 host 宣告的 ready 不可信
         // （见 turnLiveLocally）——回合仍在本地活跃时保持 busy 与本端
         // 流式文案，不写 "就绪"（真实终态由 turn_end 路径收口）。
@@ -243,7 +243,7 @@ export function handleConnEvent(
           ...restorePlanMode(ev.sessionId),
           ...modeSnap,
         })
-        restoreModeOnHello(get, set, row?.runtimeMode)
+        restoreRuntimeMode(get, set, row?.runtimeMode)
         // 已有会话权限快照时，进程初始的 ask 不应再次触发全局权限写入。
         if (!modeSnap?.permissionMode && feature(get(), 'mode')) void maybeReseedPermissionMode(set, get, {
           saved: permSaved,
@@ -355,7 +355,7 @@ export function handleConnEvent(
         const modelSnap = applySessionModelState(ev.models)
         // Same as hello: configOptions carry the session's actual selection,
         // which the modelState fallback can only approximate with defaults.
-        const configSnap = configOptionsPatch(ev.configOptions)
+        const configSnap = configOptionsPatch(ev.configOptions, modelSnap)
         // 本地真相守卫：回合仍在本地活跃（流式指针，或计时器在且时间线
         // 尾部无回合终止标记）时，ready 不翻转 conn、不清计时器、不写
         // 空闲文案——hub 重连竞态 / 多会话错标 / host 丢态的 spurious

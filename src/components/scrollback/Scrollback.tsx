@@ -19,6 +19,7 @@ import { GROUP_HOLD_DEFAULT_MS } from '../../scrollback/groupHold'
 import { resolveSelectionId } from '../../scrollback/selection'
 import { SelectionBox } from '../ui/SelectionBox'
 import { SPINNER_FRAMES } from '../../theme/glyphs'
+import { Spinner } from '../ui/Spinner'
 import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS } from '../../theme/layout'
 import { UserMessageNav, type UserMessageNavItem } from '../session/UserMessageNav'
 import { WorkspaceBar } from './WorkspaceBar'
@@ -153,6 +154,7 @@ export function Scrollback({
 
   const {
     rows: displayRows,
+    lastAssistantIndex,
     spans,
     previewIds,
   } = useDisplayRows(entries, expandedGroups, groupHoldMs)
@@ -498,7 +500,7 @@ export function Scrollback({
           }}
           // 恒定单行高度：三态文案（含整句错误）换行会挪动下方内容，
           // 给翻页恢复注入无关的 scrollHeight 差。
-          className="mx-auto block h-7 w-full truncate px-3 text-center font-mono text-[11px] leading-7 text-gn-gutter select-none transition-colors hover:text-gn-muted disabled:cursor-default disabled:hover:text-gn-gutter"
+          className={`mx-auto block h-7 w-full truncate px-3 text-center ${codex ? 'text-[12px]' : 'font-mono text-[11px]'} leading-7 text-gn-gutter select-none transition-colors hover:text-gn-muted disabled:cursor-default disabled:hover:text-gn-gutter`}
           title={
             historyLoadingMore
               ? undefined
@@ -510,7 +512,7 @@ export function Scrollback({
           {historyLoadingMore ? (
             <span className="inline-flex items-center justify-center gap-1">
               <span className="leading-none">
-                {SPINNER_FRAMES[spinnerFrame]}
+                {codex ? <Spinner /> : SPINNER_FRAMES[spinnerFrame]}
               </span>
               <span>正在回放…</span>
             </span>
@@ -547,7 +549,7 @@ export function Scrollback({
         ) : (
           <>
             <span className="text-[15px] leading-none text-gn-muted">
-              {SPINNER_FRAMES[spinnerFrame]}
+              {codex ? <Spinner size={15} /> : SPINNER_FRAMES[spinnerFrame]}
             </span>
             <span className="text-[12.5px] text-gn-muted">加载会话…</span>
           </>
@@ -671,6 +673,7 @@ export function Scrollback({
                   key={displayRowKey(row)}
                   e={row.entry}
                   selected={row.entry.id === selectedId && focusMode === 'scrollback'}
+                  showActionsByDefault={!liveTurn && i === lastAssistantIndex}
                   pendingFreeze={pendingFreeze}
                   now={now}
                   inGroup={spanContaining(spans, row.index) != null}

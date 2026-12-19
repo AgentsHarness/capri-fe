@@ -7,7 +7,8 @@ import { useCodexTheme } from '../../store/theme'
 import { Folder, GitBranch } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
-import { sessionCapability } from '../../store/chat/runtimes'
+import { hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { activeContextWindow } from '../../store/chat/model'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import {
@@ -50,20 +51,21 @@ export function WorkspaceBar({
   fadeHidden?: boolean
 }) {
   const codex = useCodexTheme()
-  const mcp = useChatStore(s => !!feature(s, 'mcp'))
+  const disconnected = useChatStore(hostDisconnected)
+  const mcp = useHostDisplay(useChatStore(s => !!feature(s, 'mcp')))
   const controlGoal = useChatStore(s => extension(s, 'host.goal', true))
   const gitInfo = useChatStore((s) => s.gitInfo)
   const cwd = useChatStore((s) => s.cwd)
   const homeDir = useChatStore((s) => s.homeDir)
   const usage = useChatStore((s) => s.usage)
-  const canOpenContext = useChatStore(s => !!s.sessionId && (s.conn === 'ready' || s.conn === 'busy') && sessionCapability(s, 'contextUsage'))
+  const showContext = useHostDisplay(useChatStore(s => !!s.sessionId && sessionCapability(s, 'contextUsage')))
   const sessionStatus = useChatStore((s) => s.sessionStatus)
-  const goalState = useChatStore((s) => s.guestIdentity || extension(s, 'host.goal') ? s.goalState : undefined)
+  const goalState = useHostDisplay(useChatStore((s) => s.guestIdentity || extension(s, 'host.goal') ? s.goalState : undefined))
   const todos = useChatStore((s) => s.todos)
   const entries = useChatStore((s) => s.entries)
   const topTasks = useChatStore((s) => s.topTasks)
   const scheduledTasks = useChatStore((s) => s.scheduledTasks)
-  const modelSize = useChatStore((s) => activeContextWindow(activeModel(s)))
+  const modelSize = useHostDisplay(useChatStore((s) => activeContextWindow(activeModel(s))))
 
   // ⠋N toggles sticky task list (also opened by the composer's idle
   // still-running cue — shared store flag). Auto-open when the first task
@@ -170,7 +172,7 @@ export function WorkspaceBar({
           <DetachedChip readonly={guest} />
           <GoalChip goalState={goalState} contextUsed={usage?.used} readonly={!controlGoal} />
           {/* 访客没有 MCP 面板，但连接数照样是只读状态读数。 */}
-          {(guest || (mcp && onOpenMcp)) && <McpChip onOpen={onOpenMcp ?? (() => {})} readonly={guest} />}
+          {(guest || (mcp && onOpenMcp)) && <McpChip onOpen={onOpenMcp ?? (() => {})} readonly={guest} disabled={disconnected} />}
           {/* 精简回放的正文补全进度（只在有 lite 行欠着正文时出现）。
               访客唯一保留可点的芯片：补全是只读拉取。 */}
           <LiteFillChip />
@@ -179,7 +181,8 @@ export function WorkspaceBar({
             size={usage?.size ?? modelSize}
             agentPct={sessionStatus?.usedPercent}
             thresholdPct={sessionStatus?.autoCompactThresholdPercent}
-            readonly={guest || !canOpenContext}
+            readonly={guest || !showContext}
+            disabled={disconnected}
           />
           <QueueBadge />
           <TodoChip todos={todos} goalState={goalState} />

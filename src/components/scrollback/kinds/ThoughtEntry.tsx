@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
 import { Brain } from 'lucide-react'
-import { useCodexTheme } from '../../../store/theme'
 import type { ScrollEntry } from '../../../api/types'
 import { useFePrefs } from '../../../store/historyPins'
 import { cancelSmoothScroll } from '../../../lib/smoothScroll'
@@ -33,7 +32,6 @@ export function ThoughtEntry({
     bodyRef,
     openViewer,
   } = chrome
-  const codex = useCodexTheme()
   const smoothStream = useFePrefs((s) => s.fePrefs.streamTextSmooth)
   const thoughtLines = useFePrefs((s) => s.fePrefs.thoughtLines)
   const mode = thoughtDisplayMode(e)
@@ -187,7 +185,7 @@ export function ThoughtEntry({
           color={bullet.color}
           animated={bullet.animated && !caret}
           glyph={bulletGlyph}
-          icon={codex && !caret ? <Brain size={14} className={bullet.animated ? 'animate-pulse' : undefined} /> : undefined}
+          codexIcon={caret ? undefined : Brain}
         />
         {e.streaming ? (
           <span className="font-bold" style={{ color: Accents.thinkingDefault }}>

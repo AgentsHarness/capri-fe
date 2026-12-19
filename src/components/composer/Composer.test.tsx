@@ -1,4 +1,5 @@
 import { connectedRuntime, runtimeInfo } from '../../test/runtime'
+import { CAPABILITY_VERSION } from '../../api/types/session.generated'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { Composer } from './Composer'
@@ -50,6 +51,61 @@ beforeAll(() => {
 afterAll(() => {
   // @ts-expect-error cleanup mock
   delete Element.prototype.scrollIntoView
+})
+
+describe('断线时保留输入区', () => {
+  it.each(['Hub', 'Host'])('%s 断开后保留草稿和控件，重新握手后按新能力恢复', async source => {
+    const previous = useThemeStore.getState().preference
+    const initial = useChatStore.getState()
+    const host = { hostId: 'h', hostName: 'Test', online: true }
+    const runtime = connectedRuntime('codex', { modelCatalog: true, sessionModes: true, images: true })
+    vi.clearAllMocks()
+    useThemeStore.getState().setTheme('codex')
+    useChatStore.setState({
+      ...runtime, selectedHostId: 'h', hosts: [host], sessionId: 'test', cwd: '/test', conn: 'ready',
+      modelName: 'Model A', currentModelId: 'model-a', historyLoading: false, newSessionPending: false,
+      refreshGitInfo: vi.fn(), refreshRunningTasks: vi.fn(),
+    })
+    useChatStore.setState({ runtimeModeSnapshot: { scope: workspaceScope(useChatStore.getState()), permission: 'auto' } })
+    const view = render(<Composer />)
+    try {
+      const input = screen.getByRole('textbox')
+      fireEvent.change(input, { target: { value: '断线前的草稿' } })
+      const controls = ['选择图片', 'Model A', '帮我审批', '发送消息'].map(name => screen.getByRole('button', { name }))
+      for (const control of controls) expect(control).toBeEnabled()
+      const { handleEvent, refreshHosts, dismissNotice } = useChatStore.getState()
+      await act(async () => {
+        if (source === 'Hub') handleEvent({ type: 'hub_conn', online: false })
+        else await refreshHosts({ hosts: [{ ...host, online: false }] })
+      })
+      act(() => dismissNotice())
+      for (const control of [input, ...controls]) {
+        expect(control).toBeVisible()
+        expect(control).toBeDisabled()
+      }
+      fireEvent.keyDown(input, { key: 'Enter' })
+      fireEvent.click(controls[3])
+      await useChatStore.getState().send('禁止发送')
+      expect(transport.prompt).not.toHaveBeenCalled()
+      expect(input).toHaveValue('断线前的草稿')
+      if (source === 'Hub') act(() => handleEvent({ type: 'hub_conn', online: true }))
+      expect(input).toBeDisabled()
+      vi.mocked(transport.status).mockResolvedValueOnce({
+        hostId: 'h', ready: true, capabilityVersion: CAPABILITY_VERSION,
+        runtimes: [runtimeInfo('codex', { modelCatalog: true })],
+      })
+      await act(async () => refreshHosts({ hosts: [host] }))
+      expect(input).toBeEnabled()
+      expect(screen.queryByRole('button', { name: '选择图片' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '帮我审批' })).toBeNull()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: '发送消息' })))
+      expect(transport.prompt).toHaveBeenCalledExactlyOnceWith([{ type: 'text', text: '断线前的草稿' }], expect.anything())
+    } finally {
+      view.unmount()
+      useThemeStore.getState().setTheme(previous)
+      useChatStore.setState(initial, true)
+    }
+  })
 })
 
 describe('会话被其他客户端占用', () => {
@@ -184,12 +240,14 @@ describe('Composer 插话会话隔离', () => {
 
   it('仅支持引导时 Enter 使用实际能力，未握手时保留草稿', () => {
     const sessionId = 'opaque'
-    useChatStore.setState({ sessionId, sessions: [{ sessionId, runtimeId: 'custom' }], runtimeHost: undefined,
+    useChatStore.setState({ sessionId, sessions: [{ sessionId, runtimeId: 'custom' }],
       runtimes: [{ id: 'custom', name: 'custom', available: true,
         capabilities: { hostQueue: true, steer: true, followUp: false } }] })
     render(<Composer />)
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: '单次引导' } })
+    act(() => useChatStore.setState({ runtimeHost: undefined }))
+    expect(input).toBeDisabled()
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(input).toHaveValue('单次引导')
     expect(transport.prompt).not.toHaveBeenCalled()
@@ -268,6 +326,100 @@ describe('Composer 切换会话中发送不吞内容', () => {
     expect(input).toHaveValue('保留这条消息')
     expect(transport.newSession).not.toHaveBeenCalled()
     expect(transport.prompt).not.toHaveBeenCalled()
+  })
+
+  it('首条消息显示时就清空输入框，迟到的回执不打断下一条草稿', async () => {
+    useChatStore.getState().resetToEmpty('/project')
+    vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'new' })
+    let acknowledge!: () => void
+    vi.mocked(transport.prompt).mockImplementationOnce(() => new Promise<void>(resolve => { acknowledge = resolve }))
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '首条消息' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '发送消息' })) })
+    expect(useChatStore.getState().entries).toContainEqual(expect.objectContaining({
+      kind: 'user', text: '首条消息', delivery: 'sending',
+    }))
+    expect(input).toHaveValue('')
+    fireEvent.change(input, { target: { value: '下一条草稿' } })
+    act(() => input.blur())
+    await act(async () => acknowledge())
+    expect(input).toHaveValue('下一条草稿')
+    expect(input).not.toHaveFocus()
+    expect(transport.prompt).toHaveBeenCalledTimes(1)
+  })
+
+  it('建会话期间重复提交只发送一次，并保留用户更新的草稿', async () => {
+    useChatStore.getState().resetToEmpty('/project')
+    let create!: () => void
+    vi.mocked(transport.newSession).mockImplementationOnce(() => new Promise(resolve => {
+      create = () => resolve({ sessionId: 'new' })
+    }))
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '原稿' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input).toHaveValue('原稿')
+    fireEvent.change(input, { target: { value: '改过的草稿' } })
+    await act(async () => create())
+    expect(transport.newSession).toHaveBeenCalledTimes(1)
+    expect(transport.prompt).toHaveBeenCalledExactlyOnceWith([{ type: 'text', text: '原稿' }], expect.anything())
+    expect(input).toHaveValue('改过的草稿')
+  })
+
+  it('建会话失败时保留原稿，重试成功后清空', async () => {
+    useChatStore.getState().resetToEmpty('/project')
+    vi.mocked(transport.newSession).mockRejectedValueOnce(new Error('创建失败')).mockResolvedValueOnce({ sessionId: 'retry' })
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '请保留' } })
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
+    expect(input).toHaveValue('请保留')
+    expect(transport.prompt).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
+    expect(input).toHaveValue('')
+    expect(transport.prompt).toHaveBeenCalledExactlyOnceWith([{ type: 'text', text: '请保留' }], expect.anything())
+  })
+
+  it('首条消息还在等待回执时，下一条消息可正常入队并清空', async () => {
+    useChatStore.setState(connectedRuntime('grok', { followUp: true }))
+    useChatStore.getState().resetToEmpty('/project')
+    vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'new-queue' })
+    let acknowledge!: () => void
+    vi.mocked(transport.prompt).mockImplementationOnce(() => new Promise<void>(resolve => { acknowledge = resolve }))
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '第一条' } })
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
+    fireEvent.change(input, { target: { value: '排队消息' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(input).toHaveValue('')
+    expect(usePromptQueue.getState().queue.map(item => item.text)).toEqual(['排队消息'])
+    await act(async () => acknowledge())
+    expect(transport.prompt).toHaveBeenCalledTimes(2)
+  })
+
+  it('已有会话的图片校验失败后，重试能发出原文和附件', async () => {
+    useChatStore.setState({
+      ...connectedRuntime('grok', { images: true, modelCatalog: true }),
+      modelCatalogScope: undefined,
+      branchDraft: {
+        scope: workspaceScope(useChatStore.getState()), text: '看图',
+        images: [{ data: 'data:image/png;base64,AA==', name: 'demo.png' }],
+      },
+    })
+    vi.mocked(transport.runtimeModels).mockRejectedValueOnce(new Error('校验失败'))
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
+    expect(input).toHaveValue('看图')
+    expect(transport.prompt).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter' }) })
+    expect(transport.prompt).toHaveBeenCalledExactlyOnceWith([
+      { type: 'text', text: '看图' }, expect.objectContaining({ type: 'image', data: 'AA==' }),
+    ], expect.anything())
+    expect(input).toHaveValue('')
   })
 
   it('建 worktree 在飞时按 Enter：提示并保留草稿，不挂起也不发送', () => {
@@ -667,6 +819,22 @@ describe('Composer 队首模式切换（follow_up_behavior）', () => {
       queue: [promptRow],
       sending: false, snapshotReady: true, sessionId: 'test-sess-1',
     } as never)
+  })
+
+  it('断线期间队列操作留在原位，不能切换队首模式或立即发送', () => {
+    render(<Composer />)
+    const toggle = screen.getByRole('button', { name: '队列' })
+    const promote = screen.getByTitle('立即发送这条')
+    act(() => useChatStore.getState().handleEvent({ type: 'hub_conn', online: false }))
+    for (const control of [toggle, promote]) {
+      expect(control).toBeVisible()
+      expect(control).toBeDisabled()
+      fireEvent.click(control)
+    }
+    expect(usePins.getState().fePrefs.steerFollowUps).toBe(false)
+    expect(transport.queueInterject).not.toHaveBeenCalled()
+    expect(usePromptQueue.getState().queue).toHaveLength(1)
+    act(() => useChatStore.getState().dismissNotice())
   })
 
   it('忙时处理切到引导后，只有新消息使用引导，已排队消息继续排队', () => {

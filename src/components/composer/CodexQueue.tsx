@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { native } from '../../api/rpc/native'
 import { usePendingAction } from '../../hooks/usePendingAction'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { useChatStore } from '../../store/chat'
 import { nativeAllowed, nativeScope, runNative } from '../../store/chat/native'
 import { turnIsLive } from '../../store/chat/turnStatus'
@@ -11,22 +12,24 @@ type Submission = { id: string; input: Array<{ type: string; text?: string; name
 
 export function CodexQueue() {
   const scope = useChatStore(s => nativeScope(s, native.submissions))
-  return scope ? <Submissions key={scope} scope={scope} /> : null
+  const displayScope = useHostDisplay(scope)
+  return displayScope ? <Submissions key={displayScope} scope={scope} /> : null
 }
 
-function Submissions({ scope }: { scope: string }) {
+function Submissions({ scope }: { scope?: string }) {
   const live = useChatStore(turnIsLive)
-  const canDelete = useChatStore(s => nativeAllowed(s, native.removeSubmission))
+  const canDelete = useHostDisplay(useChatStore(s => nativeAllowed(s, native.removeSubmission)))
   const [rows, setRows] = useState<Submission[]>([])
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const { busy, run } = usePendingAction()
   useEffect(() => {
+    if (!scope) return
     const controller = new AbortController()
     const { signal } = controller
     const refresh = () => setRevision(n => n + 1)
     let timer: number | undefined
-    async function read() {
+    const read = async () => {
       const list: Submission[] = []
       let cursor: string | undefined
       do {
@@ -55,8 +58,9 @@ function Submissions({ scope }: { scope: string }) {
       return <div className="flex min-h-8 items-center gap-2" key={row.id}>
         <span className="shrink-0 text-gn-muted">Codex 待发</span>
         <span className="min-w-0 flex-1 truncate text-gn-fg" title={label}>{label}</span>
-        {canDelete && <button className="p-2 text-gn-muted hover:text-gn-red" disabled={busy || !!error}
+        {canDelete && <button className="p-2 text-gn-muted hover:text-gn-red" disabled={!scope || busy || !!error}
           title="移出 Codex 队列" aria-label={'移出 Codex 队列 ' + label} onClick={() => void run(row.id, async () => {
+            if (!scope) return
             try {
               await runNative(scope, native.removeSubmission, { queuedSubmissionId: row.id })
               setRows(old => old.filter(item => item.id !== row.id))

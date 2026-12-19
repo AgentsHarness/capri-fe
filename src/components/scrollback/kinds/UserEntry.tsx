@@ -21,6 +21,8 @@ import { InlineAction } from '../../ui/InlineAction'
 import { useCodexTheme } from '../../../store/theme'
 import { FileReferences } from '../../ui/FileReferences'
 import { useChatStore } from '../../../store/chat'
+import { hostDisconnected } from '../../../store/chat/runtimes'
+import { permissionPresetLabel } from '../../../store/chat/modeView'
 import { workspaceScope } from '../../../store/chat/workspace'
 import type { EntryChrome } from '../chrome'
 
@@ -45,6 +47,7 @@ export function UserEntry({
   // 所以按钮也挂在这里。沿用原 promptId，host 侧同号去重，重发不会跑
   // 出第二个回合。
   const resend = useChatStore((s) => s.resendUndeliveredPrompt)
+  const disconnected = useChatStore(hostDisconnected)
   const [resending, setResending] = useState(false)
   const onResend = () => {
     if (resending) return
@@ -73,6 +76,11 @@ export function UserEntry({
   // Shell-mode submissions carry the isShell marker from the store's send().
   const isShell = e.isShell === true
   const isInterjection = e.isInterjection === true
+  const permission = e.turnPermission && !isInterjection && (
+    <span className="gn-turn-permission text-[11px] text-gn-muted" title="本轮使用的权限">
+      {permissionPresetLabel(e.turnPermission)}
+    </span>
+  )
   const prefixGlyph = isShell ? '$' : Glyphs.promptArrow
   const prefixColor = isShell
     ? 'var(--color-gn-cyan)'
@@ -142,6 +150,7 @@ export function UserEntry({
             label="重试"
             busyLabel="重试"
             busy={resending}
+            disabled={disconnected}
             title="消息未送达，使用原消息 ID 重试"
             onRun={onResend}
           />
@@ -166,12 +175,14 @@ export function UserEntry({
         </div>
       ) : null}
       {!inMini && <MessageFiles id={e.id} />}
+      {!codex && permission && <div className="pl-[22px] pb-1">{permission}</div>}
       {codex && (
         <MessageFooter ts={e.ts}>
+          {permission}
           <ViewButton visible={showView} iconOnly onOpen={() => openViewer(e.id)} />
           {!e.imageOnly && e.text && <MessageCopyButton text={e.text} />}
           {!readonly && !inMini && (
-            <button type="button" className="gn-message-action" onClick={editMessage}
+            <button type="button" disabled={disconnected} className="gn-message-action" onClick={editMessage}
               aria-label="编辑消息" title="在输入框编辑消息">
               <Pencil size={14} strokeWidth={1.8} aria-hidden />
             </button>

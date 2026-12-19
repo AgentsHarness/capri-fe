@@ -130,6 +130,40 @@ export function sortEntriesByMsgSeq<T extends ScrollEntry>(entries: T[]): T[] {
   return [...entries].sort((a, b) => a.msgSeq! - b.msgSeq!)
 }
 
+export function foldTaskRows(entries: ScrollEntry[], liveIndex: Record<string, string>): ScrollEntry[] {
+  const positions = new Map<string, number>()
+  const rows: ScrollEntry[] = []
+  for (const entry of entries) {
+    if (entry.kind !== 'bg_task' || !entry.taskId) {
+      rows.push(entry)
+      continue
+    }
+    const position = positions.get(entry.taskId)
+    if (position == null) {
+      positions.set(entry.taskId, rows.length)
+      rows.push(entry)
+      continue
+    }
+    const first = rows[position]
+    if (first.kind !== 'bg_task') continue
+    const status = first.status === 'failed' || entry.status === 'started' ? first.status : entry.status
+    rows[position] = {
+      ...first,
+      id: first.id === liveIndex[entry.taskId] ? first.id : entry.id,
+      status,
+      running: status === 'started' && !!(first.running || entry.running),
+      finishedAt: entry.status === 'started' ? first.finishedAt : entry.finishedAt,
+      title: first.title === 'Task' ? entry.title : first.title,
+      command: entry.command ?? first.command,
+      isMonitor: first.isMonitor || entry.isMonitor,
+      detail: entry.detail ?? first.detail,
+      outputFile: entry.outputFile ?? first.outputFile,
+      output: (first.output?.length ?? 0) > (entry.output?.length ?? 0) ? first.output : entry.output,
+    }
+  }
+  return rows.length === entries.length ? entries : rows
+}
+
 /**
  * 把标了 `hoistBeforeAnswerId` 的思考块搬到那条回答之前。
  *

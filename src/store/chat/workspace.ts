@@ -41,7 +41,7 @@ export function workspaceCan(state: ChatState, feature: Feature): boolean {
 export function workspaceFileContext(state: ChatState) {
   const { hostId, sessionId, cwd, homeDir } = state
   if (!hostId || !sessionId || !cwd || state.historyLoading || !workspaceCan(state, 'filePreview')) return
-  return { hostId, sessionId, cwd, homeDir, scope: workspaceScope(state) }
+  return { hostId, sessionId, cwd, homeDir, fileBrowse: state.workspace?.fileBrowse, scope: workspaceScope(state) }
 }
 
 export function canReferenceFiles(state: ChatState) {

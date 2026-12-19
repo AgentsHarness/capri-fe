@@ -53,7 +53,7 @@
       gap: 6px;
     }
 
-    .gn-host {
+    .gn-topbar .gn-host {
       max-width: 24%;
     }
 
@@ -61,7 +61,7 @@
       max-width: 100%;
     }
 
-    .gn-host > .gn-menu {
+    .gn-topbar .gn-host > .gn-menu {
       left: auto;
       right: 0;
     }
@@ -85,6 +85,71 @@
 
   .gn-topbar {
     border: 0;
+  }
+
+  @media (width < 64rem) {
+    .gn-topbar {
+      box-shadow: 0 1px 0 var(--color-gn-bg-base);
+    }
+
+    .gn-topbar-row {
+      min-height: 52px;
+      column-gap: 2px;
+      padding-inline: 8px;
+      font-size: 14px;
+
+      > button, > :where(div) > button:first-child {
+        justify-content: center;
+        min-width: 40px;
+        min-height: 40px;
+        padding-inline: 6px;
+        border-radius: 10px;
+        font: 500 14px/1.4 var(--font-ui);
+
+        &:not(.text-gn-red, .gn-subscribers) { color: var(--color-gn-fg2); }
+        &:is(:active, [aria-expanded='true'], [aria-pressed='true']) {
+          background-color: var(--color-gn-bg-highlight);
+          color: var(--color-gn-fg);
+        }
+
+        > svg {
+          width: 18px;
+          height: 18px;
+          stroke-width: 1.8;
+          flex-shrink: 0;
+        }
+
+        > .lucide-chevron-down { width: 14px; height: 14px; }
+      }
+
+      > .gn-subscribers {
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+
+        > svg { width: 16px; height: 16px; }
+      }
+
+      .gn-guest-host { max-width: 25vw; }
+
+      .gn-readonly-badge {
+        font-size: 12px;
+        border-radius: 6px;
+        margin-right: 6px;
+      }
+
+      .gn-guest-sessions {
+        order: 1;
+        width: 100%;
+        > button:first-child { width: 100%; max-width: none; justify-content: flex-start; }
+      }
+
+      .gn-host > :is(button, div):first-child {
+        width: 100%;
+        gap: 4px;
+        font-weight: 600;
+        justify-content: flex-start;
+      }
+    }
   }
 
   .gn-history-pages {
@@ -146,6 +211,27 @@
     color: var(--color-gn-fg);
     font-size: 14px;
     border-radius: 10px;
+  }
+
+  .gn-history-head:has(.gn-sidebar-host:not(:empty)) .gn-new-chat {
+    margin-bottom: 0;
+  }
+
+  .gn-sidebar-host {
+    grid-area: 3 / 1 / 4 / -1;
+    margin: -4px -6px 10px;
+    font-size: 14px;
+    color: var(--color-gn-fg);
+
+    .gn-host > button:first-child {
+      min-height: 36px;
+      border-radius: 10px;
+      padding-inline: 7px;
+      gap: 9px;
+
+      > span:first-child { width: 16px; justify-content: center; margin: 0; }
+      > svg { width: 14px; height: 14px; }
+    }
   }
 
   .gn-history-head > span:first-of-type {

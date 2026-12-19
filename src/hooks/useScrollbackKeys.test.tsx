@@ -98,6 +98,7 @@ describe('useScrollbackKeys', () => {
   beforeEach(() => {
     clearEscArm()
     useChatStore.setState({
+      ...connectedRuntime(),
       entries: [],
       expandedGroups: new Set<string>(),
       selectedId: null,
@@ -329,6 +330,22 @@ describe('useScrollbackKeys', () => {
   })
 
   describe('Ctrl+C — 选区复制优先（TUI 复制优先）', () => {
+    it('断线期间不清草稿，空草稿也不取消运行中的回合', () => {
+      renderHook(() => useScrollbackKeys())
+      const clearComposerDraft = vi.fn()
+      const cancelTurn = vi.fn()
+      const requestCancelTurn = vi.fn()
+      useChatStore.setState({ runtimeHost: undefined, conn: 'busy', composerDraftLen: 5,
+        clearComposerDraft, cancelTurn, requestCancelTurn })
+      key('c', { ctrlKey: true })
+      useChatStore.setState({ composerDraftLen: 0 })
+      key('c', { ctrlKey: true })
+      key('Escape')
+      expect(clearComposerDraft).not.toHaveBeenCalled()
+      expect(cancelTurn).not.toHaveBeenCalled()
+      expect(requestCancelTurn).not.toHaveBeenCalled()
+    })
+
     it('页面有非空选区 → 不清草稿、不取消（交给浏览器复制）', () => {
       renderHook(() => useScrollbackKeys())
       const clearComposerDraft = vi.fn()

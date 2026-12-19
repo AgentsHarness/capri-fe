@@ -21,11 +21,13 @@ export function ContextChip({
   agentPct,
   thresholdPct,
   readonly = false,
+  disabled = false,
 }: {
   used?: number
   size?: number
   /** 访客（只读）：渲染成静态文本，不打开 /context 面板（该面板未挂载）。 */
   readonly?: boolean
+  disabled?: boolean
   /** agent 自报的已用百分比（session_status.context_window.used_percentage）。
    *  有则以它为准：size 可能来自模型目录（猜测值），百分比是 agent 口径。 */
   agentPct?: number
@@ -75,6 +77,7 @@ export function ContextChip({
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={() => openContext({ kind: 'context' })}
       className={`shrink-0 cursor-pointer whitespace-nowrap rounded px-1 py-0.5 text-left font-mono text-[12px] leading-none tabular-nums hover:bg-gn-bg-highlight`}
       style={{ color }}

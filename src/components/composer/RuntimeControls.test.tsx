@@ -47,6 +47,20 @@ beforeEach(() => {
 })
 
 describe('RuntimeControls', () => {
+  it.each(['codex', 'dsh'])('%s 回放仅用预览目录补全名称，保留会话选中的模型和档位', async runtimeId => {
+    const runtime = useChatStore.getState().runtimes![0]
+    const sessionId = runtimeId + '_0123456789abcdef0123456789abcdef'
+    const id = runtimeId === 'dsh' ? '["provider","model-id"]' : 'model-id'
+    useChatStore.setState({ sessionId, runtimeChoice: runtimeId, sessions: [{ sessionId, runtimeId }],
+      runtimes: [{ ...runtime, id: runtimeId }], currentModelId: id, modelName: id, reasoningEffort: 'high' })
+    vi.mocked(transport.runtimeModels).mockResolvedValueOnce({ currentModelId: 'other', reasoningEffort: 'low',
+      availableModels: [{ modelId: 'other', name: 'Other' }, { modelId: id, name: 'Saved model' }] })
+    render(<RuntimeControls runtimeId={runtimeId} sessionId={sessionId} guest={false} />)
+    expect(await screen.findByRole('button', { name: /Saved model.*high/ })).toBeEnabled()
+    expect(transport.runtimeModels).toHaveBeenCalledWith(runtimeId)
+    expect(useChatStore.getState()).toMatchObject({ currentModelId: id, reasoningEffort: 'high', models: [] })
+  })
+
   it.each(['codex', 'dsh'])('%s 浏览历史只在展开对应菜单时请求模型和权限', async (runtimeId) => {
     const runtime = useChatStore.getState().runtimes![0]
     const sessionId = runtimeId + '_0123456789abcdef0123456789abcdef'

@@ -448,11 +448,10 @@ export const grokCommands: SlashCommand[] = [
       void useChatStore.getState().rememberNote(note)
     },
   },
-  // ── MCP 管理（TUI /mcps）────────────────────────────────────────────
   {
     name: 'mcps',
     extension: { key: 'grok.mcp', when: 'ready' },
-    description: 'MCP 服务器管理（列表/增删/启停/认证）',
+    description: '查看 MCP 服务器状态和工具列表',
     run: openMcpCatalog,
   },
   // ── 扩展模态（TUI /hooks /plugins /skills）─────────────

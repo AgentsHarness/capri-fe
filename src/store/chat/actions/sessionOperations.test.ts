@@ -30,11 +30,6 @@ vi.mock('../../../api/client', () => ({
     sessionDelete: vi.fn().mockResolvedValue({}),
     providers: { grok: {
       mcpList: vi.fn().mockResolvedValue({ servers: [] }),
-      mcpToggle: vi.fn().mockResolvedValue({}),
-      mcpToggleTool: vi.fn().mockResolvedValue({}),
-      mcpAdd: vi.fn().mockResolvedValue({}),
-      mcpRemove: vi.fn().mockResolvedValue({}),
-      mcpAuthTrigger: vi.fn().mockResolvedValue({}),
       btw: vi.fn().mockResolvedValue({ answer: '**答案**' }),
       memoryFlush: vi.fn().mockResolvedValue({ flushed: true, disposition: 'flushed', through_turn: 12 }),
       memoryRewrite: vi.fn().mockResolvedValue({
@@ -58,7 +53,7 @@ function makeState(patch: Partial<ChatState> = {}): ChatState {
   const state = {
     sessionId: 's1',
     ...connectedRuntime('grok', { fork: true, clone: true, rewindConversation: true, worktreeResume: true,
-      'grok.memory': true, 'grok.memory.manage': true, 'grok.mcp': true, 'grok.mcp.manage': true, 'grok.btw': true }),
+      'grok.memory': true, 'grok.memory.manage': true, 'grok.mcp': true, 'grok.btw': true }),
     workspace: { version: 1, gitWrite: true, worktree: true },
     cwd: '/w',
     conn: 'ready',

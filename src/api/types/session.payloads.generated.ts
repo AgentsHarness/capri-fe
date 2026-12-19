@@ -744,6 +744,7 @@ export type WorkspaceCapabilities = {
   gitWrite: boolean
   gitSync: boolean
   worktree: boolean
+  fileBrowse?: boolean
 }
 
 export type WorktreeResumeRequest = {

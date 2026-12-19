@@ -33,30 +33,6 @@ async function searchHistory(query: string, limit: number) {
   return { hits: parsed, bootstrapping: o.bootstrapping === true }
 }
 
-async function loginMcp(name: string) {
-  const r = await rpc().mcpAuthTrigger(name)
-  // Agent contract: { status, setup?, error? } — surface a readable
-  // message; keep url/code passthrough for hosts that offer an OAuth
-  // link directly.
-  const status = typeof r.status === 'string' ? r.status : undefined
-  const error = typeof r.error === 'string' && r.error ? r.error : undefined
-  const message =
-    status === 'failed'
-      ? `认证失败${error ? `: ${error}` : ''}`
-      : status === 'setup_required'
-        ? '该服务器需要先完成配置（setup）'
-        : status === 'authenticated'
-          ? '认证成功'
-          : error
-            ? `认证异常: ${error}`
-            : undefined
-  return {
-    ...(typeof r.url === 'string' && r.url ? { url: r.url } : {}),
-    ...(typeof r.code === 'string' && r.code ? { code: r.code } : {}),
-    ...(message ? { message } : {}),
-  }
-}
-
 export const grokFeatures: RuntimeFeatures = {
   settings: {
     key: 'grok.settings', path: SESSION_PATH.GrokSettings,
@@ -108,12 +84,7 @@ export const grokFeatures: RuntimeFeatures = {
     key: 'grok.mcp', manage: true,
     toggle: (name, enabled) => rpc().mcpToggle(name, enabled),
     toggleTool: (server, tool, enabled, target) => rpc().mcpToggleTool(server, tool, enabled, undefined, target?.sessionId),
-    add: server => rpc().mcpAdd(server),
-    remove: name => rpc().mcpRemove(name),
   },
-  mcpAuth: { key: 'grok.mcp.auth', login: loginMcp },
-  mcpCall: { key: 'grok.mcp.call', session: true, get call() { return rpc().mcpCall } },
-  mcpResource: { key: 'grok.mcp', session: true, get read() { return rpc().mcpReadResource } },
   agents: {
     key: 'grok.agents',
     async list(cwd, id) { return (await rpc().agentsList(cwd, id)).agents },

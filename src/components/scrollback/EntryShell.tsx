@@ -158,6 +158,7 @@ export function Bullet({
   animated,
   glyph = Glyphs.diamondFilled,
   icon,
+  codexIcon: CodexIcon,
   className = '',
 }: {
   color: string
@@ -165,8 +166,13 @@ export function Bullet({
   glyph?: string
   /** lucide 节点：给了就用它替掉 glyph，仍在同一图标列里（免字体依赖）。 */
   icon?: ReactNode
+  codexIcon?: LucideIcon
   className?: string
 }) {
+  const codex = useCodexTheme()
+  if (codex && CodexIcon) {
+    icon = <CodexIcon size={14} className={animated ? 'motion-safe:animate-pulse' : undefined} />
+  }
   if (icon) {
     return (
       <span className={`${ICON_COL_CLASS} ${className}`} style={{ color }} aria-hidden>

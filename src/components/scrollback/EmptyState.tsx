@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Folder, FolderOpen, FolderPlus, GitFork, Laptop } from 'lucide-react'
 import { baseCwd } from '../../format'
 import { useChatStore } from '../../store/chat'
-import { chooseRuntime, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
+import { chooseRuntime, hostDisconnected, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
 import { repoNameFromCwd } from '../../store/historyGroups'
 import { recentWorkspaceDirs } from '../../store/workspaceDirs'
@@ -14,9 +15,10 @@ import { useWorktreeGate } from './useWorktreeGate'
 /** 两个入口共用一份草稿。切换 Agent 只更新草稿，发送时才创建会话。 */
 export function DraftHeading() {
   const scope = useChatStore(workspaceScope)
-  const runtimeId = useChatStore(newRuntime)
-  const runtimes = useChatStore(hostRuntimes)
-  const locked = useChatStore(s => s.emptyWorktreeBusy || s.newSessionPending)
+  const { runtimeId, runtimes } = useHostDisplay({
+    runtimeId: useChatStore(newRuntime), runtimes: useChatStore(hostRuntimes),
+  })
+  const locked = useChatStore(s => hostDisconnected(s) || s.emptyWorktreeBusy || s.newSessionPending)
   const agents = runtimes?.filter(item => item.available)
   return (
     <div className="flex flex-auto flex-col items-center justify-center gap-5 px-4 py-5 text-center font-ui sm:gap-6">
@@ -50,7 +52,8 @@ export function DraftHeading() {
 /** 输入框上沿的 Host 和工作目录。 */
 export function EmptyStatePicker() {
   const host = useChatStore(s => s.hostName || s.hostId || s.selectedHostId || 'Host')
-  const worktree = useChatStore(s => !!s.emptyCwd?.trim() && workspaceCan(s, 'worktree'))
+  const scope = useChatStore(workspaceScope)
+  const worktree = useHostDisplay(useChatStore(s => !!s.emptyCwd?.trim() && workspaceCan(s, 'worktree')))
   return (
     <div className="gn-draft-workspace mx-2 flex flex-wrap items-center gap-x-2 rounded-t-xl bg-gn-bg-dark px-2 py-1 font-ui text-[13px] text-gn-fg2 sm:mx-3 sm:gap-x-4 sm:px-3">
       <span className="inline-flex min-h-8 min-w-0 max-w-[36%] items-center gap-1.5 pl-1" title={host}>
@@ -58,7 +61,7 @@ export function EmptyStatePicker() {
         <span className="truncate">{host}</span>
       </span>
       <div className="flex min-w-0 flex-1">
-        <DirectoryMenu />
+        <DirectoryMenu key={scope} />
       </div>
       {worktree && <DraftWorktree />}
     </div>
@@ -69,7 +72,7 @@ export function EmptyStatePicker() {
 function DirectoryMenu({ heading = false }: { heading?: boolean }) {
   const currentDir = useChatStore(s => s.emptyCwd?.trim() ? s.emptyCwd : undefined)
   const setEmptyCwd = useChatStore(s => s.setEmptyCwd)
-  const locked = useChatStore(s => s.emptyWorktreeBusy || s.newSessionPending)
+  const locked = useChatStore(s => hostDisconnected(s) || s.emptyWorktreeBusy || s.newSessionPending)
   const canBrowse = useChatStore(s => workspaceCan(s, 'dirs'))
   const canCreate = useChatStore(s => workspaceCan(s, 'mkdir'))
   const workspaces = useChatStore(s => s.workspaces)
@@ -178,7 +181,8 @@ function DraftWorktree() {
   const setLabel = useChatStore(s => s.setEmptyWorktreeLabel)
   const busy = useChatStore(s => s.emptyWorktreeBusy || s.newSessionPending)
   const gate = useWorktreeGate(cwd)
-  const ready = gate.status === 'ready'
+  const ready = useHostDisplay(gate.status === 'ready')
+  const disconnected = useChatStore(hostDisconnected)
   useEffect(() => {
     if (enabled && gate.status === 'not-repo') setEnabled(false)
   }, [enabled, gate.status, setEnabled])
@@ -188,7 +192,7 @@ function DraftWorktree() {
     <>
       <button
         type="button"
-        disabled={!ready || busy}
+        disabled={!ready || busy || disconnected}
         aria-label={action}
         aria-pressed={enabled}
         onClick={() => setEnabled(!enabled)}
@@ -204,7 +208,7 @@ function DraftWorktree() {
           <input
             value={label}
             onChange={e => setLabel(e.target.value)}
-            disabled={busy}
+            disabled={busy || disconnected}
             spellCheck={false}
             placeholder="可选，留空自动命名"
             aria-label="worktree 名称"

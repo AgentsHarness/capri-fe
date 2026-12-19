@@ -60,6 +60,7 @@ describe('EmptyStatePicker', () => {
       emptyWorktree: false,
       emptyWorktreeLabel: undefined,
       emptyWorktreeBusy: false,
+      conn: 'ready',
       hostId: 'device', runtimeHost: 'device', workspace: { version: 1, gitRead: true, worktree: true, dirs: true },
       runtimes: undefined,
       runtimeChoice: undefined,
@@ -68,6 +69,22 @@ describe('EmptyStatePicker', () => {
     })
     repoRootMock.mockReset()
     wtCreateMock.mockReset()
+  })
+
+  it('Host 离线时保留 Agent 和目录，切换设备后不复用旧选择', () => {
+    useChatStore.setState({
+      runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: {} }],
+      runtimeChoice: 'pi', emptyCwd: '/repo',
+    })
+    render(<DraftHeading />)
+    const agent = screen.getByRole('button', { name: 'Pi', pressed: true })
+    expect(agent).toBeEnabled()
+    act(() => useChatStore.setState({ runtimeHost: undefined, workspace: undefined }))
+    expect(agent).toBeVisible()
+    expect(agent).toBeDisabled()
+    expect(screen.getByRole('button', { name: '更换目录' })).toBeDisabled()
+    act(() => useChatStore.setState({ hostId: 'other' }))
+    expect(screen.queryByRole('button', { name: 'Pi' })).toBeNull()
   })
 
   it('切到 Pi 清掉旧模型，保留工作区的 worktree 选项和目录', () => {

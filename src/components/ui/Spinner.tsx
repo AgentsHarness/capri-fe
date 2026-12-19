@@ -1,4 +1,13 @@
 import { LoaderCircle } from 'lucide-react'
+import { useSessionSpinner } from '../../hooks/sessionState'
+import { useCodexTheme } from '../../store/theme'
+import { SPINNER_FRAMES } from '../../theme/glyphs'
+
+export function SessionSpinner() {
+  const codex = useCodexTheme()
+  const frame = useSessionSpinner(!codex)
+  return codex ? <Spinner /> : SPINNER_FRAMES[frame]
+}
 
 /**
  * 按钮内的等待转圈（请求已发出、等回执）。

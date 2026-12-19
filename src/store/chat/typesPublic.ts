@@ -1,5 +1,5 @@
 import type { TaskLog } from '../../api/types/session.payloads.generated'
-import type { McpToolInfo } from '../../api/transport'
+import type { McpListServer } from '../../api/transport'
 
 export type ConnState = 'connecting' | 'ready' | 'busy' | 'error' | 'offline'
 export type FocusMode = 'prompt' | 'scrollback'
@@ -9,16 +9,8 @@ export type FocusMode = 'prompt' | 'scrollback'
  * Field semantics are the shell's `McpServerStatusPayload`: `status` is the
  * state (see `mcpTone`), `reason` is the transition code behind it, `detail`
  * the optional error text.
- * When synchronized via `syncMcpServers`, it also carries full configuration
- * and tools from the session catalog.
  */
-export type McpServerInfo = {
-  name: string
-  displayName?: string
-  source?: string
-  sourceLabel?: string
-  /** `ready` / `initializing` / `unavailable` / `needs_auth`（小写序列化）。 */
-  status?: string
+export type McpServerInfo = McpListServer & {
   /**
    * 状态变化原因码，成功转移同样有值（`initialized` / `config_changed` /
    * `restart_succeeded` / `config_added`）—— 不是错误文本，判色看 `status`。
@@ -26,17 +18,6 @@ export type McpServerInfo = {
   reason?: string
   /** 仅失败事件下发的人类可读错误原文（handshake_failed / restart_failed）。 */
   detail?: string
-  command?: string
-  args?: string[]
-  env?: Record<string, string>
-  url?: string
-  type?: string
-  headers?: Record<string, string>
-  enabled?: boolean
-  authRequired?: boolean
-  setupRequired?: boolean
-  toolCount?: number
-  tools?: McpToolInfo[]
 }
 
 /**

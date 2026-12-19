@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { registerModelMenuOpener } from '../../commands/registry'
 import { useChatStore } from '../../store/chat'
-import { modelAccess, modelBusy, modelRows, readModels } from '../../store/chat/modelCatalog'
-import { currentRuntime, sessionCapability } from '../../store/chat/runtimes'
+import { modelAccess, modelBusy, modelRows, readModels, restoreModelName } from '../../store/chat/modelCatalog'
+import { currentRuntime, hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceScope } from '../../store/chat/workspace'
 import { usePins } from '../../store/historyPins'
 import { modelKey } from '../../store/prefsEntries'
@@ -39,9 +40,16 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const saved = usePins(s => !sessionId && remember ? s.entries[modelKey(runtimeId)]?.v : undefined)
   const lastPreview = useRef(saved)
   const models = modelRows(state)
-  const canRead = !guest && access
+  const disconnected = useChatStore(hostDisconnected)
+  const canRead = !guest && !disconnected && access
   // 浏览原生历史时，打开菜单才请求需要启动 Agent 的模型目录。
   const deferPreview = !saved && !pending && !modelOpen && (runtimeId === 'codex' || runtimeId === 'dsh' || (runtimeId === 'grok' && !sessionId))
+  const missingName = useChatStore(s => !s.modelName || s.modelName === s.currentModelId ? s.currentModelId : undefined)
+  useEffect(() => {
+    if (canRead && deferPreview && sessionId && missingName && !loaded && !loadingSession && !writing) {
+      void restoreModelName(useChatStore.getState, useChatStore.setState).catch(() => {})
+    }
+  }, [canRead, deferPreview, sessionId, missingName, loaded, loadingSession, writing, scope])
   useEffect(() => {
     if (!canRead || deferPreview || loadingSession || writing) {
       setLoading(false)
@@ -75,8 +83,13 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     : loading || loadingSession || writing ? '读取模型…'
     : !loaded ? '读取模型失败 · 重试'
     : models.length ? '默认模型' : '未找到可用模型 · 重试'
-  const caption = inline?.caption || (showSelection && menu.modelName) || placeholder
-  const effort = showSelection && menu.modelName ? menu.reasoningEffort : undefined
+  const { caption, effort, name, showPicker, showInfo } = useHostDisplay({
+    caption: inline?.caption || (showSelection && menu.modelName) || placeholder,
+    effort: showSelection && menu.modelName ? menu.reasoningEffort : undefined,
+    name: runtime?.name || runtimeId || '待确认',
+    showPicker: canRead,
+    showInfo: canOpenInfo,
+  })
   const picker = (
     <span ref={menu.modelRef} className="relative z-30 flex min-w-0 shrink">
       <button
@@ -101,14 +114,13 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     </span>
   )
   // 权限菜单就绪前后使用同一个 Agent 标识，会话信息能力只决定能否点击。
-  const name = runtime?.name || runtimeId || '待确认'
   const label = runtimeId ? <>
     <AgentIcon id={runtimeId} size={13} />
     <span className="sr-only @min-[30rem]/footer:not-sr-only">{name}</span>
   </> : name
   const agentClass = 'mr-1.5 inline-flex shrink-0 items-center gap-1 text-gn-cyan'
-  const agent = sessionId && canOpenInfo && !guest ? (
-    <button type="button" className={agentClass + ' pointer-events-auto hover:underline'} title={name + ' · 查看会话信息'}
+  const agent = sessionId && showInfo && !guest ? (
+    <button type="button" disabled={!canOpenInfo || disconnected} className={agentClass + ' pointer-events-auto hover:underline'} title={name + ' · 查看会话信息'}
       onClick={() => useUiStore.getState().openOverlay({ kind: 'session-info' })}>{label}</button>
   ) : <span className={agentClass} title={name}>{label}</span>
   if (inline) return <>
@@ -119,7 +131,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     <div className="@container/footer absolute -bottom-[6px] right-2 left-8 flex justify-end text-[11px] leading-none text-gn-muted">
       <div className="flex min-w-0 max-w-full items-center bg-gn-bg-base px-1">
         {agent}
-        {canRead && picker}
+        {showPicker && picker}
       </div>
     </div>
   )

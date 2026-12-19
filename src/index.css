@@ -293,6 +293,26 @@ dialog.gn-link-dialog {
   overflow: hidden;
 }
 
+.gn-sidebar-host {
+  margin: 4px 10px;
+  font-size: 12px;
+  color: var(--color-gn-muted);
+
+  .gn-host:has(> .gn-menu) { z-index: 41; }
+
+  .gn-host > button:first-child {
+    width: 100%;
+    max-width: none;
+    > svg { margin-left: auto; }
+  }
+
+  .gn-host > .gn-menu {
+    width: 100%;
+    max-height: calc(100dvh - 10rem);
+    overflow-y: auto;
+  }
+}
+
 /* ── Scrollback ⇄ composer junction ────────────────────────────────
    Rows used to end on a hard pixel cut where the scroll viewport meets the
    prompt area. This band overlays that edge and dissolves the transcript

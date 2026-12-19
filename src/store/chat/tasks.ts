@@ -176,6 +176,18 @@ export function handleTaskBackgrounded(
   }
   if (Object.hasOwn(get().bgTaskIndex, id)) return // already tracked
 
+  const replay = get().entries.find(entry => entry.kind === 'bg_task' && entry.taskId === id)
+  if (replay?.kind === 'bg_task') {
+    if (replay.status !== 'started') return
+    set(state => ({
+      bgTaskIndex: { ...state.bgTaskIndex, [id]: replay.id },
+      entries: state.entries.map(entry => entry.id === replay.id
+        ? { ...replay, running: true, finishedAt: undefined, command: command ?? replay.command, outputFile: outputFile ?? replay.outputFile }
+        : entry),
+    }))
+    return
+  }
+
   // Legacy / reparented monitors bake "[monitor] <desc>" into command.
   const monitorPrefix = command?.startsWith('[monitor] ')
     ? nonBlankStr(command.slice('[monitor] '.length))
@@ -279,8 +291,8 @@ export function handleTaskCompleted(
     terminal.topTasks = state.topTasks.filter(task => task.taskId !== id)
   }
   let entryId = Object.hasOwn(state.bgTaskIndex, id) ? state.bgTaskIndex[id] : undefined
-  if (!entryId && state.activityFinished?.has(id)) {
-    entryId = state.entries.find(e => e.kind === 'bg_task' && e.taskId === id && e.status !== 'started')?.id
+  if (!entryId) {
+    entryId = state.entries.find(e => e.kind === 'bg_task' && e.taskId === id)?.id
   }
   const status = snap.failed ? ('failed' as const) : ('completed' as const)
 

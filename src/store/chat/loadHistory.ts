@@ -26,6 +26,7 @@ import {
   INITIAL_TURNS,
   applyThoughtHoist,
   findMsgSeqGap,
+  foldTaskRows,
   historyHasMorePage,
   sortEntriesByMsgSeq,
 } from './historyPage'
@@ -388,7 +389,7 @@ export async function loadHistory(
         replayMeta.entryMsgSeqEnd,
         replayMeta.entryLiteOmitted,
       )
-      const sortedEntries = sortEntriesByMsgSeq(stampedEntries)
+      const sortedEntries = foldTaskRows(sortEntriesByMsgSeq(stampedEntries), get().bgTaskIndex)
       // 已结束的回合：settle + 清流式指针。仍 open（真·进行中）时保留
       // open*，但 liveStream 已 flush，文本不会丢。
       // /btw 回放记录：host 初始页按窗口附带（btw_history.jsonl），按锚点

@@ -9,6 +9,7 @@ import {
   adaptivePageSize,
   applyThoughtHoist,
   countUserMessages,
+  foldTaskRows,
   mergeEntriesByMsgSeq,
   previousTurnWindow,
   remapTurnIdx,
@@ -279,13 +280,9 @@ export async function loadMoreHistory(
       // 前插旧页与已加载区按 msgSeq 归并；任一端缺 msgSeq 完全保持现有
       // 拼接行为（旧页整段在前，不归并）。/btw 回放记录随本页窗口附带，
       // 按锚点缝进合并结果（稳定 id 去重，重入页不重复）。
+      const ordered = mergeEntriesByMsgSeq(newEntries, oldEntries) ?? [...newEntries, ...oldEntries]
       const merged = spliceBtwEntries(
-        applyThoughtHoist(
-          mergeEntriesByMsgSeq(newEntries, oldEntries) ?? [
-            ...newEntries,
-            ...oldEntries,
-          ],
-        ),
+        applyThoughtHoist(foldTaskRows(ordered, after.bgTaskIndex)),
         r.btw ?? [],
       )
       // 回放后 openAssistantId/liveStream 常被「本页半截 assistant」填上，

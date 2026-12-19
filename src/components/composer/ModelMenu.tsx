@@ -4,7 +4,8 @@ import {
   activeContextWindow,
   contextWindowOptions,
   formatContextWindow,
-  modelTitle,
+  modelRowDetail,
+  modelRowTitle,
 } from '../../store/chat/model'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 
@@ -90,13 +91,24 @@ export function ModelMenu({ models, pos, menu, readOnly, loading, onRetry }: Mod
           // 否则会被读成"已经选好了"。
           const draftEffort = active ? undefined : menu.draftEffort(m.modelId)
           const draftWindow = active ? undefined : menu.draftWindow(m.modelId)
+          const detail = modelRowDetail(models, m)
           const title = (
-            <span
-              className={`text-[12px] font-medium ${
-                active ? 'text-gn-magenta' : 'text-gn-fg'
-              }`}
-            >
-              {modelTitle(models, m)}
+            <span className="block min-w-0">
+              <span
+                className={`block truncate text-[12px] font-medium ${
+                  active ? 'text-gn-magenta' : 'text-gn-fg'
+                }`}
+              >
+                {modelRowTitle(m)}
+              </span>
+              {detail && (
+                <span
+                  className="mt-0.5 block truncate font-mono text-[10px] leading-tight text-gn-muted"
+                  title={detail}
+                >
+                  {detail}
+                </span>
+              )}
             </span>
           )
           return (

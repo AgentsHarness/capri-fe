@@ -7,6 +7,7 @@ import { warnNoDecompressionOnce } from './decompress'
 import { KEY } from '../../lib/keys'
 import { loadStr } from '../../lib/storage'
 import { SESSION_PATH } from '../types/session.generated'
+import { clearHostRegistryHandoff } from '../rpc/hosts'
 
 /**
  * live 通道：hub WebSocket（主）/ 本机 SSE（近路）、事件扇出、序号对齐。
@@ -166,6 +167,7 @@ export const liveMixin = defineMixin({
     // host 的 live 事件混入视图。local 模式：本机事件全放行。
     const host = (ev as { hostId?: string }).hostId
     if (this.mode === 'hub' && host && host !== this.selectedHostId) return
+    if (ev.type === 'hosts_changed') clearHostRegistryHandoff()
     // 通道活着：任何事件（含被过滤的）都证明 live 连接在送达数据。
     this.lastLiveAt = Date.now()
     for (const h of this.handlers) h(ev)

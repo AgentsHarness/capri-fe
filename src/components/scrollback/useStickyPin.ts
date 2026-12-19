@@ -72,8 +72,7 @@ export function useStickyPin(
   const [navActiveId, setNavActiveId] = useState<string | null>(null)
 
   /**
-   * 一次量出 sticky 与目录 active 共用的几何：条目的内容坐标（top/bottom，
-   * 扣掉 margin-top 使「段落起点」与视觉起点一致）+ 参考线。
+   * 一次量出 sticky 与目录 active 共用的几何：条目的内容坐标和参考线。
    *
    * 两个消费方的语义不同（sticky = 最后一个完全越过线的；目录 = 最近
    * 的那一个），但**参考线与条目坐标必须同源**：各量各的会出现「钉住的
@@ -90,13 +89,10 @@ export function useStickyPin(
       ? wsBarElRef.current.getBoundingClientRect().bottom - boxTop
       : wsBarH
     const users: StickyUserPos[] = []
+    const offset = scrollTop - boxTop
     for (const [id, el] of els) {
       const rect = el.getBoundingClientRect()
-      // margin-top is outside the border box but is part of the visual
-      // section start (user rows use mt-2).
-      const mt = parseFloat(getComputedStyle(el).marginTop) || 0
-      const top = rect.top - boxTop + scrollTop - mt
-      users.push({ id, top, bottom: top + mt + el.offsetHeight })
+      users.push({ id, top: rect.top + offset, bottom: rect.bottom + offset })
     }
     return { box, scrollTop, line: scrollTop + barBottom, users }
   }, [boxRef, wsBarElRef, wsBarH])

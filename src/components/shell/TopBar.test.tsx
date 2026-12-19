@@ -538,7 +538,7 @@ describe('TopBar', () => {
 
   it('Git 入口由设备能力控制，运行时无法单独授权', () => {
     const pi = runtimeInfo('pi')
-    resetChat({ sessionId: 'pi_' + 'a'.repeat(32), runtimes: [pi] })
+    resetChat({ conn: 'ready', sessionId: 'pi_' + 'a'.repeat(32), runtimes: [pi] })
     const onOpenGit = vi.fn()
     render(<TopBar onOpenGit={onOpenGit} />)
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
@@ -550,6 +550,14 @@ describe('TopBar', () => {
     act(() => useChatStore.setState({ workspace: { version: 1, gitRead: true }, runtimes: [pi] }))
     const buttons = screen.getAllByRole('button', { name: 'git' })
     expect(buttons).toHaveLength(2)
+    act(() => useChatStore.setState({ runtimeHost: undefined, workspace: undefined }))
+    for (const button of buttons) {
+      expect(button).toBeVisible()
+      expect(button).toBeDisabled()
+    }
+    fireEvent.click(buttons[1])
+    expect(onOpenGit).not.toHaveBeenCalled()
+    act(() => useChatStore.setState({ runtimeHost: 'local', workspace: { version: 1, gitRead: true } }))
     fireEvent.click(buttons[1])
     expect(onOpenGit).toHaveBeenCalledOnce()
     expect(screen.getAllByRole('button', { name: 'git' })).toHaveLength(1)

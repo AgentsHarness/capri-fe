@@ -176,7 +176,7 @@ type PromptQueueState = {
   editImages: ContentBlock[]
   editLock?: EditLock
   enqueue: (item: Pick<QueuedPrompt, 'text' | 'blocks'>, sessionId: string,
-    opts?: { promptId?: string; steer?: boolean }) => void
+    opts?: { promptId?: string; steer?: boolean }) => boolean
   requeueFront: (sessionId: string, item: QueuedPrompt) => void
   removeAt: (id: string) => void
   clear: () => void
@@ -235,16 +235,16 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
     const access = queueAccess(state, get().steerAvailable)
     if (item.blocks.some(block => block.type === 'image') && !canUseImages(state)) {
       pushToast('当前模型不支持图片输入')
-      return
+      return false
     }
     const steer = opts?.steer ?? access.useSteer
     if (state.sessionId !== sessionId || !access.writable || !(steer ? access.steer : access.followUp)) {
       pushToast('当前会话暂时无法追加消息')
-      return
+      return false
     }
     if (get().sessionId !== sessionId) get().switchSession(sessionId)
     const promptId = opts?.promptId ?? qid()
-    if (get().queue.some(row => row.id === promptId)) return
+    if (get().queue.some(row => row.id === promptId)) return false
     const entry: QueuedPrompt = {
       ...item, id: promptId, ts: Date.now(), optimistic: true,
       ...(access.hosted ? { behavior: steer ? 'steer' : 'followUp' } : {}),
@@ -270,6 +270,7 @@ export const usePromptQueue = create<PromptQueueState>((set, get) => ({
         ? { ...q, optimistic: false, degraded: !unknown, uncertain: unknown, errorText } : q) }))
       if (unknown) void reconcileQueue()
     })
+    return true
   },
   requeueFront: (sessionId, item) => {
     if (sessionId !== get().sessionId || get().queue.some(row => row.id === item.id)) return

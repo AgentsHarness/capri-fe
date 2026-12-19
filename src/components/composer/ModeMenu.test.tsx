@@ -37,7 +37,7 @@ describe('ModeMenu', () => {
     expect(screen.getByText('Plan')).toBeInTheDocument()
     expect(screen.getByText('PERMISSION')).toBeInTheDocument()
     expect(screen.getByText('Normal')).toBeInTheDocument()
-    expect(screen.getByText('Auto')).toBeInTheDocument()
+    expect(screen.getByText('帮我审批')).toBeInTheDocument()
     expect(screen.getByText('Always-Approve')).toBeInTheDocument()
 
     // 确认无 svg / img 图标
@@ -91,7 +91,7 @@ describe('ModeMenu', () => {
     const planBtn = screen.getByText('Plan').closest('button')
     expect(planBtn).toHaveClass('bg-gn-bg-highlight/60')
 
-    const autoBtn = screen.getByText('Auto').closest('button')!
+    const autoBtn = screen.getByText('帮我审批').closest('button')!
     fireEvent.click(autoBtn)
     expect(switchPerm).toHaveBeenCalledWith('auto')
   })

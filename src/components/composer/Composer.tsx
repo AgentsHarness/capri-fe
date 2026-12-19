@@ -1,13 +1,14 @@
 import { useShallow } from 'zustand/react/shallow'
+import type { ContentBlock } from '../../api/types'
 import { cancelBeforeSend, queueAccess } from '../../store/chat/queueAccess'
 import { turnIsLive } from '../../store/chat/turnStatus'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
 import { useFePrefs, usePins } from '../../store/historyPins'
-import { sessionCapability } from '../../store/chat/runtimes'
+import { hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
 import { sessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { dismissToast, pushToast } from '../../store/toast'
-import { blockSessionSend, DIRECTORY_TOAST, needsWorkingDirectory } from '../../store/chat/send'
+import { blockSessionSend, DIRECTORY_TOAST, needsWorkingDirectory, type SendOptions } from '../../store/chat/send'
 import { usePromptQueue } from '../../store/promptQueue'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { literalSlashPadding, inputOption } from '../../store/chat/extensions'
@@ -19,6 +20,7 @@ import {
   COMPOSER_BODY_PAD_LEFT_PX,
 } from '../../theme/layout'
 import { useTouchUi } from '../../hooks/useTouchUi'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { promptImageChips } from '../../lib/composerBlocks'
 import { useScrollbarGutter } from '../../hooks/useScrollbarGutter'
 import { useEscLadder } from './useEscLadder'
@@ -53,6 +55,8 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const isTouch = useTouchUi()
   const taRef = useRef<HTMLTextAreaElement>(null)
   const conn = useChatStore((s) => s.conn)
+  const disconnected = useChatStore(hostDisconnected)
+  const disabled = guest || disconnected
   const busy = conn === 'busy'
   const drafting = useChatStore(s => !guest && !s.sessionId && !s.historyLoading)
   const needsDirectory = useChatStore(needsWorkingDirectory)
@@ -60,7 +64,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     if (needsDirectory) return () => dismissToast(DIRECTORY_TOAST)
   }, [needsDirectory])
 
-  const draft = useComposerDraft({ taRef, guest, isTouch })
+  const draft = useComposerDraft({ taRef, guest: disabled, isTouch })
   const {
     text,
     setText,
@@ -77,7 +81,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     clampCaret,
   } = draft
 
-  const sendingFirst = useRef(false)
+  const preparingDraft = useRef(false)
   const latestChips = useRef(chips)
   latestChips.current = chips
   const historyAction = useChatStore(historyShortcut)
@@ -127,13 +131,14 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const send = useChatStore((s) => s.send)
   // 只记录本端刚发出、还在等回执的回合。忙时入队不会改变 currentPromptId。
   const sendLocal = useCallback(
-    (...args: Parameters<typeof send>) => {
-      const before = useChatStore.getState().currentPromptId
-      const pending = send(...args)
-      const after = useChatStore.getState().currentPromptId
-      if (after != null && after !== before) noteLocalPrompt(after)
-      return pending
-    },
+    (text: string, blocks?: ContentBlock[], opts?: SendOptions) =>
+      send(text, blocks, {
+        ...opts,
+        onLocalEcho(target, promptId) {
+          if (target === 'turn') noteLocalPrompt(promptId)
+          opts?.onLocalEcho?.(target, promptId)
+        },
+      }),
     [send],
   )
   /** TUI FollowUps state — turn-end suggestion chips (x.ai/follow_ups). */
@@ -160,7 +165,8 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   // ── TUI mid-turn send queue (Enter during a turn → queued) —
   // 选择/焦点/拖拽/键盘操作状态机 — composer/useQueueNav.ts ──
-  const queueReadonly = guest || !access.writable
+  const queueDisplay = useHostDisplay(access)
+  const queueReadonly = disabled || !access.writable
   const queueNav = useQueueNav({ readonly: queueReadonly })
   const {
     queue,
@@ -203,7 +209,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const imgPickRef = useRef<HTMLInputElement>(null)
 
   const slashState = useSlashMenu({
-    text: guest ? '' : text,
+    text: disabled ? '' : text,
     chips,
     setText,
     taRef,
@@ -254,12 +260,40 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     return content
   }
 
+  const sendDraft = async (message: string, blocks: ContentBlock[], fromShell = false) => {
+    if (preparingDraft.current) return
+    preparingDraft.current = true
+    let echoed = false
+    let recordHistory = false
+    const hostId = useChatStore.getState().hostId
+    try {
+      await sendLocal(message, blocks, {
+        fromShell,
+        onLocalEcho(target) {
+          echoed = true
+          preparingDraft.current = false
+          recordHistory = target === 'turn' || fromShell
+          if (taRef.current?.value !== text || latestChips.current !== chips) return
+          if (fromShell) setShellMode(false)
+          consumeDraftForSend()
+          if (isTouch) taRef.current.blur()
+          else taRef.current.focus()
+        },
+      })
+    } finally {
+      if (!echoed) preparingDraft.current = false
+    }
+    const after = useChatStore.getState()
+    if (recordHistory && after.hostId === hostId && after.conn !== 'error') {
+      pushHistory(fromShell ? message : escapeSlash(message), fromShell)
+    }
+  }
+
   /** Send the current buffer as an agent prompt (submit / Ctrl+Enter). */
   const submitCurrent = async () => {
     const trimmed = text.trim()
     if (!trimmed && !chips.some((c) => c.image)) return
     const st = useChatStore.getState()
-    if (sendingFirst.current) return
     if (chips.some((chip) => chip.image) && !canUseImages(st)) {
       pushToast('当前模型不支持图片输入')
       return
@@ -271,28 +305,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     // 原文发送写法（`\/…` / 行首空白 + `/…`）的前缀是 composer 语法，
     // 发给 agent 前去掉；未命中的 `/…` 行到这里已是纯文本，原样保留。
     const { expandedText, blocks } = promptContent()
-    const first = !st.sessionId
-    if (first) sendingFirst.current = true
-    else consumeDraftForSend()
-    try {
-      await sendLocal(expandedText, blocks)
-    } finally {
-      sendingFirst.current = false
-    }
-    if (first) {
-      const after = useChatStore.getState()
-      if (!after.lastSentPromptId || after.hostId !== st.hostId) return
-      if (taRef.current?.value === text && latestChips.current === chips) consumeDraftForSend()
-    }
-    // Record history only when the host accepted the prompt (send
-    // swallows transport errors into conn: 'error'). History keeps the
-    // `\`, so recalling a literal `/…` prompt does not run a command.
-    if (useChatStore.getState().conn !== 'error') pushHistory(escapeSlash(expandedText))
-    if (isTouch) {
-      taRef.current?.blur()
-    } else {
-      taRef.current?.focus()
-    }
+    await sendDraft(expandedText, blocks)
   }
 
   /**
@@ -329,6 +342,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
    * keep running), then send the current input immediately.
    */
   const sendNow = async (plain = false) => {
+    if (preparingDraft.current || hostDisconnected(useChatStore.getState())) return
     const trimmed = text.trim()
     if (shellMode) {
       // Shell mode: Ctrl+Enter submits the command to the agent now.
@@ -370,25 +384,12 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       pushToast('请在会话空闲时单独输入命令')
       return
     }
-    setShellMode(false)
-    consumeDraftForSend()
-    // 忙时（含上一回合未收口）走 send() 的权威队列分支，与 TUI 的
-    // bash 排队语义一致；blocks 原样入队，出队收养时仍认得是 shell 行。
-    await sendLocal(cmd, [{ type: 'text', text: cmd, _meta: { bash_command: cmd } }], {
-      fromShell: true,
-    })
-    // Record history only when the host accepted the command — shell
-    // submissions are tagged so recalling them re-enters shell mode.
-    if (useChatStore.getState().conn !== 'error') pushHistory(cmd, true)
-    if (isTouch) {
-      taRef.current?.blur()
-    } else {
-      taRef.current?.focus()
-    }
+    await sendDraft(cmd, [{ type: 'text', text: cmd, _meta: { bash_command: cmd } }], true)
   }
 
   // Enter while busy enqueues. Empty Enter sends the head.
   const onSubmit = async (plain = false) => {
+    if (preparingDraft.current || hostDisconnected(useChatStore.getState())) return
     const q = usePromptQueue.getState()
     if (q.sending) return
     const trimmed = text.trim()
@@ -404,29 +405,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       return
     }
     if (!plain && slashState.submitSlash(() => onSubmit(true))) return
-    const st = useChatStore.getState()
-    if (blockSessionSend(st)) {
-      if (!isTouch) taRef.current?.focus()
-      return
-    }
-    if (chips.some((chip) => chip.image) && !canUseImages(st)) return submitCurrent()
-    if (turnIsLive(st) && st.sessionId) {
-      if (!queueAccess(st, q.steerAvailable).enqueue) {
-        pushToast('请等当前回合结束后再发送')
-        return
-      }
-      const { expandedText, blocks } = promptContent()
-      // 队列行的正文就是真正文（纯图片 prompt 为空串）——图片由 blocks
-      // 说话：队列条按每张图渲染一个可点的 `[image]` 标记（QueueStrip）。
-      consumeDraftForSend()
-      void sendLocal(expandedText, blocks)
-      if (isTouch) {
-        taRef.current?.blur()
-      } else {
-        taRef.current?.focus()
-      }
-      return
-    }
     await submitCurrent()
   }
 
@@ -532,7 +510,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   })
 
   const onKeyDown = useComposerKeydown({
-    guest,
+    guest: disabled,
     onRuntimeMode: modeMenu.native && !modeMenu.disabled ? () => {
       if (modeMenu.error) modeMenu.retry()
       else if (modeMenu.hasPlan) modeMenu.togglePlan()
@@ -588,10 +566,11 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   })
 
   // Keep the draft mounted while hiding every prompt control and menu.
-  if (occupied) return <SessionInUseNotice />
+  if (occupied) return <SessionInUseNotice mode={modeMenu.restoredLabel} />
   return (
-    <div
-      className="safe-pb bg-gn-bg-base pt-1 touch-pan-x overscroll-none"
+    <fieldset
+      disabled={disconnected}
+      className="safe-pb min-w-0 bg-gn-bg-base pt-1 touch-pan-x overscroll-none disabled:[&_button]:cursor-not-allowed disabled:[&_.gn-composer]:opacity-60"
       style={gutterPx ? { paddingRight: `${gutterPx}px` } : undefined}
     >
       <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
@@ -618,7 +597,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
         {!guest && <CodexQueue />}
         <QueueStrip
           nav={queueNav}
-          access={access}
+          access={queueDisplay}
           sendQueuedItem={(id) => {
             const target = id ?? usePromptQueue.getState().queue[0]?.id
             if (!target) return
@@ -633,8 +612,9 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           }}
           sendingId={queueSendingId ?? undefined}
           headSteer={headSteer}
-          onToggleMode={access.toggle ? toggleFollowUpBehavior : undefined}
-          readonly={queueReadonly}
+          onToggleMode={queueDisplay.toggle ? toggleFollowUpBehavior : undefined}
+          readonly={guest || !queueDisplay.writable}
+          disabled={disconnected}
         />
         {/* 排队消息正文的编辑弹窗（store 的 editIndex 打开它）。 */}
         <QueueEditModal />
@@ -679,7 +659,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
             ))}
           </div>
         )}
-        {drafting && <EmptyStatePicker key={scope} />}
+        {drafting && <EmptyStatePicker />}
         <ComposerPrompt
           drafting={drafting}
           needsDirectory={needsDirectory}
@@ -713,7 +693,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           at={atState}
           onKeyDown={onKeyDown}
           onPaste={(e) => {
-            if (guest) {
+            if (disabled) {
               e.preventDefault()
               return
             }
@@ -742,6 +722,6 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           />
         </ComposerPrompt>
       </div>
-    </div>
+    </fieldset>
   )
 }

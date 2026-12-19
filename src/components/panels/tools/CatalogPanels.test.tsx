@@ -164,45 +164,94 @@ async function clickFirstSkill() {
 }
 
 describe('session catalogs', () => {
-  it.each([codex, dsh])('prefills resources on $runtimeId and keeps manual tools behind a second grant', async target => {
-    const runtimeId = target.runtimeId
-    connect(target, { [runtimeId + '.mcp']: true })
-    respond([server], { contents: [{ text: 'hello from the fixture' }] })
+  it('keeps Grok tool metadata but drops launch configuration from the visible catalog', async () => {
+    connect({ ...codex, runtimeId: 'grok' }, { 'grok.mcp': true, 'grok.mcp.manage': true })
+    http.mockResolvedValueOnce(Response.json({ servers: [
+      { name: 'fs', env: { EXAMPLE: 'value' }, command: 'node', args: ['server.js'],
+        session: { status: 'ready', tools: [{ name: 'read', inputSchema: { type: 'object' } }] } },
+      { name: 'other', tools: [{ name: 'lookup' }] },
+    ] }))
     render(<Panels />)
-    open('mcp')
-    await click('填入模板 File')
-    expect(screen.getByDisplayValue('fixture://file/{id}')).toBeVisible()
-    await click('读取 Greeting')
-    expect(screen.queryByText('old')).toBeNull()
-    expect(screen.getByDisplayValue('fixture://hi')).toBeVisible()
-    expect(screen.queryByRole('button', { name: '调用工具' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '添加服务器' })).toBeNull()
-    await click('读取')
-    await screen.findByText(/hello from the fixture/)
-    expect(requests()).toEqual([
-      { path: runtimeId === 'codex' ? SESSION_PATH.CodexMcp : SESSION_PATH.DSHMcp, body: target },
-      { path: runtimeId === 'codex' ? SESSION_PATH.CodexMcpRead : SESSION_PATH.DSHMcpRead,
-        body: { runtimeId, sessionId: target.sessionId, server: 'local', uri: 'fixture://hi' } },
+    open('mcps')
+    await click('read')
+    expect(screen.getByText('lookup')).toBeVisible()
+    const [files] = useChatStore.getState().mcpServers
+    expect(files.tools?.[0].inputSchema).toEqual({ type: 'object' })
+    expect(files).not.toHaveProperty('env')
+    expect(files).not.toHaveProperty('command')
+    expect(files).not.toHaveProperty('args')
+    expect(http.mock.calls.map(([path]) => path)).toEqual([SESSION_PATH.GrokMCPList])
+  })
+
+  it('toggles Grok tools and servers independently and reloads the resulting list', async () => {
+    connect({ ...codex, runtimeId: 'grok' }, { 'grok.mcp': true, 'grok.mcp.manage': true })
+    http.mockResolvedValueOnce(Response.json({ servers: [server] }))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ servers: [{ ...server, tools: [{ name: 'echo', enabled: false }] }] }))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ servers: [{ ...server, enabled: false }] }))
+    render(<Panels />)
+    open('mcps')
+    await click('echo')
+    const tool = screen.getByRole('switch', { name: '工具 echo' })
+    fireEvent.click(tool)
+    await waitFor(() => expect(tool).toHaveAttribute('aria-checked', 'false'))
+    const service = screen.getByRole('switch', { name: '服务器 local' })
+    expect(service).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(service)
+    await waitFor(() => expect(service).toHaveAttribute('aria-checked', 'false'))
+    expect(screen.queryByRole('switch', { name: '工具 echo' })).toBeNull()
+    expect(http.mock.calls.filter(([, init]) => init?.method === 'POST').map(([path, init, opts]) => ({
+      path, body: JSON.parse(String(init.body)), key: opts?.idempotencyKey,
+    }))).toEqual([
+      { path: SESSION_PATH.GrokMCPToggleTool, body: { serverName: 'local', toolName: 'echo', enabled: false, sessionId: 'opaque' }, key: expect.any(String) },
+      { path: SESSION_PATH.GrokMCPToggle, body: { name: 'local', enabled: false }, key: expect.any(String) },
     ])
   })
 
-  it('calls the selected Codex MCP tool with JSON arguments only while idle', async () => {
-    connect(codex, { 'codex.mcp': true, 'codex.mcp.call': true })
-    respond([server], { content: [{ type: 'text', text: 'confirmed-local' }] })
+  it.each([codex, dsh])('enables a disabled server only when $runtimeId is idle', async target => {
+    const runtime = target.runtimeId
+    connect(target, { [runtime + '.mcp']: true, [runtime + '.mcp.manage']: true })
+    respond([{ ...server, status: 'disabled' }], {}, [server])
     render(<Panels />)
     open('mcps')
-    await click('展开 (1)')
-    await click('调试')
-    const args = screen.getByLabelText(/arguments/)
-    fireEvent.change(args, { target: { value: '{"value":"local"}' } })
+    const service = await screen.findByRole('switch', { name: '服务器 local' })
+    expect(service).toHaveAttribute('aria-checked', 'false')
     act(() => useChatStore.setState({ modelWriting: 'session' }))
-    expect(screen.getByRole('button', { name: '调用' })).toBeDisabled()
+    expect(service).toBeDisabled()
     act(() => useChatStore.setState({ modelWriting: undefined }))
-    await click('调用')
-    await screen.findByText(/confirmed-local/)
-    expect(requests()[1]).toEqual({ path: SESSION_PATH.CodexMcpCall, key: expect.any(String), body: {
-      sessionId: codex.sessionId, runtimeId: 'codex', server: 'local', tool: 'echo', args: { value: 'local' },
-    } })
+    fireEvent.click(service)
+    await waitFor(() => expect(service).toHaveAttribute('aria-checked', 'true'))
+    expect(requests()[1]).toEqual({
+      path: runtime === 'codex' ? SESSION_PATH.CodexMcpManage : SESSION_PATH.DSHMcpManage,
+      body: { ...target, action: 'toggle', name: 'local', enabled: true }, key: expect.any(String),
+    })
+    await click('echo')
+    expect(!!screen.queryByRole('switch', { name: '工具 echo' })).toBe(runtime === 'codex')
+  })
+
+  it.each([codex, dsh, { ...codex, runtimeId: 'pi' }])('only reads the catalog when inspecting tools and resources on $runtimeId', async target => {
+    const runtimeId = target.runtimeId
+    connect(target, {
+      [runtimeId + '.mcp']: true, [runtimeId + '.mcp.auth']: true,
+      [runtimeId + '.mcp.call']: true, [runtimeId + '.mcp.stream']: true,
+    })
+    respond([server])
+    render(<Panels />)
+    open('mcps')
+    await click('echo')
+    expect(screen.queryByRole('switch')).toBeNull()
+    fireEvent.click(screen.getByText('参数定义'))
+    expect(screen.getByText(/"type": "object"/)).toBeVisible()
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'fixture://file' } })
+    expect(screen.getByText('fixture://file/{id}')).toBeVisible()
+    expect(screen.queryByText('fixture://hi')).toBeNull()
+    expect(screen.queryByText('old')).toBeNull()
+    fireEvent.change(search, { target: { value: 'Greeting' } })
+    expect(screen.getByText('fixture://hi')).toBeVisible()
+    const paths: Record<string, string> = { codex: SESSION_PATH.CodexMcp, dsh: SESSION_PATH.DSHMcp, pi: SESSION_PATH.PiMcp }
+    expect(requests()).toEqual([{ path: paths[runtimeId], body: target }])
   })
 
   it('shows native hook and plugin status read-only, with independent grants', async () => {

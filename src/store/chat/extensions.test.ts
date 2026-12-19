@@ -23,26 +23,19 @@ function session(id: string, caps: Record<string, boolean>) {
 
 beforeEach(() => { vi.clearAllMocks() })
 
-it('separates MCP configuration, authentication, tool calls and session resource reads', () => {
-  session('grok', { 'grok.mcp': true, 'grok.mcp.auth': true })
-  expect(feature(get(), 'mcp')).toBeDefined()
-  expect(feature(get(), 'mcpAuth')).toBeDefined()
-  expect(feature(get(), 'mcpResource')).toBeDefined()
-  expect(feature(get(), 'manageMcp')).toBeUndefined()
-  expect(feature(get(), 'mcpCall')).toBeUndefined()
-
-  session('grok', { 'grok.mcp': true, 'grok.mcp.manage': true, 'grok.mcp.call': true })
-  const call = currentFeature(get, 'mcpCall')
-  expect(call()).toBeDefined()
-  expect(feature(get(), 'mcpAuth')).toBeUndefined()
+it('requires an active session for the session catalog but permits the Grok device list', () => {
+  session('codex', { 'codex.mcp': true })
+  const catalog = currentFeature(get, 'mcp')
+  expect(catalog()).toBeDefined()
   set({ historyLoading: true })
-  expect(call()).toBeUndefined()
+  expect(catalog()).toBeUndefined()
   set({ historyLoading: false, newSessionPending: true })
-  expect(call()).toBeUndefined()
+  expect(catalog()).toBeUndefined()
   set({ newSessionPending: false, sessionId: undefined })
-  expect(feature(get(), 'mcpResource')).toBeUndefined()
-  expect(feature(get(), 'mcpCall')).toBeUndefined()
-  expect(feature(get(), 'manageMcp')).toBeDefined()
+  expect(feature(get(), 'mcp')).toBeUndefined()
+  session('grok', { 'grok.mcp': true })
+  set({ sessionId: undefined })
+  expect(feature(get(), 'mcp')).toBeDefined()
 })
 
 it('only allows note previews with both file access and an active memory grant', () => {
@@ -79,6 +72,7 @@ it('gates every private read, management path and fallback on a matching handsha
     expect(sessionExtension(get(), 'grok.memory')).toBe(false)
     expect(matchSlash('/goal')).toBeNull()
     await get().goalStatus()
+    await expect(get().mcpList()).rejects.toThrow()
     await get().refreshMemory()
   }
   expect(transport.providers.grok.settings).not.toHaveBeenCalled()

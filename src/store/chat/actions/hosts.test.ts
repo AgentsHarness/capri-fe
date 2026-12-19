@@ -112,6 +112,31 @@ describe('refreshHosts 选中 host 失效', () => {
     expect(state.refreshGitInfo).toHaveBeenCalledOnce()
   })
 
+  it.each([['', 'connecting'], ['启动失败', 'error']])('Hub 已连接但 Host 尚未就绪时仍不能发送 %s', async (bootError, expected) => {
+    const state = makeState({ selectedHostId: 'a', hostId: 'a', conn: 'ready', pending: [], xaiRequests: [],
+      refreshGitInfo: vi.fn() })
+    vi.mocked(transport.status).mockResolvedValueOnce({ hostId: 'a', capabilityVersion: CAPABILITY_VERSION,
+      ready: false, bootError, runtimes: connectedRuntime().runtimes })
+    await bind(state).refreshHosts({ hosts: [host('a')] })
+    expect(state.conn).toBe(expected)
+  })
+
+  it('重新握手恢复错误态输入，并只采用当前会话的权限', async () => {
+    const state = makeState({ selectedHostId: 'a', hostId: 'a', conn: 'error', sessionId: 'mine',
+      refreshGitInfo: vi.fn(), runtimeChoice: 'codex', pending: [], xaiRequests: [] })
+    vi.mocked(transport.status).mockResolvedValueOnce({
+      capabilityVersion: CAPABILITY_VERSION, hostId: 'a', ready: true, sessionId: 'other',
+      runtimes: connectedRuntime('codex', { sessionModes: true }).runtimes,
+      roster: [
+        { sessionId: 'other', busy: false, state: 'idle', awaitingInput: false, runtimeMode: { permission: 'unrestricted' } },
+        { sessionId: 'mine', busy: false, state: 'idle', awaitingInput: false, runtimeMode: { permission: 'auto' } },
+      ],
+    })
+    await bind(state).refreshHosts({ hosts: [host('a')] })
+    expect(state.conn).toBe('ready')
+    expect(state.runtimeModeSnapshot).toEqual({ scope: workspaceScope(state), permission: 'auto' })
+  })
+
   it('选中的 host 仍在列表 → 不动选择、不重挑', async () => {
     ;(transport.listHosts as ReturnType<typeof vi.fn>).mockResolvedValue({
       hosts: [host('a'), host('b')],
@@ -793,6 +818,7 @@ describe('未送达重试挂在用户行上', () => {
         { id: 'u-0', kind: 'user', text: '上一条' },
         { id: 'u-1', kind: 'user', text: '这一条' },
       ],
+      hostId: 'a', runtimeHost: 'a',
     })
     await bind(state).refreshHosts()
     return state
@@ -811,6 +837,7 @@ describe('未送达重试挂在用户行上', () => {
     const state = await offlineState()
     // 重连成功：conn 回到 ready，layerErrors 清空。
     state.conn = 'ready'
+    state.runtimeHost = 'a'
     state.send = vi.fn().mockResolvedValue(undefined)
     expect(resendUndeliveredPrompt(() => {}, () => state)).toBe(false)
     expect(state.send).not.toHaveBeenCalled()
@@ -826,6 +853,9 @@ describe('未送达重试挂在用户行上', () => {
       return e
     })
     const before = state.entries.length
+    expect(resendUndeliveredPrompt(() => {}, () => state)).toBe(false)
+    expect(state.send).not.toHaveBeenCalled()
+    state.runtimeHost = 'a'
     resendUndeliveredPrompt(
       (partial) => {
         Object.assign(state, typeof partial === 'function' ? partial(state) : partial)

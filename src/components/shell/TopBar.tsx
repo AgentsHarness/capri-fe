@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useCodexTheme } from '../../store/theme'
 import { buildSessionRowIndex } from '../../store/chat/sessionRows'
 import {
@@ -15,8 +16,11 @@ import {
   Plus,
   Puzzle,
   Settings,
+  SquarePen,
 } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { hostDisconnected } from '../../store/chat/runtimes'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceCan } from '../../store/chat/workspace'
 import { feature } from '../../store/chat/extensions'
 import { canManageExtensions } from '../../store/chat/commandAccess'
@@ -53,6 +57,7 @@ function SessionTitle() {
  * (fork / rename / recap) live off the x.ai extension surface.
  */
 export function TopBar({
+  hostSlot,
   onOpenMcp,
   onOpenGit,
   mcpOpen,
@@ -60,6 +65,7 @@ export function TopBar({
   onLogout,
   onEnterGuest,
 }: {
+  hostSlot?: HTMLDivElement | null
   onOpenMcp?: () => void
   onOpenGit?: () => void
   /** MCP / git 面板是否打开（顶栏按钮选中态；点击已打开的按钮关闭）。 */
@@ -74,13 +80,18 @@ export function TopBar({
   onEnterGuest?: () => void
 }) {
   const codex = useCodexTheme()
-  const canViewGit = useChatStore((s) => workspaceCan(s, 'gitRead'))
-  const mcp = useChatStore(s => !!feature(s, 'mcp'))
-  const extensions = useChatStore(s => (['hooks', 'plugins', 'skills', 'workflows'] as const).find(tab => canManageExtensions(s, tab)))
-  const gitTitle = useChatStore((s) => workspaceCan(s, 'gitWrite'))
+  const disconnected = useChatStore(hostDisconnected)
+  const { canViewGit, canWriteGit, mcp, extensions } = useHostDisplay({
+    canViewGit: useChatStore(s => workspaceCan(s, 'gitRead')),
+    canWriteGit: useChatStore(s => workspaceCan(s, 'gitWrite')),
+    mcp: useChatStore(s => !!feature(s, 'mcp')),
+    extensions: useChatStore(s => (['hooks', 'plugins', 'skills', 'workflows'] as const).find(tab => canManageExtensions(s, tab))),
+  })
+  const gitTitle = canWriteGit
     ? 'Git 面板 — 工作区状态 / diff / 提交'
     : 'Git 面板 — 工作区状态 / diff（只读）'
   const feSubscribers = useChatStore((s) => s.feSubscribers)
+  const showSubscribers = useHostDisplay(feSubscribers != null)
   const mode = useChatStore((s) => s.mode)
   const layerErrors = useChatStore((s) => s.layerErrors)
   const resetToEmpty = useChatStore((s) => s.resetToEmpty)
@@ -134,22 +145,23 @@ export function TopBar({
   // The theme row expands inline (accordion) inside the 更多 menu.
   const [themeExpanded, setThemeExpanded] = useState(false)
   const layerErr = pickLayerError(layerErrors)
+  const separateNoticeRow = !codex && !isDesktop
   // 退出登录：hub 模式下它在 host 下拉里（「添加 Host」下面，两端共用）。
   // 纯 local 模式左上角是静态 Localhost 标签、没有 host 下拉，退出留在
   // 右上角（桌面）/ ⋮ 菜单（移动端），否则无处可点。
   const logoutInChrome = mode === 'local' && !!onLogout && !!transport.getAccessToken()
+  const hostSwitcher = <TopBarHostSwitcher onEnterGuest={onEnterGuest} onLogout={onLogout} />
 
   // relative z-40 so host/history/more dropdowns stack above WorkspaceBar
   // (sticky z-30) and scrollback sticky prompts (z-10). Without a stacking
   // context on this chrome, absolute z-40 children still lose to later
   // siblings and chat text "shows through" the history panel.
   return (
-    <header className="gn-topbar relative z-40 w-full min-w-0 max-w-[100vw] select-none border-b border-gn-prompt-border bg-gn-bg-base touch-pan-x overscroll-none">
+    <header className="gn-topbar relative z-40 w-full min-w-0 max-w-[100vw] select-none border-b border-gn-prompt-border bg-gn-bg-base touch-pan-x overscroll-none [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50">
       {/* Main row: host switcher + subscribers + actions. 始终单行、宽度
           不超过视口：窄屏时由 host 名称截断让位，new/history/更多 永不
-          换行。层错误 / 警告在窄屏（< lg）由下方独立块占第二行，lg 起
-          才回到本行内联。 */}
-      <div className="flex w-full min-w-0 shrink-0 flex-nowrap items-center gap-2 px-3 py-[6px] sm:px-4 text-[12px] text-gn-muted">
+          换行。 */}
+      <div className="gn-topbar-row flex w-full min-w-0 shrink-0 flex-nowrap items-center gap-2 px-3 py-[6px] sm:px-4 text-[12px] text-gn-muted">
         {/* Desktop-only sidebar collapse toggle — sits left of the host switcher. */}
         <button
           type="button"
@@ -174,33 +186,34 @@ export function TopBar({
           </svg>
         </button>
         {codex && isDesktop && <SessionTitle />}
-        <TopBarHostSwitcher onEnterGuest={onEnterGuest} onLogout={onLogout} />
+        {isDesktop && !sidebarCollapsed && mode === 'hub' && hostSlot
+          ? createPortal(hostSwitcher, hostSlot)
+          : hostSwitcher}
 
         {/* Hub 在线 FE 订阅数：紧跟 host 块右侧。数字来自 hub 的 hello /
             subscribers_changed（/ws/fe 连接总数，含本页）；访客的 hello
             不带该字段，因此不渲染，避免显示一个假的 0。人物图标把裸数字读成「在线订阅者」，
             与左右两侧的纯按钮区分开。点开 = 订阅者详情（地址 / 设备 /
             哪把令牌 / 正在看哪个会话），数据来自 GET /api/subscribers。 */}
-        {mode === 'hub' && feSubscribers != null && (
+        {mode === 'hub' && (showSubscribers || feSubscribers != null) && (
           <button
             type="button"
+            disabled={feSubscribers == null}
             onClick={() => setSubscribersOpen(true)}
             aria-haspopup="dialog"
             aria-expanded={subscribersOpen}
-            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-            title={`Hub 当前 ${feSubscribers} 个 FE 在线订阅（含本页）`}
-            aria-label={`Hub 在线 FE 订阅数 ${feSubscribers}，点击查看详情`}
+            className="gn-subscribers inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
+            title={feSubscribers == null ? '等待 Hub 重连' : `Hub 当前 ${feSubscribers} 个 FE 在线订阅（含本页）`}
+            aria-label={feSubscribers == null ? 'Hub 在线 FE 订阅数暂不可用' : `Hub 在线 FE 订阅数 ${feSubscribers}，点击查看详情`}
           >
             <Eye size={12} strokeWidth={2} className="shrink-0 text-gn-gutter" aria-hidden />
-            {feSubscribers}
+            {feSubscribers ?? '—'}
           </button>
         )}
         {subscribersOpen && <SubscribersPanel onClose={() => setSubscribersOpen(false)} />}
         {magpieOpen && <MagpiePanel key={magpieHost} hostId={magpieHost} />}
 
-        {/* hub / host 层错误 / 警告：lg 起贴在订阅数右侧的行内提示；
-            窄屏由 header 末尾的独立块渲染为第二行。 */}
-        {layerErr && isDesktop && (
+        {layerErr && !separateNoticeRow && (
           <LayerErrNotice
             key={`${layerErr.layer}:${layerErr.err.at}`}
             layer={layerErr.layer}
@@ -216,6 +229,7 @@ export function TopBar({
           <ThemePicker />
           {mcp && onOpenMcp && (
             <button
+              disabled={disconnected}
               type="button"
               onClick={onOpenMcp}
               aria-pressed={!!mcpOpen}
@@ -228,6 +242,7 @@ export function TopBar({
           )}
           {canViewGit && onOpenGit && (
             <button
+              disabled={disconnected}
               type="button"
               onClick={onOpenGit}
               aria-pressed={!!gitOpen}
@@ -239,6 +254,7 @@ export function TopBar({
             </button>
           )}
           {extensions && <button
+            disabled={disconnected}
             type="button"
             onClick={() =>
               extensionsOpen
@@ -294,8 +310,11 @@ export function TopBar({
             className={chromeBtnClass()}
             title="新建会话（先进入空状态选择工作目录）"
           >
-            <Plus size={13} strokeWidth={2} aria-hidden />
-            {codex ? '新对话' : 'new'}
+            {codex ? (
+              <><SquarePen aria-hidden /><span className="max-[23rem]:sr-only">新对话</span></>
+            ) : (
+              <><Plus size={13} strokeWidth={2} aria-hidden />new</>
+            )}
           </button>
         </div>
         {/* Mobile-only history trigger — desktop history lives in the persistent left sidebar. */}
@@ -308,7 +327,7 @@ export function TopBar({
             title="加载历史会话"
           >
             <History size={13} strokeWidth={2} aria-hidden />
-            {codex ? '历史' : 'history'}
+            {codex ? <span className="max-[23rem]:sr-only">历史</span> : 'history'}
           </button>
           {historyOpen && (
             <>
@@ -436,6 +455,7 @@ export function TopBar({
                 )}
                 {mcp && onOpenMcp && (
                   <button
+                    disabled={disconnected}
                     type="button"
                     onClick={() => {
                       setMoreOpen(false)
@@ -450,6 +470,7 @@ export function TopBar({
                 )}
                 {canViewGit && onOpenGit && (
                   <button
+                    disabled={disconnected}
                     type="button"
                     onClick={() => {
                       setMoreOpen(false)
@@ -463,6 +484,7 @@ export function TopBar({
                   </button>
                 )}
                 {extensions && <button
+                  disabled={disconnected}
                   type="button"
                   onClick={() => {
                     setMoreOpen(false)
@@ -519,7 +541,7 @@ export function TopBar({
         </div>
       </div>
       {/* 窄屏层错误 / 警告：主行始终 nowrap，提示单独占第二行。 */}
-      {layerErr && !isDesktop && (
+      {layerErr && separateNoticeRow && (
         <div className="px-3 pb-1 sm:px-4">
           <LayerErrNotice
             key={`${layerErr.layer}:${layerErr.err.at}`}

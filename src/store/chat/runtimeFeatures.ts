@@ -11,7 +11,6 @@ import { dshFeatures } from './providers/dsh'
 import { codexCatalogs } from './providers/codexCatalogs'
 import { grokFeatures } from './providers/grok'
 import { piFeatures } from './providers/pi'
-import type { ChatState } from './types'
 
 export type SessionSearchHit = {
   sessionId: string
@@ -77,15 +76,7 @@ export type RuntimeFeatures = {
     idle?: boolean
     toggle: (name: string, enabled: boolean, target?: Target) => Promise<unknown>
     toggleTool?: (server: string, tool: string, enabled: boolean, target?: Target) => Promise<unknown>
-    add: (server: Parameters<ChatState['mcpAdd']>[0], target?: Target) => Promise<unknown>
-    remove: (name: string, target?: Target) => Promise<unknown>
   }
-  mcpAuth?: Slot & { login: (name: string, target?: Target) => ReturnType<ChatState['mcpAuthTrigger']> }
-  mcpCall?: Slot & {
-    idle?: boolean
-    call: (params: { sessionId: string; server: string; serverUrl?: string; tool: string; args?: unknown }) => Promise<unknown>
-  }
-  mcpResource?: Slot & { read: (params: { sessionId: string; server: string; uri: string }) => Promise<unknown> }
   agents?: Slot & { list: (cwd?: string, sessionId?: string) => Promise<AgentRow[]> }
   manageAgents?: Slot & {
     setDefault: (name: string) => Promise<void>

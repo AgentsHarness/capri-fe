@@ -19,7 +19,6 @@ import type { TransportCore } from '../transport'
 const READ_ONLY = new Set([
   '/api/extensions/pi/session/read',
   '/api/extensions/pi/mcp/list',
-  '/api/extensions/pi/mcp/read-resource',
   '/api/extensions/pi/skills/list',
   '/api/extensions/grok/fs/read-file',
   '/api/extensions/dsh/share/read',
@@ -31,7 +30,6 @@ const READ_ONLY = new Set([
   '/api/extensions/dsh/sidechat/read',
   '/api/extensions/dsh/terminal/read',
   '/api/extensions/codex/files/read',
-  '/api/extensions/codex/mcp/events',
   '/api/extensions/codex/processes/read',
   '/api/extensions/codex/realtime/read',
   '/api/extensions/codex/context/read',
@@ -50,7 +48,6 @@ const READ_ONLY = new Set([
   '/api/host/detect-runtime',
   '/api/local/dirs',
   '/api/extensions/grok/mcp/list',
-  '/api/extensions/grok/mcp/read-resource',
   '/api/extensions/grok/memory/list',
   '/api/extensions/grok/models/filters',
   '/api/queue/status',
@@ -58,7 +55,6 @@ const READ_ONLY = new Set([
   '/api/runtime-modes',
   '/api/extensions/dsh/skills/list',
   '/api/extensions/dsh/mcp/list',
-  '/api/extensions/dsh/mcp/read-resource',
   '/api/extensions/dsh/agents/list',
   '/api/extensions/dsh/plugins/list',
   '/api/extensions/dsh/workflows/list',
@@ -66,7 +62,6 @@ const READ_ONLY = new Set([
   '/api/extensions/codex/plugins/list',
   '/api/extensions/codex/hooks/list',
   '/api/extensions/codex/mcp/list',
-  '/api/extensions/codex/mcp/read-resource',
   '/api/extensions/dsh/team',
   '/api/session/activity',
   '/api/session/commands',
@@ -115,18 +110,14 @@ const NON_POST = new Set(['/api/extensions/grok/agents', '/api/extensions/grok/p
 
 /** 写操作：POST 调用点必须带 idempotencyKey。 */
 const MUTATIONS = new Set([
-  '/api/extensions/codex/mcp/auth',
   '/api/extensions/dsh/share/manage',
   '/api/extensions/grok/terminal/manage',
-  '/api/extensions/pi/mcp/auth',
-  '/api/extensions/pi/mcp/call',
   '/api/extensions/pi/mcp/manage',
   '/api/extensions/pi/session/abort-retry',
   '/api/extensions/dsh/schedule/manage',
   '/api/extensions/dsh/sidechat/manage',
   '/api/extensions/dsh/terminal/manage',
   '/api/extensions/codex/files/watch',
-  '/api/extensions/codex/mcp/stream',
   '/api/extensions/codex/processes/input',
   '/api/extensions/codex/realtime/manage',
   '/api/extensions/codex/turns/sample',
@@ -134,8 +125,6 @@ const MUTATIONS = new Set([
   '/api/extensions/codex/mcp/manage',
   '/api/extensions/codex/memory/manage',
   '/api/extensions/codex/submissions/manage',
-  '/api/extensions/dsh/mcp/auth',
-  '/api/extensions/dsh/mcp/call',
   '/api/extensions/dsh/mcp/manage',
   '/api/session/archive',
   '/api/subagent/message',
@@ -174,12 +163,7 @@ const MUTATIONS = new Set([
   '/api/host/config',
   '/api/interject',
   '/api/local/mkdir',
-  '/api/extensions/grok/mcp/add',
-  '/api/extensions/grok/mcp/auth-trigger',
-  '/api/extensions/grok/mcp/remove',
   '/api/extensions/grok/mcp/toggle',
-  '/api/extensions/grok/mcp/call',
-  '/api/extensions/codex/mcp/call',
   '/api/extensions/codex/skills/toggle',
   '/api/extensions/grok/mcp/toggle-tool',
   '/api/extensions/grok/memory/dream',
@@ -336,9 +320,7 @@ describe('RPC mutation 幂等键静态覆盖', () => {
       await clients[provider].native(action, target, {})
     }
     for (const provider of [clients.codex, clients.dsh, clients.pi]) {
-      await provider.loginMcp(target, 'fixture')
       await provider.changeMcp(target, { action: 'toggle', name: 'fixture', enabled: false })
-      await provider.mcpCall({ ...target, server: 'fixture', tool: 'echo' })
     }
     expect([...MUTATIONS].filter((p) => !keyed.has(p))).toEqual([])
   })

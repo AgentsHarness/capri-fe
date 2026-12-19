@@ -26,31 +26,31 @@ export function joinLocalPath(base: string, rel: string): string {
   return b ? `${b}/${r}` : r
 }
 
-/** Markdown destinations are URL-encoded. Only send workspace-relative paths to the Host. */
 export function workspaceFilePath(src: string, cwd: string, homeDir?: string): string | undefined {
+  const raw = src.split(/[?#]/, 1)[0]
   let path: string
   try {
-    path = decodeURIComponent(src.split(/[?#]/, 1)[0]).replaceAll('\\', '/')
+    path = decodeURIComponent(raw)
   } catch {
+    path = raw
+  }
+  const root = cwd.replaceAll('\\', '/').replace(/\/+$/, '') + '/'
+  const windows = /^[a-z]:\//i.test(root) || root.startsWith('//')
+  if (windows) path = path.replaceAll('\\', '/')
+  if (/^file:/i.test(path)) {
+    path = path.replace(/^file:(?:\/\/(?:localhost)?(?=\/))?/i, '')
+    if (path.startsWith('//') && !windows) return
+  } else if (/^(?:javascript|data|https?|mailto|vbscript):/i.test(path)) {
     return
   }
-  if (/^file:/i.test(path)) {
-    if (!/^file:\/\/(?:localhost)?\//i.test(path)) return
-    path = path.replace(/^file:\/\/(?:localhost)?/i, '')
-  }
-  if (path.startsWith('~/') && homeDir) path = joinLocalPath(homeDir, path.slice(2)).replaceAll('\\', '/')
-  const root = cwd.replaceAll('\\', '/').replace(/\/+$/, '') + '/'
-  if (/^[a-z]:\//i.test(root)) {
-    path = path.replace(/^\/(?=[a-z]:\/)/i, '')
-    if (path.toLowerCase().startsWith(root.toLowerCase())) path = path.slice(root.length)
-  } else if (path.startsWith(root)) {
-    path = path.slice(root.length)
-  }
+  if (homeDir && (path === '~' || path.startsWith('~/'))) path = homeDir.replaceAll('\\', '/') + path.slice(1)
+  if (windows) path = path.replace(/^\/(?=[a-z]:\/)/i, '')
   path = path.replace(/:\d+(?::\d+)?$/, '')
-  if (isRootedLocalPath(path) || /[:\0\r\n]/.test(path)) return
-  const parts = path.split('/').filter(part => part && part !== '.')
-  if (parts.some(part => part === '..' || part.toLowerCase() === '.git')) return
-  return parts.join('/') || undefined
+  if (windows ? path.toLowerCase().startsWith(root.toLowerCase()) : path.startsWith(root)) {
+    path = path.slice(root.length) || '.'
+  }
+  if (!path || path.includes('\0')) return
+  return path.replace(/^(?:\.\/)+/, '') || '.'
 }
 
 /**

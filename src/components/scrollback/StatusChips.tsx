@@ -1,7 +1,9 @@
 import { feature } from '../../store/chat/extensions'
 import { activityAccess } from '../../store/chat/activity'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Clock, Diamond, LoaderCircle, X } from 'lucide-react'
+import { ArrowUpRight, Bot, CircleStop, Clock, Diamond, Layers, LoaderCircle, X } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
+import { SessionSpinner } from '../ui/Spinner'
 import { SPINNER_FRAMES } from '../../theme/glyphs'
 import {
   fillAllLiteTurns,
@@ -9,8 +11,9 @@ import {
 } from '../../store/chat/historyFill'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import { useChatStore } from '../../store/chat'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { useUiStore } from '../../store/ui'
-import { mcpTone } from '../../store/chat/mcpStatus'
+import { isMcpConnected } from '../../lib/mcpPanel'
 import { usePromptQueue } from '../../store/promptQueue'
 import type { ScrollEntry, TopTask } from '../../api/types'
 import { useSessionSpinner } from '../../hooks/sessionState'
@@ -275,7 +278,6 @@ export function LiteFillChip() {
   const jump = useChatStore((s) => s.historyJumpProgress)
   const [pending, loading, failed] = summary.split('.').map((n) => Number(n) || 0)
   const active = busy > 0 || loading > 0
-  const spinnerFrame = useSessionSpinner(active || jump != null)
   if (jump) {
     return (
       <span
@@ -284,7 +286,7 @@ export function LiteFillChip() {
         aria-label={`跳转中：第 ${jump.current}/${jump.total} 轮`}
       >
         <span className="mr-1 inline-block" aria-hidden>
-          {SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length]}
+          <SessionSpinner />
         </span>
         跳转 {jump.current}/{jump.total}
       </span>
@@ -362,13 +364,14 @@ export function GoalChip({
   // early returns so the elapsed tick + spinner keep their stable order.
   const status = typeof goalState?.status === 'string' ? goalState.status : ''
   const active = status === 'active'
-  const spinnerFrame = useSessionSpinner(active)
+  const codex = useCodexTheme()
   const elapsed = useLiveGoalElapsed(goalElapsedMs(goalState ?? {}, goalReceivedAt), active)
   if (!goalState) return null
   // A cleared goal leaves the status bar (the "目标已清除" event already landed).
   if (status === 'cleared') return null
 
   const label = goalPhaseLabel(goalState)
+  const caption = codex ? `Goal · ${label}` : `[Goal: ${label}]`
   const phase = typeof goalState.phase === 'string' ? goalState.phase : ''
   const paused = ['user_paused', 'paused', 'back_off_paused', 'no_progress_paused', 'infra_paused', 'blocked'].includes(status)
   const failed = status === 'failed' || status === 'interrupted'
@@ -408,11 +411,11 @@ export function GoalChip({
       >
         {active && (
           <span className="mr-1 shrink-0" aria-hidden>
-            {SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length]}
+            <SessionSpinner />
           </span>
         )}
         <span className="truncate max-w-[min(58vw,26rem)] lg:max-w-none">
-          [Goal: {label}] {tokensDisplay} {fmtElapsedCompact(elapsed)}
+          {caption} {tokensDisplay} {fmtElapsedCompact(elapsed)}
         </span>
       </span>
     )
@@ -430,14 +433,14 @@ export function GoalChip({
       >
         {active && (
           <span className="mr-1 shrink-0" aria-hidden>
-            {SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length]}
+            <SessionSpinner />
           </span>
         )}
         {/* Long goal lines (label + tokens + elapsed) truncate on mobile
             instead of wrapping inside the chip; the full text is one tap
             away in the goal panel / title tooltip. */}
         <span className="truncate max-w-[min(58vw,26rem)] lg:max-w-none">
-          [Goal: {label}] {tokensDisplay} {fmtElapsedCompact(elapsed)}
+          {caption} {tokensDisplay} {fmtElapsedCompact(elapsed)}
         </span>
       </button>
       <ChipDropdown
@@ -589,8 +592,20 @@ export function GoalChip({
   )
 }
 
-function kindLabel(e: RunningEntry): string {
-  return e.kind === 'subagent' ? 'Agent' : 'Task'
+function RunningLabel({ kind, frame }: { kind: RunningEntry['kind']; frame: number }) {
+  const codex = useCodexTheme()
+  const Icon = kind === 'subagent' ? Bot : Layers
+  return (
+    <>
+      <span className="shrink-0 font-mono text-[11px] text-gn-accent-running" aria-hidden>
+        {codex ? <Icon size={14} className="w-4" /> : SPINNER_FRAMES[frame % SPINNER_FRAMES.length]}
+      </span>
+      <span className={`shrink-0 font-medium ${codex ? 'text-gn-gray' : 'text-gn-accent-running'}`}>
+        {kind === 'subagent' ? 'Agent' : 'Task'}
+      </span>
+      {!codex && <span className="text-gn-gutter">·</span>}
+    </>
+  )
 }
 
 /**
@@ -613,7 +628,6 @@ export function RunningChip({
 }) {
   const running = filterRunningEntries(entries).length + topTasks.length
   const count = running + extraCount
-  const spinnerFrame = useSessionSpinner(running > 0)
   if (count === 0) return null
 
   return (
@@ -626,7 +640,7 @@ export function RunningChip({
       title={open ? '收起任务与日程' : '展开任务与日程'}
     >
       <span className="mr-1 inline-block" aria-hidden>
-        {running ? SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length] : <Clock size={12} />}
+        {running ? <SessionSpinner /> : <Clock size={12} />}
       </span>
       {count}
     </button>
@@ -771,7 +785,8 @@ export function RunningTasksBar({
   const running = filterRunningEntries(entries)
   const count = running.length + topTasks.length
   const scheduledTasks = useChatStore((s) => s.scheduledTasks)
-  const spinnerFrame = useSessionSpinner(count > 0 && open)
+  const codex = useCodexTheme()
+  const spinnerFrame = useSessionSpinner(!codex && count > 0 && open)
   const cancelSubagent = useChatStore((s) => s.cancelSubagent)
   const killTask = useChatStore((s) => s.killTask)
   const canKill = useChatStore(s => activityAccess(s).kill)
@@ -808,17 +823,8 @@ export function RunningTasksBar({
                   })
                 }}
               >
-                <span
-                  className="shrink-0 font-mono text-[11px] text-gn-accent-running"
-                  aria-hidden
-                >
-                  {SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length]}
-                </span>
-                <span className="shrink-0 font-medium text-gn-accent-running">
-                  Task
-                </span>
-                <span className="text-gn-gutter">·</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-gn-fg">
+                <RunningLabel kind="bg_task" frame={spinnerFrame} />
+                <span className="gn-task-title min-w-0 flex-1 truncate font-mono text-[11.5px] text-gn-fg">
                   {t.title}
                 </span>
                 {t.command && t.command !== t.title && (
@@ -830,7 +836,7 @@ export function RunningTasksBar({
                   </span>
                 )}
                 <KillTaskAction
-                  onKill={(notifyAgent) => void killTask(t.taskId, { notifyAgent })}
+                  onKill={(notifyAgent) => killTask(t.taskId, { notifyAgent })}
                   hidden={readonly || !canKill}
                 />
               </div>
@@ -842,17 +848,8 @@ export function RunningTasksBar({
                 title="点击查看日志"
                 onClick={() => openViewer(e.id)}
               >
-                <span
-                  className="shrink-0 font-mono text-[11px] text-gn-accent-running"
-                  aria-hidden
-                >
-                  {SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length]}
-                </span>
-                <span className="shrink-0 font-medium text-gn-accent-running">
-                  {kindLabel(e)}
-                </span>
-                <span className="text-gn-gutter">·</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-gn-fg">
+                <RunningLabel kind={e.kind} frame={spinnerFrame} />
+                <span className={`gn-task-title min-w-0 flex-1 truncate text-[11.5px] text-gn-fg ${codex && e.kind === 'subagent' ? '' : 'font-mono'}`}>
                   {e.title}
                 </span>
                 {e.kind === 'subagent' && (e.persona || e.role || e.model || e.reasoningEffort) && (
@@ -875,6 +872,7 @@ export function RunningTasksBar({
                 {e.kind === 'subagent' && e.subagentId && !readonly && canCancel && (
                   <InlineAction
                     label="cancel"
+                    codexIcon={{ icon: CircleStop, label: '取消子代理' }}
                     busyLabel="cancel"
                     title="x.ai/subagent/cancel"
                     busy={cancellingId === e.subagentId}
@@ -889,7 +887,7 @@ export function RunningTasksBar({
                 )}
                 {e.kind === 'bg_task' && e.taskId && (
                   <KillTaskAction
-                    onKill={(notifyAgent) => void killTask(e.taskId!, { notifyAgent })}
+                    onKill={(notifyAgent) => killTask(e.taskId!, { notifyAgent })}
                     hidden={readonly || !canKill}
                   />
                 )}
@@ -907,25 +905,16 @@ export function RunningTasksBar({
 // ── MCP / queue / credits chips (TUI status-bar items) ───────────────
 
 /**
- * Wire statuses that count as "connected" for the MCP chip — shared
- * classification with the MCP panel (`mcpTone`, which already covers the
- * defensive `connected` / `running` / `ok` aliases for older shells).
- */
-function isMcpConnected(status?: string): boolean {
-  return mcpTone(status) === 'ok'
-}
-
-/**
  * `MCP(N/M)` chip — TUI mcp_status_line (gray_dim, after the goal
  * chip): connected/total server counts from the x.ai/mcp/server_status
  * stream (store mcpServers). Hidden until the stream reports servers;
  * click opens the MCP panel.
  */
-export function McpChip({ onOpen, readonly = false }: { onOpen: () => void; readonly?: boolean }) {
-  const mcpServers = useChatStore((s) => s.mcpServers)
+export function McpChip({ onOpen, readonly = false, disabled = false }: { onOpen: () => void; readonly?: boolean; disabled?: boolean }) {
+  const mcpServers = useHostDisplay(useChatStore((s) => s.mcpServers))
   const total = mcpServers.length
   if (total === 0) return null
-  const connected = mcpServers.filter((s) => isMcpConnected(s.status)).length
+  const connected = mcpServers.filter(isMcpConnected).length
   if (readonly) {
     return (
       <span
@@ -940,6 +929,7 @@ export function McpChip({ onOpen, readonly = false }: { onOpen: () => void; read
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onOpen}
       className="inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums text-gn-gray-dim hover:bg-gn-bg-highlight hover:text-gn-muted"
       title={`MCP 服务器 ${connected}/${total} 已连接 · 点击打开 MCP 面板`}

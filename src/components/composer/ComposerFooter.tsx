@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
-import { currentRuntime, viewRuntime } from '../../store/chat/runtimes'
+import { currentRuntime, hostDisconnected, viewRuntime } from '../../store/chat/runtimes'
 import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS, COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
 import { canCycleMode } from '../../store/chat/commandAccess'
 import { AgentIcon } from '../ui/AgentIcon'
@@ -11,11 +11,11 @@ import { isMultilineEnabled } from '../../commands/registry'
 import { Glyphs } from '../../theme/glyphs'
 import { useFittedModeLabel } from './useFittedModeLabel'
 import { useMinWidth } from '../../hooks/useMinWidth'
-import { workspaceScope } from '../../store/chat/workspace'
+import { hostDisplayScope, useHostDisplay } from '../../hooks/useHostDisplay'
 import { ModeMenu } from './ModeMenu'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 
-export function SessionInUseNotice() {
+export function SessionInUseNotice({ mode }: { mode?: string }) {
   const runtime = useChatStore(currentRuntime)
   return (
     <div role="status" className={`safe-pb pt-2 ${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
@@ -25,6 +25,7 @@ export function SessionInUseNotice() {
       >
         <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-gn-fg2">
           <LockKeyhole size={14} aria-hidden />占用中
+          {mode && <span className="text-gn-muted">· {mode}</span>}
         </span>
         <span>另一个 {runtime && <AgentIcon id={runtime.id} />} {runtime?.name} 客户端正在使用此对话，当前仅可查看。关闭那边的对话后，请在这里重新打开。</span>
       </div>
@@ -56,16 +57,20 @@ export function ComposerFooter({
   modeMenuPos,
   modeRef,
   modeBtnRef,
-  currentModeLabel,
-  currentModeShortLabel,
-  inPlan,
+  currentModeLabel: fullLabel,
+  currentModeShortLabel: shortLabel,
+  inPlan: plan,
 }: ComposerFooterProps) {
   const codex = useCodexTheme()
   const conn = useChatStore((s) => s.conn)
   const runtimeId = useChatStore(viewRuntime)
-  const showModes = useChatStore(canCycleMode) || modeMenu.native
+  const disabled = useChatStore(hostDisconnected) || guest
+  const { showModes, currentModeLabel, currentModeShortLabel, inPlan, native } = useHostDisplay({
+    showModes: useChatStore(canCycleMode) || modeMenu.native,
+    currentModeLabel: fullLabel, currentModeShortLabel: shortLabel, inPlan: plan, native: modeMenu.native,
+  })
   const sessionId = useChatStore((state) => state.sessionId)
-  const scope = useChatStore(workspaceScope)
+  const scope = useChatStore(hostDisplayScope)
   const modelName = useChatStore((s) => s.modelName)
   const reasoningEffort = useChatStore((s) => s.reasoningEffort)
   const statusText = useChatStore((s) => s.idleStatusLine())
@@ -178,7 +183,7 @@ export function ComposerFooter({
                 放不下时才由 flex 收缩、名字 span 才截断。effort 后缀保持
                 shrink-0，永远完整显示。 */}
             <RuntimeControls key={scope} runtimeId={runtimeId} sessionId={sessionId} guest={guest}
-              inline={{ nameRef: modelNameRef, color: captionColor, caption: modeMenu.native ? '' : modelCaption.base, closeMode: () => setModeOpen(false) }} />
+              inline={{ nameRef: modelNameRef, color: captionColor, caption: native ? '' : modelCaption.base, closeMode: () => setModeOpen(false) }} />
 
             {/* 上下文用量读数（used/size）已移除：TUI 只在顶栏 context_bar 显示，
                 composer 这行只留模型名与模式名，避免与顶栏芯片重复。 */}
@@ -194,11 +199,11 @@ export function ComposerFooter({
               <button
                 ref={modeBtnRef}
                 type="button"
-                disabled={guest}
+                disabled={disabled}
                 aria-haspopup="dialog"
                 aria-expanded={modeOpen}
                 onClick={() => {
-                  if (guest) return
+                  if (disabled) return
                   if (modeMenu.error) return modeMenu.retry()
                   setModeOpen((v) => !v)
                 }}
@@ -212,7 +217,7 @@ export function ComposerFooter({
               >
                 {modeLabel}
               </button>
-              {!guest && modeOpen && modeMenuPos && (
+              {!disabled && modeOpen && modeMenuPos && (
                 <ModeMenu pos={modeMenuPos} menu={modeMenu} />
               )}
             </span>

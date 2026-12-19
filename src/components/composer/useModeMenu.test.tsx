@@ -37,7 +37,7 @@ describe('useModeMenu 模式标签', () => {
 
   it('auto / normal 两种写法相同，不会被缩写', () => {
     useChatStore.setState({ permissionMode: 'auto' })
-    expect(labels()).toBe('auto|auto')
+    expect(labels()).toBe('帮我审批|帮我审批')
     useChatStore.setState({ permissionMode: undefined })
     expect(labels()).toBe('normal|normal')
     useChatStore.setState({ permissionMode: 'ask' })
@@ -48,7 +48,7 @@ describe('useModeMenu 模式标签', () => {
     useChatStore.setState({ planMode: true, permissionMode: 'always-approve' })
     expect(labels()).toBe('plan·always-approve|plan·always')
     useChatStore.setState({ planMode: true, permissionMode: 'auto' })
-    expect(labels()).toBe('plan·auto|plan·auto')
+    expect(labels()).toBe('plan·帮我审批|plan·帮我审批')
   })
 
   it('plan + 无附加权限：两种写法都是 plan', () => {

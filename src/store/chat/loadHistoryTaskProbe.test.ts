@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
 import { loadHistoryWithTaskProbe } from './loadHistory'
+import { handleTaskBackgrounded, handleTaskCompleted } from './tasks'
 
 
 vi.mock('../../api/client', () => ({
@@ -46,9 +47,15 @@ const snapshot = () => ({
   hasMore: false,
 })
 
+const taskUpdate = (sessionUpdate: string, fields: Record<string, unknown>) => ({
+  method: '_x.ai/session/update',
+  params: { sessionId: SID, update: { sessionUpdate, ...fields } },
+})
+
 const get = () => useChatStore.getState()
 
 beforeEach(() => {
+  vi.clearAllMocks()
   get().stopTopTaskPolling()
   useChatStore.setState({
     sessions: [], historySessionId: undefined, historyCwd: undefined, activityFinished: undefined,
@@ -72,6 +79,59 @@ afterEach(() => {
 })
 
 describe('loadHistoryWithTaskProbe', () => {
+  it('回放同一任务只占开始位置，保留监控日志和失败状态，不合并同命令的不同任务', async () => {
+    const updates = [
+      snapshot().updates[0],
+      taskUpdate('task_backgrounded', { task_id: 'first', command: 'watch', monitor_description: '监控' }),
+      taskUpdate('monitor_event', { task_id: 'first', event_text: '完整日志' }),
+      taskUpdate('task_backgrounded', { taskId: 'second', command: 'watch' }),
+      taskUpdate('task_completed', { taskSnapshot: { taskId: 'first', exitCode: 1, output: '志' } }),
+      taskUpdate('task_completed', { task_id: 'first' }),
+      taskUpdate('task_completed', { task_id: 'second', output: 'ok' }),
+    ]
+    vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce({ ...snapshot(), updates, totalCount: updates.length })
+    await loadHistoryWithTaskProbe(get, SID, CWD)
+    const rows = get().entries.filter(entry => entry.kind === 'bg_task')
+    expect(rows).toMatchObject([
+      { taskId: 'first', title: '监控', command: 'watch', isMonitor: true, status: 'failed', output: '完整日志', running: false },
+      { taskId: 'second', status: 'completed', output: 'ok', running: false },
+    ])
+    expect(get().bgTaskIndex).toEqual({})
+    get().openViewer(rows[0].id)
+    expect(get().viewerTask).toMatchObject({ completed: true, failed: true, output: '完整日志' })
+    get().openViewer(rows[1].id)
+    expect(get().viewerTask).toMatchObject({ completed: true, failed: false, output: 'ok' })
+  })
+
+  it('先看到完成，再加载更早的开始：移回开始位置但保留已显示的行 ID 和最终输出', async () => {
+    const page = { promptStarts: [0, 2], totalCount: 4 }
+    const user = snapshot().updates[0]
+    vi.mocked(transport.loadSessionHistory)
+      .mockResolvedValueOnce({ ...page, updates: [user, taskUpdate('task_completed', { taskId: 'job', output: 'ok' })] })
+      .mockResolvedValueOnce({ ...page, updates: [user, taskUpdate('task_backgrounded', { taskId: 'job', command: 'build' })] })
+    await loadHistoryWithTaskProbe(get, SID, CWD)
+    const anchor = get().entries.find(entry => entry.kind === 'bg_task')!.id
+    await get().loadMoreHistory(anchor)
+    expect(get().entries).toMatchObject([
+      { kind: 'user' },
+      { kind: 'bg_task', id: anchor, status: 'completed', command: 'build', output: 'ok', running: false },
+      { kind: 'user' },
+    ])
+  })
+
+  it.each([false, true])('历史开始后收到实时完成只更新原行（重发开始：%s）', async resend => {
+    const task = { taskId: 'job', command: 'build' }
+    const updates = [snapshot().updates[0], taskUpdate('task_backgrounded', task)]
+    vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce({ ...snapshot(), updates })
+    await loadHistoryWithTaskProbe(get, SID, CWD)
+    const original = get().entries.find(entry => entry.kind === 'bg_task')!
+    if (resend) handleTaskBackgrounded(get, useChatStore.setState, task)
+    handleTaskCompleted(get, useChatStore.setState, { ...task, output: 'built' })
+    expect(get().entries.filter(entry => entry.kind === 'bg_task')).toMatchObject([
+      { id: original.id, status: 'completed', output: 'built', running: false },
+    ])
+  })
+
   it('探活与快照同时发出，回放严格等探活落地', async () => {
     let settleProbe!: () => void
     const probeP = new Promise<void>((r) => (settleProbe = r))

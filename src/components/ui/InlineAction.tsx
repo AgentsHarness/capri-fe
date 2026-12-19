@@ -1,4 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
+import type { LucideIcon } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
+import { Spinner } from './Spinner'
 
 /**
  * 行内纯文本动作（TUI 式的 `[kill]` / `[cancel]`）：方括号即点击区标识，
@@ -29,6 +32,7 @@ export function InlineAction({
    */
   busy = false,
   busyLabel = '',
+  codexIcon,
   className = '',
 }: {
   label: ReactNode
@@ -38,8 +42,13 @@ export function InlineAction({
   disabled?: boolean
   busy?: boolean
   busyLabel?: string
+  codexIcon?: { icon: LucideIcon; label: string }
   className?: string
 }) {
+  const codex = useCodexTheme()
+  const iconAction = codex ? codexIcon : undefined
+  const Icon = iconAction?.icon
+  const appearance = Icon ? `gn-icon-action ${TONE_CLASS.dangerQuiet}` : TONE_CLASS[tone]
   const inert = disabled || busy
   return (
     <button
@@ -51,13 +60,19 @@ export function InlineAction({
         if (inert) return
         onRun()
       }}
-      title={title}
-      className={`shrink-0 cursor-pointer whitespace-nowrap rounded px-0.5 font-mono text-[12px] min-h-6 sm:min-h-0 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${TONE_CLASS[tone]} ${className}`}
+      title={iconAction?.label ?? title}
+      aria-label={iconAction?.label}
+      className={`gn-inline-action shrink-0 cursor-pointer whitespace-nowrap rounded px-0.5 font-mono text-[12px] min-h-6 sm:min-h-0 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${appearance} ${className}`}
     >
       {/* 转圈用 braille 帧里的静止首帧：这里不做逐帧动画——按钮是瞬时
           动作，动画会让同一屏里的多个 spinner 互相打架，静态帧足以表达
           "请求在飞"。 */}
-      {busy ? (
+      {codex ? (
+        <>
+          {busy && <Spinner size={Icon ? 15 : 12} />}
+          {Icon ? !busy && <Icon size={15} aria-hidden /> : label}
+        </>
+      ) : busy ? (
         `[⠋${busyLabel}]`
       ) : (
         <>

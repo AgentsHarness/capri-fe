@@ -46,7 +46,7 @@ export function useRuntimeModes(open: boolean) {
     }
   }
   return {
-    enabled, deferred, reason, state, selection: state ?? restored, apply, error: current?.error,
+    runtimeId, enabled, deferred, reason, state, selection: state ?? restored, apply, error: current?.error,
     retry: () => { setSnapshot(undefined); setRetry(n => n + 1) },
   }
 }

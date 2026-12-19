@@ -19,15 +19,15 @@ export function runtimeModeSnapshot(state: ChatState, raw: unknown) {
 
 // A reconnect only lists resident sessions. For an evicted Codex session the
 // read-only state endpoint can still resolve the saved preset without a writer.
-export function restoreModeOnHello(get: () => ChatState, set: SetState, raw: unknown) {
+export function restoreRuntimeMode(get: () => ChatState, set: SetState, raw: unknown) {
   const state = get()
-  if (!state.sessionId || !modeAccess(state).enabled) return
+  if (!state.sessionId) return
   const snapshot = runtimeModeSnapshot(state, raw)
   if (snapshot) {
     set({ runtimeModeSnapshot: snapshot })
     return
   }
-  if (viewRuntime(state) !== 'codex') return
+  if (viewRuntime(state) !== 'codex' || !modeAccess(state).enabled) return
   const scope = workspaceScope(state)
   void transport.sessionState(state.sessionId).then(row => {
     const now = get()

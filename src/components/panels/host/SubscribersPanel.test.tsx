@@ -38,6 +38,7 @@ beforeEach(() => {
       inflight: 0,
       avgMs: 46,
       maxMs: 900,
+      percentileSamples: 12,
       p50Ms: 31,
       p95Ms: 180,
       p99Ms: 500,
@@ -89,6 +90,24 @@ describe('SubscribersPanel', () => {
     // relay 统计来自 /api/stats；面板顶部要能看到延迟摘要。
     expect(screen.getByText('RELAY')).toBeInTheDocument()
     expect(screen.getByText('180ms')).toBeInTheDocument()
+    expect(screen.getByText(/最近 12 次/)).toBeInTheDocument()
+  })
+
+  it('旧 Hub 的分桶值标为上限，刷新后区分空窗口和零毫秒样本', async () => {
+    transportMock.listSubscribers.mockResolvedValue([])
+    transportMock.hubStats
+      .mockResolvedValueOnce({ relay: { requests: 3000, p99Ms: 5000 } })
+      .mockResolvedValueOnce({ relay: { requests: 0, percentileSamples: 0, p99Ms: 0 } })
+      .mockResolvedValueOnce({ relay: { requests: 1200, percentileSamples: 1000, p99Ms: 0 } })
+    render(<SubscribersPanel onClose={() => {}} />)
+    const p99 = () => screen.getByText('P99').nextElementSibling
+    await waitFor(() => expect(p99()).toHaveTextContent('≤5000ms'))
+    const refresh = screen.getByTitle('重新读取订阅者名单')
+    fireEvent.click(refresh)
+    await waitFor(() => expect(p99()).toHaveTextContent('—'))
+    fireEvent.click(refresh)
+    await waitFor(() => expect(p99()).toHaveTextContent(/^0ms$/))
+    expect(screen.getByText(/最近 1000 次/)).toBeInTheDocument()
   })
 
   it('长 IPv6 地址截断显示，title 保留完整值', async () => {

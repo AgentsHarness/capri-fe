@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
-import { SPINNER_FRAMES, SPINNER_INTERVAL_MS } from '../../theme/glyphs'
+import { useLayoutEffect, useState } from 'react'
+import { useSessionSpinner } from '../../hooks/sessionState'
+import { useCodexTheme } from '../../store/theme'
 
 /** History-switch overlay + content fade-in chrome. */
 export function useLoadChrome(
@@ -22,17 +23,8 @@ export function useLoadChrome(
   // "加载失败 + 原因"，点击列表中的会话行即重试（行保持选中态）。
   const loadFailedVisible =
     !historyLoading && historyLoadError != null && entryCount === 0
-  const [spinnerFrame, setSpinnerFrame] = useState(0)
-  // Spin for the session-load overlay and the top "正在回放…" hint.
-  const spinnerActive = loadingVisible || historyLoadingMore
-  useEffect(() => {
-    if (!spinnerActive) return
-    const t = window.setInterval(
-      () => setSpinnerFrame((v) => (v + 1) % SPINNER_FRAMES.length),
-      SPINNER_INTERVAL_MS,
-    )
-    return () => window.clearInterval(t)
-  }, [spinnerActive])
+  const codex = useCodexTheme()
+  const spinnerFrame = useSessionSpinner(!codex && (loadingVisible || historyLoadingMore))
   // Content fade-in after a history switch: the new entries render in
   // the same commit that bumps historyLoadedAt. A useLayoutEffect drops
   // the column to opacity 0 BEFORE the browser paints (full-opacity

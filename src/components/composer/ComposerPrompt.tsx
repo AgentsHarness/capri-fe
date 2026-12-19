@@ -4,7 +4,8 @@ import { ArrowUp, ImagePlus, Plus, X } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { StopTurnButton } from './StopTurnButton'
 import { Glyphs } from '../../theme/glyphs'
-import { sessionCapability } from '../../store/chat/runtimes'
+import { hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { useChatStore } from '../../store/chat'
 import { COMPOSER_BODY_PAD_LEFT_PX, IMAGE_THUMB_CLASS } from '../../theme/layout'
 import { FileBackdrop } from '../ui/FileReferences'
@@ -83,7 +84,8 @@ export function ComposerPrompt({
 }: ComposerPromptProps) {
   const codex = useCodexTheme()
   const [previewImage, setPreviewImage] = useState<number | null>(null)
-  const images = useChatStore(canUseImages)
+  const disabled = useChatStore(hostDisconnected) || guest
+  const images = useHostDisplay(useChatStore(canUseImages))
   const creating = useChatStore(s => s.emptyWorktreeBusy || s.newSessionPending)
   const canPickImage = !guest && images && (isTouch || codex)
   const canStop = useChatStore((s) => !s.historyLoading && !s.newSessionPending &&
@@ -119,7 +121,7 @@ export function ComposerPrompt({
       className={codex ? 'gn-submit' : 'grid size-6 shrink-0 place-items-center rounded-full bg-gn-fg text-gn-bg-base disabled:opacity-30'}
       title={needsDirectory ? '请先选择工作目录' : '发送消息'}
       aria-label="发送消息"
-      disabled={!hasDraft || needsDirectory || creating}
+      disabled={disabled || !hasDraft || needsDirectory || creating}
       onClick={onSubmit}
     >
       <ArrowUp size={codex ? 18 : 15} strokeWidth={2.3} aria-hidden />
@@ -153,14 +155,14 @@ export function ComposerPrompt({
           data-prompt-focused={promptFocused ? '1' : '0'}
           onMouseDown={(e) => {
             // Clicking chrome focuses the textarea on desktop (don't steal from buttons; skip on touch devices).
-            if (guest || isTouch || (e.target as HTMLElement).closest('button, a')) return
+            if (disabled || isTouch || (e.target as HTMLElement).closest('button, a')) return
             taRef.current?.focus()
           }}
         >
           {/* Prompt history recall panel (TUI ↑ on empty input) — 交互与
               斜杠/文件浮层对齐：行样式、位置计数、选中行随动、Enter/Tab 填入。
               列表顺序与 TUI 一致（最旧在顶、最新在底，histItems 已反转）。 */}
-          {histOpen && histItems.length > 0 && (
+          {!disabled && histOpen && histItems.length > 0 && (
             <PromptHistoryMenu
               history={histItems}
               selected={histSel}
@@ -170,7 +172,7 @@ export function ComposerPrompt({
           )}
           {/* TUI slash menu — floats above the composer while the input
               starts with "/" (two phases: 命令 → 参数；↑/↓ + Enter/Tab pick). */}
-          {slashOpen && (
+          {!disabled && slashOpen && (
             <SlashMenu
               input={text}
               selected={slashSelClamped}
@@ -200,7 +202,7 @@ export function ComposerPrompt({
               token is being typed (fuzzy file search; Enter/Tab inserts
               `@path ` over the token). Mutually exclusive with the slash
               menu (token detection is skipped while it's open). */}
-          {atOpen && !slashOpen && (
+          {!disabled && atOpen && !slashOpen && (
             <FilePickerMenu
               query={atQuery}
               matches={fileSearch?.matches ?? []}
@@ -309,9 +311,9 @@ export function ComposerPrompt({
                 // 访客只读：禁用输入（disabled 连键盘事件都不派发），下面
                 // 的处理器再各留一道守卫，避免以后把 disabled 换回 readOnly
                 // 时粘贴/拖拽绕过受控值。
-                disabled={guest}
+                disabled={disabled}
                 onChange={(e) => {
-                  if (guest) return
+                  if (disabled) return
                   const v = e.target.value
                   // TUI shell mode: typing `!` into an empty buffer enters
                   // shell mode — the `!` lives in the prefix, not the buffer.
@@ -332,14 +334,14 @@ export function ComposerPrompt({
                   detectAtToken(v, e.target.selectionStart ?? v.length)
                 }}
                 onFocus={() => {
-                  if (guest) return
+                  if (disabled) return
                   setFocused(true)
                   useChatStore.getState().setFocus('prompt')
                 }}
                 onBlur={() => setFocused(false)}
                 onKeyDown={onKeyDown}
                 onBeforeInput={(e) => {
-                  if (guest) return
+                  if (disabled) return
                   // IME / drag-drop inserts into a chip label are swallowed.
                   const el = taRef.current
                   if (!el) return
@@ -348,7 +350,7 @@ export function ComposerPrompt({
                   }
                 }}
                 onPaste={(e) => {
-                  if (guest) {
+                  if (disabled) {
                     e.preventDefault()
                     return
                   }
@@ -361,7 +363,7 @@ export function ComposerPrompt({
                 }}
                 onDrop={(e) => {
                   e.preventDefault()
-                  if (guest) return
+                  if (disabled) return
                   const files = Array.from(e.dataTransfer.files).filter((f) =>
                     f.type.startsWith('image/'),
                   )
@@ -394,6 +396,7 @@ export function ComposerPrompt({
                   if (t) setCaretPos(t.selectionStart)
                 }}
                 onDoubleClick={(e) => {
+                  if (disabled) return
                   // TUI: double-click expands a paste chip (from either position).
                   const t = taRef.current
                   if (!t) return
@@ -462,7 +465,7 @@ export function ComposerPrompt({
                   f.type.startsWith('image/'),
                 )
                 e.target.value = ''
-                if (files.length > 0) void insertImageChips(files)
+                if (!disabled && files.length > 0) void insertImageChips(files)
               }}
             />
           )}

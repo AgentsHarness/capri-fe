@@ -267,7 +267,7 @@ function SubagentTimeline({
   // 迷你视图的折叠是局部状态，不写回条目；把这些手势传给预览判定，
   // 用户手动折过的行不再自动展开/停留。
   const suppressPreviewIds = useMemo(() => new Set(folds.keys()), [folds])
-  const { rows, spans, scope, previewIds } = useDisplayRows(
+  const { rows, lastAssistantIndex, spans, scope, previewIds } = useDisplayRows(
     renderItems,
     expandedGroups,
     groupHoldMs,
@@ -588,6 +588,7 @@ function SubagentTimeline({
                       key={displayRowKey(row)}
                       e={e}
                       selected={e.id === selectedId}
+                      showActionsByDefault={!running && i === lastAssistantIndex}
                       pendingFreeze={false}
                       now={now}
                       inGroup={spanContaining(spans, row.index) != null}

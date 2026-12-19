@@ -1,6 +1,6 @@
 import { SESSION_PATH } from '../../types/session.generated'
 import type { TransportCore } from '../../transport'
-import { findArrayField, findField, unwrapExtResult, postResult } from '../core'
+import { findArrayField, findField, isJsonObject, unwrapExtResult, postResult } from '../core'
 import { idempotentBody, newIdempotencyKey } from '../../idempotency'
 import type { AgentSkill, CustomModelConfig, CustomModelFilters, ExtensionHook, WorkflowInfo } from '../../types'
 import type { ExtensionsPayload, McpListServer, McpToolInfo, SettingsPatch, SettingsPayload } from '../../transport'
@@ -13,94 +13,34 @@ export const toolsRpc = {
     if (!res.ok || data.ok === false) {
       throw new Error(data.error || `mcp list failed (${res.status})`)
     }
-    const servers = (findArrayField(data, 'servers') as Record<string, unknown>[])
-      .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
-      .map((s) => {
-        // The agent nests per-session state (enabled/status/tools) under a
-        // snake_case `session` object; the bare catalog config lives at the
-        // top level. Prefer top-level fields, fall back to session.*.
-        const sess =
-          s.session && typeof s.session === 'object' && !Array.isArray(s.session)
-            ? (s.session as Record<string, unknown>)
-            : {}
-        const env =
-          s.env && typeof s.env === 'object'
-            ? Array.isArray(s.env)
-              ? Object.fromEntries(
-                  s.env
-                    .filter(
-                      (e): e is Record<string, unknown> =>
-                        !!e && typeof e === 'object',
-                    )
-                    .map((e) => [String(e.name ?? ''), String(e.value ?? '')])
-                    .filter(([k]) => k !== ''),
-                )
-              : (s.env as Record<string, string>)
-            : undefined
-        // Tool list — agent wire (mcps_modal.rs McpsServerSession, camelCase):
-        // session.tools = [{name, displayName?, description?, enabled?}].
-        // Absent (older agents / config-only entries) → undefined; the
-        // panel then renders 无工具信息 instead of an empty list.
-        const rawTools = Array.isArray(sess.tools) ? sess.tools : []
-        const tools: McpToolInfo[] = rawTools
-          .filter((t): t is Record<string, unknown> => !!t && typeof t === 'object')
-          .map((t) => ({
-            name: typeof t.name === 'string' ? t.name : '',
-            ...(typeof t.displayName === 'string' && t.displayName
-              ? { displayName: t.displayName }
-              : {}),
-            ...(typeof t.description === 'string' && t.description
-              ? { description: t.description }
-              : {}),
-            ...(typeof t.enabled === 'boolean' ? { enabled: t.enabled } : {}),
-          }))
-          .filter((t) => t.name)
-        return {
-          name: typeof s.name === 'string' ? s.name : '',
-          ...(typeof s.displayName === 'string' && s.displayName
-            ? { displayName: s.displayName }
-            : {}),
-          ...(typeof s.command === 'string' && s.command ? { command: s.command } : {}),
-          ...(Array.isArray(s.args) ? { args: s.args.map(String) } : {}),
-          ...(env && Object.keys(env).length > 0 ? { env } : {}),
-          ...(typeof s.enabled === 'boolean'
-            ? { enabled: s.enabled }
-            : typeof sess.enabled === 'boolean'
-              ? { enabled: sess.enabled }
-              : {}),
-          ...(typeof s.source === 'string' && s.source ? { source: s.source } : {}),
-          // Human-readable source overlay (agent `sourceLabel`, e.g.
-          // "plugin: foo"); the bare `source` enum stays as fallback.
-          ...(typeof s.sourceLabel === 'string' && s.sourceLabel
-            ? { sourceLabel: s.sourceLabel }
-            : {}),
-          ...(typeof s.url === 'string' && s.url ? { url: s.url } : {}),
-          ...(typeof s.status === 'string' && s.status
-            ? { status: s.status }
-            : typeof sess.status === 'string' && sess.status
-              ? { status: sess.status }
-              : {}),
-          // Why the server has no tools (agent skips these when false):
-          // OAuth pending / setup not filled in yet.
-          ...(typeof sess.authRequired === 'boolean'
-            ? { authRequired: sess.authRequired }
-            : {}),
-          ...(typeof sess.setupRequired === 'boolean'
-            ? { setupRequired: sess.setupRequired }
-            : {}),
-          // Agent-side count, useful when the wire omitted the tool list.
-          ...(typeof s.toolCount === 'number'
-            ? { toolCount: s.toolCount }
-            : typeof sess.toolCount === 'number'
-              ? { toolCount: sess.toolCount }
-              : {}),
-          // Only attach the tools array when the wire actually carried one
-          // (empty array = a connected server with zero tools; undefined =
-          // no tool info at all).
-          ...(Array.isArray(sess.tools) ? { tools } : {}),
-        }
-      })
-      .filter((s) => s.name)
+    const servers = findArrayField(data, 'servers').filter(isJsonObject).map(server => {
+      const session = isJsonObject(server.session) ? server.session : {}
+      const rawTools = Array.isArray(session.tools) ? session.tools : server.tools
+      const tools: McpToolInfo[] | undefined = Array.isArray(rawTools)
+        ? rawTools.filter(isJsonObject).map(tool => ({
+            name: typeof tool.name === 'string' ? tool.name : '',
+            displayName: typeof tool.displayName === 'string' ? tool.displayName : undefined,
+            description: typeof tool.description === 'string' ? tool.description : undefined,
+            inputSchema: isJsonObject(tool.inputSchema) ? tool.inputSchema : undefined,
+            enabled: typeof tool.enabled === 'boolean' ? tool.enabled : undefined,
+          })).filter(tool => tool.name)
+        : undefined
+      const enabled = typeof server.enabled === 'boolean' ? server.enabled : session.enabled
+      const status = typeof server.status === 'string' && server.status ? server.status : session.status
+      const toolCount = typeof server.toolCount === 'number' ? server.toolCount : session.toolCount
+      return {
+        name: typeof server.name === 'string' ? server.name : '',
+        displayName: typeof server.displayName === 'string' ? server.displayName : undefined,
+        source: typeof server.source === 'string' ? server.source : undefined,
+        sourceLabel: typeof server.sourceLabel === 'string' ? server.sourceLabel : undefined,
+        enabled: typeof enabled === 'boolean' ? enabled : undefined,
+        status: typeof status === 'string' ? status : undefined,
+        authRequired: session.authRequired === true,
+        setupRequired: session.setupRequired === true,
+        toolCount: typeof toolCount === 'number' ? toolCount : undefined,
+        tools,
+      }
+    }).filter(server => server.name)
     return { servers }
   },
 
@@ -138,96 +78,6 @@ export const toolsRpc = {
       throw new Error(data.error || `mcp toggle failed (${res.status})`)
     }
     return data
-  },
-
-  async mcpAdd(this: TransportCore, server: {
-    name: string
-    command?: string
-    args?: string[]
-    env?: Record<string, string>
-    url?: string
-    /** HTTP transport marker ("http" | "sse"); persisted as `[mcp_servers.*]` `type`. */
-    type?: string
-    headers?: Record<string, string>
-  }, idempotencyKey?: string): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPAdd), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ server }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `mcp add failed (${res.status})`)
-    }
-    return data
-  },
-
-  async mcpRemove(this: TransportCore, name: string, idempotencyKey?: string): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPRemove), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `mcp remove failed (${res.status})`)
-    }
-    return data
-  },
-
-  async mcpAuthTrigger(this: TransportCore, name: string, idempotencyKey?: string): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPAuthTrigger), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `mcp auth failed (${res.status})`)
-    }
-    // The agent answers { status: authenticated|setup_required|failed,
-    // setup?, error? }; unwrap the host's {ok, result} envelope and pass
-    // the fields through (url/code kept for host implementations that
-    // offer an OAuth link directly).
-    const result =
-      data.result && typeof data.result === 'object'
-        ? (data.result as Record<string, unknown>)
-        : {}
-    return {
-      ...(typeof result.status === 'string' && result.status
-        ? { status: result.status }
-        : {}),
-      ...(result.setup && typeof result.setup === 'object'
-        ? { setup: result.setup }
-        : {}),
-      ...(typeof result.error === 'string' && result.error
-        ? { error: result.error }
-        : {}),
-      ...(typeof result.url === 'string' && result.url ? { url: result.url } : {}),
-      ...(typeof result.code === 'string' && result.code ? { code: result.code } : {}),
-    }
-  },
-
-  async mcpCall(this: TransportCore, opts: {
-    sessionId?: string
-    server: string
-    serverUrl?: string
-    tool: string
-    args?: unknown
-    idempotencyKey?: string
-  }): Promise<unknown> {
-    const { idempotencyKey, args, ...params } = opts
-    const body: Record<string, unknown> = { ...params }
-    if (args !== undefined) body.arguments = args
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPCall, body, { idempotencyKey }))
-  },
-
-  async mcpReadResource(this: TransportCore, opts: {
-    server: string
-    uri: string
-    sessionId?: string
-  }): Promise<unknown> {
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokMCPReadResource, opts))
   },
 
   /**

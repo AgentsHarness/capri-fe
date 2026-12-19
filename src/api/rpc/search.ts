@@ -1,7 +1,7 @@
 import { SESSION_PATH } from '../types/session.generated'
 import { withTransferProgress, type TransferProgress } from '../../lib/fileTransfer'
 import { chunkSize, FileChanged, transferFile } from '../../lib/rangeTransfer'
-import { workspaceFileKey, type WorkspaceFileRequest } from '../../lib/fileTransfer'
+import { workspaceFileKey, type WorkspaceFileInfo, type WorkspaceFileRequest } from '../../lib/fileTransfer'
 import type { TransportCore } from '../transport'
 import { assertRpcOk, readRpcJson, requireRpcObject } from './core'
 
@@ -13,6 +13,26 @@ type WorkspaceSearch = {
 
 /** 工作区只读操作，使用直连和 Hub 共享的鉴权与路由。 */
 export const searchRpc = {
+  async workspaceFileInfo(
+    this: TransportCore,
+    opts: { cwd: string; sessionId: string; path: string; offset: number },
+    signal: AbortSignal,
+  ): Promise<WorkspaceFileInfo> {
+    const path = SESSION_PATH.WorkspaceFile
+    const response = await this.fetch(this.url(path), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+      body: JSON.stringify({ ...opts, inspect: true }),
+    })
+    const raw = await readRpcJson(response)
+    assertRpcOk(response, raw, '无法读取路径')
+    const info = requireRpcObject(raw, path, response.status).result as WorkspaceFileInfo | undefined
+    if (!info || typeof info.path !== 'string' || typeof info.directory !== 'boolean' || !Number.isSafeInteger(info.total) ||
+      (info.entries != null && (!Array.isArray(info.entries) || info.entries.some(entry => typeof entry?.name !== 'string' || typeof entry.directory !== 'boolean')))) {
+      throw new Error('目录响应格式错误')
+    }
+    return info
+  },
+
   async workspaceFile(
     this: TransportCore,
     opts: WorkspaceFileRequest,

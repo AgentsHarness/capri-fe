@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { type Ref, useEffect, useState } from 'react'
 import { Plus, SquarePen } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { useChatStore } from '../../store/chat'
@@ -32,7 +32,7 @@ import {
  * sessions_changed notifications). The aside is always mounted — hidden
  * below lg — so the mount refresh also serves the mobile dropdown.
  */
-export function HistorySidebar() {
+export function HistorySidebar({ hostRef }: { hostRef?: Ref<HTMLDivElement> }) {
   // A direct connection learns its host ID from hello. A mount request
   // started before hello is discarded by the host-scoped response guard.
   const codex = useCodexTheme()
@@ -58,6 +58,8 @@ export function HistorySidebar() {
   useEffect(() => {
     void refreshSessionLists()
   }, [refreshSessionLists, directHost])
+
+  const hostSlot = <div ref={hostRef} className="gn-sidebar-host min-w-0 shrink-0 empty:hidden" />
 
   return (
     <aside
@@ -93,7 +95,9 @@ export function HistorySidebar() {
         >
           {codex ? <><SquarePen size={16} />新对话</> : <><Plus size={12} strokeWidth={2.5} />new</>}
         </button>
+        {codex && hostSlot}
       </div>
+      {!codex && hostSlot}
       {searchOpen && (
         <SessionSearchBox
           onActive={setSearchActive}

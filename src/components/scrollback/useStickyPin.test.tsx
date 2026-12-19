@@ -67,8 +67,7 @@ function makeBox(scrollTop = 0) {
 
 function makeRow(top: number) {
   const el = document.createElement('div')
-  Object.defineProperty(el, 'offsetHeight', { configurable: true, value: ROW_H })
-  el.getBoundingClientRect = () => ({ top }) as DOMRect
+  el.getBoundingClientRect = () => new DOMRect(0, top, 900, ROW_H)
   return el
 }
 
@@ -91,6 +90,21 @@ function setup(rows: Array<[ScrollEntry, HTMLElement]>) {
   })
   return { result, setScrollTop }
 }
+
+it('下一条消息的上边距进入吸顶区时保持完整，气泡进入后才上推', () => {
+  const next = makeRow(BAR_H + 67)
+  next.style.marginTop = '24px'
+  const { result } = setup([[U1, makeRow(-100)], [U2, next]])
+  const band = document.createElement('div')
+  band.getBoundingClientRect = () => new DOMRect(0, BAR_H, 900, 52)
+  result.current.bandRef(band)
+  expect(band.style.visibility).not.toBe('hidden')
+  expect(band.style.transform).toBe('')
+
+  next.getBoundingClientRect = () => new DOMRect(0, BAR_H + 40, 900, ROW_H)
+  act(() => result.current.updatePinned())
+  expect(band.style.transform).toBe('translateY(-12px)')
+})
 
 describe('useStickyPin directory active', () => {
   it('滚到顶后目录高亮第一轮，而不是上一轮', () => {

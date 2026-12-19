@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { CircleStop } from 'lucide-react'
 import { ChipDropdown } from '../ui/ChipDropdown'
 import { InlineAction } from '../ui/InlineAction'
 import { menuRowClass } from '../ui/menuRow'
@@ -91,6 +92,7 @@ export function KillTaskAction({
       <span ref={anchorRef} className={`inline-flex shrink-0 items-center ${className}`}>
         <InlineAction
           label="kill"
+          codexIcon={{ icon: CircleStop, label: '终止后台任务' }}
           busyLabel="kill"
           busy={killing}
           title="x.ai/task/kill"

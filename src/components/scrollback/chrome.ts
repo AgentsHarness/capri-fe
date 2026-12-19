@@ -27,6 +27,7 @@ export type EntryViewActions = {
 export type EntryViewProps = {
   e: ScrollEntry
   selected: boolean
+  showActionsByDefault?: boolean
   pendingFreeze: boolean
   now: number
   dense?: boolean

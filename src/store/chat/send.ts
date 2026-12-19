@@ -18,17 +18,24 @@ import { turnIsLive } from './turnStatus'
 import { dismissToast, pushToast } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
-import { newRuntime } from './runtimes'
+import { hostDisconnected, newRuntime } from './runtimes'
 import { queueAccess } from './queueAccess'
 
 export const DIRECTORY_TOAST = 'working-directory-required'
+
+export interface SendOptions {
+  fromShell?: boolean
+  promptId?: string
+  steer?: boolean
+  onLocalEcho?: (target: 'turn' | 'queue', promptId: string) => void
+}
 
 export function needsWorkingDirectory(state: ChatState): boolean {
   return !state.sessionId && !state.emptyCwd?.trim()
 }
 
 export function blockSessionSend(state: ChatState): boolean {
-  if (state.hostUpgradeRequired || sessionInUse(state)) return true
+  if (state.hostUpgradeRequired || sessionInUse(state) || hostDisconnected(state)) return true
   if (state.emptyWorktreeBusy) { pushToast('正在创建 worktree，请稍候'); return true }
   if (state.newSessionPending) return true
   if (needsWorkingDirectory(state)) {
@@ -75,7 +82,7 @@ export async function sendPrompt(
   get: () => ChatState,
   text: string,
   blocks?: ContentBlock[],
-  opts?: Parameters<ChatState['send']>[2]
+  opts?: SendOptions
 ): Promise<void> {
     if (get().hostUpgradeRequired || blockGuestWrite(get())) return
     // 回合身份在建会话之前 mint：无会话时 send() 会先 POST /api/session，
@@ -212,7 +219,7 @@ export async function sendPrompt(
         pushToast('请等当前回合结束后再发送')
         return
       }
-      usePromptQueue.getState().enqueue(
+      const queued = usePromptQueue.getState().enqueue(
         {
           text: t,
           blocks:
@@ -223,6 +230,7 @@ export async function sendPrompt(
         // 同一身份：队列行 id = promptId = Idempotency-Key。
         { promptId, steer },
       )
+      if (queued) opts?.onLocalEcho?.('queue', promptId)
       return
     }
     // 流式缓冲先落库：上一回合的思考文本完整后再收口/追加用户行。
@@ -279,6 +287,7 @@ export async function sendPrompt(
       // 时静默复位，不发事件）。
       genRate: undefined,
     })
+    opts?.onLocalEcho?.('turn', promptId)
     const sentBlocks = blocks?.length ? blocks : [{ type: 'text', text: t }]
     // 同一 promptId 可能有多次发送尝试。迟到的回执只能更新原来的用户行。
     const isCurrent = () => isAsyncScopeCurrent(get, sendScope) &&
@@ -336,7 +345,7 @@ export async function sendPrompt(
       set({
         ...after,
         pendingOptimisticUserId: undefined,
-        conn: networkFailure ? 'error' : s.conn === 'busy' ? 'ready' : s.conn,
+        conn: networkFailure && hostDisconnected(s) ? 'error' : s.conn === 'busy' ? 'ready' : s.conn,
         statusText: networkFailure ? '' : text,
         layerErrors: delivery ? get().layerErrors : {},
         awaitingNext: false,

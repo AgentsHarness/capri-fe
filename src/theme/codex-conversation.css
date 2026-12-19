@@ -1,4 +1,80 @@
 :root[data-codex] {
+  .gn-inline-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 24px;
+    padding-inline: 6px;
+    border-radius: 7px;
+    font: 500 12px/1.35 var(--font-ui);
+    &:not(:hover) { background-color: var(--color-gn-bg-hover); }
+
+    &.gn-icon-action {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      background-color: transparent;
+      &:hover { background-color: var(--color-gn-diff-del-bg); }
+    }
+    &:focus-visible { outline: 2px solid var(--color-gn-selection); outline-offset: -2px; }
+  }
+
+  .gn-task-title { color: var(--color-gn-gray); }
+  .gn-task-detail { flex: none; max-width: 28%; }
+  .gn-task-meta {
+    max-width: 22%;
+    @media (width < 40rem) { display: none; }
+  }
+
+  #running-tasks-bar {
+    border: 0;
+    > div > div { min-height: 28px; border-radius: 7px; }
+    .gn-task-title { font-size: 12px; }
+  }
+
+  .gn-entry:is([data-entry-kind='bg_task'], [data-entry-kind='subagent']) {
+    cursor: pointer;
+    &[data-dense] { padding-block: 0; }
+    .gn-entry-body > div { min-height: 26px; }
+    &:is(:hover, [aria-selected='true']) { background-color: var(--color-gn-bg-hover); }
+  }
+
+  .gn-entry[data-entry-kind='subagent'] {
+    .gn-task-title { font: 13px/1.35 var(--font-ui); }
+    .gn-inline-action { margin-left: auto; }
+    .gn-inline-action + .gn-inline-action { margin-left: 0; }
+  }
+  .gn-event-label { font-weight: 500; overflow-wrap: anywhere; }
+
+  .gn-plan {
+    padding: 10px 13px;
+    border: 1px solid var(--color-gn-prompt-border);
+    border-radius: 13px;
+    > div:first-child { min-height: 22px; gap: 6px; margin-bottom: 6px; }
+    .gn-event-label { font-size: 13px; }
+    > div:last-child > div { gap: 6px; font-size: 13px; line-height: 1.6; }
+    span[aria-hidden] { display: grid; place-items: center; width: 16px; height: 19px; font-size: 14px; }
+  }
+
+  [data-entry-kind='status'] {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    &.font-mono {
+      padding: 10px 13px;
+      border-radius: 10px;
+      background: var(--color-gn-bg-code);
+    }
+  }
+
+  .gn-session-event {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 6px;
+    overflow-wrap: anywhere;
+    .lucide-loader-circle { animation: var(--animate-spin); }
+  }
+
   /* The native editor owns selection, scrolling, IME and wrapping. The layer
      behind it paints only the highlight, with no extra advance per token. */
   .gn-editor {
@@ -155,7 +231,6 @@
     }
   }
 
-  /* 预留操作行高度，悬停时正文和跳转锚点都不会移动。 */
   --message-action-size: 26px;
   --message-action-gap: 4px;
 
@@ -167,9 +242,6 @@
     color: color-mix(in srgb, var(--color-gn-fg) 50%, var(--color-gn-bg-base));
     font: 400 12px/1 var(--font-ui);
     user-select: none;
-    opacity: 0;
-    pointer-events: none;
-    @media (prefers-reduced-motion: no-preference) { transition: opacity 120ms ease; }
     time {
       margin-inline: 6px;
       white-space: nowrap;
@@ -178,9 +250,17 @@
   }
 
   .gn-entry[data-entry-kind='user'] .gn-message-footer {
+    opacity: 0;
+    pointer-events: none;
+    @media (prefers-reduced-motion: no-preference) { transition: opacity 120ms ease; }
     justify-content: flex-end;
     padding-right: 4px;
     time { order: -1; }
+    .gn-turn-permission { order: 1; margin-left: 6px; }
+    &:where(:has(.gn-turn-permission)) {
+      opacity: 1;
+      > :not(.gn-turn-permission) { opacity: 0; }
+    }
   }
 
   .gn-reply .gn-message-footer { margin-left: -4px; }
@@ -197,6 +277,7 @@
   :is(.gn-entry, .gn-user-with-gallery):is(:hover, :has(:focus-visible, .gn-message-action[aria-expanded='true'])) .gn-message-footer {
     opacity: 1;
     pointer-events: auto;
+    > :not(.gn-turn-permission) { opacity: 1; }
   }
 
   .gn-message-action {
@@ -235,6 +316,7 @@
     .gn-entry[aria-selected='true'] .gn-message-footer {
       opacity: 1;
       pointer-events: auto;
+      > :not(.gn-turn-permission) { opacity: 1; }
     }
   }
 

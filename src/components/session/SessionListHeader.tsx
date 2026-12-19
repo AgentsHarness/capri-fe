@@ -1,6 +1,7 @@
 import { type Ref, useEffect, useRef, useState } from 'react'
 import { Archive, Check, FolderTree, ListChecks, RefreshCw, Search } from 'lucide-react'
-import { hostRuntimes } from '../../store/chat/runtimes'
+import { hostDisconnected, hostRuntimes } from '../../store/chat/runtimes'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { useUiStore } from '../../store/ui'
 import { useChatStore } from '../../store/chat'
 import { SPINNER_FRAMES } from '../../theme/glyphs'
@@ -39,7 +40,8 @@ export function SessionListHeader({
 }) {
   const refreshSessionLists = useChatStore((s) => s.refreshSessionLists)
   const workspaceLoading = useChatStore((s) => s.workspaceLoading)
-  const archiveHost = useChatStore(s => !s.guestIdentity && hostRuntimes(s)?.some(r => r.available && r.capabilities.nativeArchive) ? s.hostId : undefined)
+  const disconnected = useChatStore(hostDisconnected)
+  const archiveHost = useHostDisplay(useChatStore(s => !s.guestIdentity && hostRuntimes(s)?.some(r => r.available && r.capabilities.nativeArchive) ? s.hostId : undefined))
 
   const mode = useHistoryView((s) => s.mode)
   const setMode = useHistoryView((s) => s.setMode)
@@ -164,7 +166,7 @@ export function SessionListHeader({
           </button>
         )}
         {archiveHost && (
-          <button type="button" aria-label="已归档会话" title="已归档会话" aria-haspopup="dialog"
+          <button type="button" disabled={disconnected} aria-label="已归档会话" title="已归档会话" aria-haspopup="dialog"
             className="inline-flex min-h-[19px] min-w-[19px] items-center justify-center rounded text-gn-gutter hover:bg-gn-bg-highlight hover:text-gn-cyan"
             onClick={() => {
               useChatStore.getState().closeHistory()

@@ -78,6 +78,17 @@ describe('listHosts 注册表交接', () => {
     }
   })
 
+  it('刚看到离线的 Host 立即重新上线时，订阅回调读取最新注册表', async () => {
+    const client = new LocalTransport('', '')
+    const fetchMock = vi.fn(() => json({ hosts: [h('device')] }))
+    const hub = core('https://hub.example', fetchMock)
+    rememberHostRegistry('https://hub.example/api/hosts', { hosts: [h('device', { online: false })] })
+    let refresh: ReturnType<typeof hostsRpc.listHosts> | undefined
+    client.onEvent(() => { refresh = hostsRpc.listHosts.call(hub) })
+    client.emitLocal({ type: 'hosts_changed' })
+    expect((await refresh)?.hosts[0].online).toBe(true)
+  })
+
   it('renameHost 写过后交接作废：随后的 listHosts 必须问到新名字', async () => {
     // 先放一份「改名前」的快照，模拟启动期交接已经存在
     rememberHostRegistry('https://hub.example/api/hosts', { hosts: [h('mba', { hostName: '旧' })] })

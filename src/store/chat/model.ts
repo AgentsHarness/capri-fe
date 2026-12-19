@@ -7,6 +7,25 @@ export function modelTitle(rows: ModelOption[], row: ModelOption) {
     ? `${row.name} · ${row.modelId}` : row.name
 }
 
+/** Primary label for a model row: never inline the disambiguating detail. */
+export function modelRowTitle(row: ModelOption) {
+  return row.name || row.modelId
+}
+
+/**
+ * Secondary gray line for duplicate model names. Use the model id when it is
+ * distinct; when even the id repeats, use the request endpoint instead.
+ */
+export function modelRowDetail(rows: ModelOption[], row: ModelOption): string | undefined {
+  const label = modelRowTitle(row).toLowerCase()
+  const sameName = rows.filter((other) => modelRowTitle(other).toLowerCase() === label)
+  if (sameName.length <= 1) return
+  const sameId = sameName.filter((other) => other.modelId === row.modelId)
+  if (sameId.length <= 1) return row.modelId
+  const baseUrl = row.baseUrl?.trim()
+  return baseUrl || undefined
+}
+
 /**
  * Display name for a model id via the current catalog (id fallback).
  */
@@ -91,7 +110,9 @@ export function applySessionModelState(models: unknown): SessionModelPatch {
     patch.currentModelId = currentModelId
     const rows = catalog?.models ?? []
     const row = rows.find((item) => item.modelId === currentModelId)
-    if (currentModelId.trim()) patch.modelName = row ? modelTitle(rows, row) : currentModelId.trim()
+    const name = state.currentModelName ?? state.current_model_name ?? state.modelName ?? state.model_name
+    const label = typeof name === 'string' ? name.trim() : ''
+    if (currentModelId.trim()) patch.modelName = row?.name ? modelTitle(rows, row) : label || currentModelId.trim()
   }
   return patch
 }
@@ -192,6 +213,7 @@ function sessionCatalog(list: unknown[], currentModelId?: string) {
       name: typeof r.name === 'string' ? r.name : undefined,
       description: typeof r.description === 'string' ? r.description : undefined,
       agentType: typeof rm.agentType === 'string' ? rm.agentType : undefined,
+      baseUrl: typeof r.baseUrl === 'string' ? r.baseUrl : typeof r.base_url === 'string' ? r.base_url : undefined,
       // TUI context bar total: model meta.totalContextTokens (may be a
       // number or a numeric string across crates).
       contextWindow: tokenCount(rm.totalContextTokens),
@@ -222,7 +244,7 @@ function sessionCatalog(list: unknown[], currentModelId?: string) {
  * array does not carry that selector, so callers can apply it unconditionally
  * without clobbering a caption the array does not speak to.
  */
-export function parseConfigOptions(opts: unknown): {
+export function parseConfigOptions(opts: unknown, snapshot?: SessionModelPatch): {
   modelId?: string
   modelName?: string
   reasoningEffort?: string
@@ -252,12 +274,17 @@ export function parseConfigOptions(opts: unknown): {
     const cv = String(modelOpt.currentValue).trim()
     if (cv) {
       out.modelId = cv
-      const options = Array.isArray(modelOpt.options) ? modelOpt.options : []
-      const named = options.find(
-        (x) => x != null && typeof x === 'object' && (x as Record<string, unknown>).value === cv,
-      ) as Record<string, unknown> | undefined
-      const label = named && typeof named.name === 'string' ? named.name.trim() : ''
-      out.modelName = label || cv
+      const options: unknown[] = Array.isArray(modelOpt.options) ? [...modelOpt.options] : []
+      for (const option of options) {
+        if (!option || typeof option !== 'object') continue
+        if ('options' in option && Array.isArray(option.options)) options.push(...option.options)
+        if ('value' in option && option.value === cv && 'name' in option && typeof option.name === 'string') {
+          out.modelName = option.name.trim()
+          break
+        }
+      }
+      const saved = snapshot?.currentModelId === cv && snapshot.modelName
+      out.modelName = out.modelName || saved || cv
     }
   }
   if (effortOpt && effortOpt.currentValue != null) {

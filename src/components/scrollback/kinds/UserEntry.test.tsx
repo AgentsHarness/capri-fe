@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ScrollEntry } from '../../../api/types'
 import { useChatStore } from '../../../store/chat'
+import { connectedRuntime } from '../../../test/runtime'
 import { workspaceScope } from '../../../store/chat/workspace'
 import { useThemeStore } from '../../../store/theme'
 import type { EntryChrome } from '../chrome'
@@ -47,6 +48,7 @@ function makeChrome(
 describe('Codex 提问回填', () => {
   const user = { id: 'u', kind: 'user', text: '第一行\n第二行\n第三行\n最后一行', expanded: false } as const
   beforeEach(() => {
+    useChatStore.setState({ ...connectedRuntime('codex'), conn: 'ready' })
     useThemeStore.setState({ preference: 'codex' })
   })
   afterEach(() => {

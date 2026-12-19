@@ -26,7 +26,7 @@ export function extensionActions(set: SetState, get: () => ChatState) {
   const manageMcp = async (write: (mcp: NonNullable<RuntimeFeatures['manageMcp']>) => Promise<unknown>) => {
     const mcp = feature(get(), 'manageMcp')
     if (!mcp) throw new Error('当前设备未授权 MCP 管理')
-    if (mcp.idle && get().conn === 'busy') throw new Error('请等待当前回合结束')
+    if (mcp.idle && !commandAccess(get()).idle) throw new Error('请等待当前回合结束')
     const key = mcpKey()
     await write(mcp)
     if (key !== mcpKey()) return
@@ -35,7 +35,7 @@ export function extensionActions(set: SetState, get: () => ChatState) {
   }
   const mcpList = async () => {
     const mcp = feature(get(), 'mcp')
-    if (!mcp) throw new Error('当前设备不支持 MCP 管理')
+    if (!mcp) throw new Error('当前设备不支持查看 MCP 列表')
     const key = mcpKey()
     if (mcpRead?.key === key) return mcpRead.pending
     const pending = mcp.list(get().sessionId, get().cwd).then(servers => {
@@ -298,8 +298,6 @@ export function extensionActions(set: SetState, get: () => ChatState) {
     }
   },
 
-  // ── MCP management (TUI /mcps — host endpoints may be unsupported;
-  //    every method rethrows so the McpPanel renders the failure inline) ──
   syncMcpServers: async (prefetched?: McpListServer[]) => {
     // 访客不挂 MCP 面板，也不该为只读视图拉 host 的 MCP 配置。
     if (blockGuestWrite(get()) || !feature(get(), 'mcp')) return
@@ -312,27 +310,15 @@ export function extensionActions(set: SetState, get: () => ChatState) {
         return
       }
       const existingMap = new Map(get().mcpServers.map((s) => [s.name, s]))
-      const rows: McpServerInfo[] = servers.map((s) => {
-        const existing = existingMap.get(s.name)
+      const rows: McpServerInfo[] = servers.map(server => {
+        const existing = existingMap.get(server.name)
         return {
-          name: s.name,
-          displayName: s.displayName ?? existing?.displayName,
-          source: s.source ?? existing?.source,
-          sourceLabel: s.sourceLabel ?? existing?.sourceLabel,
-          status: s.status ?? existing?.status,
+          ...server,
+          status: server.status ?? existing?.status,
+          source: server.source ?? existing?.source,
           reason: existing?.reason,
           detail: existing?.detail,
-          command: s.command ?? existing?.command,
-          args: s.args ?? existing?.args,
-          env: s.env ?? existing?.env,
-          url: s.url ?? existing?.url,
-          type: s.type ?? existing?.type,
-          headers: s.headers ?? existing?.headers,
-          enabled: s.enabled ?? existing?.enabled,
-          authRequired: s.authRequired ?? existing?.authRequired,
-          setupRequired: s.setupRequired ?? existing?.setupRequired,
-          toolCount: s.toolCount ?? s.tools?.length ?? existing?.toolCount,
-          tools: s.tools ?? existing?.tools,
+          toolCount: server.toolCount ?? server.tools?.length,
         }
       })
       set({ mcpServers: rows })
@@ -342,23 +328,11 @@ export function extensionActions(set: SetState, get: () => ChatState) {
   },
 
   mcpList,
-
   mcpToggle: (name, enabled) => manageMcp(mcp => mcp.toggle(name, enabled, mcpTarget())),
   mcpToggleTool: (server, tool, enabled) => manageMcp(mcp => {
     if (!mcp.toggleTool) throw new Error('当前运行时不支持单独开关 MCP 工具')
     return mcp.toggleTool(server, tool, enabled, mcpTarget())
   }),
-  mcpAdd: server => manageMcp(mcp => mcp.add(server, mcpTarget())),
-  mcpRemove: name => manageMcp(mcp => mcp.remove(name, mcpTarget())),
-
-  mcpAuthTrigger: async (name) => {
-    const current = currentFeature(get, 'mcpAuth')
-    const auth = current()
-    if (!auth) throw new Error('当前设备未授权 MCP 登录')
-    const result = await auth.login(name, mcpTarget())
-    if (!current()) throw new Error('会话已切换')
-    return result
-  },
   } satisfies Partial<ChatState>
 }
 

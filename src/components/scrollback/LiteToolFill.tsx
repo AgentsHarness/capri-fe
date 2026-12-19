@@ -1,8 +1,17 @@
 import { fmtBytes } from '../../format'
+import { Ellipsis } from 'lucide-react'
+import { useCodexTheme } from '../../store/theme'
+import { Spinner } from '../ui/Spinner'
+import { InlineAction } from '../ui/InlineAction'
 import { ICON_COL_CLASS } from '../../theme/layout'
 
 /** 占位行上的手动补全按钮：待补全给 [加载]，失败给 [重试]。 */
 function LoadButton({ failed, onFill }: { failed: boolean; onFill: () => void }) {
+  const codex = useCodexTheme()
+  const title = failed ? '重试加载被省略的工具输出' : '加载被省略的工具输出'
+  if (codex) {
+    return <InlineAction tone="neutral" label={failed ? '重试' : '加载'} title={title} onRun={onFill} />
+  }
   return (
     <button
       type="button"
@@ -11,7 +20,7 @@ function LoadButton({ failed, onFill }: { failed: boolean; onFill: () => void })
         onFill()
       }}
       className="shrink-0 text-[10.5px] text-gn-cyan hover:text-gn-fg hover:underline"
-      title={failed ? '重试加载被省略的工具输出' : '加载被省略的工具输出'}
+      title={title}
     >
       {failed ? '[重试]' : '[加载]'}
     </button>
@@ -37,18 +46,19 @@ export function LiteToolFill({
   className?: string
 }) {
   const loading = state === 'loading'
+  const codex = useCodexTheme()
   const failed = state === 'error'
   const size = fmtBytes(bytes)
   return (
     <div
-      className={`flex min-w-0 items-center gap-1.5 py-0.5 font-mono text-[11.5px] leading-[1.5] text-gn-muted ${className}`}
+      className={`flex min-w-0 items-center gap-1.5 py-0.5 ${codex ? 'text-[12px]' : 'font-mono text-[11.5px]'} leading-[1.5] text-gn-muted ${className}`}
     >
       {/* 与行头的 ◆ 共用图标列：占位行的图标/文案左边界和工具标题行对齐。 */}
       <span
-        className={`${ICON_COL_CLASS}${loading ? ' animate-pulse' : ''}`}
+        className={`${ICON_COL_CLASS}${loading && !codex ? ' animate-pulse' : ''}`}
         aria-hidden
       >
-        {loading ? '⠿' : '·'}
+        {codex ? (loading ? <Spinner /> : <Ellipsis size={14} />) : (loading ? '⠿' : '·')}
       </span>
       <span className="min-w-0 truncate">
         {loading

@@ -1,5 +1,6 @@
 import { rowActions, type QueueAccess } from '../../store/chat/queueAccess'
 import { useState } from 'react'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { GripVertical } from 'lucide-react'
 import { usePromptQueue, imageMarkerLabels, queueRowLocked, queueRowText, queuedImages } from '../../store/promptQueue'
 import { COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
@@ -31,6 +32,7 @@ type QueueStripProps = {
    * 编辑、删除按钮，也不接受拖拽排序——那些都是写操作。
    */
   readonly?: boolean
+  disabled?: boolean
 }
 
 /**
@@ -51,6 +53,7 @@ export function QueueStrip({
   togglingMode,
   sendingId,
   readonly = false,
+  disabled = false,
 }: QueueStripProps) {
   const codex = useCodexTheme()
   // 行内 `[image N]` 标记点开的全屏预览（null = 关闭）。
@@ -71,9 +74,9 @@ export function QueueStrip({
     onQueueGripPointerMove,
     onQueueGripPointerUp,
   } = nav
-  const ready = usePromptQueue(s => s.snapshotReady)
+  const ready = useHostDisplay(usePromptQueue(s => s.snapshotReady))
   if (queue.length === 0 || !queuePanelOpen) return null
-  const canReorder = !readonly && !queue.some(row => row.optimistic || row.degraded || row.uncertain || row.pending)
+  const canReorder = !disabled && !readonly && !queue.some(row => row.optimistic || row.degraded || row.uncertain || row.pending)
   return (
     <div
       ref={queuePanelRef}
@@ -118,12 +121,12 @@ export function QueueStrip({
               key={q.id}
               data-queue-idx={i}
               onMouseEnter={() => {
-                if (readonly) return
+                if (disabled || readonly) return
                 if (!queueDrag) setQueueSel(i)
               }}
               onMouseDown={() => {
                 // 访客只读：不夺取焦点（否则 j/k 会被队列键盘层吃掉）。
-                if (readonly) return
+                if (disabled || readonly) return
                 setQueueSel(i)
                 setQueueFocus(true)
               }}
@@ -177,7 +180,7 @@ export function QueueStrip({
                 className="gn-queue-message flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-gn-gray"
                 title={q.degraded ? `发送失败：${q.errorText ?? ''}` : rowText}
                 onDoubleClick={() => {
-                  if (locked || !actions.edit) return
+                  if (disabled || locked || !actions.edit) return
                   setQueueSel(i)
                   setQueueFocus(true)
                   usePromptQueue.getState().startEdit(i)
@@ -221,7 +224,7 @@ export function QueueStrip({
               {onToggleMode && !access.hosted && !readonly && i === 0 && !q.degraded ? (
                 <button
                   type="button"
-                  disabled={togglingMode}
+                  disabled={disabled || togglingMode}
                   onClick={(e) => {
                     e.stopPropagation()
                     onToggleMode?.()
@@ -251,7 +254,7 @@ export function QueueStrip({
                 <>
                   {actions.promote && <button
                     type="button"
-                    disabled={sendingId === q.id}
+                    disabled={disabled || sendingId === q.id}
                     onClick={() => sendQueuedItem(q.id)}
                     className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 sm:py-[2px] min-h-6 sm:min-h-0 text-gn-cyan hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
                     title={q.behavior && !q.degraded ? '立即发送：当前回合仍在运行时转为引导，提交后不能单独撤回' : '立即发送这条'}
@@ -264,7 +267,7 @@ export function QueueStrip({
                   </button>}
                   {actions.edit && <button
                     type="button"
-                    disabled={sendingId === q.id}
+                    disabled={disabled || sendingId === q.id}
                     onClick={() => {
                       setQueueSel(i)
                       setQueueFocus(true)
@@ -277,7 +280,7 @@ export function QueueStrip({
                   </button>}
                   {actions.remove && <button
                     type="button"
-                    disabled={sendingId === q.id}
+                    disabled={disabled || sendingId === q.id}
                     onClick={() => usePromptQueue.getState().removeAt(q.id)}
                     className="shrink-0 rounded px-1.5 py-1 sm:py-[2px] min-h-6 sm:min-h-0 text-gn-gray hover:bg-gn-bg-highlight hover:text-gn-red active:text-gn-red disabled:cursor-not-allowed disabled:opacity-40"
                     aria-label="删除这条排队消息"

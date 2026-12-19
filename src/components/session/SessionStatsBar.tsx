@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Database, Timer } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { formatTurnDuration } from '../../store/chat'
 import { statsScope } from '../../store/chat/metrics'
 import { sessionInUse } from '../../store/chat/workspace'
@@ -128,7 +129,7 @@ export function SessionStatsBar() {
 }
 
 function SessionStatsBarBody() {
-  const stats = useChatStore(s => s.statsScopeKey && s.statsScopeKey !== statsScope(s) ? undefined : s.sessionStats)
+  const stats = useHostDisplay(useChatStore(s => s.statsScopeKey && s.statsScopeKey !== statsScope(s) ? undefined : s.sessionStats))
   useStatsRefresh()
   /** 移动端当前展开的明细面板（同一时刻只开一个）。 */
   const [panel, setPanel] = useState<'session' | 'token' | null>(null)

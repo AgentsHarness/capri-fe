@@ -24,6 +24,7 @@ import type {
 import type { McpListServer } from '../../api/client'
 import type { MemoryListing } from '../../lib/memory'
 import type { QueueAdoption } from '../promptQueue'
+import type { SendOptions } from './send'
 import type { ActivitySubagent, ActivityTask } from '../../api/types/session.payloads.generated'
 
 import type {
@@ -638,9 +639,8 @@ export interface ChatAgentExtState {
   todos?: TodoItem[]
 }
 
-/** MCP：server 状态、init 进度与管理端点动作。 */
+/** MCP：服务器状态、初始化进度与工具目录。 */
 export interface ChatMcpState {
-  /** MCP server statuses from x.ai/mcp/server_status (TUI MCP panel). */
   mcpServers: McpServerInfo[]
   /** Bumped on mcp tools_changed / servers_updated so panels can refresh. */
   mcpVersion: number
@@ -651,35 +651,15 @@ export interface ChatMcpState {
    * flight. Reset on session switches, replaced on every progress event.
    */
   mcpInit?: McpInitProgress
-  // ── MCP management (TUI /mcps modal; host endpoints may be unsupported —
-  //    every method rethrows so the panel renders the failure inline) ──
   /**
    * GET /api/mcp/list 并更新当前会话的 mcpServers 全量权威快照。
    * 支持传入已拉取的 prefetched 列表以避免重复发起网络请求。
    * 面板打开或配置变化时拉取，平时通过状态事件更新。
    */
   syncMcpServers: (prefetched?: McpListServer[]) => Promise<void>
-  /** GET /api/mcp/list — configured servers (host reads config.toml). */
   mcpList: () => Promise<McpListServer[]>
-  /** POST /api/mcp-toggle — enable/disable a server. */
   mcpToggle: (name: string, enabled: boolean) => Promise<void>
-  /** POST /api/mcp-toggle-tool — enable/disable one tool of a server. */
   mcpToggleTool: (serverName: string, toolName: string, enabled: boolean) => Promise<void>
-  /** POST /api/mcp-add — add a stdio (command/args/env) or HTTP (url/type/headers) server. */
-  mcpAdd: (server: {
-    name: string
-    command?: string
-    args?: string[]
-    env?: Record<string, string>
-    url?: string
-    /** HTTP transport marker ("http" | "sse"); persisted as `[mcp_servers.*]` `type`. */
-    type?: string
-    headers?: Record<string, string>
-  }) => Promise<void>
-  /** POST /api/mcp-remove — remove a server. */
-  mcpRemove: (name: string) => Promise<void>
-  /** POST /api/mcp-auth-trigger — OAuth trigger; returns url/code when offered. */
-  mcpAuthTrigger: (name: string) => Promise<{ url?: string; code?: string; message?: string }>
 }
 
 /** 目标与工作流：goal 跟踪状态与 /workflows 运行面板（控制端点在 host 侧）。 */
@@ -850,8 +830,7 @@ export interface ChatActions {
   send: (
     text: string,
     blocks?: ContentBlock[],
-    /** `fromShell` 标记直接执行的命令，`steer` 仅对本次忙时插话生效。 */
-    opts?: { fromShell?: boolean; promptId?: string; steer?: boolean },
+    opts?: SendOptions,
   ) => Promise<void>
   cancel: () => Promise<void>
   handleEvent: (ev: AcpEvent) => void

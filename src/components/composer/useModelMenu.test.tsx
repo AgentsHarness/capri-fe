@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useModelMenu } from './useModelMenu'
 import { useChatStore } from '../../store/chat'
+import { connectedRuntime } from '../../test/runtime'
 import type { ModelOption } from '../../api/types'
 
 const models: ModelOption[] = [
@@ -31,6 +32,7 @@ const models: ModelOption[] = [
 
 function setStore() {
   useChatStore.setState({
+    ...connectedRuntime(), conn: 'ready',
     sessionId: 'sess-1',
     modelName: 'Grok 4',
     reasoningEffort: 'high',

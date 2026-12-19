@@ -1,6 +1,10 @@
 import { activityAccess } from '../../../store/chat/activity'
 import { useChatStore } from '../../../store/chat'
 import { useState } from 'react'
+import { Bot, CircleStop, Layers } from 'lucide-react'
+import { useCodexTheme } from '../../../store/theme'
+import { entryFailed } from '../../../scrollback/entryState'
+import { Accents } from '../../../theme/accents'
 import type { ScrollEntry } from '../../../api/types'
 import { subagentMeta } from '../../../format'
 import { InlineAction } from '../../ui/InlineAction'
@@ -8,6 +12,39 @@ import { KillTaskAction } from '../KillTaskAction'
 import { SubagentMessage } from '../SubagentMessage'
 import { Bullet, EntryShell } from '../EntryShell'
 import type { EntryChrome } from '../chrome'
+
+const agentLabels = {
+  started: 'Agent',
+  completed: 'Agent done',
+  cancelled: 'Agent cancelled',
+  failed: 'Agent failed',
+}
+
+function TaskHeading({ entry, bullet }: {
+  entry: Extract<ScrollEntry, { kind: 'subagent' | 'bg_task' }>
+  bullet: EntryChrome['bullet']
+}) {
+  const codex = useCodexTheme()
+  const agent = entry.kind === 'subagent'
+  const label = codex
+    ? `${agent ? 'Agent' : 'Task'} ${entry.status}`
+    : agent ? agentLabels[entry.status] : 'Task'
+  return (
+    <>
+      <Bullet {...bullet} codexIcon={agent ? Bot : Layers} />
+      <span
+        className={`shrink-0 whitespace-nowrap ${codex ? 'font-medium' : 'font-bold'}`}
+        style={{ color: codex && !entryFailed(entry) ? Accents.gray : bullet.color }}
+      >
+        {label}
+      </span>
+      {!codex && !agent && <span className="shrink-0 whitespace-nowrap text-gn-muted">{entry.status}:</span>}
+      <span title={entry.title} className={`gn-task-title min-w-0 truncate font-mono text-[12.5px] ${agent ? 'text-gn-muted' : 'text-gn-fg'}`}>
+        {entry.title}
+      </span>
+    </>
+  )
+}
 
 export function SubagentEntry({
   e,
@@ -25,43 +62,27 @@ export function SubagentEntry({
   const [cancelling, setCancelling] = useState(false)
   // 整行单击直接弹全文查看器（原「先选中再点查看」的展开流程取消）。
   const rowShell = { ...shell, onSelect: () => openViewer(e.id) }
-  const label =
-    e.status === 'started'
-      ? 'Agent'
-      : e.status === 'completed'
-        ? 'Agent done'
-        : e.status === 'cancelled'
-          ? 'Agent cancelled'
-          : 'Agent failed'
   return (
     <EntryShell {...rowShell}>
       <div
         className={`flex items-center gap-1.5 ${shell.dense ? 'py-0' : 'py-[2px]'} text-[13px] leading-[1.35]`}
       >
-        <Bullet color={bullet.color} animated={bullet.animated} />
-        <span
-          className="shrink-0 whitespace-nowrap font-bold"
-          style={{ color: bullet.color }}
-        >
-          {label}
-        </span>
-        <span className="min-w-0 truncate font-mono text-[12.5px] text-gn-muted">
-          {e.title}
-        </span>
+        <TaskHeading entry={e} bullet={bullet} />
         {(e.persona || e.role || e.model || e.reasoningEffort) && (
           // wire 标识符理论上可超长：min-w-0 truncate 与标题同规则，
           // 不把行撑出内容列（截断细节 hover/查看器可见）。
-          <span className="min-w-0 truncate text-[11px] text-gn-gutter">
+          <span className="gn-task-meta min-w-0 truncate text-[11px] text-gn-gutter">
             {subagentMeta(e.persona, e.role, e.model, e.reasoningEffort)}
           </span>
         )}
         {e.detail && (
-          <span className="text-[11px] text-gn-gutter truncate">{e.detail}</span>
+          <span className="gn-task-meta text-[11px] text-gn-gutter truncate" title={e.detail}>{e.detail}</span>
         )}
         {e.running && e.subagentId && !readonly && <SubagentMessage id={e.subagentId} title={e.title} canMessage={e.canMessage} />}
         {e.running && e.subagentId && canCancel && !readonly && (
           <InlineAction
             label="cancel"
+            codexIcon={{ icon: CircleStop, label: '取消子代理' }}
             busyLabel="cancel"
             busy={cancelling}
             title="x.ai/subagent/cancel"
@@ -102,30 +123,14 @@ export function BgTaskEntry({
   // Dense-aware inner padding: dense rows pack at 0 gap like tool rows
   // (EntryShell dense spacing), so consecutive task rows don't leave an
   // uneven 4px seam (visible in history pairs: started + completed).
-  const verb =
-    e.status === 'started'
-      ? 'started'
-      : e.status === 'completed'
-        ? 'completed'
-        : 'failed'
   return (
     <EntryShell {...rowShell}>
       <div
         className={`flex items-center gap-1.5 ${shell.dense ? 'py-0' : 'py-[2px]'} text-[13px] leading-[1.35]`}
       >
-        <Bullet color={bullet.color} animated={bullet.animated} />
-        <span
-          className="shrink-0 whitespace-nowrap font-bold"
-          style={{ color: bullet.color }}
-        >
-          Task
-        </span>
-        <span className="shrink-0 whitespace-nowrap text-gn-muted">{verb}:</span>
-        <span className="min-w-0 truncate font-mono text-[12.5px] text-gn-fg">
-          {e.title}
-        </span>
+        <TaskHeading entry={e} bullet={bullet} />
         {e.detail && (
-          <span className="text-[11px] text-gn-gutter truncate" title={e.detail}>
+          <span className="gn-task-detail text-[11px] text-gn-gutter truncate" title={e.detail}>
             {e.detail}
           </span>
         )}

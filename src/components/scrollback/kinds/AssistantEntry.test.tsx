@@ -75,14 +75,18 @@ describe('AssistantEntry — 消息级 Fork', () => {
     expect(forkSession).toHaveBeenCalledWith({ entryId: 'native-2' })
   })
 
-  it('Codex 未选中也能在更多操作里分叉，流式回复尚未完成时隐藏操作', async () => {
+  it('Codex 中间回复仅选中时显示操作，最后一条回复结束后默认可操作', async () => {
     const e = asAssistant({ id: 'a1', kind: 'assistant', text: 'reply', branchEntryId: 'turn-id' })
-    const chrome = makeChrome(e, false, true)
+    const chrome = makeChrome(e, false)
     useThemeStore.setState({ preference: 'codex' })
-    const { rerender, unmount } = render(<AssistantEntry e={e} chrome={{ ...chrome, liveText: '...' }} />)
+    const { rerender, unmount } = render(<AssistantEntry e={e} chrome={makeChrome(e, false, true)} />)
     try {
+      expect(screen.queryByRole('button', { name: '复制' })).toBeNull()
+      rerender(<AssistantEntry e={e} chrome={makeChrome(e, true)} />)
+      expect(screen.getByRole('button', { name: '复制' })).toBeEnabled()
+      rerender(<AssistantEntry e={e} chrome={{ ...chrome, liveText: '...' }} showActionsByDefault />)
       expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull()
-      rerender(<AssistantEntry e={e} chrome={chrome} />)
+      rerender(<AssistantEntry e={e} chrome={chrome} showActionsByDefault />)
       fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
       fireEvent.click(await screen.findByRole('button', { name: /查看/ }))
       expect(chrome.openViewer).toHaveBeenCalledWith(e.id)

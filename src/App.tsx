@@ -507,6 +507,7 @@ function AppShell({
   const privateScope = useChatStore(extensionScope)
   const { mcpOpen, openMcp, closeMcp } = useMcpPanel()
   const [gitOpen, setGitOpen] = useState(false)
+  const [hostSlot, setHostSlot] = useState<HTMLDivElement | null>(null)
   useScrollbackKeys()
 
   useEffect(() => init(), [init])
@@ -519,6 +520,7 @@ function AppShell({
   return (
     <div className="gn-app flex h-full h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none bg-gn-bg-base text-gn-fg font-ui transition-colors duration-150">
       <TopBar
+        hostSlot={hostSlot}
         onOpenMcp={mcpOpen ? closeMcp : openMcp}
         onOpenGit={() => setGitOpen((v) => !v)}
         mcpOpen={mcpOpen}
@@ -528,7 +530,7 @@ function AppShell({
       />
       <div className="gn-workspace flex min-h-0 flex-1">
         {/* Persistent desktop history sidebar; mobile history lives in the TopBar dropdown. */}
-        <HistorySidebar />
+        <HistorySidebar hostRef={setHostSlot} />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Workspace + git — sticky scrollback header (TUI status-bar left). */}
           <MessageFilesProvider>

@@ -9,6 +9,8 @@ import {
   formatContextWindow,
   modelDisplayName,
   modelLabel,
+  modelRowDetail,
+  modelRowTitle,
   normalizeEffortOption,
   parseConfigOptions,
 } from './model'
@@ -23,6 +25,31 @@ describe('modelDisplayName / modelLabel', () => {
     expect(modelLabel('Grok', 'high')).toBe('Grok(high)')
     expect(modelLabel('Grok')).toBe('Grok')
     expect(modelLabel('Grok', null)).toBe('Grok')
+  })
+})
+
+describe('模型行副标题', () => {
+  const rows: ModelOption[] = [
+    { modelId: '["official","flash"]', name: 'DeepSeek-Flash' },
+    { modelId: '["account","flash"]', name: 'DeepSeek-Flash' },
+    { modelId: 'unique', name: 'Unique' },
+  ]
+
+  it('主标题不带模型 ID；同名时副标题返回模型 ID', () => {
+    expect(modelRowTitle(rows[0])).toBe('DeepSeek-Flash')
+    expect(modelRowDetail(rows, rows[0])).toBe('["official","flash"]')
+    expect(modelRowDetail(rows, rows[1])).toBe('["account","flash"]')
+    expect(modelRowDetail(rows, rows[2])).toBeUndefined()
+  })
+
+  it('同名且同模型 ID 时副标题改用请求 API base URL', () => {
+    const same: ModelOption[] = [
+      { modelId: 'shared', name: 'Shared', baseUrl: 'https://api.a/v1' },
+      { modelId: 'shared', name: 'Shared', baseUrl: 'https://api.b/v1' },
+    ]
+    expect(modelRowDetail(same, same[0])).toBe('https://api.a/v1')
+    expect(modelRowDetail(same, same[1])).toBe('https://api.b/v1')
+    expect(modelRowDetail([{ modelId: 'shared', name: 'Shared' }, { modelId: 'shared', name: 'Shared' }], { modelId: 'shared', name: 'Shared' })).toBeUndefined()
   })
 })
 
@@ -198,6 +225,15 @@ describe('applySessionModelState', () => {
 })
 
 describe('parseConfigOptions — ACP configOptions 的模型/档位投影', () => {
+  it('按完整 ID 找到分组模型，缺少选项时只保留同一模型的快照名称', () => {
+    const snapshot = applySessionModelState({ currentModelId: 'alpha', currentModelName: 'Alpha Display' })
+    const select = (currentValue: string) => parseConfigOptions([{ id: 'model', currentValue,
+      options: [{ group: 'provider', options: [{ value: 'beta', name: 'Beta Display' }] }] }], snapshot)
+    expect(select('beta')).toEqual({ modelId: 'beta', modelName: 'Beta Display' })
+    expect(select('alpha').modelName).toBe('Alpha Display')
+    expect(select('gamma').modelName).toBe('gamma')
+  })
+
   it('按 id 取 model / reasoning_effort，模型名取 options 里的 label', () => {
     const out = parseConfigOptions([
       {

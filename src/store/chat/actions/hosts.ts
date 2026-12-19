@@ -25,7 +25,8 @@ import { turnIsLive } from '../turnStatus'
 import { markPromptDelivery } from '../send'
 import { sealThought } from '../stream'
 import { nid } from '../ids'
-import { runtimeCatalog } from '../runtimes'
+import { hostDisconnected, runtimeCatalog } from '../runtimes'
+import { restoreRuntimeMode } from '../runtimeModes'
 import { acceptHost, requireHostUpgrade } from '../hostProtocol'
 import { beginPendingRead } from '../pending'
 
@@ -141,7 +142,7 @@ export function resendUndeliveredPrompt(
   userId?: string,
 ): boolean {
   const s = get()
-  if (sessionInUse(s)) return false
+  if (sessionInUse(s) || hostDisconnected(s)) return false
   const promptId = s.currentPromptId
   const row = s.entries.find((e) => e.id === s.lastSentPromptId)
   if (!promptId || !row || row.kind !== 'user') return false
@@ -258,12 +259,23 @@ export function hostActions(set: SetState, get: () => ChatState) {
           return
         }
         const catalog = runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId)
+        const connection = get().conn
+        const recovered = (connection === 'error' || connection === 'offline') && status.ready
         set({ ...catalog,
+          ...(status.bootError ? { conn: 'error', phaseText: '' }
+            : status.ready === false && connection !== 'busy' ? { conn: 'connecting', phaseText: '启动中…' }
+            : recovered ? { conn: 'ready', phaseText: '就绪' } : {}),
           ...(generation === runtime.sessionSwitchGen ? merge(status.pendingRequests) : {}),
           deviceAgent: status.agentDisplay,
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined,
           ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingMode: undefined, modeWriting: undefined, pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
+        if (status.bootError) get().setLayerError('host', { level: 'error', message: status.bootError, at: Date.now() })
+        else if (recovered) get().setLayerError('host', undefined)
+        if (generation === runtime.sessionSwitchGen && s.sessionId && get().sessionId === s.sessionId) {
+          const row = Array.isArray(status.roster) ? status.roster.find(item => item?.sessionId === s.sessionId) : undefined
+          restoreRuntimeMode(get, set, row?.runtimeMode)
+        }
         void get().refreshGitInfo()
         if (get().sessionId && get().cwd && !get().historyLoading) void get().refreshRunningTasks(get().sessionId!, get().cwd!)
       }

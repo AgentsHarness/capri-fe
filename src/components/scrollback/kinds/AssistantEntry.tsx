@@ -48,9 +48,11 @@ function MoreActions({ children }: { children: ReactNode }) {
 export function AssistantEntry({
   e,
   chrome,
+  showActionsByDefault = false,
 }: {
   e: Extract<ScrollEntry, { kind: 'assistant' }>
   chrome: EntryChrome
+  showActionsByDefault?: boolean
 }) {
   const { shell, liveText, openViewer, inMini, readonly = false } = chrome
   const codex = useCodexTheme()
@@ -78,7 +80,7 @@ export function AssistantEntry({
   }
 
   const hasContent = displayText.trim() !== '' || (e.images?.length ?? 0) > 0
-  const showActions = !streamActive && hasContent && (codex || shell.selected)
+  const showActions = !streamActive && hasContent && (shell.selected || (codex && showActionsByDefault))
   const sessionActions = !inMini && !readonly
   const view = () => openViewer(e.id)
   const fork = sessionActions && canFork && (

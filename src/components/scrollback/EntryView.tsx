@@ -33,6 +33,7 @@ function entryViewEqual(prev: EntryViewProps, next: EntryViewProps): boolean {
   return (
     prev.e === next.e &&
     prev.selected === next.selected &&
+    prev.showActionsByDefault === next.showActionsByDefault &&
     prev.pendingFreeze === next.pendingFreeze &&
     prev.dense === next.dense &&
     prev.denseNext === next.denseNext &&
@@ -59,6 +60,7 @@ function entryViewEqual(prev: EntryViewProps, next: EntryViewProps): boolean {
 export const EntryView = memo(function EntryView({
   e: eProp,
   selected,
+  showActionsByDefault,
   pendingFreeze,
   now,
   dense = false,
@@ -201,7 +203,9 @@ export const EntryView = memo(function EntryView({
   }
 
   if (e.kind === 'user') return <UserEntry e={e} chrome={chrome} />
-  if (e.kind === 'assistant') return <AssistantEntry e={e} chrome={chrome} />
+  if (e.kind === 'assistant') {
+    return <AssistantEntry e={e} chrome={chrome} showActionsByDefault={showActionsByDefault} />
+  }
   if (e.kind === 'image') return <ImageEntry e={e} chrome={chrome} />
   if (e.kind === 'thought') return <ThoughtEntry e={e} chrome={chrome} />
   if (e.kind === 'tool') return <ToolEntry e={e} chrome={chrome} />

@@ -201,6 +201,8 @@ export type ModelOption = {
   name?: string
   description?: string
   agentType?: string
+  /** Request endpoint when several rows share the same name and model id. */
+  baseUrl?: string
   /** Current/default effort on this model (from meta). */
   reasoningEffort?: string
   /** Whether the model advertises supportsReasoningEffort. */

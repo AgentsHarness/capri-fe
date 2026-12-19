@@ -24,7 +24,7 @@ import { sessionModesPatch } from './modeApply'
 import { isKnownPermissionMode, normalizePermissionMode, type PermissionMode } from './modeView'
 import { applySessionModelState, parseConfigOptions } from './model'
 import { currentRuntime, soleRuntime } from './runtimes'
-import { runtimeModeSnapshot } from './runtimeModes'
+import { restoreRuntimeMode } from './runtimeModes'
 import { buildSessionRowIndex } from './sessionRows'
 import { hasLiveRunningWork } from './topTasks'
 export type PreparedSession = {
@@ -206,14 +206,14 @@ export async function continueSession(
       if (get().permissionMode !== state.permissionMode) delete flags.permissionMode
       set({ sessionId, cwd, ...flags })
       if (epoch === get().workspaceEpoch && get().runtimeModeRevision === state.runtimeModeRevision) {
-        set({ runtimeModeSnapshot: runtimeModeSnapshot(get(), loaded.modes) })
+        restoreRuntimeMode(get, set, loaded.modes)
       }
       if (loaded.models != null || loaded.modes != null || loaded.configOptions != null) {
         const modelSnap = applyLoadedModels(loaded.models, loaded.runtimeId)
         // configOptions 是本次 load/resume 的权威选择（模型 + 档位）；models
         // 的 effort 只是各模型默认档。逐字段覆盖，避免数组没带某个 selector
         // 时把 modelSnap 已算好的值抹掉。
-        const cfg = parseConfigOptions(loaded.configOptions)
+        const cfg = parseConfigOptions(loaded.configOptions, modelSnap)
         set({
           ...modelSnap,
           ...(cfg.modelName ? { modelName: cfg.modelName, currentModelId: cfg.modelId } : {}),
@@ -269,7 +269,7 @@ export async function continueSession(
         // response is the authority for the restored session.
         if (loaded.models != null || loaded.configOptions != null) {
           const modelSnap = applyLoadedModels(loaded.models, loaded.runtimeId)
-          const cfg = parseConfigOptions(loaded.configOptions)
+          const cfg = parseConfigOptions(loaded.configOptions, modelSnap)
           set({
             ...modelSnap,
             ...(cfg.modelName ? { modelName: cfg.modelName, currentModelId: cfg.modelId } : {}),

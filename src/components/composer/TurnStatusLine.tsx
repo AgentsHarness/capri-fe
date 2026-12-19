@@ -388,7 +388,7 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
                   {/* Icon slot on the scrollback icon track — same 15px
                       inset as the composer ❯, lining up with SVG icons. */}
                   <span className="inline-flex w-[1.25em] shrink-0 items-center justify-center leading-none text-gn-accent-system">
-                    {MONITOR_PULSE_FRAMES[pulseFrame]}
+                    {codex ? spinner : MONITOR_PULSE_FRAMES[pulseFrame]}
                   </span>
                   <span className="truncate text-gn-gray group-hover:text-gn-fg">
                     {idleCue}

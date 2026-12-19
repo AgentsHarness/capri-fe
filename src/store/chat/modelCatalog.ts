@@ -128,6 +128,20 @@ export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
 
 const reads = new Map<string, Promise<RuntimeModels | undefined>>()
 
+export async function restoreModelName(get: () => ChatState, set: SetState) {
+  const state = get()
+  const id = state.currentModelId
+  if (!id || !state.sessionId || currentRuntime(state)?.capabilities.modelPreview !== true) return
+  const scope = workspaceScope(state)
+  const data = await transport.runtimeModels(viewRuntime(state))
+  const now = get()
+  if (workspaceScope(now) !== scope || now.currentModelId !== id || now.modelWriting ||
+    now.modelCatalogScope === scope || (now.modelName && now.modelName !== id)) return
+  const rows = catalogOptions(data)
+  const row = rows.find(model => model.modelId === id)
+  if (row?.name) set({ modelName: modelTitle(rows, row) })
+}
+
 export function readModels(get: () => ChatState, set: SetState) {
   const state = get()
   const access = modelAccess(state)

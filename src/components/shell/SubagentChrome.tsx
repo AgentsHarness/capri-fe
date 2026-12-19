@@ -4,7 +4,7 @@ import { formatTurnDuration } from '../../store/chat'
 import { fmtTok } from '../../format'
 import { ProgressBar } from '../ui/ProgressBar'
 import { contextUrgencyColor } from '../../theme/contextColor'
-import { SPINNER_FRAMES } from '../../theme/glyphs'
+import { SessionSpinner } from '../ui/Spinner'
 import type { ScrollEntry } from '../../api/types'
 import { subagentMeta } from '../../format'
 
@@ -21,7 +21,6 @@ interface SubagentMetaSegment {
 export function subagentChrome(
   e: Extract<ScrollEntry, { kind: 'subagent' }>,
   now: number,
-  spinnerFrame: number,
 ): {
   icon: ReactNode
   label: string
@@ -52,7 +51,7 @@ export function subagentChrome(
       className="flex w-[13px] shrink-0 items-center justify-center text-gn-accent-running"
       aria-hidden
     >
-      {SPINNER_FRAMES[spinnerFrame % SPINNER_FRAMES.length]}
+      <SessionSpinner />
     </span>
   ) : (
     <span

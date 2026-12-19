@@ -10,6 +10,7 @@ import { nativeScope, runNative } from '../../store/chat/native'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { usePreviewUrl } from '../../hooks/usePreviewUrl'
 import { ZoomableImage } from './ImageLightbox'
+import { AssistantLink } from './AssistantLink'
 
 const imageClass = 'my-1.5 max-w-full rounded border border-gn-prompt-border'
 
@@ -34,7 +35,7 @@ function LocalImage({ src, alt }: { src: string; alt?: string }) {
   if (!context || !path) {
     return <span className="text-gn-muted">{label} · 当前工作区无法预览</span>
   }
-  return <ImagePreview key={JSON.stringify([context.scope, path])} read={read} path={path} label={label} />
+  return <ImagePreview key={JSON.stringify([context.scope, path])} read={read} path={path} href={src} label={label} />
 }
 
 export function GeneratedImage({ image }: { image: Record<string, string> }) {
@@ -51,16 +52,17 @@ export function GeneratedImage({ image }: { image: Record<string, string> }) {
   return <ImagePreview key={JSON.stringify([scope, turnId, itemId, index, sourceKey])} read={read} label="生成的图片" />
 }
 
-type PreviewProps = { read: (signal: AbortSignal) => Promise<NativeFile | undefined>; path?: string; label: string }
+type PreviewProps = { read: (signal: AbortSignal) => Promise<NativeFile | undefined>; path?: string; href?: string; label: string }
 
 // Leave one of the Host's four workspace query slots free for interactive searches.
 const loading = new Set<Promise<void>>()
 
-function ImagePreview({ read, path, label }: PreviewProps) {
+function ImagePreview({ read, path, href, label }: PreviewProps) {
   const placeholder = useRef<HTMLSpanElement>(null)
   const [image, setImage] = useState<NativeFile>()
   const src = usePreviewUrl(image?.blob)
   const [failed, setFailed] = useState(false)
+  const [showLink, setShowLink] = useState(false)
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
@@ -71,8 +73,10 @@ function ImagePreview({ read, path, label }: PreviewProps) {
       if (signal.aborted) return
       const request = read(signal).then(file => {
         if (!signal.aborted) setImage(file)
-      }).catch(() => {
-        if (!signal.aborted) setFailed(true)
+      }).catch(error => {
+        if (signal.aborted) return
+        if (href && error?.httpStatus === 422 && !placeholder.current?.closest('a')) setShowLink(true)
+        else setFailed(true)
       })
       loading.add(request)
       await request
@@ -93,8 +97,9 @@ function ImagePreview({ read, path, label }: PreviewProps) {
       observer?.disconnect()
       controller.abort()
     }
-  }, [read, retry])
+  }, [read, retry, href])
 
+  if (showLink) return <AssistantLink href={href}>{label}</AssistantLink>
   if (src && !failed) {
     return <ZoomableImage src={src} downloadName={image?.name} alt={label} className={path ? imageClass : imageClass + ' max-h-[60vh] object-contain'} onError={() => setFailed(true)} />
   }
