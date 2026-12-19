@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { transport } from '../../api/client'
+import { applyRuntimeStatus } from '../../store/chat/refreshRuntimes'
 import { useChatStore } from '../../store/chat'
 import { DraftHeading, EmptyStatePicker } from './EmptyState'
 
 vi.mock('../../api/client', () => ({
   transport: {
+    apiFetch: vi.fn(),
     runtimeModes: vi.fn(),
     workspaceGitStatus: vi.fn(),
     // worktree 现在只在发送时创建；picker 侧不该碰这个端点（用例断言）。
@@ -70,6 +72,21 @@ describe('EmptyStatePicker', () => {
     })
     repoRootMock.mockReset()
     wtCreateMock.mockReset()
+  })
+
+  it('进入新对话和窗口聚焦只使用现有目录，设置页刷新后保留草稿选择', () => {
+    const agent = { id: 'pi', name: 'Pi', available: true, capabilities: {} }
+    const added = { ...agent, id: 'codex', name: 'Codex' }
+    const status = { hostId: 'device', runtimes: [added, agent], defaultRuntimeId: 'codex' }
+    const pendingModel = { modelId: 'draft' }
+    useChatStore.setState({ runtimes: [agent], runtimeChoice: 'pi', emptyCwd: '/repo', pendingModel, refreshSessions: vi.fn() })
+    vi.mocked(transport.apiFetch).mockClear()
+    render(<DraftHeading />)
+    fireEvent.focus(window)
+    expect(transport.apiFetch).not.toHaveBeenCalledWith(expect.stringMatching(/^[/]api[/]runtimes/), expect.anything(), expect.anything())
+    act(() => applyRuntimeStatus(status))
+    expect(screen.getByRole('button', { name: 'Codex', pressed: false })).toBeEnabled()
+    expect(useChatStore.getState()).toMatchObject({ runtimeChoice: 'pi', emptyCwd: '/repo', pendingModel })
   })
 
   it('Host 离线时保留 Agent 和目录，切换设备后不复用旧选择', () => {

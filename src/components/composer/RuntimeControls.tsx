@@ -6,6 +6,7 @@ import { currentRuntime, hostDisconnected, sessionCapability } from '../../store
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceScope } from '../../store/chat/workspace'
 import { usePins } from '../../store/historyPins'
+import { useAgentDefaults } from '../../store/agentDefaults'
 import { modelKey } from '../../store/prefsEntries'
 import { useUiStore } from '../../store/ui'
 import { pushToast } from '../../store/toast'
@@ -37,13 +38,15 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const state = useChatStore.getState()
   const { write, preference: remember } = modelAccess(state)
   const pending = useChatStore(s => s.pendingModel)
-  const saved = usePins(s => !sessionId && remember ? s.entries[modelKey(runtimeId)]?.v : undefined)
+  const defaults = useAgentDefaults(state.hostId, runtimeId)
+  const remembered = usePins(s => !sessionId && remember ? s.entries[modelKey(runtimeId)]?.v : undefined)
+  const saved = !sessionId && defaults?.modelId ? defaults.modelId : remembered
   const lastPreview = useRef(saved)
   const models = modelRows(state)
   const disconnected = useChatStore(hostDisconnected)
   const canRead = !guest && !disconnected && access
   // 浏览原生历史时，打开菜单才请求需要启动 Agent 的模型目录。
-  const deferPreview = !saved && !pending && !modelOpen && (runtimeId === 'codex' || runtimeId === 'dsh' || (runtimeId === 'grok' && !sessionId))
+  const deferPreview = !saved && !lastPreview.current && !pending && !modelOpen && (runtimeId === 'codex' || runtimeId === 'dsh' || (runtimeId === 'grok' && !sessionId))
   const missingName = useChatStore(s => !s.modelName || s.modelName === s.currentModelId ? s.currentModelId : undefined)
   useEffect(() => {
     if (canRead && deferPreview && sessionId && missingName && !loaded && !loadingSession && !writing) {

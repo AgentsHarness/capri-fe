@@ -2,10 +2,10 @@ import { transport } from './client'
 import { SESSION_PATH } from './types/session.generated'
 
 export const runtimeBinaries = [
-  { id: 'codex', name: 'Codex', automatic: false },
-  { id: 'dsh', name: 'DSH', automatic: false },
-  { id: 'grok', name: 'Grok Build', automatic: true },
-  { id: 'pi', name: 'Pi', automatic: true },
+  { id: 'codex', name: 'Codex' },
+  { id: 'dsh', name: 'DSH' },
+  { id: 'grok', name: 'Grok Build' },
+  { id: 'pi', name: 'Pi' },
 ] as const
 
 export type RuntimeID = typeof runtimeBinaries[number]['id']

@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Cpu, RefreshCw, Search } from 'lucide-react'
 import { detectRuntime, runtimeStatus, type DetectTarget, type HostConfig, type RuntimeStatus } from '../../../api/hostSettings'
 import { Spinner } from '../../ui/Spinner'
@@ -15,43 +15,53 @@ interface Props {
   environment: string[]
   waitingForRestart?: string
   onRestart: () => void
+  onRuntimeStatus?: (status: RuntimeStatus) => void
   saving: boolean
 }
 
-export function RuntimeSettings({ config, setConfig, environment, waitingForRestart, onRestart, saving }: Props) {
+export function RuntimeSettings({ config, setConfig, environment, waitingForRestart, onRestart, onRuntimeStatus, saving }: Props) {
   const [detecting, setDetecting] = useState<DetectTarget>()
   const [detectError, setDetectError] = useState('')
   const [status, setStatus] = useState<RuntimeStatus>()
   const [statusError, setStatusError] = useState('')
-  const [refresh, setRefresh] = useState(0)
+  const request = useRef<AbortController | undefined>(undefined)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const [refreshing, setRefreshing] = useState(false)
+
+  const read = useCallback(async function read(refresh = false) {
+    clearTimeout(timer.current)
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+    const { signal } = controller
+    setRefreshing(refresh)
+    try {
+      const next = await runtimeStatus(signal, refresh)
+      if (signal.aborted) return
+      onRuntimeStatus?.(next)
+      setStatus(next)
+      setStatusError('')
+      if (waitingForRestart && next.instanceId && next.instanceId !== waitingForRestart) {
+        onRestart()
+        return
+      }
+    } catch (e) {
+      if (signal.aborted) return
+      setStatus(undefined)
+      setStatusError('读取运行时失败，请检查 Host 连接。' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      if (!signal.aborted) setRefreshing(false)
+    }
+    if (waitingForRestart) timer.current = setTimeout(() => void read(), 3000)
+  }, [waitingForRestart, onRestart, onRuntimeStatus])
 
   useEffect(() => {
-    const controller = new AbortController()
-    const { signal } = controller
-    let timer: ReturnType<typeof setTimeout> | undefined
-    async function read() {
-      try {
-        const next = await runtimeStatus(signal)
-        if (signal.aborted) return
-        setStatus(next)
-        setStatusError('')
-        if (waitingForRestart && next.instanceId && next.instanceId !== waitingForRestart) {
-          onRestart()
-          return
-        }
-      } catch (e) {
-        if (signal.aborted) return
-        setStatus(undefined)
-        setStatusError('读取运行时失败，请检查 Host 连接。' + (e instanceof Error ? e.message : String(e)))
-      }
-      if (waitingForRestart) timer = setTimeout(read, 3000)
-    }
     void read()
     return () => {
-      controller.abort()
-      clearTimeout(timer)
+      request.current?.abort()
+      clearTimeout(timer.current)
     }
-  }, [waitingForRestart, refresh, onRestart])
+  }, [read])
 
   async function detect(target: DetectTarget) {
     setDetecting(target)
@@ -82,8 +92,8 @@ export function RuntimeSettings({ config, setConfig, environment, waitingForRest
       <div className="flex items-center gap-2 border-b border-gn-prompt-border pb-3">
         <Cpu size={16} className="text-gn-magenta" />
         <h2 className="flex-1 text-[14px] font-medium text-gn-fg">Agent 运行时</h2>
-        <button type="button" className={buttonClass} onClick={() => setRefresh(value => value + 1)}>
-          <RefreshCw size={13} />刷新能力
+        <button type="button" className={buttonClass} disabled={refreshing} onClick={() => void read(true)}>
+          <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />刷新能力
         </button>
       </div>
       <div className="space-y-1.5 text-[12px] text-gn-muted">
@@ -101,7 +111,7 @@ export function RuntimeSettings({ config, setConfig, environment, waitingForRest
         {environment.length > 0 && <p className="break-words text-gn-yellow">环境变量优先于文件配置：{environment.join('、')}</p>}
         {statusError && <p role="alert" className="text-gn-yellow">{statusError}</p>}
       </div>
-      {runtimes.map(({ id, name, automatic }) => {
+      {runtimes.map(({ id, name }) => {
         const key = `${id}_bin` as const
         const row = status?.runtimes.find(runtime => runtime.id === id)
         return (
@@ -115,13 +125,13 @@ export function RuntimeSettings({ config, setConfig, environment, waitingForRest
             <div className="flex gap-2">
               <input id={key} value={config[key] ?? ''} disabled={detecting === id}
                 onChange={e => setConfig({ ...config, [key]: e.target.value })}
-                placeholder={automatic ? `留空自动寻找 ${id}` : `填入 ${id} 或绝对路径启用，留空关闭`} className={fieldClass} />
+                placeholder={`留空自动寻找 ${id}`} className={fieldClass} />
               {detectButton(id, `探测 ${id}`)}
             </div>
           </div>
         )
       })}
-      <p className="text-[11px] text-gn-muted">Codex 和 DSH 为实验功能，填入路径并保存重启后启用，清空后关闭。探测只检查文件路径。</p>
+      <p className="text-[11px] text-gn-muted">安装 Agent 后，点击「刷新能力」重新读取 PATH 并启用新发现的运行时。「探测」可将路径填入表单。</p>
       <div>
         <label htmlFor="pi_sessions_dir" className="block text-[12px] text-gn-muted mb-1.5"><AgentIcon id="pi" /> Pi 历史目录 (pi_sessions_dir)</label>
         <input id="pi_sessions_dir" className={`${fieldClass} w-full`} placeholder="可选，填写 Host 上的绝对目录路径"

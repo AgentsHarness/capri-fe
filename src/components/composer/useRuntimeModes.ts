@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.generated'
 import { useChatStore } from '../../store/chat'
+import { useAgentDefaults } from '../../store/agentDefaults'
 import { changeRuntimeMode, draftMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
 import { markSessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { viewRuntime } from '../../store/chat/runtimes'
@@ -13,7 +14,9 @@ export function useRuntimeModes(open: boolean) {
   const scope = useChatStore(workspaceScope)
   const restored = useChatStore(s => s.runtimeModeSnapshot?.scope === scope ? s.runtimeModeSnapshot : undefined)
   const draft = useChatStore(draftMode)
-  const pending = draft?.patch
+  const defaults = useAgentDefaults(useChatStore(s => s.sessionId ? undefined : s.hostId), runtimeId)
+  const permission = draft?.grokOverride ? undefined : defaults?.permission
+  const pending = permission ? { permission, ...draft?.patch } : draft?.patch
   const revision = useChatStore(s => s.runtimeModeRevision)
   const [retry, setRetry] = useState(0)
   const [snapshot, setSnapshot] = useState<{ scope: string; revision?: number; state?: RuntimeModes; error?: string }>()
@@ -47,6 +50,7 @@ export function useRuntimeModes(open: boolean) {
   }
   return {
     runtimeId, enabled, live, deferred, writing, reason, state, selection: state ?? pending ?? restored, apply, error: current?.error,
+    draftPermission: permission,
     retry: () => { setSnapshot(undefined); setRetry(n => n + 1) },
   }
 }

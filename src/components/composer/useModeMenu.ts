@@ -80,7 +80,7 @@ export function useModeMenu() {
   const modeBtnRef = useRef<HTMLButtonElement>(null)
 
   const grokDraft = useChatStore(s => !!draftPermissionControl(s))
-  const mode = { planMode, permissionMode }
+  const mode = { planMode, permissionMode: grokDraft ? runtime.draftPermission ?? permissionMode : permissionMode }
   const planOn = inPlan(mode)
   const currentPermId = permissionModeId(permissionOf(mode))
 

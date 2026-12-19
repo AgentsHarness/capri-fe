@@ -182,7 +182,7 @@ describe('Host 运行时设置', () => {
         if (init?.method === 'POST') patch = JSON.parse(String(init.body))
         return json({ ok: true, config: { ...before, ...patch }, running: { instanceId: 'i1', port: 9988 }, capabilityVersion: CAPABILITY_VERSION })
       }
-      if (path === '/api/runtimes') return json({
+      if (path === '/api/runtimes' || path === '/api/runtimes?refresh=1') return json({
         capabilityVersion: CAPABILITY_VERSION, instanceId: restarted ? 'i2' : 'i1', defaultRuntimeId: restarted ? 'pi' : 'grok',
         runtimes: [{ id: 'pi', name: 'Pi', capabilityVersion: CAPABILITY_VERSION, available: true, capabilities: { permissions: restarted } },
           { id: 'grok', name: 'Grok Build', capabilityVersion: CAPABILITY_VERSION, available: true, capabilities: {} }],
@@ -205,11 +205,14 @@ describe('Host 运行时设置', () => {
     await waitFor(() => expect(patch).toEqual({ pi_approval_extension: '/app/pi-approval.ts', default_runtime: 'pi', codex_bin: '' }))
     expect(await view.findByText(/当前 Host 沿用 Pi 本机策略/)).toBeInTheDocument()
     expect(await view.findByText(/已保存。请在托盘菜单/)).toBeInTheDocument()
+    const scans = () => transportMock.apiFetch.mock.calls.filter(([path]) => path === '/api/runtimes?refresh=1')
+    expect(scans()).toHaveLength(0)
     restarted = true
     fireEvent.click(view.getByRole('button', { name: '刷新能力' }))
     expect(await view.findByText(/当前 Host 已配置 Pi 工具审批扩展/)).toBeInTheDocument()
     expect(await view.findByText(/当前 Host 默认运行时为 Pi/)).toBeInTheDocument()
     expect(view.queryByText(/已保存。请在托盘菜单/)).toBeNull()
+    expect(scans()).toHaveLength(1)
   })
 
   it('探测和保存失败会保留编辑值并显示 Host 诊断', async () => {

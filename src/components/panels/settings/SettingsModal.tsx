@@ -4,6 +4,7 @@ import { useActiveTheme, useThemeStore } from '../../../store/theme'
 import { THEMES } from '../../../theme/palettes'
 import { transport } from '../../../api/client'
 import { useChatStore } from '../../../store/chat'
+import { applyRuntimeStatus } from '../../../store/chat/refreshRuntimes'
 import { useUiStore } from '../../../store/ui'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
@@ -28,8 +29,8 @@ type Category = {
 const categoryDetails = {
   general: {
     icon: Settings,
-    description: '设置各 Agent 共用的会话行为、工具显示和提问超时',
-    keywords: '会话行为 新对话自动待办 提问超时 超时秒数 忙时处理 排队 引导 工具调用密度 发送后翻页',
+    description: '设置新对话的默认权限和模型、会话行为、工具显示和提问超时',
+    keywords: '会话行为 新对话自动待办 默认模型 默认权限 提问超时 超时秒数 忙时处理 排队 引导 工具调用密度 发送后翻页',
   },
   display: {
     icon: Sun,
@@ -205,7 +206,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const pane = () => {
     switch (current.key) {
       case 'general':
-        return <GeneralSettings />
+        return <GeneralSettings agents={agents} />
       case 'display':
         return <DisplaySettings />
       case 'agent':
@@ -312,7 +313,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
             >
               <HostSettingsPage
                 key={hostId}
-                embedded={{ hostId: hostId ?? null, active: current.key === 'capri' }}
+                embedded={{ hostId: hostId ?? null, active: current.key === 'capri', onRuntimeStatus: applyRuntimeStatus }}
               />
             </div>
           )}

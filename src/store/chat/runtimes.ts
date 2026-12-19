@@ -17,7 +17,7 @@ export type RuntimeSelection = {
   modelCatalogScope?: string
   currentModelId?: string
   modelImages?: boolean
-  pendingMode?: { scope: string; patch?: ModePatch; agentPreset?: AgentPresetOption }
+  pendingMode?: { scope: string; patch?: ModePatch; agentPreset?: AgentPresetOption; grokOverride?: boolean }
   runtimeModeSnapshot?: { scope: string; permission: string; plan?: boolean }
   modeWriting?: string
   runtimeModeRevision?: number

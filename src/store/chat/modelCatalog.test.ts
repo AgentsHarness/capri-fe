@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { matchSlash, filterSlashArgs } from '../../commands/registry'
 import { usePins } from '../historyPins'
+import { setAgentDefaults } from '../agentDefaults'
 import { rememberedModel } from '../prefsEntries'
 import { useChatStore } from '../chat'
 import { applyCatalog, canUseImages, modelAccess, readModels } from './modelCatalog'
@@ -114,6 +115,28 @@ it('coalesces reads and discards results after leaving and returning to the same
   expect(get().currentModelId).toBeUndefined()
   expect(rememberedModel(usePins.getState().entries, 'third')?.modelId).toBe('removed')
   expect(rememberedModel(usePins.getState().entries, 'other')?.modelId).toBe('q/a')
+})
+
+it.each(['local', 'hub'] as const)('applies the %s default before Hub memory and behind draft choices', async mode => {
+  setAgentDefaults('one', 'third', { modelId: 'q/a' })
+  try {
+    usePins.getState().rememberModel('third', { modelId: 'p/a' })
+    set({ mode })
+    applyCatalog(get(), set, data)
+    expect(get().currentModelId).toBe('p/a')
+    set({ sessionId: undefined, emptyCwd: '/work' })
+    applyCatalog(get(), set, data)
+    expect(get().currentModelId).toBe('q/a')
+    vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'created', runtimeId: 'third', models: plain })
+    await get().newSession('/work')
+    expect(vi.mocked(transport.newSession).mock.calls[0][0]?.runtimeModel).toBe('q/a')
+    set({ sessionId: undefined, pendingModel: { modelId: 'p/a' } })
+    vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'second', runtimeId: 'third', models: data })
+    await get().newSession('/work')
+    expect(vi.mocked(transport.newSession).mock.calls[1][0]?.runtimeModel).toBe('p/a')
+  } finally {
+    setAgentDefaults('one', 'third', { modelId: undefined })
+  }
 })
 
 it('右键新建等待启动时的 Hub 同步，按所选 Agent 取模型', async () => {

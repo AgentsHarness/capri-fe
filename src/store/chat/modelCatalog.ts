@@ -6,6 +6,7 @@ import { pushToast } from '../toast'
 import { activeContextWindow, contextWindowOptions, modelTitle, normalizeEffortOption } from './model'
 import { usePins } from '../historyPins'
 import { rememberedModel } from '../prefsEntries'
+import { agentDefaults } from '../agentDefaults'
 import { currentRuntime, viewRuntime } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import type { ChatState, SetState } from './types'
@@ -98,10 +99,13 @@ export function validChoice(rows: ModelOption[], choice: Choice) {
 }
 
 /** 同一 Agent 在不同设备上可用的模型、档位和窗口可能不同。 */
-export function hubModel(s: ChatState, models?: ModelOption[]): Choice | undefined {
+export function preferredModel(s: ChatState, models?: ModelOption[]): Choice | undefined {
   if (s.sessionId) return
   const access = modelAccess(s)
-  if (!access.preference || !access.write) return
+  if (!access.write) return
+  const modelId = agentDefaults(s.hostId, viewRuntime(s))?.modelId
+  if (modelId) return !models || validChoice(models, { modelId }) ? { modelId } : undefined
+  if (!access.preference) return
   const saved = rememberedModel(usePins.getState().entries, viewRuntime(s))
   if (!saved || !models) return saved
   const row = models.find(m => m.modelId === saved.modelId && m.available !== false)
@@ -120,7 +124,7 @@ export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
   const pending = requested && validChoice(models, requested) && (!requested.reasoningEffort || modelAccess(s).effort)
     ? requested : undefined
   if (requested && !pending) pushToast('所选模型或档位已不可用，请重新选择')
-  const choice = pending ?? hubModel(s, models)
+  const choice = pending ?? preferredModel(s, models)
   const currentModelId = choice?.modelId ?? data.currentModelId
   const row = models.find((m) => m.modelId === currentModelId)
   if (row && choice?.contextWindow) row.contextWindowSelection = choice.contextWindow

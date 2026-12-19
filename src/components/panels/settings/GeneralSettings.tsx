@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import type { RuntimeInfo } from '../../../api/rpc/runtimes'
+import { AgentDefaults } from './AgentDefaults'
 import { TOOL_CALL_DENSITY_CHOICES } from '../../../api/transport'
 import { DEFAULT_QUESTION_TIMEOUT, useFePrefs } from '../../../store/historyPins'
 import { densityForRank, toolCallDensityRank } from '../../../store/settings'
@@ -9,7 +11,7 @@ const followUpChoices = [
   { id: 'steer', label: '引导' },
 ] as const
 
-export function GeneralSettings() {
+export function GeneralSettings({ agents = [] }: { agents?: RuntimeInfo[] }) {
   const prefs = useFePrefs(s => s.fePrefs)
   const setFePrefs = useFePrefs(s => s.setFePrefs)
   const density = densityForRank(prefs.toolDensityRank)
@@ -47,6 +49,7 @@ export function GeneralSettings() {
           />
         </SettingRow>
       </SettingsGroup>
+      {agents.length > 0 && <AgentDefaults agents={agents} />}
       <SettingsGroup title="滚动区">
         <SettingRow label="工具调用密度" hint={TOOL_CALL_DENSITY_CHOICES[toolCallDensityRank(density)].desc} stackOnMobile>
           <ChoiceTabs

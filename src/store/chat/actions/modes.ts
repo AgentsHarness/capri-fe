@@ -148,7 +148,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
         await modes.set(target)
         if (get().modeWriting !== scope || generation !== currentReseedGen() || !draftPermissionControl(get())) return
         const permissionMode = target === 'normal' ? undefined : target
-        set({ permissionMode })
+        set({ permissionMode, pendingMode: { scope, grokOverride: true } })
         persistConfirmedPermission({ permissionMode })
       } catch (error) {
         if (get().modeWriting === scope) pushToast(error instanceof Error ? error.message : '切换权限失败')

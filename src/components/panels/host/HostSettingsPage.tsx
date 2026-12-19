@@ -19,7 +19,7 @@ import { transport } from '../../../api/client'
 import { newIdempotencyKey } from '../../../api/idempotency'
 import { configFingerprint, credentialMatchesField, normalizeHubURL, saveNeedsRestart, saveStatusText, settingsHostTarget } from '../../../lib/settingsHost'
 import { pushToast } from '../../../store/toast'
-import { hostSettings, type HostConfig } from '../../../api/hostSettings'
+import { hostSettings, type HostConfig, type RuntimeStatus } from '../../../api/hostSettings'
 import { RuntimeSettings } from './RuntimeSettings'
 
 interface HubState {
@@ -54,7 +54,7 @@ const hostSections = [
 ]
 
 interface HostSettingsProps {
-  embedded?: { hostId: string | null; active: boolean }
+  embedded?: { hostId: string | null; active: boolean; onRuntimeStatus?: (status: RuntimeStatus) => void }
 }
 
 export function HostSettingsPage({ embedded }: HostSettingsProps) {
@@ -637,7 +637,7 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
           </p>
         </section>
 
-        <RuntimeSettings config={config} setConfig={setConfig}
+        <RuntimeSettings config={config} setConfig={setConfig} onRuntimeStatus={embedded?.onRuntimeStatus}
           environment={runtimeEnv} waitingForRestart={waitingForRestart} onRestart={onRestart} saving={saving} />
 
         {/* 5. 系统偏好 */}

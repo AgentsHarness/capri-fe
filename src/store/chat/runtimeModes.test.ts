@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
+import { setAgentDefaults } from '../agentDefaults'
 import { handleExtMiscEvent } from './events/extMisc'
 import { chooseRuntime } from './runtimes'
 import { changeRuntimeMode, modeAccess, restoreRuntimeMode, selectAgentPreset } from './runtimeModes'
@@ -8,7 +9,7 @@ import { workspaceScope } from './workspace'
 import { canUseImages } from './modelCatalog'
 
 vi.mock('../../api/client', () => ({ transport: {
-  onEvent: vi.fn(), setRuntimeMode: vi.fn(), newSession: vi.fn(), prompt: vi.fn(), sessionState: vi.fn(),
+  onEvent: vi.fn(), runtimeModes: vi.fn(), setRuntimeMode: vi.fn(), newSession: vi.fn(), prompt: vi.fn(), sessionState: vi.fn(),
   providers: { grok: { setMode: vi.fn() } },
 } }))
 const get = useChatStore.getState
@@ -26,6 +27,55 @@ beforeEach(() => {
     newSessionPending: false, historyLoading: false, compaction: undefined, turnStartedAt: undefined,
     permissionMode: 'normal', planMode: false, refreshSessions: vi.fn(), refreshSessionStats: vi.fn(), refreshGitInfo: vi.fn(),
   })
+})
+
+it('applies only this device and agent’s permission and keeps a separately selected plan', async () => {
+  setAgentDefaults('test', 'a', { permission: 'read-only' })
+  setAgentDefaults('test', 'b', { permission: 'auto' })
+  setAgentDefaults('other', 'a', { permission: 'full' })
+  try {
+    vi.mocked(transport.runtimeModes).mockResolvedValue(modes)
+    vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'a' })
+    await changeRuntimeMode(get, set, workspaceScope(get()), { plan: true })
+    await get().send('hello')
+    expect(vi.mocked(transport.newSession).mock.calls[0][0]?.runtimeMode).toEqual({ permission: 'read-only', plan: true })
+  } finally {
+    setAgentDefaults('test', 'a', { permission: undefined })
+    setAgentDefaults('test', 'b', { permission: undefined })
+    setAgentDefaults('other', 'a', { permission: undefined })
+  }
+})
+
+it('blocks an obsolete permission until a draft overrides it', async () => {
+  setAgentDefaults('test', 'a', { permission: 'removed' })
+  try {
+    vi.mocked(transport.runtimeModes).mockResolvedValue(modes)
+    vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'a' })
+    await get().send('hello')
+    expect(transport.newSession).not.toHaveBeenCalled()
+    expect(transport.prompt).not.toHaveBeenCalled()
+    await changeRuntimeMode(get, set, workspaceScope(get()), { permission: 'read-only' })
+    await get().send('retry')
+    expect(vi.mocked(transport.newSession).mock.calls[0][0]?.runtimeMode).toEqual({ permission: 'read-only' })
+  } finally {
+    setAgentDefaults('test', 'a', { permission: undefined })
+  }
+})
+
+it('seeds Grok normal explicitly even when the shared process was in always-approve mode', async () => {
+  set({ runtimeChoice: 'grok', permissionMode: 'always-approve', runtimes: [
+    { ...runtimes[0], id: 'grok', capabilities: { permissions: true, 'grok.mode': true } },
+  ] })
+  setAgentDefaults('test', 'grok', { permission: 'normal' })
+  try {
+    vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'grok' })
+    await get().newSession()
+    const request = vi.mocked(transport.newSession).mock.calls[0][0]
+    expect(request?.meta).toEqual({ yoloMode: false, autoMode: false })
+    expect(request?.runtimeMode).toBeUndefined()
+  } finally {
+    setAgentDefaults('test', 'grok', { permission: undefined })
+  }
 })
 
 it('applies both draft controls on creation before the first prompt, without changing global settings', async () => {

@@ -32,6 +32,8 @@ interface HostSettings {
 }
 
 export interface RuntimeStatus {
+  hostId?: string
+  ready?: boolean
   instanceId?: string
   defaultRuntimeId?: string
   runtimes: RuntimeInfo[]
@@ -70,8 +72,9 @@ export async function detectRuntime(target: DetectTarget): Promise<string> {
   return data.path
 }
 
-export async function runtimeStatus(signal: AbortSignal): Promise<RuntimeStatus> {
-  const response = await transport.apiFetch(SESSION_PATH.Runtimes, { cache: 'no-store' }, { signal })
+export async function runtimeStatus(signal: AbortSignal, refresh = false): Promise<RuntimeStatus> {
+  const path = SESSION_PATH.Runtimes + (refresh ? '?refresh=1' : '')
+  const response = await transport.apiFetch(path, { cache: 'no-store' }, { signal })
   const data = await response.json()
   if (!response.ok || !Array.isArray(data.runtimes)) throw new Error(data.error || '运行时目录不可用')
   if (!supportsHost(data)) throw new Error(upgradeMessage)

@@ -1,6 +1,7 @@
 import { feature } from '../extensions'
 import { statsReader } from '../metrics'
-import { applyCatalog, hubModel, modelAccess, readModels } from '../modelCatalog'
+import { applyCatalog, preferredModel, modelAccess, readModels } from '../modelCatalog'
+import { agentDefaults } from '../../agentDefaults'
 import { confirmSelection } from '../runtimeModel'
 import { canChooseAgentPreset, draftMode, runtimeModeSnapshot } from '../runtimeModes'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
@@ -487,16 +488,8 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     get().stopTopTaskPolling()
     clearSuppressedTools()
     clearStreamBuf()
-    // A new session inherits the LIVE global permission mode (what the
-    // agent is actually running — badge / yolo_mode_changed), not the
-    // unread config.toml default. Capture before the reset. Plan mode
-    // is per-session on the agent side and always starts fresh.
-    const inheritMeta = permissionSeedMeta({
-      permissionMode: cur.permissionMode,
-    })
-    // 权限模式是进程级全局状态：复位不清（删除场景同样保留），store
-    // 现值即继承值，无需经 flags 回灌。
     const target = { ...cur, sessionId: undefined }
+    const defaults = agentDefaults(cur.hostId, runtimeId)
     const access = modelAccess(target)
     const pending = !cur.sessionId && access.write ? cur.pendingModel : undefined
     if (cur.pendingModel && !pending && !cur.sessionId) {
@@ -504,7 +497,12 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       return
     }
     const draft = draftMode(cur)
-    const runtimeMode = draft?.patch
+    const permission = draft?.grokOverride || draft?.patch?.permission ? undefined : defaults?.permission
+    const grokMode = feature(target, 'mode')
+    const inheritMeta = grokMode && permission
+      ? { yoloMode: permission === 'always-approve', autoMode: permission === 'auto' }
+      : grokMode && feature(cur, 'mode') ? permissionSeedMeta(cur) : undefined
+    const runtimeMode = permission && !grokMode ? { ...draft?.patch, permission } : draft?.patch
     const agentPreset = draft?.agentPreset?.id
     if (agentPreset && !canChooseAgentPreset(cur)) {
       pushToast('当前运行时无法确认所选对话模式')
@@ -520,10 +518,18 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     const creationScope = workspaceScope(get())
     if (draft) set({ pendingMode: { ...draft, scope: creationScope } })
     try {
-      const sync = !pending && access.preference && pendingPrefsSync()
+      if (permission && runtimeMode) {
+        const modes = await transport.runtimeModes(runtimeId)
+        if (workspaceScope(get()) !== creationScope) return
+        if (!modes.options.some(option => option.value === permission)) {
+          pushToast('默认权限已不可用，请重新选择权限')
+          return
+        }
+      }
+      const sync = !pending && !defaults?.modelId && access.preference && pendingPrefsSync()
       if (sync) await sync
       if (workspaceScope(get()) !== creationScope) return
-      let runtimeModel = pending ?? hubModel(get())
+      let runtimeModel = pending ?? preferredModel(get())
       if (runtimeModel) {
         // 显式选择必须确认。Hub 记忆在这台设备上无法验证时仍可用 Agent 默认值建会话。
         const preview = await readModels(get, set).catch((error: unknown) => {
@@ -535,8 +541,8 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           runtimeModel = get().pendingModel
           if (runtimeModel?.modelId !== pending.modelId) return
         } else {
-          runtimeModel = preview ? hubModel(get(), get().models) : undefined
-          if (!runtimeModel) pushToast('上次选择的模型在当前设备上不可用，将使用 Agent 默认模型', { type: 'info' })
+          runtimeModel = preview ? preferredModel(get(), get().models) : undefined
+          if (!runtimeModel) pushToast('所选模型在当前设备上不可用，将使用 Agent 默认模型', { type: 'info' })
         }
       }
       const res = await transport.newSession({
@@ -549,7 +555,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           runtimeContextWindow: runtimeModel.contextWindow,
         } : {}),
         cwd: startCwd,
-        ...(inheritMeta && !!feature(target, 'mode') && !!feature(cur, 'mode') ? { meta: inheritMeta } : {}),
+        ...(inheritMeta ? { meta: inheritMeta } : {}),
         ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       })
       if (newSessionGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, hostScope) || workspaceScope(get()) !== creationScope) return

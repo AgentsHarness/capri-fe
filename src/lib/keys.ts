@@ -30,6 +30,7 @@ export const KEY = {
 
   // ── 界面偏好 ─────────────────────────────────────────────────
   theme: 'capri-fe.theme',
+  agentDefaults: 'capri-fe.agentDefaults',
   /** 会话列表展示模式：'recent' | 'full'。 */
   workspaceMode: 'capri-fe.workspaceMode',
   /** 历史侧边栏视图模式。 */
