@@ -4,7 +4,7 @@ import { useChatStore } from '../../store/chat'
 import { useUiStore, type Overlay } from '../../store/ui'
 import { DiffReviewModal } from './DiffReviewModal'
 
-const respondXaiMock = vi.fn(async () => {})
+const respondXaiMock = vi.fn(async () => true)
 const dismissXaiMock = vi.fn(async () => {})
 
 function setup(overrides: Record<string, unknown> = {}, overlay: Overlay | null = null) {

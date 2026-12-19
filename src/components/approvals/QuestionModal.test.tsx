@@ -11,7 +11,7 @@ const transportMock = vi.hoisted(() => ({
 }))
 vi.mock('../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
 
-const respondXaiMock = vi.fn(async () => {})
+const respondXaiMock = vi.fn(async () => true)
 const dismissXaiMock = vi.fn(async () => {})
 
 const ANCHOR_ID = 'capri-xai-question-anchor'
@@ -266,7 +266,7 @@ describe('QuestionModal 提交等待态', () => {
       release = resolve
     })
     respondXaiMock.mockClear()
-    respondXaiMock.mockImplementation(() => gate)
+    respondXaiMock.mockImplementation(() => gate.then(() => true))
     renderCard(twoOptions)
     await waitFor(() => expect(screen.getByText('Q?')).not.toBeNull())
     fireEvent.click(screen.getByText('A'))
@@ -299,7 +299,7 @@ describe('QuestionModal 提交等待态', () => {
 })
 
 it('保留编辑请求的多行预填与提交时的缩进', async () => {
-  respondXaiMock.mockReset().mockResolvedValue(undefined)
+  respondXaiMock.mockReset()
   renderCard({ multiline: true, prefill: '  one\ntwo', questions: [{ question: 'edit', options: [] }] }, 'editor', { interactionKind: 'editor' })
   const input = screen.getByRole('textbox', { name: 'edit' })
   expect(input).toHaveValue('  one\ntwo')
@@ -317,7 +317,7 @@ describe('通用审批卡的确认边界', () => {
     questions: [{ question: prompt, options: [{ id: 'accept', label: '允许一次' }, { id: 'decline', label: '拒绝' }] }],
   }
   beforeEach(() => {
-    respondXaiMock.mockReset().mockResolvedValue(undefined)
+    respondXaiMock.mockReset()
     dismissXaiMock.mockReset().mockResolvedValue(undefined)
   })
 
@@ -362,8 +362,8 @@ describe('通用审批卡的确认边界', () => {
   it('上一张卡片的迟到回执不能解除下一张卡的提交锁', async () => {
     let finishFirst!: () => void
     let finishSecond!: () => void
-    respondXaiMock.mockReturnValueOnce(new Promise<void>(resolve => { finishFirst = resolve }))
-      .mockReturnValueOnce(new Promise<void>(resolve => { finishSecond = resolve }))
+    respondXaiMock.mockReturnValueOnce(new Promise<boolean>(resolve => { finishFirst = () => resolve(true) }))
+      .mockReturnValueOnce(new Promise<boolean>(resolve => { finishSecond = () => resolve(true) }))
     renderCard(permission, 'one')
     const answer = () => {
       fireEvent.click(screen.getByRole('button', { name: '拒绝' }))

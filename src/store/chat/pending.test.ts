@@ -5,6 +5,7 @@ import { transport } from '../../api/client'
 import type { PendingReq } from '../../api/types'
 import type { ChatState, SetState } from './types'
 import { runtime } from './globals'
+import { pushToast } from '../toast'
 import { beginPendingRead, canRespond, partitionPendingRequests, resolvedPatch, watchPending } from './pending'
 import { answerPending } from './reply'
 
@@ -58,10 +59,15 @@ it('快照保留在途实时新卡，跨会话已解决卡、过期卡和乱序�
 it('按绝对时限移除已超时请求，不触发网络应答', () => {
   vi.useFakeTimers()
   const { state, get, set } = store()
-  state.xaiRequests = [{ ...row, deadlineAt: Date.now() + 250 }]
+  const live = { ...row, requestId: 'open' }
+  state.xaiRequests = [{ ...row, deadlineAt: Date.now() + 250 }, live]
   const stop = watchPending(get, set, () => () => {})
-  vi.advanceTimersByTime(250)
-  expect(state.xaiRequests).toEqual([])
+  vi.advanceTimersByTime(249)
+  expect(state.xaiRequests).toHaveLength(2)
+  expect(pushToast).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(state.xaiRequests).toEqual([live])
+  expect(pushToast).toHaveBeenCalledTimes(1)
   stop()
 })
 

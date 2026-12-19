@@ -29,10 +29,10 @@ export function replyActions(set: SetState, get: () => ChatState) {
     respondXai: async (requestId: string, result?: Record<string, unknown>, error?: string) => {
       const req = get().xaiRequests.find((r) => r.requestId === requestId)
       const answer = error ? { error } : result ? { result } : undefined
-      if (!req || !answer) return
+      if (!req || !answer) return false
       const ok = await answerPending(set, get, req, target =>
         transport.respondClientRequest(target, answer), !!error)
-      if (!ok) return
+      if (!ok) return false
       // A confirmed plan exit clears the local flag even when the driver
       // does not emit a separate mode update.
       if (
@@ -51,6 +51,7 @@ export function replyActions(set: SetState, get: () => ChatState) {
         // flag we just cleared cannot be resurrected by a stale event.
         markPlanExitApproved()
       }
+      return true
     },
 
     dismissXai: async (requestId) => {

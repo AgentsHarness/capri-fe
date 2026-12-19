@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useChatStore } from '../../store/chat'
+import { InteractionCountdown } from './InteractionCountdown'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
 import { Spinner } from '../ui/Spinner'
@@ -105,8 +106,9 @@ export function FolderTrustCard() {
       <div className="flex items-center gap-2 border-b border-gn-prompt-border px-3 py-1.5">
         <IconGlyph glyph={Glyphs.diamondFilled} color="var(--color-gn-yellow)" />
         <span className="text-[11px] font-bold text-gn-fg2">
-          目录信任请求 · waiting on you
+          目录信任请求
         </span>
+        <InteractionCountdown request={req} />
       </div>
       <div className="space-y-1.5 px-3 py-2">
         <div className="text-[12px] leading-snug text-gn-fg">

@@ -862,7 +862,7 @@ export interface ChatActions {
     followupMessage?: string,
   ) => Promise<void>
   /** Respond to a forwarded x.ai/* request with a raw result (or error). */
-  respondXai: (requestId: string, result?: Record<string, unknown>, error?: string) => Promise<void>
+  respondXai: (requestId: string, result?: Record<string, unknown>, error?: string) => Promise<boolean>
   /** Cancel a forwarded x.ai/* request (outcome:cancelled / error). */
   dismissXai: (requestId: string) => Promise<void>
   /** 关闭顶栏的 hub/host 层错误提示（用户已确认该消息）。 */

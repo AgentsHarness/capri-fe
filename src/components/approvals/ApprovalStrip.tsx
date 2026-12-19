@@ -1,6 +1,7 @@
 import { useCodexTheme } from '../../store/theme'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useChatStore } from '../../store/chat'
+import { InteractionCountdown } from './InteractionCountdown'
 import { sameInteraction } from '../../api/interaction'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
@@ -592,13 +593,11 @@ export function ApprovalStrip() {
             </div>
           )}
           <header className="flex min-h-[38px] items-center gap-1.5 border-b border-gn-prompt-border/70 bg-gn-bg-dark/60 px-3 py-1.5 sm:gap-2 sm:px-3.5">
-            <span
-              className={`shrink-0 text-gn-yellow ${parked ? "" : "animate-pulse"}`}
-              aria-hidden
-            >
+            <span className={`shrink-0 text-gn-yellow ${parked ? "" : "animate-pulse"}`} aria-hidden>
               <IconGlyph glyph={Glyphs.diamondFilled} color="currentColor" />
             </span>
-            <span className="text-[13px] font-bold text-gn-yellow">{codex ? '等待审批' : 'waiting on you'}</span>
+            <span className="min-w-0 truncate text-[13px] font-bold text-gn-yellow">{codex ? '等待审批' : 'waiting on you'}</span>
+            <InteractionCountdown request={req} />
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
               <button
                 type="button"

@@ -3,7 +3,7 @@ import { sameInteraction, validIdentity } from '../../api/interaction'
 import { AgentTurnError } from '../../api/transport'
 import { pushToast } from '../toast'
 import { runtime } from './globals'
-import { canRespond, deadlineOf, interactionScope, resolvedPatch, syncPendingForSession } from './pending'
+import { canRespond, deadlineOf, interactionScope, notifyExpired, resolvedPatch, syncPendingForSession } from './pending'
 import type { ChatState, SetState } from './types'
 
 const submitting = new Set<string>()
@@ -41,6 +41,7 @@ export async function answerPending(
     }
     if (!current() || !canRespond(get())) return false
     if ((deadlineOf(req) ?? Infinity) <= Date.now()) {
+      if (!silent) notifyExpired(req)
       clear()
       return false
     }

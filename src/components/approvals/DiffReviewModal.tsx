@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Diamond, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { InteractionCountdown } from './InteractionCountdown'
 import { useUiStore } from '../../store/ui'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
@@ -309,7 +310,10 @@ export function DiffReviewModal() {
           </span>
           <span className="text-[13px] font-bold text-gn-fg">Diff 审查</span>
           {req ? (
-            <span className="text-[11px] text-gn-muted">待 Agent 回执</span>
+            <>
+              <span className="text-[11px] text-gn-muted">待 Agent 回执</span>
+              <InteractionCountdown request={req} />
+            </>
           ) : (
             <span className="rounded border border-gn-warning/40 px-1.5 py-px text-[10.5px] text-gn-warning">
               通知态 · 无法回执

@@ -3,7 +3,7 @@ import { validIdentity, sameInteraction } from '../../../api/interaction'
 import type { ChatState, SetState } from '../types'
 import { runtime } from '../globals'
 import {
-  partitionPendingRequests, resolvedPatch,
+  notifyExpired, partitionPendingRequests, resolvedPatch,
   syncPendingForSession,
 } from '../pending'
 import { appendEntry } from '../entries'
@@ -80,7 +80,8 @@ export function handleSessionCtrlEvent(
         // cleared locally after respondPermission / respondXai.
         if (!validIdentity(ev)) break
         const s = get()
-        const card = s.xaiRequests.find(p => sameInteraction(p, ev))
+        const card = [...s.xaiRequests, ...s.pending].find(p => sameInteraction(p, ev))
+        if (ev.timedOut && card) notifyExpired(card)
         const outcome =
           ev.outcome ||
           (ev.result && typeof ev.result.outcome === 'string' ? ev.result.outcome : undefined)

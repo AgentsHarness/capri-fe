@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { deadlineOf } from '../../store/chat/pending'
+import { pushToast } from '../../store/toast'
+import { InteractionCountdown } from './InteractionCountdown'
 import type { PendingReq } from '../../api/types'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import { Glyphs } from '../../theme/glyphs'
@@ -24,11 +27,12 @@ import { beginUrlWait, clearUrlWait, subscribeUrlWait, urlWaitSnapshot, type Url
  */
 export function McpElicitCard() {
   const req = useChatStore((s) => s.xaiRequests.find((r) => r.interactionKind === 'mcp_elicit'))
-  const [wait, setWait] = useState<UrlWait | null>(urlWaitSnapshot)
-  useEffect(() => subscribeUrlWait(() => setWait(urlWaitSnapshot())), [])
+  const wait = useSyncExternalStore(subscribeUrlWait, urlWaitSnapshot)
+  const hostId = useChatStore(s => s.hostId)
+  const sessionId = useChatStore(s => s.sessionId)
 
   if (req) return <LiveCard key={JSON.stringify([req.sessionId, req.requestId, req.receivedAt])} req={req} />
-  if (wait) return <WaitingCard wait={wait} />
+  if (wait && wait.hostId === hostId && wait.sessionId === sessionId) return <WaitingCard wait={wait} />
   return null
 }
 
@@ -52,16 +56,17 @@ function LiveCard({ req }: { req: PendingReq }) {
   const [submitting, setSubmitting] = useState<'accept' | 'decline' | 'cancel' | null>(null)
 
   const respond = async (key: 'accept' | 'decline' | 'cancel', result: Record<string, unknown>) => {
-    if (submitting !== null) return
+    if (submitting !== null) return false
     setSubmitting(key)
     try {
-      await useChatStore.getState().respondXai(req.requestId, result)
+      return await useChatStore.getState().respondXai(req.requestId, result)
     } finally {
       setSubmitting(null)
     }
   }
 
   const accept = () => {
+    if (submitting !== null || (deadlineOf(req) ?? Infinity) <= Date.now()) return
     if (mode === 'url') {
       if (!url) {
         setError('这个链接不能打开')
@@ -69,8 +74,15 @@ function LiveCard({ req }: { req: PendingReq }) {
       }
       const elicitationId = typeof params.elicitationId === 'string' ? params.elicitationId : ''
       window.open(url, '_blank', 'noopener,noreferrer')
-      if (waitForCompletion) beginUrlWait({ elicitationId, serverName: server, url, message })
-      void respond('accept', { outcome: 'accept' })
+      const { hostId } = useChatStore.getState()
+      const sessionId = req.sessionId
+      const wait = waitForCompletion && beginUrlWait({ hostId, sessionId, elicitationId, serverName: server, url, message }, () => {
+        const state = useChatStore.getState()
+        if (hostId === state.hostId && sessionId === state.sessionId) pushToast('MCP 授权结果等待超时', { type: 'warning' })
+      })
+      void respond('accept', { outcome: 'accept' }).then(ok => {
+        if (!ok && wait && urlWaitSnapshot() === wait) clearUrlWait()
+      })
       return
     }
     const built = contentFromDraft(fields, draft)
@@ -83,6 +95,7 @@ function LiveCard({ req }: { req: PendingReq }) {
 
   return (
     <CardFrame
+      deadline={deadlineOf(req)}
       title={`${server} 需要你确认`}
       message={message}
       error={error}
@@ -109,6 +122,7 @@ function LiveCard({ req }: { req: PendingReq }) {
 function WaitingCard({ wait }: { wait: UrlWait }) {
   return (
     <CardFrame
+      deadline={wait.deadlineAt}
       title={`${wait.serverName} 正在等待`}
       message={wait.message || '已打开链接，完成后这张卡片会自己关掉。'}
       onAccept={() => window.open(wait.url, '_blank', 'noopener,noreferrer')}
@@ -222,6 +236,7 @@ function FieldControl({
 
 function CardFrame({
   title,
+  deadline,
   message,
   error,
   children,
@@ -236,6 +251,7 @@ function CardFrame({
   locked = false,
 }: {
   title: string
+  deadline?: number
   message: string
   error?: string
   children?: ReactNode
@@ -258,6 +274,7 @@ function CardFrame({
             <IconGlyph glyph={Glyphs.diamondFilled} color="currentColor" />
           </span>
           <span className="min-w-0 truncate text-[13px] font-bold text-gn-fg">{title}</span>
+          <InteractionCountdown deadline={deadline} />
           <button
             type="button"
             onClick={onCancel}

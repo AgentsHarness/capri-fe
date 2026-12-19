@@ -2,6 +2,7 @@ import { useCodexTheme } from '../../store/theme'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
 import { useChatStore } from '../../store/chat'
+import { InteractionCountdown } from './InteractionCountdown'
 import { Glyphs } from '../../theme/glyphs'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import { IconGlyph } from '../ui/IconGlyph'
@@ -363,6 +364,7 @@ export function PlanApproval() {
             批准后退出计划模式并开始实施
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <InteractionCountdown request={req} />
             <button
               type="button"
               onClick={() => void dismiss()}

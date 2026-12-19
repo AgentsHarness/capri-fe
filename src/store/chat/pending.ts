@@ -14,6 +14,13 @@ export function deadlineOf(req: PendingReq): number | undefined {
   return typeof deadline === 'number' && Number.isFinite(deadline) && deadline > 0 ? deadline : undefined
 }
 
+export function notifyExpired(req: PendingReq) {
+  const names: Record<string, string> = {
+    permission: '操作审批', plan: '计划审批', diff_review: '改动审阅', folder_trust: '目录信任请求', mcp_elicit: 'MCP 请求',
+  }
+  pushToast(`${names[req.interactionKind] ?? '提问'}已超时`, { type: 'warning' })
+}
+
 function validCard(req: PendingReq) {
   if (!validIdentity(req)) return false
   if (req.permissionMeta) {
@@ -135,7 +142,12 @@ export function watchPending(get: () => ChatState, set: SetState, subscribe: (fn
     if (!Number.isFinite(deadline)) return
     timer = setTimeout(() => {
       const state = get()
-      set(pendingSnapshot(state, [...state.pending, ...state.xaiRequests]))
+      const requests = [...state.pending, ...state.xaiRequests]
+      const now = Date.now()
+      for (const req of requests) {
+        if ((deadlineOf(req) ?? Infinity) <= now) notifyExpired(req)
+      }
+      set(pendingSnapshot(state, requests))
     }, Math.min(2147483647, Math.max(0, deadline - Date.now())))
   }
   schedule(get())

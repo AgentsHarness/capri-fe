@@ -238,6 +238,7 @@ type ExplicitEvent =
    */
   | {
       type: 'client_request_resolved'
+      timedOut?: boolean
       interactionKind?: string
       msgSeq?: number
       hostId?: string

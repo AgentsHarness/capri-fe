@@ -1,17 +1,26 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
+import { useToastStore } from '../../store/toast'
 import { McpElicitCard } from './McpElicitCard'
-import { clearUrlWait, urlWaitSnapshot } from '../../lib/mcpElicitWait'
+import { clearUrlWait, dismissUrlWait, urlWaitSnapshot } from '../../lib/mcpElicitWait'
 
 const respondXai = vi.fn(async () => {
   useChatStore.setState({ xaiRequests: [] })
+  return true
+})
+
+afterEach(() => {
+  clearUrlWait()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 beforeEach(() => {
   respondXai.mockClear()
-  clearUrlWait()
+  useToastStore.setState({ toasts: [] })
   useChatStore.setState({
+    hostId: 'host', sessionId: 's1',
     xaiRequests: [
       {
         requestId: 'el-1',
@@ -35,6 +44,34 @@ beforeEach(() => {
 })
 
 describe('McpElicitCard', () => {
+  it.each(['timeout', 'complete', 'failed'])('cleans up URL waits without sending a second response: %s', async outcome => {
+    vi.useFakeTimers()
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const req = useChatStore.getState().xaiRequests[0]
+    const params = { mode: 'url', url: 'https://example.test', elicitationId: 'id' }
+    useChatStore.setState({ xaiRequests: [{ ...req, params }] })
+    if (outcome === 'failed') respondXai.mockResolvedValueOnce(false)
+    render(<McpElicitCard />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '接受' })) })
+    if (outcome === 'failed') {
+      expect(urlWaitSnapshot()).toBeNull()
+      expect(screen.getByRole('button', { name: '接受' })).toBeEnabled()
+      return
+    }
+    act(() => { vi.advanceTimersByTime(899_999) })
+    expect(screen.queryByTestId('mcp-elicit')).not.toBeNull()
+    act(() => {
+      dismissUrlWait('other', 's1', 'id')
+      dismissUrlWait('host', 's2', 'id')
+    })
+    expect(screen.queryByTestId('mcp-elicit')).not.toBeNull()
+    if (outcome === 'complete') act(() => dismissUrlWait('host', 's1', 'id'))
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(screen.queryByTestId('mcp-elicit')).toBeNull()
+    expect(useToastStore.getState().toasts).toHaveLength(outcome === 'timeout' ? 1 : 0)
+    expect(respondXai).toHaveBeenCalledTimes(1)
+  })
+
   it.each([true, false])('only waits when a completion event is expected (%s)', (waitForCompletion) => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     try {

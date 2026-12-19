@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Circle, CircleDot, Diamond, Timer, X } from 'lucide-react'
+import { Check, Circle, CircleDot, Diamond, X } from 'lucide-react'
+import { useRemainingSeconds } from '../../hooks/useRemainingSeconds'
+import { CountdownLabel } from './InteractionCountdown'
 import { useChatStore } from '../../store/chat'
 import { deadlineOf } from '../../store/chat/pending'
 import { questionCard, sameInteraction } from '../../api/interaction'
@@ -33,17 +35,6 @@ import { Spinner } from '../ui/Spinner'
  * The Host owns timeout delivery. A missing deadline disables the timer.
  */
 const ANCHOR_ID = 'capri-xai-question-anchor'
-
-/** Remaining-time label: h:mm:ss ≥ 1h, else mm:ss. */
-function formatRemaining(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000))
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  const s = total % 60
-  const mm = String(m).padStart(h > 0 ? 2 : 1, '0')
-  const ss = String(s).padStart(2, '0')
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
-}
 
 export function QuestionModal() {
   const req = useChatStore((s) => s.xaiRequests.find(questionCard))
@@ -95,13 +86,8 @@ function QuestionCard({ req }: { req: PendingReq }) {
 
   const deadlineMs = req && deadlineOf(req)
 
-  // Live remaining time (ticks once per second while a deadline exists).
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (deadlineMs == null) return
-    const t = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(t)
-  }, [deadlineMs])
+  const remaining = useRemainingSeconds(deadlineMs)
+  const expired = remaining === 0
 
   // Portaled anchor: the App-level mount stays put, the card DOM lands in
   // the Composer's anchor so it reads as an inline card above the input.
@@ -363,18 +349,6 @@ function QuestionCard({ req }: { req: PendingReq }) {
   const focusedOpt = q?.options[cur]
   const previewText = focusedOpt?.preview?.trim() ? focusedOpt.preview : undefined
 
-  // 超时呈现：Host 下发的 deadline 实时倒数；到点不自动
-  // 应答，等待 agent 侧超时收尾（FE 从不代答）。
-  const remainingMs = deadlineMs != null ? deadlineMs - now : undefined
-  const expired = remainingMs !== undefined && remainingMs <= 0
-  const kindLabel = permission ? '审批' : '提问'
-  const timeoutLine =
-    deadlineMs != null
-      ? expired
-        ? `${kindLabel}已超时，等待 agent 收尾…`
-        : `${kindLabel}倒计时 ${formatRemaining(remainingMs as number)}`
-      : undefined
-
   return createPortal(
     <div
       className="gn-card-rise mx-auto mb-2 w-full max-w-[640px] overflow-hidden rounded-lg border border-gn-magenta/50 bg-gn-bg-base shadow-xl"
@@ -390,19 +364,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
           </span>
         ) : null}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {timeoutLine ? (
-            <span
-              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] ${
-                expired
-                  ? 'border-gn-red/40 bg-gn-red/10 text-gn-red font-medium'
-                  : 'border-gn-prompt-border/60 bg-gn-bg-code text-gn-muted tabular-nums'
-              }`}
-              role="status"
-            >
-              <Timer size={11} strokeWidth={2.5} className="shrink-0" aria-hidden />
-              <span>{timeoutLine}</span>
-            </span>
-          ) : null}
+          <CountdownLabel total={remaining} label={permission ? '审批' : '提问'} />
           {!permission && questions.length > 0 ? (
             <span className="font-mono text-[11px] text-gn-muted">
               第 {activeTab + 1}/{questions.length} 题

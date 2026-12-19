@@ -2,6 +2,7 @@
 import { connectedRuntime } from '../../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleSessionCtrlEvent } from './sessionCtrl'
+import { useToastStore } from '../../toast'
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 
@@ -35,6 +36,21 @@ const reqEvent = (params: Record<string, unknown>, topSid?: string): AcpEvent =>
   }) as unknown as AcpEvent
 
 describe('client_request 会话归属', () => {
+  it('Host 先超时时只提示一次，旧卡结算不影响新请求', () => {
+    useToastStore.setState({ toasts: [] })
+    const state = makeState({ ...connectedRuntime('worker', { clientResponse: true }) })
+    const { set, get } = bind(state)
+    handleSessionCtrlEvent(set, get, reqEvent({}, 's1'))
+    const resolved = { ...state.pending[0], type: 'client_request_resolved' as const, timedOut: true, cancelled: true }
+    handleSessionCtrlEvent(set, get, { ...resolved, receivedAt: 2 })
+    expect(state.pending).toHaveLength(1)
+    expect(useToastStore.getState().toasts).toHaveLength(0)
+    handleSessionCtrlEvent(set, get, resolved)
+    handleSessionCtrlEvent(set, get, resolved)
+    expect(state.pending).toHaveLength(0)
+    expect(useToastStore.getState().toasts).toHaveLength(1)
+  })
+
   it('按交互语义渲染并拒绝缺少归属或时间戳的结算', () => {
     const state = makeState({
       ...connectedRuntime('worker', { clientResponse: true }), planMode: true,

@@ -142,7 +142,8 @@ export function handleExtMiscEvent(
           const p = ev.params ?? {}
           const id = typeof p.elicitationId === 'string' ? p.elicitationId : ''
           const server = typeof p.serverName === 'string' ? p.serverName : undefined
-          if (id) dismissUrlWait(id, server)
+          const sessionId = typeof p.sessionId === 'string' ? p.sessionId : get().sessionId
+          if (id) dismissUrlWait(get().hostId, sessionId, id, server)
           break
         }
         // Unknown x.ai/* notification — render a dim status line so nothing
