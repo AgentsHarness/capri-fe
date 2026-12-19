@@ -1,3 +1,4 @@
+import { paneOf } from '../../paneScope'
 import { feature } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, preferredModel, modelAccess, readModels } from '../modelCatalog'
@@ -6,29 +7,22 @@ import { confirmSelection } from '../runtimeModel'
 import { canChooseAgentPreset, draftMode, runtimeModeSnapshot } from '../runtimeModes'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../workspace'
-import { transport } from '../../../api/client'
 import { repoNameFromCwd } from '../../historyGroups'
 import { loadStr, saveStr } from '../../../lib/storage'
 import type { SessionInfo, WorkspaceGroup, WorkspaceSummary } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
-import {
-  clearContinueSessionTimer,
-  clearPeerSessionLoad,
-  captureAsyncScope,
-  isAsyncScopeCurrent,
-  runtime,
-} from '../globals'
+import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from '../globals'
 import { permissionSeedMeta } from '../modePersist'
-import { clearSuppressedTools } from '../tools'
+import { toolsFor } from '../tools'
 import { resetSessionState } from '../reset'
-import { clearStreamBuf } from '../stream'
+import { streamFor } from '../stream'
 import { preserveLiveSessionSummary } from '../sessionIdentity'
 import { KEY } from '../../../lib/keys'
 import { pendingPrefsSync, usePins } from '../../historyPins'
 import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
 import { createRefreshGate } from '../refreshGate'
-import { pushToast } from '../../toast'
+import { toastFor } from '../../toast'
 import { currentRuntime, newRuntime, sessionCapability } from '../runtimes'
 
 /** workspace-list-recent 每页条数（初始 limit，「加载更多」每次 +50）。 */
@@ -134,6 +128,11 @@ function fallbackGroupsFromSessions(sessions: SessionInfo[]): WorkspaceGroup[] {
 }
 
 export function sessionActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
+  const { pushToast } = toastFor(get)
+  const { clearContinueSessionTimer, clearPeerSessionLoad, runtime } = globalsFor(get)
+  const { clearSuppressedTools } = toolsFor(get)
+  const { clearStreamBuf } = streamFor(get)
   /**
    * 两个列表资源各自的刷新闸门。会话列表与工作区摘要的刷新点有十几处
    * （挂载 / hello / ready / sessions_changed / 切 host / 重命名 / 删除 /
@@ -651,7 +650,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       historyOpen: false,
       emptyCwd: cwd,
       emptyCwdByHost: cwd ? { [state.hostId ?? 'default']: cwd } : {},
-    })
+    }, get)
   },
 
   setEmptyCwd: (cwd) => {

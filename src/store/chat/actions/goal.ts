@@ -1,9 +1,10 @@
+import { paneOf } from '../../paneScope'
 import { sessionExtension, currentExtension } from '../extensions'
 import { commandAccess } from '../commandAccess'
-import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
 
 export function goalActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
   let sequence = 0
   async function update(action: 'status' | 'set' | 'pause' | 'resume' | 'clear', objective = '', budget?: number) {
     const state = get()

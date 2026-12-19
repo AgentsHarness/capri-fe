@@ -1,14 +1,17 @@
-import { transport } from '../../../api/client'
-import { pushToast } from '../../toast'
+import { paneOf } from '../../paneScope'
+import { toastFor } from '../../toast'
 import { modeControl } from '../commandAccess'
 import { currentExtension } from '../extensions'
 import { ENABLE_ALWAYS_APPROVE_OPTION_ID, turnOnAlwaysApprove } from '../modeApply'
-import { markPlanExitApproved } from '../modePersist'
+import { modesFor } from '../modePersist'
 import { inAlwaysApprove, isPlanPermissionSignal } from '../modeView'
 import { answerPending } from '../reply'
 import type { ChatState, SetState } from '../types'
 
 export function replyActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
+  const { pushToast } = toastFor(get)
+  const { markPlanExitApproved } = modesFor(get)
   return {
     respondPermission: async (requestId, optionId, cancelled, scope, followupMessage) => {
       const req = get().pending.find(r => r.requestId === requestId)

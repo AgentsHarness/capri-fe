@@ -3,11 +3,10 @@ import type { ChatState, SetState } from '../types'
 import { nid } from '../ids'
 import { imageSrc } from '../format'
 import {
-  appendStreamBuf,
+  streamFor,
   assertStreamInvariants,
   completeThought,
   flushLiveStream,
-  flushStreamBuf,
   sealAssistantStream,
   sealThought,
   sealThoughtVisual,
@@ -75,6 +74,7 @@ function prepareAgentStream(
   get: () => ChatState,
   streamStartMs: unknown,
 ): void {
+  const { flushStreamBuf } = streamFor(get)
   const incoming = finiteStreamStart(streamStartMs)
   if (incoming == null) return
   const current = get().currentStreamStartMs
@@ -128,6 +128,7 @@ export function handleUserStreamEvent(
   get: () => ChatState,
   ev: AcpEvent,
 ): boolean {
+  const { appendStreamBuf, flushStreamBuf } = streamFor(get)
   // 首个输出（思考 / 正文 / 图片）到达即解除 hook 等待态（见上）。
   if (ev.type === 'chunk' || ev.type === 'thought' || ev.type === 'image') {
     releaseRunningHook(set, get, ev)

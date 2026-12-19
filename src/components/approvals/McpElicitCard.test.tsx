@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useChatStore } from '../../store/chat'
 import { useToastStore } from '../../store/toast'
 import { McpElicitCard } from './McpElicitCard'
-import { clearUrlWait, dismissUrlWait, urlWaitSnapshot } from '../../lib/mcpElicitWait'
+import { clearUrlWait, dismissUrlWait, urlWaitSnapshot } from '../../store/mcpElicitWait'
 
 const respondXai = vi.fn(async () => {
   useChatStore.setState({ xaiRequests: [] })

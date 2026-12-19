@@ -22,9 +22,12 @@ vi.mock('../../../api/client', () => ({
   },
 }))
 
-vi.mock('../../promptQueue', () => ({
-  applyQueueChanged: vi.fn(),
-}))
+vi.mock('../../promptQueue', () => {
+  const service = {
+    applyQueueChanged: vi.fn(),
+  }
+  return { ...service, queueFor: () => service }
+})
 
 vi.mock('../../historyPins', () => ({
   usePins: {
@@ -35,12 +38,15 @@ vi.mock('../../historyPins', () => ({
   },
 }))
 
-vi.mock('../globals', async (original) => ({
-  ...(await original<typeof import('../globals')>()),
-  bufferHistoryWindowEvent: vi.fn(),
-  clearContinueSessionTimer: vi.fn(),
-  clearPeerSessionLoad: vi.fn(),
-}))
+vi.mock('../globals', async (original) => {
+  const service = {
+    ...(await original<typeof import('../globals')>()),
+    bufferHistoryWindowEvent: vi.fn(),
+    clearContinueSessionTimer: vi.fn(),
+    clearPeerSessionLoad: vi.fn(),
+  }
+  return { ...service, globalsFor: () => service }
+})
 
 // 只替换探活/重建入口，保留 loadHistory 模块的其余导出（sessionLoad 等
 // 也 import 它）。
@@ -49,16 +55,19 @@ vi.mock('../loadHistory', async (importOriginal) => ({
   loadHistoryWithTaskProbe: vi.fn(),
 }))
 
-vi.mock('../../settings', () => ({
-  onUiSettingsReady: vi.fn(),
-  onUiSettingsChange: vi.fn(() => () => {}),
-  uiString: vi.fn(() => undefined),
-  uiBool: vi.fn(() => false),
-  uiSettings: vi.fn(() => ({})),
-  toolCallDensity: vi.fn(() => 'compact-all-grouped'),
-  densityCollapsesEdits: vi.fn(() => false),
-  densityCollapsesCommands: vi.fn(() => false),
-}))
+vi.mock('../../settings', () => {
+  const service = {
+    onUiSettingsReady: vi.fn(),
+    onUiSettingsChange: vi.fn(() => () => {}),
+    uiString: vi.fn(() => undefined),
+    uiBool: vi.fn(() => false),
+    uiSettings: vi.fn(() => ({})),
+    toolCallDensity: vi.fn(() => 'compact-all-grouped'),
+    densityCollapsesEdits: vi.fn(() => false),
+    densityCollapsesCommands: vi.fn(() => false),
+  }
+  return { ...service, settingsFor: () => service }
+})
 
 describe('initChat 多会话与双 FE 全局模式同步', () => {
   let state: Partial<ChatState>

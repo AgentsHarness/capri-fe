@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCodexTheme } from '../../store/theme'
@@ -6,6 +7,7 @@ import {
   Boxes,
   ChevronDown,
   ChevronUp,
+  Columns2,
   EllipsisVertical,
   Eye,
   Gauge,
@@ -18,13 +20,11 @@ import {
   Settings,
   SquarePen,
 } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import { hostDisconnected } from '../../store/chat/runtimes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceCan } from '../../store/chat/workspace'
 import { feature } from '../../store/chat/extensions'
 import { canManageExtensions } from '../../store/chat/commandAccess'
-import { useUiStore } from '../../store/ui'
 import { useAnchoredPanel } from '../../hooks/useAnchoredPanel'
 import { useMinWidth } from '../../hooks/useMinWidth'
 import { ThemeOptions, ThemePicker } from './ThemePicker'
@@ -32,7 +32,6 @@ import { chromeBtnClass } from '../../theme/layout'
 import { SessionHistoryList } from '../session/SessionHistoryList'
 import { SessionListHeader } from '../session/SessionListHeader'
 import { SessionSearchBox } from '../session/SessionSearchBox'
-import { transport } from '../../api/client'
 import { pickLayerError } from '../../lib/layerErr'
 import { LayerErrNotice } from './LayerErrNotice'
 import { SubscribersPanel } from '../panels/host/SubscribersPanel'
@@ -40,6 +39,7 @@ import { MagpiePanel } from '../panels/host/MagpiePanel'
 import { TopBarHostSwitcher } from './TopBarHostSwitcher'
 
 function SessionTitle() {
+  const { useChatStore } = usePane()
   const id = useChatStore((s) => s.sessionId)
   const title = useChatStore((s) => s.sessionTitle)
   const sessions = useChatStore((s) => s.sessions)
@@ -58,6 +58,8 @@ function SessionTitle() {
  */
 export function TopBar({
   hostSlot,
+  compact = false,
+  onSplit,
   onOpenMcp,
   onOpenGit,
   mcpOpen,
@@ -66,6 +68,8 @@ export function TopBar({
   onEnterGuest,
 }: {
   hostSlot?: HTMLDivElement | null
+  compact?: boolean
+  onSplit?: () => void
   onOpenMcp?: () => void
   onOpenGit?: () => void
   /** MCP / git 面板是否打开（顶栏按钮选中态；点击已打开的按钮关闭）。 */
@@ -79,6 +83,7 @@ export function TopBar({
    */
   onEnterGuest?: () => void
 }) {
+  const { transport, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const disconnected = useChatStore(hostDisconnected)
   const { canViewGit, canWriteGit, mcp, extensions } = useHostDisplay({
@@ -130,7 +135,7 @@ export function TopBar({
   })
   // 层错误提示在窄屏独立成行、lg 起回到主行内联。用与 Tailwind lg 相同的
   // 1024px 断点只在两个位置间挂载一份提示，避免重复的 role=alert。
-  const isDesktop = useMinWidth(1024)
+  const isDesktop = useMinWidth(1024) && !compact
   // history 下拉的会话搜索（与桌面侧边栏同一套 SessionSearchBox：按钮
   // 展开 → 命中接管列表；打开命中或收起下拉后归位）。
   const [filterSlot, setFilterSlot] = useState<HTMLSpanElement | null>(null)
@@ -157,7 +162,7 @@ export function TopBar({
   // context on this chrome, absolute z-40 children still lose to later
   // siblings and chat text "shows through" the history panel.
   return (
-    <header className="gn-topbar relative z-40 w-full min-w-0 max-w-[100vw] select-none border-b border-gn-prompt-border bg-gn-bg-base touch-pan-x overscroll-none [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50">
+    <header className="gn-topbar relative z-40 w-full min-w-0 max-w-[100cqw] select-none border-b border-gn-prompt-border bg-gn-bg-base touch-pan-x overscroll-none [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50">
       {/* Main row: host switcher + subscribers + actions. 始终单行、宽度
           不超过视口：窄屏时由 host 名称截断让位，new/history/更多 永不
           换行。 */}
@@ -168,7 +173,7 @@ export function TopBar({
           onClick={toggleSidebar}
           aria-label={sidebarCollapsed ? '展开会话侧边栏' : '折叠会话侧边栏'}
           title={sidebarCollapsed ? '展开会话侧边栏' : '折叠会话侧边栏'}
-          className="hidden min-h-8 items-center rounded px-1.5 hover:bg-gn-bg-highlight hover:text-gn-fg lg:inline-flex"
+          className={`hidden min-h-8 items-center rounded px-1.5 hover:bg-gn-bg-highlight hover:text-gn-fg ${compact ? '' : 'lg:inline-flex'}`}
         >
           <svg
             width="13"
@@ -225,7 +230,12 @@ export function TopBar({
         {(!codex || !isDesktop) && <div className="min-w-0 flex-1" />}
 
         {/* Desktop-only inline actions — on mobile they fold into the ⋮ menu below. */}
-        <div className="gn-top-actions hidden shrink-0 items-center gap-2 lg:flex">
+        <div className={`gn-top-actions hidden shrink-0 items-center gap-2 ${compact ? '' : 'lg:flex'}`}>
+          {onSplit && (
+            <button type="button" title="分屏查看会话" onClick={onSplit} className={chromeBtnClass()}>
+              <Columns2 size={14} aria-hidden />分屏
+            </button>
+          )}
           <ThemePicker />
           {mcp && onOpenMcp && (
             <button
@@ -303,7 +313,7 @@ export function TopBar({
         </div>
         {/* Mobile-only new — sits left of history (no ⋮ dive needed).
             Desktop relies on the sidebar "会话 new" header button. */}
-        <div className="shrink-0 lg:hidden">
+        <div className={compact ? 'shrink-0' : 'shrink-0 lg:hidden'}>
           <button
             type="button"
             onClick={() => resetToEmpty()}
@@ -318,7 +328,7 @@ export function TopBar({
           </button>
         </div>
         {/* Mobile-only history trigger — desktop history lives in the persistent left sidebar. */}
-        <div ref={historyAnchorRef} className="relative shrink-0 lg:hidden">
+        <div ref={historyAnchorRef} className={compact ? 'relative shrink-0' : 'relative shrink-0 lg:hidden'}>
           <button
             type="button"
             onClick={() => (historyOpen ? closeMobileHistory() : void openHistory())}
@@ -354,7 +364,7 @@ export function TopBar({
                   underneath. */}
               {historyPanel && (
               <div
-                className="gn-history-menu fixed z-40 flex max-h-[70vh] flex-col overflow-hidden gn-menu isolate"
+                className="gn-history-menu fixed z-40 flex max-h-[70cqh] flex-col overflow-hidden gn-menu isolate"
                 style={{
                   left: historyPanel.left,
                   top: historyPanel.top,
@@ -399,7 +409,7 @@ export function TopBar({
 
         {/* Mobile-only "更多" — the secondary action buttons fold into one ⋮
             trigger; clicking expands them vertically under the button. */}
-        <div ref={moreAnchorRef} className="relative shrink-0 lg:hidden">
+        <div ref={moreAnchorRef} className={compact ? 'relative shrink-0' : 'relative shrink-0 lg:hidden'}>
           <button
             type="button"
             onClick={() => setMoreOpen((v) => !v)}
@@ -420,7 +430,7 @@ export function TopBar({
               />
               {morePanel && (
               <div
-                className="fixed z-40 gn-more max-h-[70dvh] overflow-y-auto! gn-menu touch-pan-y overscroll-contain"
+                className="fixed z-40 gn-more max-h-[70cqh] overflow-y-auto! gn-menu touch-pan-y overscroll-contain"
                 style={{ left: morePanel.left, top: morePanel.top, width: morePanel.width }}
               >
                 <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">

@@ -1,8 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Diamond, X } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import { InteractionCountdown } from './InteractionCountdown'
-import { useUiStore } from '../../store/ui'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
 import { Spinner } from '../ui/Spinner'
@@ -188,6 +187,7 @@ function fmtCount(n: number) {
 }
 
 export function DiffReviewModal() {
+  const { surface, useChatStore, useUiStore } = usePane()
   const xaiRequests = useChatStore((s) => s.xaiRequests)
   const respondXai = useChatStore((s) => s.respondXai)
   const dismissXai = useChatStore((s) => s.dismissXai)
@@ -248,6 +248,7 @@ export function DiffReviewModal() {
   useEffect(() => {
     if (!visible) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -256,14 +257,14 @@ export function DiffReviewModal() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [visible, close])
+  }, [surface, visible, close])
 
   // 弹窗打开 = 要把这些改动摊开看：滚动区里被 lite 裁掉正文的 edit 工具行
   // 在这里一次补回（同区间只拉一次；非 lite 场景 no-op、不发请求）。
   useEffect(() => {
     if (!visible) return
     void useChatStore.getState().fillLiteToolBodies({ editOnly: true })
-  }, [visible])
+  }, [useChatStore, visible])
 
   if (!visible) return null
 
@@ -338,7 +339,7 @@ export function DiffReviewModal() {
         ) : (
           <div className="flex min-h-0 flex-col md:flex-row">
             {/* file list — left column on desktop, top tabs on narrow */}
-            <div className="flex max-h-[45vh] shrink-0 flex-row overflow-x-auto border-b border-gn-prompt-border md:max-h-[62vh] md:w-56 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r">
+            <div className="flex max-h-[45cqh] shrink-0 flex-row overflow-x-auto border-b border-gn-prompt-border md:max-h-[62cqh] md:w-56 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r">
               {files.map((f, i) => {
                 const d = decisions[i]
                 return (
@@ -432,7 +433,7 @@ export function DiffReviewModal() {
                 </div>
               ) : null}
 
-              <div className="max-h-[45vh] overflow-y-auto px-1 py-1 md:max-h-[50vh]">
+              <div className="max-h-[45cqh] overflow-y-auto px-1 py-1 md:max-h-[50cqh]">
                 {active && active.rows.length > 0 ? (
                   <DiffRows rows={active.rows} />
                 ) : (

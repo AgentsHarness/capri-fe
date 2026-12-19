@@ -1,13 +1,13 @@
+import { paneService } from './paneScope'
 import { questionTimeout } from './historyPins'
 import { canUseImages } from './chat/modelCatalog'
 import { create } from 'zustand'
 import type { ContentBlock } from '../api/types'
-import { transport } from '../api/client'
 import { imageName, pickedPaths } from '../lib/promptAttachments'
 import { imageSrc } from './chat/format'
-import { pushToast } from './toast'
+import { toastFor } from './toast'
 import { AgentTurnError } from '../api/transport'
-import { queueAccess, queueView, rowActions } from './chat/queueAccess'
+import { queueAccess, queueViewFor, rowActions } from './chat/queueAccess'
 import { workspaceScope } from './chat/workspace'
 import { parseQueueSnapshot, textBlockWithMeta } from './promptQueueSnapshot'
 
@@ -192,290 +192,300 @@ type PromptQueueState = {
   moveTo: (from: number, to: number) => void
 }
 
-function currentView(q: PromptQueueState) {
-  const scope = workspaceScope(queueView())
-  return () => scope === workspaceScope(queueView()) && usePromptQueue.getState().generation === q.generation
-}
+export const queueFor = paneService((pane) => {
+  const { transport } = pane
+  const { queueView } = queueViewFor(pane)
+  const { pushToast } = toastFor(pane)
 
-function accessFor(q: PromptQueueState) {
-  const state = queueView()
-  const access = queueAccess(state, q.steerAvailable)
-  if (q.sessionId !== state.sessionId) access.writable = false
-  return access
-}
-
-async function releaseLock(lock?: EditLock) {
-  if (!lock) return
-  try {
-    if (!await lock.held) return
-    const s = queueView()
-    if (s.workspaceEpoch !== lock.epoch || s.hostId !== lock.host || s.guestIdentity || (s.selectedHostId && s.selectedHostId !== lock.host)) return
-    await transport.queueReleaseEdit({ id: lock.id }, lock.sessionId)
-  } catch {
-    if (queueView().sessionId === lock.sessionId && queueView().hostId === lock.host) pushToast('释放编辑锁未确认，请核对队列')
+  function currentView(q: PromptQueueState) {
+    const scope = workspaceScope(queueView())
+    return () => scope === workspaceScope(queueView()) && usePromptQueue.getState().generation === q.generation
   }
-}
 
-function rememberDeleted(prev: Map<string, QueuedPrompt>, rows: QueuedPrompt[]) {
-  const next = new Map(prev)
-  for (const r of rows) next.set(r.id, r)
-  while (next.size > DELETED_ROWS_MAX) {
-    const oldest = next.keys().next().value
-    if (oldest === undefined) break
-    next.delete(oldest)
-  }
-  return next
-}
-
-export const usePromptQueue = create<PromptQueueState>((set, get) => ({
-  queues: {}, queue: [], sending: false, snapshotReady: false, steerAvailable: true,
-  generation: 0, snapshotSerial: 0, deletedRows: new Map(), ...closedEditor,
-  enqueue: (item, sessionId, opts) => {
+  function accessFor(q: PromptQueueState) {
     const state = queueView()
-    const access = queueAccess(state, get().steerAvailable)
-    if (item.blocks.some(block => block.type === 'image') && !canUseImages(state)) {
-      pushToast('当前模型不支持图片输入')
-      return false
+    const access = queueAccess(state, q.steerAvailable)
+    if (q.sessionId !== state.sessionId) access.writable = false
+    return access
+  }
+
+  async function releaseLock(lock?: EditLock) {
+    if (!lock) return
+    try {
+      if (!await lock.held) return
+      const s = queueView()
+      if (s.workspaceEpoch !== lock.epoch || s.hostId !== lock.host || s.guestIdentity || (s.selectedHostId && s.selectedHostId !== lock.host)) return
+      await transport.queueReleaseEdit({ id: lock.id }, lock.sessionId)
+    } catch {
+      if (queueView().sessionId === lock.sessionId && queueView().hostId === lock.host) pushToast('释放编辑锁未确认，请核对队列')
     }
-    const steer = opts?.steer ?? access.useSteer
-    if (state.sessionId !== sessionId || !access.writable || !(steer ? access.steer : access.followUp)) {
-      pushToast('当前会话暂时无法追加消息')
-      return false
+  }
+
+  function rememberDeleted(prev: Map<string, QueuedPrompt>, rows: QueuedPrompt[]) {
+    const next = new Map(prev)
+    for (const r of rows) next.set(r.id, r)
+    while (next.size > DELETED_ROWS_MAX) {
+      const oldest = next.keys().next().value
+      if (oldest === undefined) break
+      next.delete(oldest)
     }
-    if (get().sessionId !== sessionId) get().switchSession(sessionId)
-    const promptId = opts?.promptId ?? qid()
-    if (get().queue.some(row => row.id === promptId)) return false
-    const entry: QueuedPrompt = {
-      ...item, id: promptId, ts: Date.now(), optimistic: true,
-      ...(access.hosted ? { behavior: steer ? 'steer' : 'followUp' } : {}),
-    }
-    const deletedRows = new Map(get().deletedRows)
-    deletedRows.delete(promptId)
-    set(s => ({ queue: [...s.queue, entry], deletedRows }))
-    const current = currentView(get())
-    void transport.prompt(item.blocks, {
-      sessionId, promptId, questionTimeoutSecs: questionTimeout(), ...(steer ? { steer: true } : {}),
-    }).then(() => {
-      // Native writes can be acknowledged before their notification arrives.
-      if (current() && get().queue.includes(entry)) void reconcileQueue()
-    }).catch((e: unknown) => {
-      if (!current()) return
-      if (!get().queue.includes(entry)) {
-        if (e instanceof AgentTurnError && e.delivery !== 'unknown' && !get().queue.some(r => r.id === promptId)) pushToast(`追加消息被拒绝：${e.message}`)
-        return
-      }
-      const unknown = !(e instanceof AgentTurnError) || e.delivery === 'unknown' || e.code === 'idempotency_key_conflict'
-      const errorText = e instanceof Error ? e.message : String(e)
-      set(s => ({ queue: s.queue.map(q => q === entry
-        ? { ...q, optimistic: false, degraded: !unknown, uncertain: unknown, errorText } : q) }))
-      if (unknown) void reconcileQueue()
-    })
-    return true
-  },
-  requeueFront: (sessionId, item) => {
-    if (sessionId !== get().sessionId || get().queue.some(row => row.id === item.id)) return
-    const deletedRows = new Map(get().deletedRows)
-    deletedRows.delete(item.id)
-    set(s => ({ queue: [item, ...s.queue], deletedRows }))
-  },
-  removeAt: (id) => {
-    const s = get()
-    const { sessionId } = s
-    if (!sessionId) return
-    const row = s.queue.find(q => q.id === id)
-    if (!row || !rowActions(row, accessFor(s), s.snapshotReady).remove) return
-    if (s.editIndex != null && s.queue[s.editIndex] === row) s.cancelEdit()
-    if (row.degraded) {
-      set({ queue: s.queue.filter(q => q !== row) })
-      return
-    }
-    set({ deletedRows: rememberDeleted(s.deletedRows, [row]) })
-    void mutateQueue('删除队列消息', [row], () => transport.queueRemove({ id, expectedVersion: row.version }, sessionId))
-  },
-  clear: () => {
-    const s = get()
-    const { sessionId } = s
-    if (!sessionId) return
-    const access = accessFor(s)
-    if (!access.writable || !access.clear) return
-    if (!s.snapshotReady || s.queue.some(row => row.optimistic || row.uncertain || row.pending)) {
-      pushToast('正在核对队列，请确认后再清空')
-      void reconcileQueue()
-      return
-    }
-    s.cancelEdit()
-    const queued = s.queue.filter(row => !row.degraded)
-    set({ queue: queued, deletedRows: rememberDeleted(s.deletedRows, queued) })
-    if (queued.length) void mutateQueue('清空队列', queued, () => transport.queueClear(sessionId))
-  },
-  switchSession: (next, reset = false) => {
-    const s = get()
-    if (!reset) releaseLock(s.editLock)
-    const queues = reset ? {} as Record<string, QueuedPrompt[]> : { ...s.queues }
-    if (!reset && s.sessionId) Object.defineProperty(queues, s.sessionId, { value: s.queue, enumerable: true, configurable: true })
-    const queue = next && Object.hasOwn(queues, next) ? queues[next].map(row =>
-      row.pending ? { ...row, pending: undefined } : row) : []
-    const keys = Object.keys(queues)
-    for (const k of keys.slice(0, Math.max(0, keys.length - QUEUE_SESSIONS_MAX))) delete queues[k]
-    set({
-      queues, queue, sessionId: next, sending: false, ...closedEditor,
-      snapshotReady: false, revision: undefined, steerAvailable: true,
-      generation: s.generation + 1, deletedRows: new Map(),
-    })
-  },
-  setSending: sending => set({ sending }),
-  startEdit: (index) => {
-    const s = get()
-    const item = s.queue[index]
-    if (!item || s.editIndex != null) return
-    const actions = rowActions(item, accessFor(s), s.snapshotReady)
-    if (!actions.edit) return
-    const current = currentView(s)
-    const editLock = actions.lock && s.sessionId ? {
-      id: item.id, sessionId: s.sessionId, host: queueView().hostId, epoch: queueView().workspaceEpoch,
-      held: transport.queueHoldEdit({ id: item.id }, s.sessionId).then(() => true, e => {
-        if (current()) {
-          pushToast(`编辑锁未确认，请核对队列。${String(e)}`)
-          if (get().editLock === editLock) set(closedEditor)
-        }
+    return next
+  }
+
+  const usePromptQueue = create<PromptQueueState>((set, get) => ({
+    queues: {}, queue: [], sending: false, snapshotReady: false, steerAvailable: true,
+    generation: 0, snapshotSerial: 0, deletedRows: new Map(), ...closedEditor,
+    enqueue: (item, sessionId, opts) => {
+      const state = queueView()
+      const access = queueAccess(state, get().steerAvailable)
+      if (item.blocks.some(block => block.type === 'image') && !canUseImages(state)) {
+        pushToast('当前模型不支持图片输入')
         return false
-      }),
-    } : undefined
-    set({ editIndex: index, editDraft: item.text, editImages: imageBlocksOf(item.blocks), editLock })
-  },
-  setEditDraft: editDraft => set({ editDraft }),
-  setEditImages: blocks => set({ editImages: imageBlocksOf(blocks) }),
-  saveEdit: () => {
-    const s = get()
-    const { sessionId } = s
-    if (!sessionId) return
-    const row = s.queue[s.editIndex ?? -1]
-    if (!row || !rowActions(row, accessFor(s), s.snapshotReady).edit) return s.cancelEdit()
-    const text = s.editDraft.trim() || row.text
-    set(closedEditor)
-    if (row.degraded) {
-      if (text === row.text && sameImages(row.blocks, s.editImages)) return
-      const blocks = [textBlockWithMeta(row.blocks.find(b => b.type === 'text'), text), ...s.editImages]
-      const deletedRows = new Map(s.deletedRows)
-      deletedRows.delete(row.id)
-      set({ queue: s.queue.map(q => q === row ? { ...row, id: qid(), text, blocks } : q), deletedRows })
-      return
-    }
-    if (text === row.text) return releaseLock(s.editLock)
-    const current = currentView(s)
-    const edit = async () => {
-      if (s.editLock && !await s.editLock.held) {
-        if (current()) set(q => ({ queue: q.queue.map(r => r.id === row.id ? { ...r, pending: undefined } : r) }))
+      }
+      const steer = opts?.steer ?? access.useSteer
+      if (state.sessionId !== sessionId || !access.writable || !(steer ? access.steer : access.followUp)) {
+        pushToast('当前会话暂时无法追加消息')
+        return false
+      }
+      if (get().sessionId !== sessionId) get().switchSession(sessionId)
+      const promptId = opts?.promptId ?? qid()
+      if (get().queue.some(row => row.id === promptId)) return false
+      const entry: QueuedPrompt = {
+        ...item, id: promptId, ts: Date.now(), optimistic: true,
+        ...(access.hosted ? { behavior: steer ? 'steer' : 'followUp' } : {}),
+      }
+      const deletedRows = new Map(get().deletedRows)
+      deletedRows.delete(promptId)
+      set(s => ({ queue: [...s.queue, entry], deletedRows }))
+      const current = currentView(get())
+      void transport.prompt(item.blocks, {
+        sessionId, promptId, questionTimeoutSecs: questionTimeout(), ...(steer ? { steer: true } : {}),
+      }).then(() => {
+        // Native writes can be acknowledged before their notification arrives.
+        if (current() && get().queue.includes(entry)) void reconcileQueue()
+      }).catch((e: unknown) => {
+        if (!current()) return
+        if (!get().queue.includes(entry)) {
+          if (e instanceof AgentTurnError && e.delivery !== 'unknown' && !get().queue.some(r => r.id === promptId)) pushToast(`追加消息被拒绝：${e.message}`)
+          return
+        }
+        const unknown = !(e instanceof AgentTurnError) || e.delivery === 'unknown' || e.code === 'idempotency_key_conflict'
+        const errorText = e instanceof Error ? e.message : String(e)
+        set(s => ({ queue: s.queue.map(q => q === entry
+          ? { ...q, optimistic: false, degraded: !unknown, uncertain: unknown, errorText } : q) }))
+        if (unknown) void reconcileQueue()
+      })
+      return true
+    },
+    requeueFront: (sessionId, item) => {
+      if (sessionId !== get().sessionId || get().queue.some(row => row.id === item.id)) return
+      const deletedRows = new Map(get().deletedRows)
+      deletedRows.delete(item.id)
+      set(s => ({ queue: [item, ...s.queue], deletedRows }))
+    },
+    removeAt: (id) => {
+      const s = get()
+      const { sessionId } = s
+      if (!sessionId) return
+      const row = s.queue.find(q => q.id === id)
+      if (!row || !rowActions(row, accessFor(s), s.snapshotReady).remove) return
+      if (s.editIndex != null && s.queue[s.editIndex] === row) s.cancelEdit()
+      if (row.degraded) {
+        set({ queue: s.queue.filter(q => q !== row) })
         return
       }
-      if (!current() || !get().queue.some(r => r.id === row.id && r.version === row.version)) return
-      await transport.queueEdit({ id: row.id, newText: text, expectedVersion: row.version }, sessionId)
-    }
-    void mutateQueue('修改队列消息', [row], edit).finally(() => releaseLock(s.editLock))
-  },
-  cancelEdit: () => {
-    const lock = get().editLock
-    set(closedEditor)
-    return releaseLock(lock)
-  },
-  moveUp: index => get().moveTo(index, index - 1),
-  moveDown: index => get().moveTo(index, index + 1),
-  moveTo: (from, to) => {
-    const s = get()
-    const { sessionId } = s
-    if (!sessionId) return
-    if (from === to || !s.queue[from] || !s.queue[to] || s.queue.some(q => q.optimistic || q.degraded || q.uncertain || q.pending)) return
-    const access = accessFor(s)
-    if (![from, to].every(i => rowActions(s.queue[i], access, s.snapshotReady).reorder)) return
-    const next = [...s.queue]
-    const [item] = next.splice(from, 1)
-    next.splice(to, 0, item)
-    void mutateQueue('队列排序', s.queue, () => transport.queueReorder({ ids: next.map(q => q.id) }, sessionId))
-  },
-}))
-
-// Keep the original rows visible until the owner confirms the change. A
-// successful native write alone says nothing about its eventual effect.
-export async function mutateQueue(label: string, rows: QueuedPrompt[], write: () => Promise<void>) {
-  const s = usePromptQueue.getState()
-  const current = currentView(s)
-  const pending = new Set(rows.map(row => row.id))
-  usePromptQueue.setState({ queue: s.queue.map(q => pending.has(q.id) ? { ...q, pending: label } : q) })
-  try {
-    await write()
-  } catch (e) {
-    if (!current()) return
-    const msg = e instanceof Error ? e.message : String(e)
-    const stillPending = usePromptQueue.getState().queue.some(row => pending.has(row.id) && row.pending === label)
-    const status = (e as { httpStatus?: number })?.httpStatus
-    const code = (e as { code?: unknown })?.code
-    const rejected = status && status < 500 && status !== 408 && !(typeof code === 'string' && code.startsWith('idempotency_'))
-    if (rejected || stillPending) pushToast(`${label}失败或结果待确认：${msg}`)
-    if (rejected) {
-      usePromptQueue.setState(q => {
-        const deletedRows = new Map(q.deletedRows)
-        for (const id of pending) deletedRows.delete(id)
-        return { deletedRows, queue: q.queue.map(row => pending.has(row.id) && row.pending === label ? { ...row, pending: undefined } : row) }
+      set({ deletedRows: rememberDeleted(s.deletedRows, [row]) })
+      void mutateQueue('删除队列消息', [row], () => transport.queueRemove({ id, expectedVersion: row.version }, sessionId))
+    },
+    clear: () => {
+      const s = get()
+      const { sessionId } = s
+      if (!sessionId) return
+      const access = accessFor(s)
+      if (!access.writable || !access.clear) return
+      if (!s.snapshotReady || s.queue.some(row => row.optimistic || row.uncertain || row.pending)) {
+        pushToast('正在核对队列，请确认后再清空')
+        void reconcileQueue()
+        return
+      }
+      s.cancelEdit()
+      const queued = s.queue.filter(row => !row.degraded)
+      set({ queue: queued, deletedRows: rememberDeleted(s.deletedRows, queued) })
+      if (queued.length) void mutateQueue('清空队列', queued, () => transport.queueClear(sessionId))
+    },
+    switchSession: (next, reset = false) => {
+      const s = get()
+      if (!reset) releaseLock(s.editLock)
+      const queues = reset ? {} as Record<string, QueuedPrompt[]> : { ...s.queues }
+      if (!reset && s.sessionId) Object.defineProperty(queues, s.sessionId, { value: s.queue, enumerable: true, configurable: true })
+      const queue = next && Object.hasOwn(queues, next) ? queues[next].map(row =>
+        row.pending ? { ...row, pending: undefined } : row) : []
+      const keys = Object.keys(queues)
+      for (const k of keys.slice(0, Math.max(0, keys.length - QUEUE_SESSIONS_MAX))) delete queues[k]
+      set({
+        queues, queue, sessionId: next, sending: false, ...closedEditor,
+        snapshotReady: false, revision: undefined, steerAvailable: true,
+        generation: s.generation + 1, deletedRows: new Map(),
       })
+    },
+    setSending: sending => set({ sending }),
+    startEdit: (index) => {
+      const s = get()
+      const item = s.queue[index]
+      if (!item || s.editIndex != null) return
+      const actions = rowActions(item, accessFor(s), s.snapshotReady)
+      if (!actions.edit) return
+      const current = currentView(s)
+      const editLock = actions.lock && s.sessionId ? {
+        id: item.id, sessionId: s.sessionId, host: queueView().hostId, epoch: queueView().workspaceEpoch,
+        held: transport.queueHoldEdit({ id: item.id }, s.sessionId).then(() => true, e => {
+          if (current()) {
+            pushToast(`编辑锁未确认，请核对队列。${String(e)}`)
+            if (get().editLock === editLock) set(closedEditor)
+          }
+          return false
+        }),
+      } : undefined
+      set({ editIndex: index, editDraft: item.text, editImages: imageBlocksOf(item.blocks), editLock })
+    },
+    setEditDraft: editDraft => set({ editDraft }),
+    setEditImages: blocks => set({ editImages: imageBlocksOf(blocks) }),
+    saveEdit: () => {
+      const s = get()
+      const { sessionId } = s
+      if (!sessionId) return
+      const row = s.queue[s.editIndex ?? -1]
+      if (!row || !rowActions(row, accessFor(s), s.snapshotReady).edit) return s.cancelEdit()
+      const text = s.editDraft.trim() || row.text
+      set(closedEditor)
+      if (row.degraded) {
+        if (text === row.text && sameImages(row.blocks, s.editImages)) return
+        const blocks = [textBlockWithMeta(row.blocks.find(b => b.type === 'text'), text), ...s.editImages]
+        const deletedRows = new Map(s.deletedRows)
+        deletedRows.delete(row.id)
+        set({ queue: s.queue.map(q => q === row ? { ...row, id: qid(), text, blocks } : q), deletedRows })
+        return
+      }
+      if (text === row.text) return releaseLock(s.editLock)
+      const current = currentView(s)
+      const edit = async () => {
+        if (s.editLock && !await s.editLock.held) {
+          if (current()) set(q => ({ queue: q.queue.map(r => r.id === row.id ? { ...r, pending: undefined } : r) }))
+          return
+        }
+        if (!current() || !get().queue.some(r => r.id === row.id && r.version === row.version)) return
+        await transport.queueEdit({ id: row.id, newText: text, expectedVersion: row.version }, sessionId)
+      }
+      void mutateQueue('修改队列消息', [row], edit).finally(() => releaseLock(s.editLock))
+    },
+    cancelEdit: () => {
+      const lock = get().editLock
+      set(closedEditor)
+      return releaseLock(lock)
+    },
+    moveUp: index => get().moveTo(index, index - 1),
+    moveDown: index => get().moveTo(index, index + 1),
+    moveTo: (from, to) => {
+      const s = get()
+      const { sessionId } = s
+      if (!sessionId) return
+      if (from === to || !s.queue[from] || !s.queue[to] || s.queue.some(q => q.optimistic || q.degraded || q.uncertain || q.pending)) return
+      const access = accessFor(s)
+      if (![from, to].every(i => rowActions(s.queue[i], access, s.snapshotReady).reorder)) return
+      const next = [...s.queue]
+      const [item] = next.splice(from, 1)
+      next.splice(to, 0, item)
+      void mutateQueue('队列排序', s.queue, () => transport.queueReorder({ ids: next.map(q => q.id) }, sessionId))
+    },
+  }))
+
+  // Keep the original rows visible until the owner confirms the change. A
+  // successful native write alone says nothing about its eventual effect.
+  async function mutateQueue(label: string, rows: QueuedPrompt[], write: () => Promise<void>) {
+    const s = usePromptQueue.getState()
+    const current = currentView(s)
+    const pending = new Set(rows.map(row => row.id))
+    usePromptQueue.setState({ queue: s.queue.map(q => pending.has(q.id) ? { ...q, pending: label } : q) })
+    try {
+      await write()
+    } catch (e) {
+      if (!current()) return
+      const msg = e instanceof Error ? e.message : String(e)
+      const stillPending = usePromptQueue.getState().queue.some(row => pending.has(row.id) && row.pending === label)
+      const status = (e as { httpStatus?: number })?.httpStatus
+      const code = (e as { code?: unknown })?.code
+      const rejected = status && status < 500 && status !== 408 && !(typeof code === 'string' && code.startsWith('idempotency_'))
+      if (rejected || stillPending) pushToast(`${label}失败或结果待确认：${msg}`)
+      if (rejected) {
+        usePromptQueue.setState(q => {
+          const deletedRows = new Map(q.deletedRows)
+          for (const id of pending) deletedRows.delete(id)
+          return { deletedRows, queue: q.queue.map(row => pending.has(row.id) && row.pending === label ? { ...row, pending: undefined } : row) }
+        })
+      }
+    }
+    if (current() && usePromptQueue.getState().snapshotSerial === s.snapshotSerial) void reconcileQueue()
+  }
+
+  let notifyAdoption: ((row: QueueAdoption) => void) | undefined
+  function registerQueueAdoption(fn: typeof notifyAdoption) { notifyAdoption = fn }
+
+  async function reconcileQueue(historyLoaded = false) {
+    const q = usePromptQueue.getState()
+    const state = queueView()
+    if (!state.sessionId || q.sessionId !== state.sessionId || !queueAccess(state).read) return
+    const current = currentView(q)
+    try {
+      const result = await transport.queueStatus(state.sessionId, state.cwd ?? '')
+      if (!current() || q.snapshotSerial !== usePromptQueue.getState().snapshotSerial) return
+      if (result?.queue === null) {
+        usePromptQueue.setState({ snapshotReady: false })
+      } else if (result?.queue) {
+        const adopted = applyQueueChanged(result.queue, state.sessionId)
+        if (adopted && !historyLoaded) notifyAdoption?.(adopted)
+      }
+    } catch {
+      // A failed read cannot settle a pending write. Live delivery or the next
+      // reconnect still owns reconciliation.
     }
   }
-  if (current() && usePromptQueue.getState().snapshotSerial === s.snapshotSerial) void reconcileQueue()
-}
 
-let notifyAdoption: ((row: QueueAdoption) => void) | undefined
-export function registerQueueAdoption(fn: typeof notifyAdoption) { notifyAdoption = fn }
-
-export async function reconcileQueue(historyLoaded = false) {
-  const q = usePromptQueue.getState()
-  const state = queueView()
-  if (!state.sessionId || q.sessionId !== state.sessionId || !queueAccess(state).read) return
-  const current = currentView(q)
-  try {
-    const result = await transport.queueStatus(state.sessionId, state.cwd ?? '')
-    if (!current() || q.snapshotSerial !== usePromptQueue.getState().snapshotSerial) return
-    if (result?.queue === null) {
-      usePromptQueue.setState({ snapshotReady: false })
-    } else if (result?.queue) {
-      const adopted = applyQueueChanged(result.queue, state.sessionId)
-      if (adopted && !historyLoaded) notifyAdoption?.(adopted)
+  function applyQueueChanged(params: unknown, sessionId?: string): QueueAdoption | null {
+    const s = usePromptQueue.getState()
+    const target = sessionId ?? s.sessionId
+    const data = params as { sessionId?: string } | null
+    if (data?.sessionId && data.sessionId !== target) return null
+    const toStash = target != null && s.sessionId !== target
+    const prev = toStash ? Object.hasOwn(s.queues, target) ? s.queues[target] : [] : s.queue
+    const parsed = parseQueueSnapshot(params, prev)
+    if (!parsed) return null
+    const { snapshot, adoption, remoteImages, revision, steer } = parsed
+    if (toStash) {
+      const list = snapshot ?? prev.filter(row => row.id !== adoption?.id)
+      usePromptQueue.setState({ queues: { ...s.queues, [target]: list } })
+      return null
     }
-  } catch {
-    // A failed read cannot settle a pending write. Live delivery or the next
-    // reconnect still owns reconciliation.
+    if (s.revision != null && (revision == null || revision <= s.revision)) return null
+    if (adoption && !adoption.text && remoteImages) adoption.text = imageMarkerLabels([], remoteImages).join(' ')
+    if (adoption && s.deletedRows.has(adoption.id)) {
+      pushToast(`删除未生效：「${queueRowText(adoption).slice(0, 24)}」已开始执行`)
+    }
+    const queue = snapshot ?? prev.filter(row => row.id !== adoption?.id)
+    const deletedRows = new Map([...s.deletedRows].filter(([id]) => queue.some(row => row.id === id)))
+    const edited = s.queue[s.editIndex ?? -1]
+    const editIndex = edited ? queue.findIndex(q => q.id === edited.id) : -1
+    const updated = queue[editIndex]
+    const close = edited && (!updated || updated.version !== edited.version || updated.text !== edited.text || updated.behavior !== edited.behavior)
+    if (close) releaseLock(s.editLock)
+    usePromptQueue.setState({
+      queue, deletedRows, revision: revision ?? s.revision, snapshotSerial: s.snapshotSerial + 1,
+      snapshotReady: !!snapshot || s.snapshotReady, steerAvailable: steer,
+      ...(close ? closedEditor : { editIndex: editIndex === -1 ? null : editIndex }),
+    })
+    return adoption
   }
-}
 
-export function applyQueueChanged(params: unknown, sessionId?: string): QueueAdoption | null {
-  const s = usePromptQueue.getState()
-  const target = sessionId ?? s.sessionId
-  const data = params as { sessionId?: string } | null
-  if (data?.sessionId && data.sessionId !== target) return null
-  const toStash = target != null && s.sessionId !== target
-  const prev = toStash ? Object.hasOwn(s.queues, target) ? s.queues[target] : [] : s.queue
-  const parsed = parseQueueSnapshot(params, prev)
-  if (!parsed) return null
-  const { snapshot, adoption, remoteImages, revision, steer } = parsed
-  if (toStash) {
-    const list = snapshot ?? prev.filter(row => row.id !== adoption?.id)
-    usePromptQueue.setState({ queues: { ...s.queues, [target]: list } })
-    return null
-  }
-  if (s.revision != null && (revision == null || revision <= s.revision)) return null
-  if (adoption && !adoption.text && remoteImages) adoption.text = imageMarkerLabels([], remoteImages).join(' ')
-  if (adoption && s.deletedRows.has(adoption.id)) {
-    pushToast(`删除未生效：「${queueRowText(adoption).slice(0, 24)}」已开始执行`)
-  }
-  const queue = snapshot ?? prev.filter(row => row.id !== adoption?.id)
-  const deletedRows = new Map([...s.deletedRows].filter(([id]) => queue.some(row => row.id === id)))
-  const edited = s.queue[s.editIndex ?? -1]
-  const editIndex = edited ? queue.findIndex(q => q.id === edited.id) : -1
-  const updated = queue[editIndex]
-  const close = edited && (!updated || updated.version !== edited.version || updated.text !== edited.text || updated.behavior !== edited.behavior)
-  if (close) releaseLock(s.editLock)
-  usePromptQueue.setState({
-    queue, deletedRows, revision: revision ?? s.revision, snapshotSerial: s.snapshotSerial + 1,
-    snapshotReady: !!snapshot || s.snapshotReady, steerAvailable: steer,
-    ...(close ? closedEditor : { editIndex: editIndex === -1 ? null : editIndex }),
-  })
-  return adoption
-}
+  return { usePromptQueue, mutateQueue, registerQueueAdoption, reconcileQueue, applyQueueChanged }
+})
+
+export const { usePromptQueue, mutateQueue, registerQueueAdoption, reconcileQueue, applyQueueChanged } = queueFor()

@@ -1,7 +1,7 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Copy, Link2, Share2, X } from 'lucide-react'
-import { transport } from '../../../api/client'
 import type { GuestSessionItem, GuestTokenRecord } from '../../../api/types'
 import {
   GUEST_EXPIRY_OPTIONS,
@@ -10,11 +10,7 @@ import {
   guestExpiryFromNow,
   guestShareLink,
 } from '../../../api/rpc/guestTokens'
-import { pushToast } from '../../../store/toast'
-import {
-  registerShareGuestOpener,
-  type ShareTarget,
-} from '../../../lib/shareGuestTarget'
+import type { ShareTarget } from '../../../lib/shareGuestTarget'
 import { Spinner } from '../../ui/Spinner'
 
 export type { ShareTarget }
@@ -29,6 +25,7 @@ export function CopyButton({
   label?: string
   className?: string
 }) {
+  const { pushToast } = usePane()
   const [done, setDone] = useState(false)
   useEffect(() => {
     if (!done) return
@@ -102,6 +99,7 @@ export function ShareGuestModal({
   target: ShareTarget
   onClose: () => void
 }) {
+  const { surface, transport } = usePane()
   const [tokens, setTokens] = useState<GuestTokenRecord[] | null>(null)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -134,7 +132,7 @@ export function ShareGuestModal({
       setTokens([])
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [])
+  }, [transport])
 
   useEffect(() => {
     void load()
@@ -142,11 +140,12 @@ export function ShareGuestModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [surface, onClose])
 
   const selected = tokens?.find((t) => t.id === choice)
   const alreadyIncluded = !!selected?.sessions.some(
@@ -194,7 +193,7 @@ export function ShareGuestModal({
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="my-4 flex max-h-[86dvh] w-full max-w-[520px] flex-col overflow-hidden gn-modal-panel">
+      <div className="my-4 flex max-h-[86cqh] w-full max-w-[520px] flex-col overflow-hidden gn-modal-panel">
         <header className="gn-modal-header">
           <Share2 size={13} className="shrink-0 text-gn-cyan" aria-hidden />
           <span className="min-w-0 truncate text-[13px] font-bold text-gn-fg">
@@ -357,7 +356,7 @@ export function ShareGuestModal({
         </footer>
       </div>
     </div>,
-    document.body,
+    surface.portal,
   )
 }
 
@@ -366,15 +365,10 @@ export function ShareGuestModal({
  * 各挂一份 modal）。挂载在 App 的完整壳里，访客壳不挂。
  */
 export function ShareGuestHost() {
-  const [target, setTarget] = useState<ShareTarget | null>(null)
-
-  useEffect(() => {
-    registerShareGuestOpener(setTarget)
-    return () => registerShareGuestOpener(null)
-  }, [])
-
+  const { useUiStore } = usePane()
+  const target = useUiStore(state => state.shareTarget)
   if (!target) return null
-  return <ShareGuestModal target={target} onClose={() => setTarget(null)} />
+  return <ShareGuestModal target={target} onClose={() => useUiStore.getState().setShareTarget()} />
 }
 
 function defaultShareLabel(target: ShareTarget): string {

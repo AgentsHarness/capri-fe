@@ -1,6 +1,6 @@
+import { usePane } from '../../hooks/usePane'
 import { useMemo, useRef } from 'react'
 import type { ScrollEntry } from '../../api/types'
-import { useChatStore } from '../../store/chat'
 import type { EntryViewActions } from './chrome'
 
 /**
@@ -15,6 +15,7 @@ import type { EntryViewActions } from './chrome'
 export function useMainFoldActions(
   previewPatches: ReadonlyMap<string, Partial<ScrollEntry>>,
 ): EntryViewActions {
+  const { useChatStore } = usePane()
   const pinCollapsed = useChatStore((s) => s.pinCollapsed)
   const toggleTool = useChatStore((s) => s.toggleTool)
   const toggleThought = useChatStore((s) => s.toggleThought)

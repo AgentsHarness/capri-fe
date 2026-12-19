@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import {
   useCallback,
   useEffect,
@@ -11,7 +12,6 @@ import {
 } from 'react'
 import { useTouchUi } from '../../hooks/useTouchUi'
 import { mergeLiveText } from '../../scrollback/liveText'
-import { useChatStore } from '../../store/chat'
 
 const MIN_TURNS = 2
 const MAX_VISIBLE_TICKS = 28
@@ -107,6 +107,7 @@ function Tick({ active }: { active: boolean }) {
 }
 
 function PreviewContent({ item }: { item: UserMessageNavItem }) {
+  const { useChatStore } = usePane()
   const { reply } = item
   const live = useChatStore((s) =>
     reply && s.liveStream?.entryId === reply.id
@@ -235,7 +236,7 @@ function TouchRail({ items, activeId, current, windowed: ticks, onJump, scrollPa
       {directoryOpen && (
         <ul
           ref={listRef}
-          className={`${PANEL} gn-no-scrollbar pointer-events-auto relative max-h-[min(50vh,95%)] w-[min(300px,100%-52px)] touch-pan-y overflow-y-auto overscroll-contain`}
+          className={`${PANEL} gn-no-scrollbar pointer-events-auto relative max-h-[min(50cqh,95%)] w-[min(300px,100%-52px)] touch-pan-y overflow-y-auto overscroll-contain`}
           aria-label="用户消息目录"
         >
           {items.map((item) => (

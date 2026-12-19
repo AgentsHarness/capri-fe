@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { useTaskRows } from './useTaskRows'
 import { SideQuestions } from './SideQuestions'
 import { feature, extension } from '../../store/chat/extensions'
@@ -5,8 +6,6 @@ import { activeModel } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, type Ref } from 'react'
 import { useCodexTheme } from '../../store/theme'
 import { Folder, GitBranch } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
-import { useUiStore } from '../../store/ui'
 import { hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { activeContextWindow } from '../../store/chat/model'
@@ -17,7 +16,6 @@ import {
   GoalChip,
   LiteFillChip,
   McpChip,
-  QueueBadge,
   SessionCostChip,
   RunningChip,
   RunningTasksBar,
@@ -50,6 +48,7 @@ export function WorkspaceBar({
    *  无障碍树。 */
   fadeHidden?: boolean
 }) {
+  const { useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const disconnected = useChatStore(hostDisconnected)
   const mcp = useHostDisplay(useChatStore(s => !!feature(s, 'mcp')))
@@ -117,7 +116,7 @@ export function WorkspaceBar({
             the `wt` badge. */}
         {gitInfo?.branch ? (
           <span
-            className="flex min-w-0 max-w-[28vw] shrink-0 sm:shrink items-center gap-1 truncate font-mono text-[13px] leading-none text-gn-cyan sm:max-w-[24vw]"
+            className="flex min-w-0 max-w-[28cqw] shrink-0 sm:shrink items-center gap-1 truncate font-mono text-[13px] leading-none text-gn-cyan sm:max-w-[24cqw]"
             title={
               gitInfo.isWorktree
                 ? `${gitInfo.branch} · worktree${gitInfo.mainRepo ? ` of ${gitInfo.mainRepo}` : ''}`
@@ -138,7 +137,7 @@ export function WorkspaceBar({
             repo when present. */}
         {cwd ? (
           <span
-            className="gn-workspace-path flex min-w-0 max-w-[32vw] shrink items-center truncate font-mono text-[13px] leading-none text-gn-gray-dim sm:max-w-[52vw]"
+            className="gn-workspace-path flex min-w-0 max-w-[32cqw] shrink items-center truncate font-mono text-[13px] leading-none text-gn-gray-dim sm:max-w-[52cqw]"
             title={cwd}
           >
             {codex && <Folder size={15} strokeWidth={1.7} className="shrink-0" aria-hidden />}
@@ -146,7 +145,7 @@ export function WorkspaceBar({
             <span className="hidden truncate sm:inline">{shortCwd(cwd, homeDir)}</span>
             {gitInfo?.isWorktree && gitInfo.mainRepo ? (
               <span
-                className="hidden min-w-0 max-w-[10vw] truncate sm:inline sm:max-w-[16vw]"
+                className="hidden min-w-0 max-w-[10cqw] truncate sm:inline sm:max-w-[16cqw]"
                 title={gitInfo.mainRepo}
               >
                 {' '}
@@ -158,7 +157,7 @@ export function WorkspaceBar({
 
         {/* Chip cluster — right-aligned; wraps horizontally with no-scrollbar
             on narrow screens instead of wrapping to a second line. */}
-        <div className="ml-auto flex min-w-0 max-w-[75vw] sm:max-w-none shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2 overflow-x-auto overflow-y-hidden py-0.5 gn-no-scrollbar touch-pan-x">
+        <div className="ml-auto flex min-w-0 max-w-[75cqw] sm:max-w-none shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2 overflow-x-auto overflow-y-hidden py-0.5 gn-no-scrollbar touch-pan-x">
           {/* ⠋N toggles sticky task list · goal · ⠋ MCP · context · queue · todo · credits
               (TUI status.push order: bg_tasks → goal → mcp → context → queue → badge → credits) */}
           <RunningChip
@@ -211,5 +210,32 @@ export function WorkspaceBar({
         {!guest && <SideQuestions />}
       </div>
     </div>
+  )
+}
+
+/**
+ * `+N` queue badge — TUI queue item (accent_user, after the context
+ * chip): mid-turn queued prompt count. Hidden at 0; click expands /
+ * collapses the composer's inline queue strip (no popup).
+ *
+ * 展开/收起只是本页的显示开关：访客同样能点（队列条在只读态里不挂
+ * 发送 / 编辑 / 删除 / 拖拽）。
+ */
+function QueueBadge() {
+  const { usePromptQueue, useUiStore } = usePane()
+  const queue = usePromptQueue((s) => s.queue)
+  const open = useUiStore((s) => s.queuePanelOpen)
+  const setQueuePanelOpen = useUiStore((s) => s.setQueuePanelOpen)
+  if (queue.length === 0) return null
+  return (
+    <button
+      type="button"
+      onClick={() => setQueuePanelOpen(!open)}
+      aria-expanded={open}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums text-gn-fg2 hover:bg-gn-bg-highlight ${ open ? 'bg-gn-bg-highlight' : '' }`}
+      title={open ? '收起排队消息' : `展开排队消息 · ${queue.length} 条`}
+    >
+      +{queue.length}
+    </button>
   )
 }

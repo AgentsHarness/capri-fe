@@ -1039,7 +1039,7 @@ export interface ChatActions {
 }
 
 export type ChatState = ChatConnState & import('./metrics').MetricsState & import('./runtimes').RuntimeSelection &
-  ChatTimelineState &
+  ChatTimelineState & { readonly pane?: import('../paneScope').PaneScope } &
   ChatHistoryState &
   ChatTurnState &
   ChatModeState &

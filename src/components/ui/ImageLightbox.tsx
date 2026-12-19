@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
-import { trackLightbox } from '../../lib/lightboxState'
 
 export type InlineImage = { data: string; mimeType?: string; name?: string }
 
@@ -78,19 +78,18 @@ export function ImageLightbox({
   index: number
   onClose: () => void
 }) {
+  const { surface } = usePane()
   const [i, setI] = useState(() => Math.min(index, images.length - 1))
   const [downloaded, setDownloaded] = useState<number>()
   const atFirst = i <= 0
   const atLast = i >= images.length - 1
-
-  // Tracks nested previews for outer dialogs' Esc handlers (see lightboxState).
-  useEffect(() => trackLightbox(), [])
 
   // Capture phase: own Esc/←/→ so the scrollback global handler (Esc →
   // cancel/focus-prompt, ←/→ → fold) never sees them while the preview is
   // open. Other keys pass through (Tab still reaches the close/nav buttons).
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
+      if (!surface.ownsKeys(ev)) return
       if (ev.key === 'Escape') {
         ev.stopPropagation()
         ev.preventDefault()
@@ -107,7 +106,7 @@ export function ImageLightbox({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [images.length, onClose])
+  }, [surface, images.length, onClose])
 
   return createPortal(
     <div
@@ -121,7 +120,7 @@ export function ImageLightbox({
         key={i}
         src={images[i].data}
         alt={images[i].mimeType ? `image (${images[i].mimeType})` : 'image'}
-        className="max-h-[85vh] max-w-[92vw] rounded object-contain"
+        className="max-h-[85cqh] max-w-[92cqw] rounded object-contain"
         onClick={(ev) => ev.stopPropagation()}
       />
       {downloaded === i && (
@@ -186,6 +185,6 @@ export function ImageLightbox({
         </>
       )}
     </div>,
-    document.body,
+    surface.portal,
   )
 }

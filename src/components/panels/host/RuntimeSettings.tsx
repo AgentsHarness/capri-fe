@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Cpu, RefreshCw, Search } from 'lucide-react'
 import { detectRuntime, runtimeStatus, type DetectTarget, type HostConfig, type RuntimeStatus } from '../../../api/hostSettings'
@@ -20,6 +21,7 @@ interface Props {
 }
 
 export function RuntimeSettings({ config, setConfig, environment, waitingForRestart, onRestart, onRuntimeStatus, saving }: Props) {
+  const { transport } = usePane()
   const [detecting, setDetecting] = useState<DetectTarget>()
   const [detectError, setDetectError] = useState('')
   const [status, setStatus] = useState<RuntimeStatus>()
@@ -36,7 +38,7 @@ export function RuntimeSettings({ config, setConfig, environment, waitingForRest
     const { signal } = controller
     setRefreshing(refresh)
     try {
-      const next = await runtimeStatus(signal, refresh)
+      const next = await runtimeStatus(signal, refresh, transport)
       if (signal.aborted) return
       onRuntimeStatus?.(next)
       setStatus(next)
@@ -53,7 +55,7 @@ export function RuntimeSettings({ config, setConfig, environment, waitingForRest
       if (!signal.aborted) setRefreshing(false)
     }
     if (waitingForRestart) timer.current = setTimeout(() => void read(), 3000)
-  }, [waitingForRestart, onRestart, onRuntimeStatus])
+  }, [transport, waitingForRestart, onRestart, onRuntimeStatus])
 
   useEffect(() => {
     void read()
@@ -67,7 +69,7 @@ export function RuntimeSettings({ config, setConfig, environment, waitingForRest
     setDetecting(target)
     setDetectError('')
     try {
-      const path = await detectRuntime(target)
+      const path = await detectRuntime(target, transport)
       const key = target === 'pi_approval_extension' ? target : `${target}_bin`
       setConfig(current => ({ ...current, [key]: path }))
     } catch (e) {

@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, ListFilter } from 'lucide-react'
@@ -21,6 +22,7 @@ export function SessionAgentFilter({ options, selected, onSelect, listRootRef }:
   selected: AgentOption
   onSelect: (id: string | null) => void
 }) {
+  const { surface } = usePane()
   const id = useId()
   const codex = useCodexTheme()
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -84,7 +86,7 @@ export function SessionAgentFilter({ options, selected, onSelect, listRootRef }:
           id={id}
           role="menu"
           aria-label="按 Agent 筛选"
-          className="gn-menu fixed z-50 max-w-[calc(100vw-16px)]"
+          className="gn-menu fixed z-50 max-w-[calc(100cqw-16px)]"
           style={{ left: menuPos?.x ?? anchor.x, top: menuPos?.y ?? anchor.y, width: sessionMenuWidth(codex) }}
           onKeyDown={e => {
             // 方向键和 Esc 只操作菜单，不能触发滚动区的导航或取消回合。
@@ -107,7 +109,7 @@ export function SessionAgentFilter({ options, selected, onSelect, listRootRef }:
             items[next]?.focus()
           }}
         >
-          <div className="max-h-[55dvh] overflow-y-auto overscroll-contain py-0.5">
+          <div className="max-h-[55cqh] overflow-y-auto overscroll-contain py-0.5">
             {options.map(item => {
               const checked = selected.id === item.id
               return (
@@ -133,7 +135,7 @@ export function SessionAgentFilter({ options, selected, onSelect, listRootRef }:
             })}
           </div>
         </div>,
-        document.body,
+        surface.portal,
       )}
     </>
   )

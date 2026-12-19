@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Repeat, X } from 'lucide-react'
@@ -25,6 +26,7 @@ export function ScheduledTaskDetailModal({
   onClose: () => void
   onDelete?: (taskId: string) => void
 }) {
+  const { surface } = usePane()
   const panelRef = useRef<HTMLDivElement>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
   const open = task != null
@@ -35,6 +37,7 @@ export function ScheduledTaskDetailModal({
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     panelRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -46,7 +49,7 @@ export function ScheduledTaskDetailModal({
       window.removeEventListener('keydown', onKey, true)
       restoreRef.current?.focus()
     }
-  }, [open, onClose])
+  }, [surface, open, onClose])
 
   if (!task) return null
 
@@ -66,7 +69,7 @@ export function ScheduledTaskDetailModal({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="mt-8 flex max-h-[min(80vh,36rem)] w-full max-w-[560px] flex-col gn-modal-panel"
+        className="mt-8 flex max-h-[min(80cqh,36rem)] w-full max-w-[560px] flex-col gn-modal-panel"
       >
         <header className="gn-modal-header">
           <Repeat size={13} className="shrink-0 text-gn-plan" aria-hidden />
@@ -133,6 +136,6 @@ export function ScheduledTaskDetailModal({
         </footer>
       </div>
     </div>,
-    document.body,
+    surface.portal,
   )
 }

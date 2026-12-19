@@ -4,13 +4,17 @@ import { UsersPanel } from './UsersPanel'
 
 const { transportMock } = vi.hoisted(() => ({
   transportMock: {
+    onEvent: vi.fn(),
     getConnectionMode: vi.fn(() => 'hub'),
     listUsers: vi.fn(),
   },
 }))
 
 vi.mock('../../../api/client', () => ({ transport: transportMock }))
-vi.mock('../../../store/toast', () => ({ pushToast: vi.fn() }))
+vi.mock('../../../store/toast', () => {
+  const service = { pushToast: vi.fn() }
+  return { ...service, toastFor: () => service }
+})
 
 beforeEach(() => {
   vi.clearAllMocks()

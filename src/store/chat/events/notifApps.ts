@@ -2,7 +2,7 @@ import { extension } from '../extensions'
 import { workspaceScope } from '../workspace'
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
-import { useUiStore } from '../../ui'
+import { uiFor } from '../../ui'
 import { formatTurnDuration } from '../format'
 import { busyPlausibleForView, wireElapsedMs } from '../turnStatus'
 import { turnFailureMarkerSuppressed } from '../turnLifecycle'
@@ -20,7 +20,7 @@ import {
 import { wireTaskId } from '../util'
 import { isForeignSession } from './wire'
 import { applyModelIdentity } from '../sessionIdentity'
-import { isModelSwitchInFlight } from '../modelSwitchEcho'
+import { modelEchoFor } from '../modelSwitchEcho'
 import type { SessionStatusSnapshot } from '../types'
 
 /** 非负有限数，其余（含负值 / NaN / 字符串）视为缺失。 */
@@ -66,6 +66,8 @@ export function handleNotifApps(
   tag: string,
   fields: Record<string, unknown>,
 ): boolean {
+  const { isModelSwitchInFlight } = modelEchoFor(get)
+  const { useUiStore } = uiFor(get)
   switch (tag) {
           case 'model_changed': {
             // 多会话归属已由分发层统一处理（events/sessionNotif.ts）。

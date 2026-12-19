@@ -1,11 +1,12 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useState } from 'react'
-import { useChatStore } from '../../store/chat'
 import { Glyphs } from '../../theme/glyphs'
 import { COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
 import { IconGlyph } from '../ui/IconGlyph'
 
 /** TUI mode-switch banner（notices.rs）：满亮 2s，再 0.3s 淡出。 */
 export function ModeSwitchBanner() {
+  const { useChatStore } = usePane()
   const modeBanner = useChatStore((s) => s.modeBanner)
   const clearModeBanner = useChatStore((s) => s.clearModeBanner)
   // ── TUI mode-switch banner (notices.rs) — "Switched to mode: X" above

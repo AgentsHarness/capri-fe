@@ -1,5 +1,5 @@
+import { paneOf } from '../paneScope'
 import type { AgentDisplay } from '../../api/types/session.payloads.generated'
-import { transport } from '../../api/client'
 import type { AcpEvent, SessionStats } from '../../api/types'
 import { sessionCapability, viewRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
@@ -91,6 +91,7 @@ export function applyUsage(s: ChatState, ev: UsageEvent): Partial<ChatState> {
 export type StatsRefresh = (reason?: 'correct' | 'dispose' | 'ensure', scope?: string) => Promise<void>
 
 export function statsReader(set: SetState, get: () => ChatState): StatsRefresh {
+  const { transport } = paneOf(get)
   type Read = { key: string; controller: AbortController; promise: Promise<void>; again: boolean }
   let current: Read | undefined
   const refresh: StatsRefresh = async (reason, scope) => {

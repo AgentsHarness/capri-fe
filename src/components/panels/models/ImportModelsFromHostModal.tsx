@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, KeyRound, LoaderCircle, RefreshCw, X } from 'lucide-react'
@@ -12,7 +13,6 @@ import {
   type ImportStatus,
 } from '../../../lib/importModels'
 import { compareCustomModels } from '../../../lib/quickAddModels'
-import { pushToast } from '../../../store/toast'
 
 /**
  * 「从其他 Host 导入自定义模型」——把源 Host 的 `[model.*]` 配置节批量复制到
@@ -42,6 +42,7 @@ export function ImportModelsFromHostModal({
   hosts: HostInfo[]
   onImported: () => void
 }) {
+  const { pushToast, surface } = usePane()
   const { read, write } = useModelAccess()
   const generation = useRef(0)
   useEffect(() => () => { generation.current++ }, [isOpen])
@@ -125,11 +126,12 @@ export function ImportModelsFromHostModal({
   useEffect(() => {
     if (!isOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape' && !saving) onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isOpen, saving, onClose])
+  }, [surface, isOpen, saving, onClose])
 
   const selectableIds = useMemo(
     () => classified.filter((r) => r.status === 'new' || r.status === 'overwrite').map((r) => r.id),
@@ -198,7 +200,7 @@ export function ImportModelsFromHostModal({
       }}
     >
       <div
-        className="gn-modal-panel flex w-full max-w-[760px] flex-col max-h-[90dvh] sm:max-h-[85vh] text-[12px]"
+        className="gn-modal-panel flex w-full max-w-[760px] flex-col max-h-[90cqh] sm:max-h-[85cqh] text-[12px]"
         role="dialog"
         aria-modal="true"
         aria-label="从其他 Host 导入自定义模型"
@@ -331,7 +333,7 @@ export function ImportModelsFromHostModal({
                 </div>
               </div>
 
-              <div className="max-h-[42vh] sm:max-h-[340px] overflow-y-auto rounded border border-gn-prompt-border/60 bg-gn-bg-dark/30">
+              <div className="max-h-[42cqh] sm:max-h-[340px] overflow-y-auto rounded border border-gn-prompt-border/60 bg-gn-bg-dark/30">
                 {classified.map((row) => {
                   const disabled = row.status === 'invalid' || row.status === 'slug-conflict'
                   const isSelected = selected.has(row.id)
@@ -432,7 +434,7 @@ export function ImportModelsFromHostModal({
         </footer>
       </div>
     </div>,
-    document.body,
+    surface.portal,
   )
 }
 

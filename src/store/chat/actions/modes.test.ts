@@ -19,17 +19,23 @@ vi.mock('../../../api/client', () => ({
   },
 }))
 
-vi.mock('../../toast', () => ({
-  pushToast: vi.fn(),
-}))
+vi.mock('../../toast', () => {
+  const service = {
+    pushToast: vi.fn(),
+  }
+  return { ...service, toastFor: () => service }
+})
 
-vi.mock('../modePersist', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../modePersist')>()),
-  bumpReseedGen: vi.fn(() => 1),
-  currentReseedGen: vi.fn(() => 1),
-  markPlanExitApproved: vi.fn(),
-  persistConfirmedPermission: vi.fn(),
-}))
+vi.mock('../modePersist', async (importOriginal) => {
+  const service = {
+    ...(await importOriginal<typeof import('../modePersist')>()),
+    bumpReseedGen: vi.fn(() => 1),
+    currentReseedGen: vi.fn(() => 1),
+    markPlanExitApproved: vi.fn(),
+    persistConfirmedPermission: vi.fn(),
+  }
+  return { ...service, modesFor: () => service }
+})
 
 vi.mock('../modeApply', () => ({
   ENABLE_ALWAYS_APPROVE_OPTION_ID: '__always_approve__',
@@ -187,9 +193,11 @@ describe('respondXai', () => {
       planMode: true,
       xaiRequests: [card('r2', 'x.ai/exit_plan_mode')],
     })
+    vi.mocked(transport.status).mockResolvedValueOnce({ hostId: 'h', pendingRequests: state.xaiRequests })
     await expect(
       bind(state).respondXai('r2', { outcome: 'approved' }),
-    ).resolves.toBeUndefined()
+    ).resolves.toBe(false)
+    expect(state.xaiRequests.map(req => req.requestId)).toEqual(['r2'])
     expect(state.planMode).toBe(true)
   })
 

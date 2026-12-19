@@ -2,18 +2,14 @@ import type { AcpEvent } from '../../api/types'
 import { hostEventTrait } from '../../api/types/events.generated'
 import type { ChatState, SetState } from './types'
 import {
-  claimLiveGapToast,
-  dropLiveCoveredBySnapshot,
+  globalsFor,
   LIVE_STREAM_HISTORY_GAP_TOAST,
   LIVE_STREAM_HISTORY_GAP_TOAST_ID,
   LIVE_STREAM_HISTORY_GAP_TOAST_MS,
-  liveStreamPrefixMissingFromHistory,
-  noteLiveStreamSeen,
-  runtime,
 } from './globals'
 import { flushPendingRunningAdoption, TURN_TERMINAL_TYPES } from './turnLifecycle'
-import { pushToast } from '../toast'
-import { flushStreamBufBeforeEvent } from './stream'
+import { toastFor } from '../toast'
+import { streamFor } from './stream'
 import { viewRuntime } from './runtimes'
 import { handleConnEvent } from './events/conn'
 import { handleUserStreamEvent } from './events/userStream'
@@ -37,6 +33,8 @@ function maybeToastLiveStreamHistoryGap(
   get: () => ChatState,
   ev: AcpEvent,
 ): void {
+  const { claimLiveGapToast, liveStreamPrefixMissingFromHistory, noteLiveStreamSeen, runtime } = globalsFor(get)
+  const { pushToast } = toastFor(get)
   if (!runtime.historyLiveJoinCheck) return
   if (TURN_TERMINAL_TYPES.has(ev.type)) {
     runtime.historyLiveJoinCheck = false
@@ -64,6 +62,8 @@ export function handleChatEvent(
   get: () => ChatState,
   ev: AcpEvent,
 ): void {
+  const { dropLiveCoveredBySnapshot } = globalsFor(get)
+  const { flushStreamBufBeforeEvent } = streamFor(get)
   // resync 由 transport/init 层处理（全量重建，见 store/chat/resync.ts），
   // 不是聊天事件；任何其他路径漏到这里都直接忽略，绝不参与流缓冲/分发。
   if (ev.type === 'resync') return

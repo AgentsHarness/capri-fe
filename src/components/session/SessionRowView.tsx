@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import type { ReactNode, RefObject } from 'react'
 import { Check, Circle, CircleCheck, MoreVertical, Pin } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
-import { useChatStore } from '../../store/chat'
 import { sessionGroupKey, sanitizeTitle } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
 import type { SessionRow } from '../../store/chat/sessionRows'
@@ -38,6 +38,7 @@ export function SessionRowView({
   cancelRename,
   onOpenMenu,
 }: SessionRowViewProps) {
+  const { useChatStore } = usePane()
   const codex = useCodexTheme()
   const sessionId = useChatStore((st) => st.sessionId)
   const historyLoading = useChatStore((st) => st.historyLoading)

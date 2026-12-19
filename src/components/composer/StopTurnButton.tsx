@@ -1,15 +1,16 @@
+import { usePane } from '../../hooks/usePane'
 import { native } from '../../api/rpc/native'
-import { nativeScope, runNative } from '../../store/chat/native'
-import { pushToast } from '../../store/toast'
+import { nativeFor, nativeScope } from '../../store/chat/native'
 import { useEffect, useState } from 'react'
 import { Square } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import { hostDisconnected } from '../../store/chat/runtimes'
 import { useCodexTheme } from '../../store/theme'
 import { Spinner } from '../ui/Spinner'
 
 /** TUI 状态行和浅色对话工具栏共用取消入口，保留子代理选择流程。 */
 export function StopTurnButton() {
+  const { paneScope, pushToast, useChatStore } = usePane()
+  const { runNative } = nativeFor(paneScope)
   const codex = useCodexTheme()
   const scope = useChatStore(s => nativeScope(s, native.stopRetry))
   const retrying = useChatStore(s => s.retrying)
@@ -23,7 +24,7 @@ export function StopTurnButton() {
       }
     }).catch(() => { /* Live status will also report the next retry. */ })
     return () => controller.abort()
-  }, [scope, recovering])
+  }, [runNative, useChatStore, scope, recovering])
   const retry = scope && retrying
   const label = retry ? '停止重试' : '停止当前回合'
   const disconnected = useChatStore(hostDisconnected)

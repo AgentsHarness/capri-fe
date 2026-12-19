@@ -1,14 +1,13 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowDownToLine,
   ShieldQuestion,
 } from 'lucide-react'
-import { formatTurnDuration, stillRunningCue, useChatStore } from '../../store/chat'
+import { formatTurnDuration, stillRunningCue } from '../../store/chat'
 import { activityAccess, activityScope } from '../../store/chat/activity'
-import { useUiStore } from '../../store/ui'
 import { tailAlreadyTurnEnded } from '../../store/chat/turnLifecycle'
-import { transport } from '../../api/client'
 import {
   MONITOR_PULSE_FRAMES,
   MONITOR_PULSE_INTERVAL_MS,
@@ -22,7 +21,7 @@ import { StopTurnButton } from './StopTurnButton'
 import { guestWaitingLabel, guestWaitingSince as guestWaitingSinceOf } from './guestStatus'
 import { currentActivity, HOOK_REVEAL_DELAY_MS } from './activity'
 import { SILENCE_PROBE_AFTER_MS, probeHostHeartbeat } from '../../store/chat/actions/hosts'
-import { isLastLocalPrompt } from './localPrompt'
+import { localPromptFor } from './localPrompt'
 
 /**
  * 显示阈值：hub→host 这一跳可能静默死掉。hub 的 preflight/ack 应在
@@ -36,6 +35,8 @@ const HEARTBEAT_REPROBE_MS = 1_000
 
 /** Composer 回合状态行：busy 活动 / 回放 / 建会话 / 访客等待 / 空闲回执。 */
 export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
+  const { paneScope, transport, useChatStore, useUiStore } = usePane()
+  const { isLastLocalPrompt } = localPromptFor(paneScope)
   const codex = useCodexTheme()
   const canBackground = useChatStore(s => activityAccess(s).background)
   const conn = useChatStore((s) => s.conn)
@@ -125,10 +126,10 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
     lastProbeAt.current = Date.now()
     // 只让最新一次探针写结论：晚到的旧探针不能覆盖新结论。
     const seq = ++probeSeq.current
-    void probeHostHeartbeat(selectedHostId).then((verdict) => {
+    void probeHostHeartbeat(selectedHostId, paneScope).then((verdict) => {
       if (seq === probeSeq.current) setHostSilent(verdict === 'silent')
     })
-  }, [probeDue, silenceBase, now, selectedHostId])
+  }, [paneScope, probeDue, silenceBase, now, selectedHostId])
 
   /** 「转入后台」请求在飞：图标换成转圈，避免重复发同一笔。 */
   const [bgSending, setBgSending] = useState(false)

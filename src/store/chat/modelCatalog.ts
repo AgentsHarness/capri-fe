@@ -1,8 +1,9 @@
-import { transport } from '../../api/client'
+import { paneOf } from '../paneScope'
+import { paneService } from '../paneScope'
 import type { RuntimeModels } from '../../api/rpc/runtimes'
 import type { ModelOption } from '../../api/types'
 import { resolveEffort } from '../../lib/modelEffort'
-import { pushToast } from '../toast'
+import { toastFor } from '../toast'
 import { activeContextWindow, contextWindowOptions, modelTitle, normalizeEffortOption } from './model'
 import { usePins } from '../historyPins'
 import { rememberedModel } from '../prefsEntries'
@@ -119,6 +120,7 @@ export function preferredModel(s: ChatState, models?: ModelOption[]): Choice | u
 }
 
 export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
+  const { pushToast } = toastFor(set)
   const models = catalogOptions(data)
   const requested = !s.sessionId ? catalogChoice(models, s.pendingModel) : undefined
   const pending = requested && validChoice(models, requested) && (!requested.reasoningEffort || modelAccess(s).effort)
@@ -138,9 +140,10 @@ export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
   })
 }
 
-const reads = new Map<string, Promise<RuntimeModels | undefined>>()
+const readsFor = paneService(() => new Map<string, Promise<RuntimeModels | undefined>>())
 
 export async function restoreModelName(get: () => ChatState, set: SetState) {
+  const { transport } = paneOf(get)
   const state = get()
   const id = state.currentModelId
   if (!id || !state.sessionId || currentRuntime(state)?.capabilities.modelPreview !== true) return
@@ -155,12 +158,14 @@ export async function restoreModelName(get: () => ChatState, set: SetState) {
 }
 
 export function readModels(get: () => ChatState, set: SetState) {
+  const { transport } = paneOf(get)
   const state = get()
   const access = modelAccess(state)
   if (!access.read) return Promise.resolve(undefined)
   const key = workspaceScope(state)
   const revision = state.runtimeModelRevision
   const request = JSON.stringify([key, revision])
+  const reads = readsFor(get)
   const pending = reads.get(request)
   if (pending) return pending
   const current = () => workspaceScope(get()) === key && get().runtimeModelRevision === revision && modelAccess(get()).read

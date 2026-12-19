@@ -1,26 +1,23 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, RefreshCw, TriangleAlert, Users, X } from 'lucide-react'
 import { newIdempotencyKey } from '../../../api/idempotency'
 import type { DSHTeamChange, DSHTeamState, DSHTeamTask } from '../../../api/types/session.payloads.generated'
 import { usePendingAction } from '../../../hooks/usePendingAction'
-import { useChatStore } from '../../../store/chat'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { currentFeature, feature } from '../../../store/chat/extensions'
-import { useUiStore } from '../../../store/ui'
 import { Spinner } from '../../ui/Spinner'
 
 const button = 'inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded px-2 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 sm:text-[11px]'
 const field = 'min-w-0 rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1.5 text-base text-gn-fg placeholder:text-gn-muted focus:border-gn-prompt-border-active focus:outline-none sm:text-[12px]'
-const get = useChatStore.getState
 
 type Update = (change: DSHTeamChange, onSuccess?: () => void) => void
 type Editor = { task: DSHTeamTask; action: 'edit' | 'set_dependencies' }
 
-function close() {
-  useUiStore.getState().closeOverlay('dsh-team')
-}
-
 export function TeamPanel({ scope }: { scope: string }) {
+  const { surface, useChatStore, useUiStore } = usePane()
+  const get = useChatStore.getState
+  const close = useCallback(() => useUiStore.getState().closeOverlay('dsh-team'), [useUiStore])
   const panel = useRef<HTMLDivElement>(null)
   const [board, setBoard] = useState<DSHTeamState>()
   const [error, setError] = useState<{ message: string; stale?: boolean }>()
@@ -43,7 +40,7 @@ export function TeamPanel({ scope }: { scope: string }) {
       // Keep local drafts available across a failed refresh, but block stale writes.
       setError({ message: e instanceof Error ? e.message : String(e), stale: true })
     }
-  }, [scope])
+  }, [get, scope])
 
   const refresh = useCallback(() => {
     void run('refresh', async () => {
@@ -54,6 +51,7 @@ export function TeamPanel({ scope }: { scope: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
@@ -63,7 +61,7 @@ export function TeamPanel({ scope }: { scope: string }) {
     panel.current?.focus()
     refresh()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [refresh])
+  }, [close, surface, refresh])
 
   const update: Update = (change, onSuccess) => {
     if (disabled) return
@@ -101,7 +99,7 @@ export function TeamPanel({ scope }: { scope: string }) {
       aria-modal="true"
       onMouseDown={e => { if (e.target === e.currentTarget) close() }}
     >
-      <div ref={panel} tabIndex={-1} className="gn-modal-panel mt-8 flex max-h-[80dvh] w-full max-w-[560px] flex-col">
+      <div ref={panel} tabIndex={-1} className="gn-modal-panel mt-8 flex max-h-[80cqh] w-full max-w-[560px] flex-col">
         <header className="gn-modal-header">
           <Users size={15} className="text-gn-cyan" aria-hidden />
           <span className="text-[13px] font-bold text-gn-fg">团队任务</span>

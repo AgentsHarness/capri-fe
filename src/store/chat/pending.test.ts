@@ -10,7 +10,10 @@ import { beginPendingRead, canRespond, partitionPendingRequests, resolvedPatch, 
 import { answerPending } from './reply'
 
 vi.mock('../../api/client', () => ({ transport: { status: vi.fn() } }))
-vi.mock('../toast', () => ({ pushToast: vi.fn() }))
+vi.mock('../toast', () => {
+  const service = { pushToast: vi.fn() }
+  return { ...service, toastFor: () => service }
+})
 
 const row: PendingReq = {
   method: 'unknown/legacy', requestId: 'r', sessionId: 'opaque', interactionKind: 'editor', receivedAt: 20,

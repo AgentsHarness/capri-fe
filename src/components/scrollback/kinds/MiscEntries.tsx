@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { SideAction } from '../SideQuestions'
 import { feature } from '../../../store/chat/extensions'
 import { useState } from 'react'
@@ -6,7 +7,7 @@ import {
   ListChecks, LoaderCircle, MessageCircleQuestion, SquareTerminal, TriangleAlert,
 } from 'lucide-react'
 import type { ScrollEntry } from '../../../api/types'
-import { planTodos, useChatStore } from '../../../store/chat'
+import { planTodos } from '../../../store/chat'
 import { hostDisconnected } from '../../../store/chat/runtimes'
 import { useFePrefs } from '../../../store/historyPins'
 import { entryExpanded } from '../../../scrollback/entryState'
@@ -69,6 +70,7 @@ export function ErrorEntry({
   e: Extract<ScrollEntry, { kind: 'error' }>
   chrome: EntryChrome
 }) {
+  const { useChatStore } = usePane()
   const { shell, openViewer, readonly = false } = chrome
   const showView = shell.selected
   const restartAllowed = useChatStore(s => !!feature(s, 'restart'))

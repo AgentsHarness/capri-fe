@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { Pencil, RotateCw } from 'lucide-react'
 import { useState } from 'react'
 import type { ScrollEntry } from '../../../api/types'
@@ -20,7 +21,6 @@ import { AnimatedCollapse } from '../../ui/AnimatedCollapse'
 import { InlineAction } from '../../ui/InlineAction'
 import { useCodexTheme } from '../../../store/theme'
 import { FileReferences } from '../../ui/FileReferences'
-import { useChatStore } from '../../../store/chat'
 import { hostDisconnected } from '../../../store/chat/runtimes'
 import { workspaceScope } from '../../../store/chat/workspace'
 import type { EntryChrome } from '../chrome'
@@ -32,6 +32,7 @@ export function UserEntry({
   e: Extract<ScrollEntry, { kind: 'user' }>
   chrome: EntryChrome
 }) {
+  const { useChatStore } = usePane()
   const codex = useCodexTheme()
   const { shell, toggleUser, openViewer, inMini, readonly = false } = chrome
   const editMessage = () => {

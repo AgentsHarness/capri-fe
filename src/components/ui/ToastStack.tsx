@@ -1,6 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef } from 'react'
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
-import { inferToastType, useToastStore } from '../../store/toast'
+import { inferToastType } from '../../store/toast'
 import type { ToastType } from '../../api/types'
 
 /** In-page toast auto-dismiss window. */
@@ -48,6 +49,7 @@ const TOAST_CONFIG: Record<
  * Auto-dismisses after TOAST_TTL_MS with a countdown bar and manual ✕.
  */
 export function ToastStack() {
+  const { useToastStore } = usePane()
   const toasts = useToastStore((s) => s.toasts)
   const dismissToast = useToastStore((s) => s.dismissToast)
 
@@ -89,7 +91,7 @@ export function ToastStack() {
 
   return (
     <div
-      className="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-50 flex w-[calc(100vw-1.5rem)] max-w-[380px] flex-col gap-2.5 sm:top-14 sm:right-6 sm:left-auto sm:translate-x-0 sm:w-88 sm:max-w-sm"
+      className="pointer-events-none fixed top-3 left-1/2 -translate-x-1/2 z-50 flex w-[calc(100cqw-1.5rem)] max-w-[380px] flex-col gap-2.5 sm:top-14 sm:right-6 sm:left-auto sm:translate-x-0 sm:w-88 sm:max-w-sm"
       role="region"
       aria-live="polite"
       aria-label="系统通知"

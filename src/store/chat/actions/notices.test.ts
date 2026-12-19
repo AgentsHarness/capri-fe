@@ -4,7 +4,10 @@ import { noticeActions } from './notices'
 import type { ChatState, SetState } from '../types'
 import { pushToast } from '../../toast'
 
-vi.mock('../../toast', () => ({ pushToast: vi.fn(), dismissToast: vi.fn() }))
+vi.mock('../../toast', () => {
+  const service = { pushToast: vi.fn(), dismissToast: vi.fn() }
+  return { ...service, toastFor: () => service }
+})
 vi.mock('../../notifyConfig', () => ({ shouldNotify: () => true }))
 
 function makeStore(initial: Partial<ChatState> = {}) {

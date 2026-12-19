@@ -5,7 +5,7 @@ import { activitySubagent } from '../../api/rpc/tasks'
 import { mergeSubagentProgress, subagentEntryFrom } from './subagentRegistry'
 import { nonBlankStr } from './util'
 import { sealSubagentStreaming } from './subagentView'
-import { historyReplayActive } from './globals'
+import { globalsFor } from './globals'
 import { viewRuntime } from './runtimes'
 
 /**
@@ -155,6 +155,7 @@ export function handleSubagentEvent(
   tag: string,
   fields: Record<string, unknown>,
 ): void {
+  const { historyReplayActive } = globalsFor(get)
   const state = get()
   if (!state.sessionId) return
   fields = withCamelAliases(fields)

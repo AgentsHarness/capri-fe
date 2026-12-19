@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
@@ -15,10 +16,8 @@ import {
 import { Spinner } from '../../ui/Spinner'
 import { ToastStack } from '../../ui/ToastStack'
 import { SESSION_PATH } from '../../../api/types/session.generated'
-import { transport } from '../../../api/client'
 import { newIdempotencyKey } from '../../../api/idempotency'
 import { configFingerprint, credentialMatchesField, normalizeHubURL, saveNeedsRestart, saveStatusText, settingsHostTarget } from '../../../lib/settingsHost'
-import { pushToast } from '../../../store/toast'
 import { hostSettings, type HostConfig, type RuntimeStatus } from '../../../api/hostSettings'
 import { RuntimeSettings } from './RuntimeSettings'
 
@@ -58,6 +57,7 @@ interface HostSettingsProps {
 }
 
 export function HostSettingsPage({ embedded }: HostSettingsProps) {
+  const { pushToast, transport } = usePane()
   const mainRef = useRef<HTMLElement>(null)
   const [section, setSection] = useState('service')
   const [loading, setLoading] = useState(true)
@@ -101,13 +101,13 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
     if (pinnedHostId && transport.getHost() !== pinnedHostId) {
       transport.setHost(pinnedHostId)
     }
-  }, [pinnedHostId])
+  }, [transport, pinnedHostId])
 
   // 读取配置与 Hub 状态
   const fetchData = useCallback(async () => {
     try {
       const [cfgRes, hubRes, probeRes] = await Promise.all([
-        hostSettings(),
+        hostSettings(undefined, transport),
         transport.apiFetch(SESSION_PATH.HubState).then((r) => r.json()),
         // 版本是附加信息，读不到不影响设置页主流程。
         transport.apiFetch(SESSION_PATH.Probe).then((r) => r.json()).catch(() => null),
@@ -128,7 +128,7 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [transport])
 
   useEffect(() => {
     if (missingTarget) return
@@ -148,7 +148,7 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
       }
     }, 3000)
     return () => clearInterval(timer)
-  }, [active, loadError, missingTarget])
+  }, [transport, active, loadError, missingTarget])
 
   const requiresRestart = useMemo(
     () => saveNeedsRestart(initialConfig, config),
@@ -183,7 +183,7 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
       // Send only edits, keeping concurrent tray changes, environment defaults
       // and backend-only credentials out of this page's write request.
       const edits = Object.entries(config).filter(([key, value]) => initialConfig[key as keyof HostConfig] !== value)
-      const res = await hostSettings(Object.fromEntries(edits))
+      const res = await hostSettings(Object.fromEntries(edits), transport)
       setInitialConfig(res.config)
       setConfig(res.config)
       setRuntimeEnv(res.runtimeEnv ?? [])

@@ -1,8 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { FileBackdrop } from '../ui/FileReferences'
 import { imageBlock, pickedPaths } from '../../lib/promptAttachments'
 import { ImageAttachment } from '../ui/ImageAttachment'
-import { useChatStore } from '../../store/chat'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
@@ -12,7 +12,6 @@ import {
   imageMarkerLabels,
   queuedImageEditNote,
   queuedImages,
-  usePromptQueue,
 } from '../../store/promptQueue'
 import type { ContentBlock } from '../../api/types'
 import { IMAGE_THUMB_CLASS } from '../../theme/layout'
@@ -30,6 +29,7 @@ import { ImageLightbox } from '../ui/ImageLightbox'
  * 已受理消息只编辑正文，原始附图由队列所有者保留。
  */
 export function QueueEditModal() {
+  const { surface, useChatStore, usePromptQueue } = usePane()
   const codex = useCodexTheme()
   const imagesAllowed = useChatStore(canUseImages)
   const editIndex = usePromptQueue((s) => s.editIndex)
@@ -53,6 +53,7 @@ export function QueueEditModal() {
   useEffect(() => {
     if (!open || preview != null) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
@@ -60,7 +61,7 @@ export function QueueEditModal() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, preview])
+  }, [usePromptQueue, surface, open, preview])
 
   // 打开即聚焦；行高跟着内容长（上限 320px 后内部滚动）。窗口尺寸变化
   // （转屏 / 桌面缩放）要重算——换宽度后同样的正文占的行数不一样。

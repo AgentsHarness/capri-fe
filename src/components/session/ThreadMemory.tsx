@@ -1,12 +1,13 @@
+import { usePane } from '../../hooks/usePane'
 import { useState } from 'react'
 import { native } from '../../api/rpc/native'
 import { useNativeRead } from '../../hooks/useNativeRead'
 import { usePendingAction } from '../../hooks/usePendingAction'
-import { useChatStore } from '../../store/chat'
-import { nativeAllowed, nativeBusy, runNative } from '../../store/chat/native'
-import { pushToast } from '../../store/toast'
+import { nativeFor, nativeAllowed, nativeBusy } from '../../store/chat/native'
 
 export function ThreadMemory({ initialOpen }: { initialOpen: boolean }) {
+  const { paneScope, pushToast, useChatStore } = usePane()
+  const { runNative } = nativeFor(paneScope)
   const [open, setOpen] = useState(initialOpen)
   const { busy, run } = usePendingAction()
   const memory = useNativeRead<{ summary?: string }>(native.threadMemory, undefined, open)

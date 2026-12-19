@@ -1,11 +1,10 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { transport } from '../../../api/client'
 import type { RuntimeInfo } from '../../../api/rpc/runtimes'
 import type { ModeOption } from '../../../api/types/session.payloads.generated'
 import type { ModelOption } from '../../../api/types'
 import { setAgentDefaults, useAgentDefaults } from '../../../store/agentDefaults'
-import { useChatStore } from '../../../store/chat'
 import { extensionGranted } from '../../../store/chat/runtimes'
 import { catalogOptions } from '../../../store/chat/modelCatalog'
 import { modelTitle } from '../../../store/chat/model'
@@ -15,6 +14,7 @@ import { AgentIcon } from '../../ui/AgentIcon'
 import { SettingRow, SettingsGroup, settingSelectClass } from './SettingsRows'
 
 export function AgentDefaults({ agents }: { agents: RuntimeInfo[] }) {
+  const { useChatStore } = usePane()
   const hostId = useChatStore(state => state.hostId)
   const [expanded, setExpanded] = useState<string>()
   if (!hostId) return null
@@ -42,6 +42,7 @@ const grokModes = PERMISSION_OPTIONS.map(option => ({
 }))
 
 function DefaultFields({ hostId, agent }: { hostId: string; agent: RuntimeInfo }) {
+  const { transport } = usePane()
   const { id, capabilities } = agent
   const defaults = useAgentDefaults(hostId, id)
   const native = capabilities.sessionModes === true
@@ -59,7 +60,7 @@ function DefaultFields({ hostId, agent }: { hostId: string; agent: RuntimeInfo }
       if (active) setModels(catalogOptions(data).filter(row => row.available !== false))
     }, () => { if (active) setModels([]) })
     return () => { active = false }
-  }, [id, native, preview, retry])
+  }, [transport, id, native, preview, retry])
   const permissions = grok ? grokModes : modes
   const selected = permissions?.find(row => row.value === defaults?.permission)
   const model = models?.find(row => row.modelId === defaults?.modelId)

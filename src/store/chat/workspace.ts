@@ -1,6 +1,6 @@
 import type { WorkspaceCapabilities } from '../../api/types/events'
 import { WORKSPACE_VERSION } from '../../api/types/session.generated'
-import { runtime } from './globals'
+import { globalsFor } from './globals'
 import { activeRuntimeScope, currentRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
 
@@ -11,6 +11,7 @@ export function workspaceCwd(state: ChatState) {
 }
 
 export function workspaceScope(state: ChatState) {
+  const { runtime } = globalsFor(state)
   return JSON.stringify([activeRuntimeScope(state), state.selectedHostId, state.workspaceEpoch, runtime.sessionSwitchGen, workspaceCwd(state)])
 }
 

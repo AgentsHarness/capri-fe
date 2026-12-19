@@ -39,7 +39,10 @@ vi.mock('../../../api/client', () => ({
   },
 }))
 
-vi.mock('../../toast', () => ({ pushToast: vi.fn() }))
+vi.mock('../../toast', () => {
+  const service = { pushToast: vi.fn() }
+  return { ...service, toastFor: () => service }
+})
 
 vi.mock('../loadHistory', () => ({
   loadHistoryWithTaskProbe: vi.fn(async () => {}),

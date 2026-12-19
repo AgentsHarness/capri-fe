@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import type { RefObject } from 'react'
 import { ChevronDown, ChevronRight, Folder, FolderOpen, MoreVertical, Pin } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
-import { useChatStore } from '../../store/chat'
 import { sessionGroupKey, sessionRuntimeId } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
 import { AgentIcon } from '../ui/AgentIcon'
@@ -50,6 +50,7 @@ export function SessionSection({
   onCollapseMore,
   onOpenMenu,
 }: SessionSectionProps) {
+  const { useChatStore } = usePane()
   const sessionId = useChatStore((st) => st.sessionId)
   const pinnedWorkspaces = usePins((st) => st.pinnedWorkspaces)
   const codex = useCodexTheme()

@@ -1,4 +1,4 @@
-import { useUiStore } from '../../store/ui'
+import { usePane } from '../../hooks/usePane'
 
 const footerTime = new Intl.DateTimeFormat('zh-CN', {
   weekday: 'long',
@@ -59,6 +59,7 @@ export function PromptTime({
   /** Codex 消息底栏，日期详情用原生提示，避免悬停挤动操作按钮。 */
   footer?: boolean
 }) {
+  const { useUiStore } = usePane()
   // /timestamps toggle (TUI scrollback_pane show_timestamps) — one gate
   // here covers every PromptTime call site.
   const showTimestamps = useUiStore((s) => s.showTimestamps)

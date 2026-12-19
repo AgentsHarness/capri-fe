@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Paperclip } from 'lucide-react'
 import { native } from '../../api/rpc/native'
@@ -6,9 +7,8 @@ import { usePreviewFile } from '../../hooks/usePreviewFile'
 import { videoMimeType } from '../../lib/fileTransfer'
 import { nativeMedia, type NativeFile } from '../../lib/nativeMedia'
 import { messageFiles, type Attachment, type Delivery, type MessageFile } from '../../scrollback/messageFiles'
-import { useChatStore } from '../../store/chat'
 import { historyViaHubRelay } from '../../store/historyPins'
-import { nativeScope, runNative } from '../../store/chat/native'
+import { nativeFor, nativeScope } from '../../store/chat/native'
 import { turnIsLive } from '../../store/chat/turnStatus'
 import { NativeMedia } from '../panels/tools/NativeMedia'
 import { AssistantFileLink } from '../ui/AssistantVideo'
@@ -17,6 +17,7 @@ const Files = createContext(new Map<string, MessageFile[]>())
 const linked = { linked: true }
 
 export function MessageFilesProvider({ children }: { children: ReactNode }) {
+  const { useChatStore } = usePane()
   const { data: deliveries, refresh: refreshDeliveries } = useNativeRead<Delivery[]>(native.delivered)
   const { data: refs, refresh: refreshRefs } = useNativeRead<Attachment[]>(native.attachments, linked)
   const live = useChatStore(turnIsLive)
@@ -44,6 +45,7 @@ export function MessageFiles({ id }: { id: string }) {
 }
 
 function AttachmentLink({ attachment }: { attachment: Attachment }) {
+  const { useChatStore } = usePane()
   const scope = useChatStore(state => nativeScope(state, native.attachments))
   const relay = useChatStore(historyViaHubRelay)
   if (!scope) return null
@@ -53,7 +55,7 @@ function AttachmentLink({ attachment }: { attachment: Attachment }) {
   return <ManualAttachment key={key} scope={scope} attachment={attachment} confirmVideo={!!video} />
 }
 
-async function readAttachment(scope: string, attachmentId: string, signal?: AbortSignal) {
+async function readAttachment(runNative: typeof import('../../store/chat/native').runNative, scope: string, attachmentId: string, signal?: AbortSignal) {
   const data = await runNative(scope, native.attachments, { attachmentId }, signal)
   const media = nativeMedia(data)?.files[0]
   if (!media) throw new Error('无法读取附件')
@@ -61,10 +63,12 @@ async function readAttachment(scope: string, attachmentId: string, signal?: Abor
 }
 
 function VideoAttachment({ scope, attachment }: { scope: string; attachment: Attachment }) {
+  const { paneScope } = usePane()
+  const { runNative } = nativeFor(paneScope)
   const read = useCallback(async (signal: AbortSignal) => {
     if (historyViaHubRelay()) return
-    return readAttachment(scope, attachment.attachmentId, signal)
-  }, [scope, attachment.attachmentId])
+    return readAttachment(runNative, scope, attachment.attachmentId, signal)
+  }, [runNative, scope, attachment.attachmentId])
   const { placeholder, file, failed, retry } = usePreviewFile(read)
   if (file) return <NativeMedia file={file} />
   if (failed) return <button type="button" className="text-gn-red" onClick={retry}>视频加载失败，点击重试</button>
@@ -72,6 +76,8 @@ function VideoAttachment({ scope, attachment }: { scope: string; attachment: Att
 }
 
 function ManualAttachment({ attachment, scope, confirmVideo }: { attachment: Attachment; scope: string; confirmVideo: boolean }) {
+  const { paneScope } = usePane()
+  const { runNative } = nativeFor(paneScope)
   const [file, setFile] = useState<NativeFile>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -80,7 +86,7 @@ function ManualAttachment({ attachment, scope, confirmVideo }: { attachment: Att
     setLoading(true)
     setError('')
     try {
-      setFile(await readAttachment(scope, attachment.attachmentId))
+      setFile(await readAttachment(runNative, scope, attachment.attachmentId))
     } catch (error) { setError(String(error)) }
     finally { setLoading(false) }
   }}><Paperclip className="mr-1 inline" size={13} />{attachment.name || '附件'}

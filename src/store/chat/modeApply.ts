@@ -1,7 +1,7 @@
 import { currentExtension, feature } from './extensions'
-import { historyReplayActive } from './globals'
+import { globalsFor } from './globals'
 import type { ChatState, SetState } from './types'
-import { planOnWithinGrace } from './modePersist'
+import { modesFor } from './modePersist'
 import {
   inPlan,
   isKnownPermissionMode,
@@ -192,6 +192,8 @@ export function sessionModesPatch(
   get: () => ChatState,
   modes: unknown,
 ): ModePatch | null {
+  const { historyReplayActive } = globalsFor(get)
+  const { planOnWithinGrace } = modesFor(get)
   const flags = extractModeFlags(modes)
   if (!flags) return null
   // 历史可以恢复会话的 Plan，但其中的旧权限不能覆盖当前进程状态。
@@ -216,6 +218,7 @@ export function sessionModesPatch(
  * the current permission untouched. Returns whether a permission was supplied.
  */
 export function applyModeFlags(set: SetState, p: Record<string, unknown>): boolean {
+  const { planOnWithinGrace } = modesFor(set)
   const rawPerm = readField(p, 'permissionMode', 'permission_mode')
   const planSignal =
     typeof rawPerm === 'string' && rawPerm !== '' && isPlanPermissionSignal(rawPerm)

@@ -1,11 +1,15 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState } from 'react'
 import { native } from '../../api/rpc/native'
-import { runNative } from '../../store/chat/native'
-import { selectThreadHit, type ThreadHit } from '../../store/chat/threadSearch'
+import { nativeFor } from '../../store/chat/native'
+import { threadSearchFor, type ThreadHit } from '../../store/chat/threadSearch'
 
 type Page = { data: ThreadHit[]; nextCursor?: string }
 
 export function ThreadHits({ scope, query, onClose }: { scope: string; query: string; onClose?: () => void }) {
+  const { paneScope } = usePane()
+  const { runNative } = nativeFor(paneScope)
+  const { selectThreadHit } = threadSearchFor(paneScope)
   const [hits, setHits] = useState<ThreadHit[]>([])
   const [next, setNext] = useState<string>()
   const [cursor, setCursor] = useState<string>()
@@ -28,7 +32,7 @@ export function ThreadHits({ scope, query, onClose }: { scope: string; query: st
       }
     }, cursor ? 0 : 350)
     return () => { reader.abort(); window.clearTimeout(timer) }
-  }, [scope, query, cursor])
+  }, [runNative, scope, query, cursor])
   async function jump(hit: ThreadHit) {
     if (!controller.current || busy) return
     setBusy(true)
@@ -38,7 +42,7 @@ export function ThreadHits({ scope, query, onClose }: { scope: string; query: st
     } catch (e) { setError(String(e)) }
     finally { setBusy(false) }
   }
-  return <div className="max-h-[55dvh] overflow-y-auto py-1 text-xs leading-relaxed text-gn-muted">
+  return <div className="max-h-[55cqh] overflow-y-auto py-1 text-xs leading-relaxed text-gn-muted">
     {error && <div role="alert" className="py-2 text-gn-red">{error}</div>}
     {!error && !busy && !hits.length && <div className="py-3 text-center">本会话没有匹配的消息</div>}
     {hits.map((hit, i) => {

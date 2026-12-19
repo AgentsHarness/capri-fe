@@ -1,6 +1,6 @@
+import { usePane } from '../../hooks/usePane'
 import { useMemo, useState } from 'react'
 import { ChevronDown, LogOut, ShieldQuestion, TriangleAlert } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import { useCodexTheme } from '../../store/theme'
 import type { GuestSessionItem } from '../../api/types'
 import { ThemePicker } from './ThemePicker'
@@ -17,6 +17,7 @@ import { LayerErrNotice } from './LayerErrNotice'
  * 直接把标题摊在行里（分享链接的常见形态，少一层多余的可点区域）。
  */
 export function GuestTopBar({ onExit }: { onExit: () => void }) {
+  const { useChatStore } = usePane()
   const codex = useCodexTheme()
   const sessions = useChatStore((s) => s.guestSessions)
   const sessionId = useChatStore((s) => s.sessionId)
@@ -190,6 +191,7 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
  * 弹窗——到期时间带完整年月日，铺在顶栏会把窄屏那一行挤爆。
  */
 function GuestTokenStatus() {
+  const { useChatStore } = usePane()
   const identity = useChatStore((s) => s.guestIdentity)
   const sessions = useChatStore((s) => s.guestSessions)
   const [open, setOpen] = useState(false)

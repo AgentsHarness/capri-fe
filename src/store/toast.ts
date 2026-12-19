@@ -1,3 +1,4 @@
+import { paneService } from './paneScope'
 import { create } from 'zustand'
 import type { Toast, ToastType } from '../api/types'
 
@@ -46,48 +47,54 @@ type ToastState = {
   dismissToast: (id: string) => void
 }
 
-export const useToastStore = create<ToastState>((set, get) => ({
-  toasts: [],
-  pushToast: (text, idOrOptions, explicitType) => {
-    let id: string | undefined
-    let type: ToastType | undefined
-    let durationMs: number | undefined
+export const toastFor = paneService(() => {
+  const useToastStore = create<ToastState>((set, get) => ({
+    toasts: [],
+    pushToast: (text, idOrOptions, explicitType) => {
+      let id: string | undefined
+      let type: ToastType | undefined
+      let durationMs: number | undefined
 
-    if (typeof idOrOptions === 'string') {
-      id = idOrOptions
-      type = explicitType
-    } else if (idOrOptions && typeof idOrOptions === 'object') {
-      id = idOrOptions.id
-      type = idOrOptions.type ?? explicitType
-      durationMs = idOrOptions.durationMs
-    }
+      if (typeof idOrOptions === 'string') {
+        id = idOrOptions
+        type = explicitType
+      } else if (idOrOptions && typeof idOrOptions === 'object') {
+        id = idOrOptions.id
+        type = idOrOptions.type ?? explicitType
+        durationMs = idOrOptions.durationMs
+      }
 
-    const toastId =
-      id ?? `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+      const toastId =
+        id ?? `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
 
-    const item: Toast = {
-      id: toastId,
-      text,
-      ...(type ? { type } : {}),
-      ...(durationMs != null && Number.isFinite(durationMs) && durationMs > 0
-        ? { durationMs }
-        : {}),
-    }
+      const item: Toast = {
+        id: toastId,
+        text,
+        ...(type ? { type } : {}),
+        ...(durationMs != null && Number.isFinite(durationMs) && durationMs > 0
+          ? { durationMs }
+          : {}),
+      }
 
-    set({ toasts: [...get().toasts, item].slice(-MAX_TOASTS) })
-    return toastId
-  },
-  dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
-}))
+      set({ toasts: [...get().toasts, item].slice(-MAX_TOASTS) })
+      return toastId
+    },
+    dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  }))
 
-export function pushToast(
-  text: string,
-  idOrOptions?: string | ToastOptions,
-  explicitType?: ToastType
-): string {
-  return useToastStore.getState().pushToast(text, idOrOptions, explicitType)
-}
+  function pushToast(
+    text: string,
+    idOrOptions?: string | ToastOptions,
+    explicitType?: ToastType
+  ): string {
+    return useToastStore.getState().pushToast(text, idOrOptions, explicitType)
+  }
 
-export function dismissToast(id: string): void {
-  useToastStore.getState().dismissToast(id)
-}
+  function dismissToast(id: string): void {
+    useToastStore.getState().dismissToast(id)
+  }
+
+  return { useToastStore, pushToast, dismissToast }
+})
+
+export const { useToastStore, pushToast, dismissToast } = toastFor()

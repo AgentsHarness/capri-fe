@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { extensionScope, feature } from '../../../store/chat/extensions'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,8 +7,6 @@ import type { RuntimeFeatures } from '../../../store/chat/runtimeFeatures'
 import { Markdown } from '../../ui/Markdown'
 import { hasOpenLightbox } from '../../../lib/lightboxState'
 import { Spinner } from '../../ui/Spinner'
-import { useChatStore } from '../../../store/chat'
-import { useUiStore } from '../../../store/ui'
 import type { MemoryFileInfo } from '../../../lib/memory'
 import {
   MEMORY_FORGET_MAX_FILE_BYTES,
@@ -46,6 +45,7 @@ type Preview = {
 const NO_FILES: MemoryFileInfo[] = []
 
 export function MemoryModal() {
+  const { surface, useChatStore, useUiStore } = usePane()
   const writable = useChatStore(s => !!feature(s, 'manageMemory'))
   const source = useChatStore(s => feature(s, 'memoryPreview'))
   const idle = useChatStore(s => commandAccess(s).idle)
@@ -208,8 +208,9 @@ export function MemoryModal() {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
-        if (hasOpenLightbox()) return
+        if (hasOpenLightbox(surface.portal)) return
         e.preventDefault()
         e.stopPropagation()
         if (confirming) setConfirming(undefined)
@@ -261,6 +262,7 @@ export function MemoryModal() {
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
   }, [
+    useChatStore, surface,
     open,
     confirming,
     detailOnly,
@@ -300,7 +302,7 @@ export function MemoryModal() {
       }}
     >
       <div
-        className="my-auto flex h-[90dvh] sm:h-[82vh] max-h-[780px] min-h-[380px] w-full max-w-[960px] flex-col overflow-hidden gn-modal-panel"
+        className="my-auto flex h-[90cqh] sm:h-[82cqh] max-h-[780px] min-h-[380px] w-full max-w-[960px] flex-col overflow-hidden gn-modal-panel"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="gn-modal-header shrink-0">
@@ -745,6 +747,7 @@ function useSearchContents(
   query: string,
   source: RuntimeFeatures['memoryPreview'],
 ) {
+  const { useChatStore } = usePane()
   const scope = useChatStore(extensionScope)
   const [cache, setCache] = useState<{ scope: string; bodies: Record<string, string> }>()
   const bodies = cache?.scope === scope ? cache.bodies : undefined

@@ -9,9 +9,12 @@ const mockState = {
   dismissNotice: vi.fn(),
   restartAgent: vi.fn(() => Promise.resolve(true)),
 }
-vi.mock('../../store/chat', () => ({
-  useChatStore: (selector: (s: typeof mockState) => unknown) => selector(mockState),
-}))
+vi.mock('../../store/chat/store', () => {
+  const service = {
+    useChatStore: (selector: (s: typeof mockState) => unknown) => selector(mockState),
+  }
+  return { ...service, chatFor: () => service }
+})
 
 import { LayerErrNotice } from './LayerErrNotice'
 

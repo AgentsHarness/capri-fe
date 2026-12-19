@@ -1,3 +1,5 @@
+import type { ShareTarget } from '../lib/shareGuestTarget'
+import { paneService } from './paneScope'
 import { create } from 'zustand'
 import type { ExtensionsTab } from './chat/typesPublic'
 
@@ -36,6 +38,8 @@ export type Overlay =
 export type OverlayKind = Overlay['kind']
 
 type UiState = {
+  shareTarget?: ShareTarget
+  setShareTarget: (target?: ShareTarget) => void
   /** Mutually exclusive modal/detail-panel slot; null = none open. */
   overlay: Overlay | null
   /** usage-info tab 之间切换时置真：同一窗口换内容，不重播弹窗入场动画。 */
@@ -65,32 +69,39 @@ type UiState = {
   toggleTimestamps: () => void
 }
 
-export const useUiStore = create<UiState>((set, get) => ({
-  overlay: null,
-  overlayQuiet: false,
-  tasksBarOpen: false,
-  queuePanelOpen: true,
-  cancelPanelOpen: false,
-  sidebarCollapsed: false,
-  showTimestamps: true,
+export const uiFor = paneService(() => {
+  const useUiStore = create<UiState>((set, get) => ({
+    setShareTarget: shareTarget => set({ shareTarget }),
+    overlay: null,
+    overlayQuiet: false,
+    tasksBarOpen: false,
+    queuePanelOpen: true,
+    cancelPanelOpen: false,
+    sidebarCollapsed: false,
+    showTimestamps: true,
 
-  openOverlay: (overlay) => set({ overlay, overlayQuiet: false }),
-  switchOverlay: (overlay) => set({ overlay, overlayQuiet: true }),
-  closeOverlay: (kind) =>
-    set((s) => (kind == null || s.overlay?.kind === kind ? { overlay: null, overlayQuiet: false } : s)),
-  toggleOverlay: (overlay) =>
-    set((s) => ({
-      overlay: s.overlay?.kind === overlay.kind ? null : overlay,
-      overlayQuiet: false,
-    })),
-  setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
-  toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
-  setTasksBarOpen: (tasksBarOpen) => set({ tasksBarOpen }),
-  setQueuePanelOpen: (open) =>
-    set({
-      queuePanelOpen:
-        typeof open === 'function' ? open(get().queuePanelOpen) : open,
-    }),
-  setCancelPanelOpen: (cancelPanelOpen) => set({ cancelPanelOpen }),
-  toggleTimestamps: () => set((s) => ({ showTimestamps: !s.showTimestamps })),
-}))
+    openOverlay: (overlay) => set({ overlay, overlayQuiet: false }),
+    switchOverlay: (overlay) => set({ overlay, overlayQuiet: true }),
+    closeOverlay: (kind) =>
+      set((s) => (kind == null || s.overlay?.kind === kind ? { overlay: null, overlayQuiet: false } : s)),
+    toggleOverlay: (overlay) =>
+      set((s) => ({
+        overlay: s.overlay?.kind === overlay.kind ? null : overlay,
+        overlayQuiet: false,
+      })),
+    setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
+    toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+    setTasksBarOpen: (tasksBarOpen) => set({ tasksBarOpen }),
+    setQueuePanelOpen: (open) =>
+      set({
+        queuePanelOpen:
+          typeof open === 'function' ? open(get().queuePanelOpen) : open,
+      }),
+    setCancelPanelOpen: (cancelPanelOpen) => set({ cancelPanelOpen }),
+    toggleTimestamps: () => set((s) => ({ showTimestamps: !s.showTimestamps })),
+  }))
+
+  return { useUiStore }
+})
+
+export const { useUiStore } = uiFor()

@@ -1,6 +1,6 @@
+import { usePane } from '../../hooks/usePane'
 import { memo, useEffect, useRef, useState } from 'react'
 import type { ScrollEntry } from '../../api/types'
-import { useChatStore } from '../../store/chat'
 import { accentOpts } from '../../scrollback/accentOpts'
 import { entryFlashActive, entryFoldable, expandableGlyph } from '../../scrollback/entryState'
 import { mergeLiveText } from '../../scrollback/liveText'
@@ -79,6 +79,7 @@ export const EntryView = memo(function EntryView({
   revealStreamInitial = true,
   onStreamSettledAt,
 }: EntryViewProps) {
+  const { useChatStore } = usePane()
   // 迷你 scrollback 折叠覆盖：patch 合并进渲染条目（不写回 store）。
   const e = patch ? ({ ...eProp, ...patch } as ScrollEntry) : eProp
   // Live-stream delta/suffix for THIS entry only. Parent Scrollback does

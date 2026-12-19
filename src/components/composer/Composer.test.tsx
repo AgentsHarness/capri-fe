@@ -40,10 +40,13 @@ vi.mock('../../api/client', () => ({
   },
 }))
 
-vi.mock('../../store/toast', () => ({
-  pushToast: vi.fn(),
-  dismissToast: vi.fn(),
-}))
+vi.mock('../../store/toast', () => {
+  const service = {
+    pushToast: vi.fn(),
+    dismissToast: vi.fn(),
+  }
+  return { ...service, toastFor: () => service }
+})
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn()

@@ -1,13 +1,11 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { History, X } from 'lucide-react'
 import { RewindModeValues as modes } from '../../api/types/session.payloads.generated'
 import type { RewindExecuteResult, RewindMode, RewindPoint } from '../../api/types/sessions'
-import { useChatStore } from '../../store/chat'
 import { branchAccess } from '../../store/chat/commandAccess'
 import { workspaceScope } from '../../store/chat/workspace'
-import { useUiStore } from '../../store/ui'
-import { pushToast } from '../../store/toast'
 
 const labels: Record<RewindMode, string> = { conversation_only: '仅对话', files_only: '仅文件', all: '对话和文件' }
 const conflicts: Record<string, string> = {
@@ -15,19 +13,22 @@ const conflicts: Record<string, string> = {
   unverified: '当前内容与原生快照无法核对',
 }
 const button = 'min-h-8 rounded px-3 text-xs text-gn-fg2 hover:bg-gn-bg-highlight disabled:opacity-40'
-const close = () => useUiStore.getState().closeOverlay('rewind')
 
 export function RewindPicker() {
+  const { useChatStore, useUiStore } = usePane()
+  const close = useCallback(() => useUiStore.getState().closeOverlay('rewind'), [useUiStore])
   const overlay = useUiStore(s => s.overlay)
   const scope = useChatStore(workspaceScope)
   const guest = useChatStore(s => !!s.guestIdentity)
   const stale = overlay?.kind === 'rewind' && (guest || overlay.scope !== scope)
-  useEffect(() => { if (stale) close() }, [stale])
+  useEffect(() => { if (stale) close() }, [close, stale])
   if (overlay?.kind !== 'rewind' || stale) return null
   return <Picker key={scope} scope={scope} />
 }
 
 function Picker({ scope }: { scope: string }) {
+  const { pushToast, surface, useChatStore, useUiStore } = usePane()
+  const close = useCallback(() => useUiStore.getState().closeOverlay('rewind'), [useUiStore])
   const grants = useChatStore(useShallow(s => branchAccess(s).modes))
   const available = modes.some(mode => grants[mode])
   const [points, setPoints] = useState<RewindPoint[]>([])
@@ -43,7 +44,7 @@ function Picker({ scope }: { scope: string }) {
   const [outcome, setOutcome] = useState<RewindExecuteResult>()
   const dialog = useRef<HTMLDivElement>(null)
   const owner = useRef(useUiStore.getState().overlay)
-  const current = useCallback(() => useUiStore.getState().overlay === owner.current && workspaceScope(useChatStore.getState()) === scope, [scope])
+  const current = useCallback(() => useUiStore.getState().overlay === owner.current && workspaceScope(useChatStore.getState()) === scope, [useChatStore, useUiStore, scope])
   const allowed = (p: RewindPoint) => modes.filter(m => grants[m] && (m === 'conversation_only' || p.hasFileChanges))
   const files = mode !== 'conversation_only'
   const conflict = !!preview?.conflicts?.length
@@ -74,7 +75,7 @@ function Picker({ scope }: { scope: string }) {
       })
     })
     return () => { active = false }
-  }, [readList, attempt, current])
+  }, [useChatStore, readList, attempt, current])
 
   const chooseMode = (next: RewindMode) => {
     setConfirmed(false)
@@ -107,10 +108,11 @@ function Picker({ scope }: { scope: string }) {
       if (active && current()) setPreview(result)
     }).catch(e => { if (active && current()) setError(String(e)) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false; setLoading(false) }
-  }, [point, mode, files, writing, grants, current, error, outcome])
+  }, [useChatStore, point, mode, files, writing, grants, current, error, outcome])
 
   useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (!surface.ownsKeys(event)) return
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
@@ -151,7 +153,7 @@ function Picker({ scope }: { scope: string }) {
 
   return <div role="dialog" aria-modal="true" aria-label="原地回退" className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
     onMouseDown={e => { if (e.target === e.currentTarget && !writing) close() }}>
-    <div ref={dialog} tabIndex={-1} className="gn-modal-panel mt-8 flex max-h-[80dvh] w-full max-w-[540px] flex-col text-[13px] text-gn-fg2">
+    <div ref={dialog} tabIndex={-1} className="gn-modal-panel mt-8 flex max-h-[80cqh] w-full max-w-[540px] flex-col text-[13px] text-gn-fg2">
       <header className="gn-modal-header">
         <History size={15} className="text-gn-cyan" /><strong>原地回退</strong>
         <button type="button" className={`${button} ml-auto`} aria-label="关闭" disabled={writing} onClick={close}><X size={15} /></button>

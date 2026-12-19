@@ -1,8 +1,9 @@
+import { usePane } from '../../hooks/usePane'
 import { X } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
-import { useChatStore, planTodos } from '../../store/chat'
+import { planTodos } from '../../store/chat'
 import type { ScrollEntry } from '../../api/types'
 import { fmtBytes } from '../../format'
 import { Accents } from '../../theme/accents'
@@ -26,6 +27,7 @@ export function ViewerBody({
   entry: ScrollEntry
   now?: number
 }) {
+  const { useChatStore } = usePane()
   const codex = useCodexTheme()
   const smoothStream = useFePrefs((s) => s.fePrefs.streamTextSmooth)
   if (entry.kind === 'tool' && entry.raw) {
@@ -292,7 +294,7 @@ function ViewerImages({
             src={img.data}
             mimeType={img.mimeType}
             loading="eager"
-            className="max-h-[75vh] w-auto max-w-full rounded border border-gn-prompt-border object-contain"
+            className="max-h-[75cqh] w-auto max-w-full rounded border border-gn-prompt-border object-contain"
           />
           <figcaption className="font-mono text-[11px] text-gn-muted">
             {codex && img.name && img.name + ' · '}{imageMeta(img)}

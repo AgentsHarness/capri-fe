@@ -1,3 +1,4 @@
+import { transport } from '../../api/client'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { createLocalDir, listLocalDirs, type ListLocalDirsResult } from '../../api/localFs'
@@ -62,7 +63,7 @@ describe('DirectoryPickerModal', () => {
 
     expect(await screen.findByRole('button', { name: 'src' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'docs' })).toBeInTheDocument()
-    expect(listMock).toHaveBeenCalledWith('/home/u')
+    expect(listMock).toHaveBeenCalledWith('/home/u', transport)
     expect(container.textContent).toContain('当前：/home/u')
   })
 
@@ -70,7 +71,7 @@ describe('DirectoryPickerModal', () => {
     listMock.mockResolvedValue(listed('/Users/ben', {}, '/Users/ben'))
     const { container } = renderModal()
 
-    await waitFor(() => expect(listMock).toHaveBeenCalledWith(''))
+    await waitFor(() => expect(listMock).toHaveBeenCalledWith('', transport))
     await waitFor(() => expect(container.textContent).toContain('当前：/Users/ben'))
     expect(draftInput().value).toBe('/Users/ben')
   })
@@ -83,7 +84,7 @@ describe('DirectoryPickerModal', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'src' }))
 
-    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/home/u/src'))
+    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/home/u/src', transport))
     expect(await screen.findByRole('button', { name: 'deep' })).toBeInTheDocument()
   })
 
@@ -95,7 +96,7 @@ describe('DirectoryPickerModal', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '上级' }))
 
-    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/home/u'))
+    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/home/u', transport))
     expect(await screen.findByRole('button', { name: 'docs' })).toBeInTheDocument()
   })
 
@@ -112,13 +113,13 @@ describe('DirectoryPickerModal', () => {
     const { container } = renderModal('/d/aiwork')
 
     expect(await screen.findByRole('button', { name: 'src' })).toBeInTheDocument()
-    expect(listMock).toHaveBeenCalledWith('/d/aiwork')
+    expect(listMock).toHaveBeenCalledWith('/d/aiwork', transport)
     expect(draftInput().value).toBe('D:\\aiwork')
     expect(container.textContent).toContain('当前：D:\\aiwork')
 
     fireEvent.click(screen.getByRole('button', { name: '上级' }))
     // 上级按盘符取（D:\），请求原样发出去、由 host 归一化
-    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, 'D:\\'))
+    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, 'D:\\', transport))
   })
 
   it('Windows：盘根 D:\\ 没有上级', async () => {
@@ -140,7 +141,7 @@ describe('DirectoryPickerModal', () => {
     fireEvent.change(input, { target: { value: '/d/work' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/d/work'))
+    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/d/work', transport))
     await waitFor(() => expect(input.value).toBe('D:\\work'))
 
     // 输入法组字中的 Enter → 不跳转（真实 KeyboardEvent 才能带 isComposing）
@@ -162,7 +163,7 @@ describe('DirectoryPickerModal', () => {
     fireEvent.change(input, { target: { value: 'src' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/home/u/src'))
+    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/home/u/src', transport))
   })
 
   it('不存在的路径：报错、「选择此目录」禁用，点也不选（不能拿不存在的路径继续）', async () => {
@@ -186,7 +187,7 @@ describe('DirectoryPickerModal', () => {
 
     // 重试按钮按当前草稿重发
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
-    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(3, '/nope'))
+    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(3, '/nope', transport))
   })
 
   it('手改路径后直接点「选择此目录」→ 先验一遍，成功用归一化后的路径选中', async () => {
@@ -199,7 +200,7 @@ describe('DirectoryPickerModal', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择此目录' }))
 
     await waitFor(() => expect(onPick).toHaveBeenCalledWith('D:\\proj'))
-    expect(listMock).toHaveBeenNthCalledWith(2, '/d/proj')
+    expect(listMock).toHaveBeenNthCalledWith(2, '/d/proj', transport)
     expect(onClose).toHaveBeenCalled()
   })
 
@@ -244,8 +245,8 @@ describe('DirectoryPickerModal', () => {
     fireEvent.change(nameBox, { target: { value: 'proj' } })
     fireEvent.keyDown(nameBox, { key: 'Enter' })
 
-    await waitFor(() => expect(createMock).toHaveBeenCalledWith('/home/u', 'proj'))
-    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/home/u/proj'))
+    await waitFor(() => expect(createMock).toHaveBeenCalledWith('/home/u', 'proj', undefined, transport))
+    await waitFor(() => expect(listMock).toHaveBeenNthCalledWith(2, '/home/u/proj', transport))
     expect(container.textContent).toContain('当前：/home/u/proj')
     expect(screen.queryByPlaceholderText('新文件夹名称')).toBeNull() // 建完收起
   })
@@ -267,7 +268,7 @@ describe('DirectoryPickerModal', () => {
     fireEvent.change(nameBox, { target: { value: 'proj' } })
     fireEvent.keyDown(nameBox, { key: 'Enter' })
     expect(await screen.findByText(/已存在/)).toBeInTheDocument()
-    expect(createMock).toHaveBeenCalledWith('/home/u', 'proj')
+    expect(createMock).toHaveBeenCalledWith('/home/u', 'proj', undefined, transport)
     // 失败不进新目录、输入行留着让用户改名
     expect(screen.getByPlaceholderText('新文件夹名称')).toBeInTheDocument()
   })

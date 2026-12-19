@@ -3,11 +3,11 @@ import { modelAccess } from '../modelCatalog'
 import { runtimeModeSnapshot } from '../runtimeModes'
 import { applyCommandUpdate } from '../commandCatalog'
 import type { AcpEvent } from '../../../api/types'
-import { applyQueueChanged, usePromptQueue } from '../../promptQueue'
+import { queueFor } from '../../promptQueue'
 import type { ChatState, SetState } from '../types'
-import { runtime } from '../globals'
+import { globalsFor } from '../globals'
 import { extractModeFlags, sessionModesPatch } from '../modeApply'
-import { savePlanMode } from '../modePersist'
+import { modesFor } from '../modePersist'
 import { adoptTurn, finalizeTurn, turnFailureMarkerSuppressed } from '../turnLifecycle'
 import {
   promptIdMismatch,
@@ -21,7 +21,7 @@ import { parseConfigOptions } from '../model'
 import { appendEntry } from '../entries'
 import { flushLiveStream, sealThought } from '../stream'
 import { nid } from '../ids'
-import { dismissUrlWait } from '../../../lib/mcpElicitWait'
+import { elicitationFor } from '../../mcpElicitWait'
 import { applyConversationRewind } from '../rewind'
 import { applyModelIdentity } from '../sessionIdentity'
 import { applySessionInfoTitle } from './notifSessionMeta'
@@ -32,6 +32,9 @@ export function handleExtMiscEvent(
   get: () => ChatState,
   ev: AcpEvent,
 ): boolean {
+  const { savePlanMode } = modesFor(get)
+  const { runtime } = globalsFor(get)
+  const { applyQueueChanged, usePromptQueue } = queueFor(get)
   switch (ev.type) {
       case 'models_update': {
         // 多会话广播（host withSid 约定）：非当前会话的 models_update 直接忽略。
@@ -143,7 +146,7 @@ export function handleExtMiscEvent(
           const id = typeof p.elicitationId === 'string' ? p.elicitationId : ''
           const server = typeof p.serverName === 'string' ? p.serverName : undefined
           const sessionId = typeof p.sessionId === 'string' ? p.sessionId : get().sessionId
-          if (id) dismissUrlWait(get().hostId, sessionId, id, server)
+          if (id) elicitationFor(get).dismissUrlWait(get().hostId, sessionId, id, server)
           break
         }
         // Unknown x.ai/* notification — render a dim status line so nothing

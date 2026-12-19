@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { CircleAlert } from 'lucide-react'
 import { memo, useState } from 'react'
 import { useCodexTheme } from '../../store/theme'
-import { useChatStore } from '../../store/chat'
 import { accentOpts } from '../../scrollback/accentOpts'
 import { displayRowToEntry } from '../../scrollback/displayRow'
 import type { DisplayRow } from '../../scrollback/verbGroup'
@@ -53,6 +53,7 @@ export const GroupHeaderView = memo(function GroupHeaderView({
   enter = false,
   selectRow,
 }: GroupHeaderViewProps) {
+  const { useChatStore } = usePane()
   const codex = useCodexTheme()
   const storeSelectEntry = useChatStore((s) => s.selectEntry)
   const selectEntry = selectRow ?? storeSelectEntry

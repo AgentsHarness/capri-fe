@@ -1,24 +1,25 @@
-import { useEffect, useState } from 'react'
-import { useChatStore } from '../../store/chat'
+import { usePane } from '../../hooks/usePane'
+import { useCallback, useEffect, useState } from 'react'
 import { workspaceScope } from '../../store/chat/workspace'
-import { useUiStore, type Overlay } from '../../store/ui'
+import { type Overlay } from '../../store/ui'
 import { ConfirmDialog } from '../ui/ConfirmButton'
 
-const close = () => useUiStore.getState().closeOverlay('session-action')
-
 export function SessionActionDialog() {
+  const { useUiStore } = usePane()
   const overlay = useUiStore(s => s.overlay)
   if (overlay?.kind !== 'session-action') return null
   return <SessionAction key={JSON.stringify([overlay.scope, overlay.action, overlay.title])} request={overlay} />
 }
 
 function SessionAction({ request }: { request: Extract<Overlay, { kind: 'session-action' }> }) {
+  const { useChatStore, useUiStore } = usePane()
+  const close = useCallback(() => useUiStore.getState().closeOverlay('session-action'), [useUiStore])
   const [title, setTitle] = useState(request.title)
   const deleting = request.action === 'delete'
   const stale = useChatStore(s => !!s.guestIdentity || workspaceScope(s) !== request.scope)
   useEffect(() => {
     if (stale && useUiStore.getState().overlay === request) close()
-  }, [request, stale])
+  }, [close, useUiStore, request, stale])
   if (stale) return null
 
   function submit() {

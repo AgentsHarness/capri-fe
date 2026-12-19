@@ -1,17 +1,14 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
-import { useChatStore } from '../../store/chat'
 import { InteractionCountdown } from './InteractionCountdown'
 import { sameInteraction } from '../../api/interaction'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
-import { onUiSettingsChange, onUiSettingsReady, uiBool } from '../../store/settings'
+import { settingsFor } from '../../store/settings'
 import type { PendingReq, PermissionScope, ScrollEntry } from '../../api/types'
-import {
-  loadDefaultSelectedPermission,
-  resolveInitialSelection,
-} from '../../lib/defaultSelectedPermission'
+import { loadDefaultSelectedPermission, resolveInitialSelection } from '../../lib/defaultSelectedPermission'
 
 /** One permission option from the request params. `meta` is the ACP
  *  PermissionOption `meta` map (camelCase wire) — the TUI reads
@@ -48,6 +45,8 @@ type Option = {
  * from the previous mouse-only version.
  */
 export function ApprovalStrip() {
+  const { paneScope, surface, useChatStore } = usePane()
+  const { onUiSettingsChange, onUiSettingsReady, uiBool } = settingsFor(paneScope)
   const codex = useCodexTheme()
   const pending = useChatStore((s) => s.pending)
   const respond = useChatStore((s) => s.respondPermission)
@@ -93,7 +92,7 @@ export function ApprovalStrip() {
   useEffect(() => {
     onUiSettingsReady(() => forceRender())
     return onUiSettingsChange(() => forceRender())
-  }, [])
+  }, [onUiSettingsChange, onUiSettingsReady])
   const rememberApprovals = uiBool('remember_tool_approvals', false)
   let options = rememberApprovals
     ? rawOptions
@@ -205,7 +204,7 @@ export function ApprovalStrip() {
       default: // '精确' — every word, literal prefix.
         return { commandParts: words, isGlob: false }
     }
-  }, [mcp, mcpScope, command, toolCall, scopeIdx, patternEdit])
+  }, [useChatStore, mcp, mcpScope, command, toolCall, scopeIdx, patternEdit])
 
   /** Subagent provenance line above the title (TUI resolve_subagent_label,
    *  acp_handler/permissions.rs L207-237): direct source/subagent fields in
@@ -298,7 +297,7 @@ export function ApprovalStrip() {
         }
       }
     },
-    [respond, req],
+    [useChatStore, respond, req],
   )
 
   // Keyboard ownership while a permission request is open. Capture phase +
@@ -307,6 +306,7 @@ export function ApprovalStrip() {
   useEffect(() => {
     if (!req) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.isComposing) return
       const st = useChatStore.getState()
       // Fullscreen block viewer owns keys while open (TUI viewer layer).
@@ -569,7 +569,7 @@ export function ApprovalStrip() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [req, respond, submit, sel, parked, scopeIdx, followupOpen, followupText, rejectOption, patternEdit, expanded, collapsible, scopeForPreset, hasAlways])
+  }, [surface, useChatStore, req, respond, submit, sel, parked, scopeIdx, followupOpen, followupText, rejectOption, patternEdit, expanded, collapsible, scopeForPreset, hasAlways])
 
   if (pending.length === 0) return null
 

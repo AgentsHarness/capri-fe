@@ -569,7 +569,7 @@ export const liveMixin = defineMixin({
 
 
   connectSSE(this: TransportCtx, gen: number, trackSeq = false) {
-    if (gen !== this.gen) return
+    if (gen !== this.gen || this.intentionalClose) return
     if (this.es) return // already on the SSE path; never double-connect
     this.clearSseReconnect()
     // 这条 SSE  stream 属于谁：建连时的选中 host（本机近路只为选中的 host 开），

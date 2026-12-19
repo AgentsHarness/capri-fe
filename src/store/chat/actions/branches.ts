@@ -1,11 +1,11 @@
-import { transport } from '../../../api/client'
+import { paneOf } from '../../paneScope'
 import { newIdempotencyKey } from '../../../api/idempotency'
 import type { BranchResult } from '../../../api/rpc/runtimes'
 import type { RewindMode, RewindPoint } from '../../../api/types/sessions'
-import { pushToast } from '../../toast'
+import { toastFor } from '../../toast'
 import { branchAccess } from '../commandAccess'
 import { resumeTarget } from '../continueSession'
-import { captureAsyncScope, isAsyncScopeCurrent, runtime } from '../globals'
+import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from '../globals'
 import { INITIAL_TURNS } from '../historyPage'
 import { viewRuntime } from '../runtimes'
 import type { ChatState, ForkSessionOpts, SetState } from '../types'
@@ -20,6 +20,7 @@ function source(s: ChatState) {
 }
 
 export async function branchRows(s: ChatState, tab: 'list' | 'tree') {
+  const { transport } = paneOf(s)
   const { access, sessionId, cwd, runtimeId } = source(s)
   if (!(tab === 'tree' ? access.tree : access.fork)) throw new Error('当前会话不支持此操作')
   const data = await transport.sessionBranch(sessionId, tab, undefined, { cwd, runtimeId })
@@ -40,6 +41,9 @@ function uncertain(error: unknown) {
 }
 
 export function branchActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
+  const { pushToast } = toastFor(get)
+  const { runtime } = globalsFor(get)
   // A reconnect invalidates view updates, but the same device and request
   // must still replay the original write key until we know its outcome.
   const retries = new Map<string, string>()

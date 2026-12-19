@@ -223,7 +223,7 @@ describe('guestTokensRpc 契约', () => {
           sessions: [
             { sessionId: 's1', cwd: '/w', title: 'one' },
             { sessionId: '', cwd: '/ignored' },
-            { sessionId: 's2' },
+            { sessionId: 's2', status: { state: 'awaiting' }, bgRunning: 2 },
           ],
         })
       },
@@ -234,6 +234,9 @@ describe('guestTokensRpc 契约', () => {
     expect(seen[0].url).toBe('https://hub.example/api/sessions?host=h2')
     expect(seen[0].opts).toEqual({ forceRelay: true })
     // 无 sessionId 的行被丢弃；空字段不占键位
-    expect(rows).toEqual([{ sessionId: 's1', cwd: '/w', title: 'one' }, { sessionId: 's2' }])
+    expect(rows).toEqual([
+      { sessionId: 's1', cwd: '/w', title: 'one' },
+      { sessionId: 's2', status: { state: 'awaiting' }, bgRunning: 2 },
+    ])
   })
 })

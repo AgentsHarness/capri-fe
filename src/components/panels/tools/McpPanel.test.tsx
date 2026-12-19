@@ -17,7 +17,7 @@ const h = vi.hoisted(() => {
   }
 })
 
-vi.mock('../../../store/chat', async () => {
+vi.mock('../../../store/chat/store', async () => {
   const { useSyncExternalStore } = await vi.importActual<typeof import('react')>('react')
   const subscribe = (fn: () => void) => {
     h.listeners.add(fn)
@@ -32,7 +32,8 @@ vi.mock('../../../store/chat', async () => {
       useSyncExternalStore(subscribe, () => sel(h.chatState)),
     { getState: () => h.chatState },
   )
-  return { useChatStore }
+  const service = { useChatStore }
+  return { ...service, chatFor: () => service }
 })
 
 vi.mock('../../../api/client', () => ({

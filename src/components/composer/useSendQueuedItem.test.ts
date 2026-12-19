@@ -1,3 +1,4 @@
+import { renderHook } from '@testing-library/react'
 import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
@@ -8,7 +9,10 @@ import { useSendQueuedItem } from './useSendQueuedItem'
 const chat = vi.hoisted(() => ({
   sessionId: 's', conn: 'busy', xaiRequests: [] as unknown[], pending: [] as unknown[], cancel: vi.fn(),
 }))
-vi.mock('../../store/chat', () => ({ useChatStore: { getState: () => chat } }))
+vi.mock('../../store/chat/store', () => {
+  const service = { useChatStore: { getState: () => chat } }
+  return { ...service, chatFor: () => service }
+})
 vi.mock('../../api/client', () => ({ transport: { onEvent: vi.fn(), queueInterject: vi.fn(async () => undefined) } }))
 vi.mock('../../commands/registry', () => ({ escapeSlash: (t: string) => t }))
 
@@ -26,7 +30,7 @@ beforeEach(() => {
 describe('立即发送 Host 队列行', () => {
   it('版本冲突保留主机所有权，不会变成取消回合后重发的本地行', async () => {
     vi.mocked(transport.queueInterject).mockRejectedValueOnce(Object.assign(new Error('conflict'), { httpStatus: 409 }))
-    const send = useSendQueuedItem(options)
+    const send = renderHook(() => useSendQueuedItem(options)).result.current
     await send()
     expect(transport.queueInterject).toHaveBeenCalledWith({ id: 'a', expectedVersion: 2 }, 's')
     expect(usePromptQueue.getState().queue).toEqual([row])
@@ -37,7 +41,7 @@ describe('立即发送 Host 队列行', () => {
   })
   it('按队首触发确认后即使已出队，也不能套用到新队首或原生引导', () => {
     chat.pending = [{}]
-    const send = useSendQueuedItem(options)
+    const send = renderHook(() => useSendQueuedItem(options)).result.current
     expect(send()).toBeNull()
     const target = options.setInterjectTarget.mock.calls[0]?.[0]
     expect(target).toMatchObject({ id: 'a', version: 2 })

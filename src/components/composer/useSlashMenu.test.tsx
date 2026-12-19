@@ -5,16 +5,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // 与 registry.test.ts 同一套替身：chat / promptQueue 走 fake，theme store 用
 // 真实实现；transport 只给 hook 真正会碰的两个只读列表调用。
-vi.mock('../../store/chat', () => ({
-  useChatStore: Object.assign(vi.fn((sel?: (s: unknown) => unknown) => sel?.(fakeChat)), {
-    getState: vi.fn(() => fakeChat),
-    setState: vi.fn(),
-    subscribe: vi.fn(() => () => {}),
-  }),
-}))
-vi.mock('../../store/promptQueue', () => ({
-  usePromptQueue: { getState: vi.fn(() => ({ enqueue: vi.fn() })) },
-}))
+vi.mock('../../store/chat/store', () => {
+  const service = {
+    useChatStore: Object.assign(vi.fn((sel?: (s: unknown) => unknown) => sel?.(fakeChat)), {
+      getState: vi.fn(() => fakeChat),
+      setState: vi.fn(),
+      subscribe: vi.fn(() => () => {}),
+    }),
+  }
+  return { ...service, chatFor: () => service }
+})
+vi.mock('../../store/promptQueue', () => {
+  const service = {
+    usePromptQueue: { getState: vi.fn(() => ({ enqueue: vi.fn() })) },
+  }
+  return { ...service, queueFor: () => service }
+})
 vi.mock('../../api/client', () => ({
   transport: { onEvent: vi.fn(),
     runtimeCommands: vi.fn(async () => []),

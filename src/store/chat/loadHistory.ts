@@ -1,21 +1,16 @@
+import { paneOf } from '../paneScope'
 import { extension } from './extensions'
 import type { ScrollEntry } from '../../api/types'
-import { transport } from '../../api/client'
-import { reconcileQueue } from '../promptQueue'
-import { useUiStore } from '../ui'
+import { queueFor } from '../promptQueue'
+import { uiFor } from '../ui'
 import type { ChatState, SetState } from './types'
 import { nid } from './ids'
-import {
-  clearHistoryWindowBuffer,
-  captureAsyncScope,
-  isAsyncScopeCurrent,
-  runtime,
-} from './globals'
+import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { pendingSnapshot } from './pending'
-import { restorePlanMode } from './modePersist'
+import { modesFor } from './modePersist'
 import { formatTurnDuration } from './format'
-import { clearSuppressedTools } from './tools'
-import { clearStreamBuf, flushLiveStream, sealThought } from './stream'
+import { toolsFor } from './tools'
+import { streamFor, flushLiveStream, sealThought } from './stream'
 import { settleTurnEntries } from './turnLifecycle'
 import { hasLiveRunningWork } from './topTasks'
 import { topTaskFrom } from './tasks'
@@ -59,7 +54,7 @@ const TASK_PROBE_AWAIT_MS = 800
  * 最近一次历史加载的序号。早退路径用它与当前值比对，只归还**自己**设上的
  * historyLoading，不误清新一次加载的加载位。
  */
-let loadToken = 0
+
 
 /**
  * Replay events received while rebuilding a history snapshot. Timestamp is
@@ -67,6 +62,7 @@ let loadToken = 0
  * cover tools, plans, images, and other non-text updates without timestamps.
  */
 export function replayHistoryWindowBuffer(get: () => ChatState): void {
+  const { runtime } = globalsFor(get)
   const buffered = runtime.historyWindowBuffer
   runtime.historyWindowBuffer = []
   if (buffered.length === 0) return
@@ -105,6 +101,13 @@ export async function loadHistory(
   cwd: string,
   opts: HistoryLoadOptions = {},
 ): Promise<void> {
+  const { clearHistoryWindowBuffer, runtime } = globalsFor(get)
+  const { clearSuppressedTools } = toolsFor(get)
+  const { clearStreamBuf } = streamFor(get)
+  const { useUiStore } = uiFor(get)
+  const { transport } = paneOf(get)
+  const { restorePlanMode } = modesFor(get)
+  const { reconcileQueue } = queueFor(get)
     const loadSid = sessionId
     const scope = captureAsyncScope(get, sessionId, cwd)
     const epoch = get().workspaceEpoch
@@ -117,9 +120,9 @@ export async function loadHistory(
     // 分支后面没有任何收口点，留在 true 上就是一个永不结束的「加载会话…」
     // （访客首屏实测：hub hello 回填 host 锚点 → scope 判失效 → 永久转圈）。
     // 序号比对保证不会误清新一次加载的加载位。
-    const token = ++loadToken
+    const token = ++runtime.loadToken
     const abandon = (): void => {
-      if (token !== loadToken) return
+      if (token !== runtime.loadToken) return
       if (get().historyLoading) set({ historyLoading: false })
     }
     if (staleLoad()) return
@@ -131,7 +134,7 @@ export async function loadHistory(
     clearSuppressedTools()
     // lite 补全的区间去重集合按「这一批条目」为作用域：重建快照即全部作废
     // （切会话 / rewind 重载 / 刷新都走这里），在途的后台补全一并取消。
-    resetToolFillCache()
+    resetToolFillCache(get)
     // 流式缓冲丢弃：换会话后旧流的文本绝不能落进新 scrollback。
     clearStreamBuf()
     // 调用前锚定了 sessionId，这里不匹配说明调用后、执行前会话已被切走
@@ -437,7 +440,7 @@ export async function loadHistory(
       // Host has attached the session, even after the task probe times out.
       if (opts.resume) {
         await opts.resume
-        if (token !== loadToken || staleLoad()) {
+        if (token !== runtime.loadToken || staleLoad()) {
           abandon()
           return
         }

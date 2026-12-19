@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef } from 'react'
 import { AlertTriangle, X } from 'lucide-react'
 
@@ -16,12 +17,14 @@ export function InterjectConfirmModal({
   hasQuestions,
   hasPermissions,
 }: InterjectConfirmModalProps) {
+  const { surface } = usePane()
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     if (!open) return
     cancelBtnRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -30,7 +33,7 @@ export function InterjectConfirmModal({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, onClose])
+  }, [surface, open, onClose])
 
   if (!open) return null
 

@@ -24,7 +24,7 @@
   }
 
   /* The desktop sidebar spans both the title bar and the conversation. */
-  @media (width >= 64rem) {
+  @container capri (width >= 64rem) {
     .gn-app {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
@@ -87,7 +87,7 @@
     border: 0;
   }
 
-  @media (width < 64rem) {
+  @container capri (width < 64rem) {
     .gn-topbar {
       box-shadow: 0 1px 0 var(--color-gn-bg-base);
     }
@@ -126,7 +126,7 @@
         font-variant-numeric: tabular-nums;
       }
 
-      .gn-guest-host { max-width: 25vw; }
+      .gn-guest-host { max-width: 25cqw; }
 
       .gn-readonly-badge {
         font-size: 12px;
@@ -307,7 +307,7 @@
     /* Page flips and jumps align to this measured edge. Keep the space inside the bar. */
     padding-bottom: 8px;
 
-    @media (width < 40rem) {
+    @container capri (width < 40rem) {
       padding-bottom: 4px;
     }
 
@@ -327,7 +327,7 @@
       > .gn-no-scrollbar { gap: 10px; }
       > .gn-no-scrollbar button { border-radius: 7px; }
 
-      @media (width < 40rem) {
+      @container capri (width < 40rem) {
         height: 32px;
         gap: 6px;
         .font-mono { font-size: 12px; }
@@ -440,7 +440,7 @@
       font-variant-numeric: tabular-nums;
     }
 
-    @media (width < 40rem) {
+    @container capri (width < 40rem) {
       padding: 0 0 12px;
       > button { padding: 7px 11px; gap: 6px; }
     }
@@ -531,14 +531,14 @@
     padding-inline: 5px;
   }
 
-  #composer-input, .gn-file-backdrop {
+  :is(#composer-input, [data-composer-input]), .gn-file-backdrop {
     min-width: 0;
     min-height: 44px;
     font-size: 15px;
     line-height: 1.5;
   }
 
-  #composer-input::placeholder {
+  :is(#composer-input, [data-composer-input])::placeholder {
     color: var(--color-gn-gray-dim);
   }
 
@@ -566,7 +566,7 @@
   }
 
   /* Keep the intrinsic row width for the narrow-screen mode label probe. */
-  @media (width < 64rem) {
+  @container capri (width < 64rem) {
     .gn-composer-tools > div > div {
       width: auto;
     }
@@ -619,7 +619,7 @@
     }
   }
 
-  @media (width < 40rem) {
+  @container capri (width < 40rem) {
     .gn-entry[data-entry-kind='user'] {
       max-width: 91%;
       margin-top: 18px;
@@ -631,7 +631,7 @@
       border-radius: 18px;
     }
 
-    #composer-input, .gn-file-backdrop {
+    :is(#composer-input, [data-composer-input]), .gn-file-backdrop {
       min-height: 32px;
       font-size: 16px;
     }

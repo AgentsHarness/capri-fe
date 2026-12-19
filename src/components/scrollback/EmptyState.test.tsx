@@ -186,10 +186,10 @@ describe('EmptyStatePicker', () => {
     render(<EmptyStatePicker />)
     const menu = openCwdMenu()
     const footer = within(menu).getByText('选择其他目录…')
-    const scroller = menu.querySelector('.max-h-\\[55vh\\]')
-    expect(scroller).not.toBeNull()
-    expect(scroller!.contains(footer)).toBe(false)
-    expect(menu.contains(footer)).toBe(true)
+    const scroller = menu.querySelector('.overflow-y-auto')
+    for (const dir of within(menu).getAllByText(/^\/repo\//)) expect(scroller).toContainElement(dir)
+    expect(scroller).not.toContainElement(footer)
+    expect(menu).toContainElement(footer)
   })
 
   it('modal 中选中目录 → 写回 emptyCwd 并在触发器上显示', () => {

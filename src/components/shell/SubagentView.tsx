@@ -1,5 +1,5 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useChatStore } from '../../store/chat'
 import { subagentSummary } from '../../store/chat/subagentView'
 import type { ScrollEntry } from '../../api/types'
 import { useFePrefs } from '../../store/historyPins'
@@ -56,6 +56,7 @@ export function SubagentView({
   entry: Extract<ScrollEntry, { kind: 'subagent' }>
   now: number
 }) {
+  const { useChatStore } = usePane()
   const childSid = entry.childSessionId
   const view = useChatStore(s => childSid ? s.subagentViews[childSid] : undefined)
   const items = useMemo(() => childSid ? view?.items ?? [] : subagentSummary(entry), [childSid, view, entry])
@@ -120,6 +121,7 @@ function SubagentTimeline({
   now: number
   prompt: string
 }) {
+  const { useChatStore } = usePane()
   // 访客只读：迷你时间线里的 cancel / kill / fork 等写入口一并藏掉。
   const guest = useChatStore((s) => s.guestIdentity != null)
   const fetchSubagentView = useChatStore((s) => s.fetchSubagentView)
@@ -433,7 +435,7 @@ function SubagentTimeline({
       },
       selectEntry: (id) => setSelectedId(id),
     }),
-    [folds],
+    [useChatStore, folds],
   )
 
   const toggleGroupExpansion = (anchorId: string) =>
@@ -471,7 +473,7 @@ function SubagentTimeline({
         </div>
       )}
       {/* 平铺无边框盒（主 scrollback 同款）：滚动容器占满弹窗剩余区域
-          （flex-1），自行滚动——不再固定 35vh。上滑到顶触发更早分页。 */}
+          （flex-1），自行滚动——不再固定 35cqh。上滑到顶触发更早分页。 */}
       <div
         ref={scrollRef}
         onScroll={onScroll}

@@ -1,10 +1,9 @@
+import { usePane } from '../../../hooks/usePane'
 import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
 import { workspaceCwd } from '../../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { useChatStore } from '../../../store/chat'
 import type { AgentRow, PersonaRow } from '../../../api/types/extensions'
-import { pushToast } from '../../../store/toast'
 import { Spinner } from '../../ui/Spinner'
 import { usePendingAction } from '../../../hooks/usePendingAction'
 
@@ -21,15 +20,7 @@ import { usePendingAction } from '../../../hooks/usePendingAction'
  * config.toml / the personas directory and apply to new sessions.
  */
 
-export type AgentsTab = 'agents' | 'personas'
-
-let opener: ((tab: AgentsTab) => void) | null = null
-export function registerAgentsOpener(fn: (tab: AgentsTab) => void) {
-  opener = fn
-}
-export function openAgentsModal(tab: AgentsTab) {
-  opener?.(tab)
-}
+import { catalogsFor, type AgentsTab } from '../../../commands/catalogs'
 
 const SCOPE_LABEL: Record<string, string> = {
   builtin: '内置',
@@ -41,6 +32,8 @@ const SCOPE_LABEL: Record<string, string> = {
 }
 
 export function AgentsModal() {
+  const { paneScope, surface, useChatStore } = usePane()
+  const { registerAgentsOpener } = catalogsFor(paneScope)
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<AgentsTab>('agents')
   const cwd = useChatStore(workspaceCwd)
@@ -60,7 +53,7 @@ export function AgentsModal() {
       setOpen(true)
     })
     return () => registerAgentsOpener(() => {})
-  }, [])
+  }, [registerAgentsOpener])
 
   useEffect(() => {
     if (!open) {
@@ -68,6 +61,7 @@ export function AgentsModal() {
       return
     }
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape') return
       // 详情弹窗自带 Esc 监听（更晚注册、随后触发），这一下让给它。
       if (detailOpen.current) return
@@ -77,7 +71,7 @@ export function AgentsModal() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open])
+  }, [surface, open])
 
   if (!open || !(tab === 'agents' ? agents : personas)) return null
 
@@ -91,7 +85,7 @@ export function AgentsModal() {
       <div
         role="dialog"
         aria-label="Agent 与人格"
-        className="my-auto flex max-h-[80vh] w-full max-w-xl flex-col gn-modal-panel"
+        className="my-auto flex max-h-[80cqh] w-full max-w-xl flex-col gn-modal-panel"
         data-testid="agents-modal"
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -166,8 +160,10 @@ function DetailDialog({
   footer?: React.ReactNode
   children: React.ReactNode
 }) {
+  const { surface } = usePane()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
@@ -175,7 +171,7 @@ function DetailDialog({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [surface, onClose])
 
   return (
     <div
@@ -189,7 +185,7 @@ function DetailDialog({
         aria-modal="true"
         aria-label={title}
         data-testid={testId}
-        className="my-auto flex max-h-[80vh] w-full max-w-xl flex-col gn-modal-panel"
+        className="my-auto flex max-h-[80cqh] w-full max-w-xl flex-col gn-modal-panel"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="gn-modal-header">
@@ -252,6 +248,7 @@ function AgentsPane({
   cwd?: string
   onDetailOpenChange: (open: boolean) => void
 }) {
+  const { pushToast, useChatStore } = usePane()
   const accessScope = useChatStore(extensionScope)
   const writable = useChatStore(s => !!feature(s, 'manageAgents'))
   const sessionId = useChatStore(s => s.sessionId)
@@ -273,7 +270,7 @@ function AgentsPane({
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e))
     }
-  }, [accessScope, cwd, sessionId])
+  }, [useChatStore, accessScope, cwd, sessionId])
   useEffect(() => {
     void load()
   }, [load])
@@ -438,6 +435,7 @@ function PersonasPane({
   cwd?: string
   onDetailOpenChange: (open: boolean) => void
 }) {
+  const { pushToast, useChatStore } = usePane()
   const accessScope = useChatStore(extensionScope)
   const writable = useChatStore(s => !!feature(s, 'managePersonas'))
   const sessionId = useChatStore(s => s.sessionId)
@@ -462,7 +460,7 @@ function PersonasPane({
     } catch (e) {
       if (current()) pushToast(e instanceof Error ? e.message : String(e))
     }
-  }, [accessScope, cwd, sessionId])
+  }, [useChatStore, pushToast, accessScope, cwd, sessionId])
   useEffect(() => {
     void load()
   }, [load])

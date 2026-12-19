@@ -1,18 +1,21 @@
+import { paneService } from '../paneScope'
 import type { PendingReq } from '../../api/types'
 import { sameInteraction, validIdentity } from '../../api/interaction'
 import { AgentTurnError } from '../../api/transport'
-import { pushToast } from '../toast'
-import { runtime } from './globals'
+import { toastFor } from '../toast'
+import { globalsFor } from './globals'
 import { canRespond, deadlineOf, interactionScope, notifyExpired, resolvedPatch, syncPendingForSession } from './pending'
 import type { ChatState, SetState } from './types'
 
-const submitting = new Set<string>()
-const uncertain = new Set<string>()
+const repliesFor = paneService(() => ({ submitting: new Set<string>(), uncertain: new Set<string>() }))
 
 export async function answerPending(
   set: SetState, get: () => ChatState, req: PendingReq,
   send: (target: Pick<PendingReq, 'requestId' | 'sessionId' | 'receivedAt' | 'interactionKind'>) => Promise<void>, silent = false,
 ): Promise<boolean> {
+  const { pushToast } = toastFor(get)
+  const { runtime } = globalsFor(get)
+  const { submitting, uncertain } = repliesFor(get)
   const state = get()
   const sid = state.sessionId
   if (!sid || !canRespond(state) || req.sessionId !== sid) return false
@@ -41,7 +44,7 @@ export async function answerPending(
     }
     if (!current() || !canRespond(get())) return false
     if ((deadlineOf(req) ?? Infinity) <= Date.now()) {
-      if (!silent) notifyExpired(req)
+      if (!silent) notifyExpired(req, get)
       clear()
       return false
     }

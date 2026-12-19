@@ -2,7 +2,7 @@ import type { StoreApi } from 'zustand'
 import type { SettingsPatch, SettingsPayload } from '../../api/transport'
 import { DEFAULT_QUESTION_TIMEOUT, usePins, type FePrefs } from '../historyPins'
 import { entriesFromView } from '../prefsEntries'
-import { pushToast } from '../toast'
+import { toastFor } from '../toast'
 import { feature, settingsView } from './extensions'
 import type { ChatState } from './types'
 
@@ -41,6 +41,7 @@ function changes(prefs: FePrefs, data: SettingsPayload): SettingsPatch {
 }
 
 export function watchNativePreferences(api: StoreApi<ChatState>) {
+  const { pushToast } = toastFor(api.getState)
   type Target = NonNullable<ReturnType<typeof nativeTarget>>
   let target: Target | undefined
   let snapshot: SettingsPayload | undefined

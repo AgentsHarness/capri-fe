@@ -1,10 +1,10 @@
+import { paneOf } from '../paneScope'
 import { feature, extensionScope } from './extensions'
-import { transport } from '../../api/client'
 import { publicCommands, type RuntimeCommand } from '../../api/rpc/runtimes'
 import type { AcpEvent } from '../../api/types'
 import type { CatalogData } from './runtimeFeatures'
 import { canManageExtensions, commandAccess } from './commandAccess'
-import { historyReplayActive } from './globals'
+import { globalsFor } from './globals'
 import { viewRuntime } from './runtimes'
 import { markSessionInUse } from './workspace'
 import type { ChatState, SetState } from './types'
@@ -46,6 +46,7 @@ function message(error: unknown) {
 }
 
 function loadCatalog(s: ChatState, kind: Kind) {
+  const { transport } = paneOf(s)
   const id = s.sessionId ?? ''
   if (kind === 'commands') return transport.runtimeCommands(id, viewRuntime(s), s.cwd)
   return feature(s, kind)?.load(id, s.cwd)
@@ -68,6 +69,7 @@ function withDisabled(active: RuntimeCommand[], full: RuntimeCommand[], latest: 
 }
 
 export function applyCommandUpdate(s: ChatState, set: SetState, ev: Extract<AcpEvent, { type: 'commands_update' }>) {
+  const { historyReplayActive } = globalsFor(set)
   if (historyReplayActive() || !ev.sessionId || ev.sessionId !== s.sessionId || !Array.isArray(ev.commands)) return
   if ((ev.hostId && ev.hostId !== s.hostId) || (ev.runtimeId && ev.runtimeId !== viewRuntime(s)) || (ev.cwd && ev.cwd !== s.cwd)) return
   const key = catalogKey(s, 'commands')

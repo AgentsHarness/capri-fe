@@ -1,10 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { useState } from 'react'
 import { native } from '../../api/rpc/native'
 import { usePendingAction } from '../../hooks/usePendingAction'
-import { useChatStore } from '../../store/chat'
-import { nativeAllowed, runNative } from '../../store/chat/native'
-import { pushToast } from '../../store/toast'
-import { useUiStore } from '../../store/ui'
+import { nativeFor, nativeAllowed } from '../../store/chat/native'
 import { ConfirmButton, ConfirmDialog } from '../ui/ConfirmButton'
 
 export type Schedule = {
@@ -23,6 +21,8 @@ function interval(seconds: number) {
 export function CreateSchedule({ draft, ready, error, refresh }: {
   draft: { seconds: number; prompt: string; scope: string }; ready: boolean; error?: string; refresh: () => void
 }) {
+  const { paneScope, useChatStore, useUiStore } = usePane()
+  const { runNative } = nativeFor(paneScope)
   const { busy, run } = usePendingAction()
   const unit = draft.seconds % 60 === 0 ? 60 : 1
   const [seconds, setSeconds] = useState(draft.seconds)
@@ -59,6 +59,8 @@ export function CreateSchedule({ draft, ready, error, refresh }: {
 }
 
 export function ScheduleRow({ task, scope, refresh }: { task: Schedule; scope: string; refresh: () => void }) {
+  const { paneScope, pushToast, useChatStore } = usePane()
+  const { runNative } = nativeFor(paneScope)
   const { busy, run } = usePendingAction()
   const manage = useChatStore(s => nativeAllowed(s, native.updateSchedule))
   const active = task.status === 'active'

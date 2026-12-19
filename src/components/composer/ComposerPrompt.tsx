@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { imageInputSupport } from '../../store/chat/modelCatalog'
 import { useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, ImagePlus, Plus, X } from 'lucide-react'
@@ -6,7 +7,6 @@ import { StopTurnButton } from './StopTurnButton'
 import { Glyphs } from '../../theme/glyphs'
 import { hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
-import { useChatStore } from '../../store/chat'
 import { COMPOSER_BODY_PAD_LEFT_PX, IMAGE_THUMB_CLASS } from '../../theme/layout'
 import { FileBackdrop } from '../ui/FileReferences'
 import { ImageAttachment } from '../ui/ImageAttachment'
@@ -82,6 +82,7 @@ export function ComposerPrompt({
   recallHistory,
   children,
 }: ComposerPromptProps) {
+  const { compactPane, useChatStore } = usePane()
   const codex = useCodexTheme()
   const [previewImage, setPreviewImage] = useState<number | null>(null)
   const disabled = useChatStore(hostDisconnected) || guest
@@ -305,7 +306,7 @@ export function ComposerPrompt({
                 <FileBackdrop editor={taRef} text={text} paths={at.picked} />
               )}
               <textarea
-                id="composer-input"
+                data-composer-input="" id={compactPane ? undefined : 'composer-input'}
                 ref={taRef}
                 rows={1}
                 value={text}

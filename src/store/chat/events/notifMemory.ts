@@ -1,5 +1,5 @@
 import { invalidateCatalogs } from '../commandCatalog'
-import { historyReplayActive } from '../globals'
+import { globalsFor } from '../globals'
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
 import { appendEntry } from '../entries'
@@ -13,6 +13,7 @@ export function handleNotifMemory(
   tag: string,
   fields: Record<string, unknown>,
 ): boolean {
+  const { historyReplayActive } = globalsFor(get)
   switch (tag) {
           case 'session_recap': {
             const summary = typeof fields.summary === 'string' ? fields.summary : ''

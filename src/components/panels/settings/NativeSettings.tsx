@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useState } from 'react'
 import {
   type SettingsPatch,
@@ -8,17 +9,10 @@ import {
   saveDefaultSelectedPermission,
   type DefaultSelectedPermission,
 } from '../../../lib/defaultSelectedPermission'
-import { useChatStore } from '../../../store/chat'
 import { currentFeature, extensionScope, feature, settingsView } from '../../../store/chat/extensions'
-import {
-  applyLivePermission,
-  effectivePermissionLabelFromUi,
-  syncDefaultModeFlagsFromUi,
-  type PermissionModeLabel,
-} from '../../../store/chat/modePersist'
+import { modesFor, effectivePermissionLabelFromUi, type PermissionModeLabel } from '../../../store/chat/modePersist'
 import { currentRuntime, extensionGranted } from '../../../store/chat/runtimes'
-import { applyUiSettings } from '../../../store/settings'
-import { pushToast } from '../../../store/toast'
+import { settingsFor } from '../../../store/settings'
 import { ChoiceTabs, SettingRow, SettingsGroup, ToggleTabs } from './SettingsRows'
 
 /** 审批弹窗默认选中行四选一（canonical 与 TUI 一致；顺序对齐设置面板与
@@ -46,8 +40,11 @@ const TRACKING_CHOICES = [
 ] as const
 
 export function NativeSettings({ runtimeId, scope }: { runtimeId: string; scope: string }) {
+  const { paneScope, pushToast, useChatStore } = usePane()
+  const { applyUiSettings } = settingsFor(paneScope)
+  const { applyLivePermission, syncDefaultModeFlagsFromUi } = modesFor(paneScope)
   const [defaultSelectedPermission, setDefaultSelectedPermission] = useState<DefaultSelectedPermission>(() => loadDefaultSelectedPermission())
-  const get = useCallback(() => settingsView(useChatStore.getState(), runtimeId), [runtimeId])
+  const get = useCallback(() => settingsView(useChatStore.getState(), runtimeId), [useChatStore, runtimeId])
   const [data, setData] = useState<SettingsPayload>()
   const [error, setError] = useState<string>()
   const [loading, setLoading] = useState(true)

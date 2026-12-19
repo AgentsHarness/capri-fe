@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useRef } from 'react'
 import { useWorkspaceMenu } from './useWorkspaceMenu'
 import { useRuntimeModes } from './useRuntimeModes'
-import { useChatStore } from '../../store/chat'
 import { draftPermissionControl } from '../../store/chat/commandAccess'
 import { useCodexTheme } from '../../store/theme'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
@@ -68,6 +68,7 @@ export const PERMISSION_OPTIONS: PermOption[] = [
  * Plan 模式作为独立开关（可与任意权限叠加），权限模式为单选项。
  */
 export function useModeMenu() {
+  const { useChatStore } = usePane()
   const codex = useCodexTheme()
   const [modeOpen, setModeOpen] = useWorkspaceMenu()
   const runtime = useRuntimeModes(modeOpen)

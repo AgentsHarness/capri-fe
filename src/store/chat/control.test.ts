@@ -7,14 +7,17 @@ const mocks = vi.hoisted(() => ({
   enqueue: vi.fn(),
 }))
 
-vi.mock('../promptQueue', () => ({
-  usePromptQueue: {
-    getState: () => ({
-      enqueue: mocks.enqueue,
-      queue: [],
-    }),
-  },
-}))
+vi.mock('../promptQueue', () => {
+  const service = {
+    usePromptQueue: {
+      getState: () => ({
+        enqueue: mocks.enqueue,
+        queue: [],
+      }),
+    },
+  }
+  return { ...service, queueFor: () => service }
+})
 
 describe('sendControlPrompt', () => {
   it('忙时通过队列统一处理', () => {

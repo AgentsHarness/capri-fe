@@ -1,6 +1,6 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useChatStore } from '../../store/chat'
 import { InteractionCountdown } from './InteractionCountdown'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
@@ -27,6 +27,7 @@ import { Spinner } from '../ui/Spinner'
 const ANCHOR_ID = 'capri-xai-question-anchor'
 
 export function FolderTrustCard() {
+  const { surface, useChatStore } = usePane()
   const xaiRequests = useChatStore((s) => s.xaiRequests)
   const respondXai = useChatStore((s) => s.respondXai)
 
@@ -66,6 +67,7 @@ export function FolderTrustCard() {
   useEffect(() => {
     if (!req) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.isComposing || e.metaKey || e.altKey || e.ctrlKey) return
       const t = e.target as HTMLElement | null
       if (
@@ -93,8 +95,8 @@ export function FolderTrustCard() {
   // the Composer's anchor so it reads as an inline card above the input.
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   useEffect(() => {
-    setAnchor(document.getElementById(ANCHOR_ID))
-  }, [])
+    setAnchor(surface.query<HTMLElement>('[data-question-anchor], #' + ANCHOR_ID))
+  }, [surface])
 
   if (!req || !anchor) return null
 

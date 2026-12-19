@@ -1,6 +1,6 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState } from 'react'
 import { useWorkspaceMenu } from './useWorkspaceMenu'
-import { useChatStore } from '../../store/chat'
 import { contextWindowOptions } from '../../store/chat/model'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
 
@@ -13,6 +13,7 @@ import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
  * invalid_params，整次切换一起失败），所以只能照着目录给。
  */
 export function useModelMenu() {
+  const { useChatStore } = usePane()
   const currentModelId = useChatStore((s) => s.currentModelId)
   const modelName = useChatStore((s) => s.modelName)
   const reasoningEffort = useChatStore((s) => s.reasoningEffort)

@@ -10,7 +10,7 @@ import {
   liteMark,
 } from './envelopeParse'
 import { toolCallIdOf } from './tools'
-import { runtime } from './globals'
+import { globalsFor } from './globals'
 
 function replayUpdateKind(env: unknown): string | undefined {
   const e = env as RawEnvelope
@@ -200,6 +200,7 @@ export function replayUpdates(
   updates: unknown[],
   opts?: { applyUsage?: boolean },
 ): ReturnType<typeof replayUpdatesInner> {
+  const { runtime } = globalsFor(getStore)
   // 回放作用域：收口路径（工具 update / 回合终态）据此不盖 finishedAt，
   // 历史块因此不会套上「新块预览再收起」。同步执行，不存在交错。
   runtime.historyReplayDepth++

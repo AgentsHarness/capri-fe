@@ -1,7 +1,7 @@
+import { usePane } from './usePane'
+import { paneService } from '../store/paneScope'
 import { useEffect } from 'react'
-import { useChatStore } from '../store/chat'
 import { hostDisconnected } from '../store/chat/runtimes'
-import { useUiStore } from '../store/ui'
 import { selectableRowIds } from '../store/chat/turnStatus'
 import { PIN_RELEASE_EVENT } from '../scrollback/pinReserve'
 
@@ -28,9 +28,6 @@ const NAV_KEYS = new Set([
 ])
 
 /** The scrollback scroll container (Scrollback.tsx data-scrollback-box). */
-function scrollBox(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('[data-scrollback-box]')
-}
 
 /**
  * Esc 阶梯跨焦点臂时间戳（epoch ms，0 = 未臂定）：scrollback 侧首个 idle
@@ -41,73 +38,22 @@ function scrollBox(): HTMLElement | null {
  * 本 hook 的 idle 分支兜底。任何非 Esc 键（onKey 顶部）与臂定动作的
  * 执行路径都会解除。
  */
-let escArmAt = 0
+export const escapeFor = paneService(() => ({ escArmAt: 0 }))
 
 /** Esc 阶梯 TTL：与 Composer useEscLadder 的 800ms 臂定窗口一致。 */
 const ESC_ARM_TTL_MS = 800
 
 /** 当前跨焦点 Esc 臂时间戳（Composer idle Esc 分支判定第二次 Esc 用）。 */
 export function escArmTimestamp(): number {
-  return escArmAt
+  return escapeFor().escArmAt
 }
 
 /** 解除跨焦点 Esc 臂（composer 执行臂定动作后调用，避免残留臂定）。 */
 export function clearEscArm(): void {
-  escArmAt = 0
+  escapeFor().escArmAt = 0
 }
 
-/**
- * TUI page_up/page_down 的 select_viewport_edge（nav.rs:446-503）：翻页
- * 后选中视口上/下边缘的可见可选行。用滚动容器内 [data-entry-id] 行与
- * 视口矩形求交得可见行，边缘行须命中 selectableRowIds（j/k 的同一可选
- * 行通路；折叠隐藏的成员行不在其中），不命中则向视口内侧行走。
- */
-function selectViewportEdge(dir: 'top' | 'bottom'): void {
-  const st = useChatStore.getState()
-  const box = scrollBox()
-  if (!box) return
-  const selectable = new Set(selectableRowIds(st.entries, st.expandedGroups))
-  const boxRect = box.getBoundingClientRect()
-  const visible = Array.from(
-    box.querySelectorAll<HTMLElement>('[data-entry-id]'),
-  ).filter((el) => {
-    const r = el.getBoundingClientRect()
-    return r.height > 0 && r.bottom > boxRect.top && r.top < boxRect.bottom
-  })
-  const ordered = dir === 'top' ? visible : visible.reverse()
-  for (const el of ordered) {
-    const id = el.dataset.entryId
-    if (id && selectable.has(id)) {
-      st.selectEntry(id)
-      return
-    }
-  }
-}
 
-/**
- * TUI NextResponse / PrevResponse (Shift+J / Shift+K) and PrevTurn /
- * NextTurn (Shift+H / Shift+L, actions/defaults.rs): select the nearest
- * entry of the given kind in `dir` and scroll it into view.
- */
-function jumpToKind(
-  st: ReturnType<typeof useChatStore.getState>,
-  kind: 'user' | 'assistant',
-  dir: 1 | -1,
-): void {
-  const idx = st.entries.findIndex((e) => e.id === st.selectedId)
-  let i = (idx === -1 ? (dir === 1 ? -1 : st.entries.length) : idx) + dir
-  while (i >= 0 && i < st.entries.length) {
-    const e = st.entries[i]
-    if (e?.kind === kind) {
-      st.selectEntry(e.id)
-      document
-        .querySelector(`[data-entry-id="${e.id}"]`)
-        ?.scrollIntoView({ block: 'nearest' })
-      return
-    }
-    i += dir
-  }
-}
 
 /**
  * True when the event target sits on (or inside) an interactive control —
@@ -153,15 +99,71 @@ function onInteractiveControl(target: EventTarget | null): boolean {
  *   keyboard focus traversal and activation stay reachable (audit B1).
  */
 export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
+  const { paneScope, surface, useChatStore, useUiStore } = usePane()
+  const escape = escapeFor(paneScope)
   const guest = opts.guest === true
   useEffect(() => {
+    function scrollBox(): HTMLElement | null {
+      return surface.query<HTMLElement>('[data-scrollback-box]')
+    }
+    /**
+     * TUI NextResponse / PrevResponse (Shift+J / Shift+K) and PrevTurn /
+     * NextTurn (Shift+H / Shift+L, actions/defaults.rs): select the nearest
+     * entry of the given kind in `dir` and scroll it into view.
+     */
+    function jumpToKind(
+      st: import('../store/chat/types').ChatState,
+      kind: 'user' | 'assistant',
+      dir: 1 | -1,
+    ): void {
+      const idx = st.entries.findIndex((e) => e.id === st.selectedId)
+      let i = (idx === -1 ? (dir === 1 ? -1 : st.entries.length) : idx) + dir
+      while (i >= 0 && i < st.entries.length) {
+        const e = st.entries[i]
+        if (e?.kind === kind) {
+          st.selectEntry(e.id)
+          surface.query(`[data-entry-id="${e.id}"]`)
+            ?.scrollIntoView({ block: 'nearest' })
+          return
+        }
+        i += dir
+      }
+    }
+    /**
+     * TUI page_up/page_down 的 select_viewport_edge（nav.rs:446-503）：翻页
+     * 后选中视口上/下边缘的可见可选行。用滚动容器内 [data-entry-id] 行与
+     * 视口矩形求交得可见行，边缘行须命中 selectableRowIds（j/k 的同一可选
+     * 行通路；折叠隐藏的成员行不在其中），不命中则向视口内侧行走。
+     */
+    function selectViewportEdge(dir: 'top' | 'bottom'): void {
+      const st = useChatStore.getState()
+      const box = scrollBox()
+      if (!box) return
+      const selectable = new Set(selectableRowIds(st.entries, st.expandedGroups))
+      const boxRect = box.getBoundingClientRect()
+      const visible = Array.from(
+        box.querySelectorAll<HTMLElement>('[data-entry-id]'),
+      ).filter((el) => {
+        const r = el.getBoundingClientRect()
+        return r.height > 0 && r.bottom > boxRect.top && r.top < boxRect.bottom
+      })
+      const ordered = dir === 'top' ? visible : visible.reverse()
+      for (const el of ordered) {
+        const id = el.dataset.entryId
+        if (id && selectable.has(id)) {
+          st.selectEntry(id)
+          return
+        }
+      }
+    }
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.target instanceof Element && e.target.closest('dialog[open]')) return
       // Ignore pure modifier chords (Ctrl-F also opens viewer — handled below)
       if (e.metaKey || e.altKey) return
 
       // Esc 阶梯：非 Esc 键解除跨焦点臂定（TUI try_handle_esc_policy）。
-      if (e.key !== 'Escape') escArmAt = 0
+      if (e.key !== 'Escape') escape.escArmAt = 0
 
       const store0 = useChatStore.getState()
 
@@ -298,7 +300,7 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
       // the panel's own capture listener already stops the keys).
       if (useUiStore.getState().cancelPanelOpen) return
       if ((e.key === 'Escape' || e.key === 'Tab') && hostDisconnected(store0)) {
-        escArmAt = 0
+        escape.escArmAt = 0
         return
       }
 
@@ -322,7 +324,7 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
       // (audit B1). The composer textarea keeps the pane-switch binding.
       if (e.key === 'Tab') {
         const isComposer =
-          target instanceof HTMLElement && target.id === 'composer-input'
+          target instanceof HTMLElement && target.matches('[data-composer-input], #composer-input')
         if (isComposer || (!inField && !onInteractiveControl(target))) {
           e.preventDefault()
           const store = useChatStore.getState()
@@ -332,7 +334,7 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
           } else {
             store.setFocus('prompt')
             requestAnimationFrame(() => {
-              document.getElementById('composer-input')?.focus()
+              surface.query<HTMLElement>('[data-composer-input], #composer-input')?.focus()
             })
           }
         }
@@ -486,24 +488,24 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
           if (store.conn === 'busy' && !guest) {
             // busy 路径不经阶梯：消费掉可能挂着的臂定，取消后的首个
             // idle Esc 不会误判为第二击。
-            escArmAt = 0
+            escape.escArmAt = 0
             void store.requestCancelTurn()
             return
           }
           // 访客只读：没有取消，也没有 rewind（两次 Esc 不打开回退选择器）。
           if (guest) {
-            escArmAt = 0
+            escape.escArmAt = 0
             return
           }
-          if (Date.now() - escArmAt < ESC_ARM_TTL_MS) {
-            escArmAt = 0
+          if (Date.now() - escape.escArmAt < ESC_ARM_TTL_MS) {
+            escape.escArmAt = 0
             store.openRewind()
             return
           }
-          escArmAt = Date.now()
+          escape.escArmAt = Date.now()
           store.setFocus('prompt')
           requestAnimationFrame(() => {
-            document.getElementById('composer-input')?.focus()
+            surface.query<HTMLElement>('[data-composer-input], #composer-input')?.focus()
           })
           return
         default:
@@ -513,5 +515,5 @@ export function useScrollbackKeys(opts: { guest?: boolean } = {}) {
 
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [guest])
+  }, [surface, useUiStore, useChatStore, escape, guest])
 }

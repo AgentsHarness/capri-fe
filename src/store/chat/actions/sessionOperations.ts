@@ -1,15 +1,18 @@
-import { transport } from '../../../api/client'
+import { paneOf } from '../../paneScope'
 import type { TaskKillSource } from '../../../api/types/session.payloads.generated'
 import { usePins } from '../../historyPins'
-import { pushToast } from '../../toast'
+import { toastFor } from '../../toast'
 import { activityAccess, activityScope } from '../activity'
 import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
 import { nid } from '../ids'
-import { clearPlanMode } from '../modePersist'
+import { modesFor } from '../modePersist'
 import { settleUntrackedTask, TASK_KILL_STATUS_TEXT } from '../tasks'
 import type { ChatState, SetState } from '../types'
 
 export function sessionOperations(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
+  const { pushToast } = toastFor(get)
+  const { clearPlanMode } = modesFor(get)
   return {
     renameSession: async (title) => {
       const scope = captureAsyncScope(get, get().sessionId)

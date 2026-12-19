@@ -1,8 +1,8 @@
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
 import { applyModeFlags, sessionModesPatch } from '../modeApply'
-import { historyReplayActive } from '../globals'
-import { bumpReseedGen, persistConfirmedPermission } from '../modePersist'
+import { globalsFor } from '../globals'
+import { modesFor } from '../modePersist'
 import { fmtTok } from '../../../format'
 import {
   sealThought,
@@ -23,6 +23,8 @@ export function handleNotifCore(
   tag: string,
   fields: Record<string, unknown>,
 ): boolean {
+  const { historyReplayActive } = globalsFor(get)
+  const { bumpReseedGen, persistConfirmedPermission } = modesFor(get)
   switch (tag) {
           case 'subagent_spawned':
           case 'subagent_progress':

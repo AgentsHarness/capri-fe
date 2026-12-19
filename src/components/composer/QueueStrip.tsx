@@ -1,8 +1,9 @@
+import { usePane } from '../../hooks/usePane'
 import { rowActions, type QueueAccess } from '../../store/chat/queueAccess'
 import { useState } from 'react'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { GripVertical } from 'lucide-react'
-import { usePromptQueue, imageMarkerLabels, queueRowLocked, queueRowText, queuedImages } from '../../store/promptQueue'
+import { imageMarkerLabels, queueRowLocked, queueRowText, queuedImages } from '../../store/promptQueue'
 import { COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
 import { pickedPaths } from '../../lib/promptAttachments'
 import { FileReferences } from '../ui/FileReferences'
@@ -55,6 +56,7 @@ export function QueueStrip({
   readonly = false,
   disabled = false,
 }: QueueStripProps) {
+  const { usePromptQueue } = usePane()
   const codex = useCodexTheme()
   // 行内 `[image N]` 标记点开的全屏预览（null = 关闭）。
   const [preview, setPreview] = useState<{ images: InlineImage[]; index: number } | null>(

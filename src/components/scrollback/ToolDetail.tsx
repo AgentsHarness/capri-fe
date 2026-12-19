@@ -2,7 +2,7 @@
  * Expanded tool-call body — field layout mirrors xai-grok-pager tool blocks
  * (read line-gutter content, execute stdout panel, edit diff, search matches…).
  */
-
+import { usePane } from '../../hooks/usePane'
 import type { ToolCall } from '../../api/types'
 import { Fragment, useMemo, useState } from 'react'
 import { Check, Circle, X } from 'lucide-react'
@@ -25,7 +25,6 @@ import {
 import { readImageSrc, toolImages } from '../../scrollback/toolImages'
 import { toolResultNote } from '../../scrollback/toolResult'
 import { makeRelativePath, mcpTitleizeSegment } from '../../scrollback/toolPaths'
-import { useChatStore } from '../../store/chat'
 import { IconGlyph } from '../ui/IconGlyph'
 import { ZoomableImage } from '../ui/ImageLightbox'
 import { AssistantImage } from '../ui/AssistantImage'
@@ -160,7 +159,7 @@ export function ToolDetail({
       {images.map(({ data, mimeType }, i) => (
         d.kind === 'read' && d.media === 'image' && d.content === data && i === 0 ? null : (
           <ZoomableImage key={i} src={`data:${mimeType};base64,${data}`} mimeType={mimeType}
-            className="mx-auto max-h-[55vh] max-w-full rounded object-contain" />
+            className="mx-auto max-h-[55cqh] max-w-full rounded object-contain" />
         )
       ))}
       {note && <MetaLine><span className="break-all whitespace-pre-wrap">{note}</span></MetaLine>}
@@ -315,7 +314,7 @@ function ReadBody({
     const href = encodeURIComponent(d.workspacePath)
     if (d.media !== 'image') return <AssistantLink href={href}>查看当前文件</AssistantLink>
     return (
-      <div className="[&_img]:mx-auto [&_img]:max-h-[55vh] [&_img]:object-contain">
+      <div className="[&_img]:mx-auto [&_img]:max-h-[55cqh] [&_img]:object-contain">
         <AssistantImage src={href} />
       </div>
     )
@@ -328,7 +327,7 @@ function ReadBody({
     return (
       <div className="bg-gn-bg-dark px-0 py-1">
         <ZoomableImage src={src} mimeType={d.imageMime} alt="read image"
-          className="mx-auto max-h-[55vh] max-w-full rounded object-contain" />
+          className="mx-auto max-h-[55cqh] max-w-full rounded object-contain" />
       </div>
     )
   }
@@ -555,6 +554,7 @@ function DiffRow({ line, gutterW }: { line: DiffLine; gutterW: number }) {
 // ── search ───────────────────────────────────────────────────────────
 
 function SearchBody({ d }: { d: Extract<Detail, { kind: 'search' }> }) {
+  const { useChatStore } = usePane()
   // TUI `make_relative_path`: grep result paths are stored cwd-relative.
   const cwd = useChatStore((s) => s.historyCwd ?? s.cwd)
   const rel = (p: string) => makeRelativePath(p, cwd)

@@ -1,6 +1,5 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useState } from 'react'
-import { transport } from '../../api/client'
-import { useChatStore } from '../../store/chat'
 import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
 
 export type WorktreeGateState =
@@ -11,7 +10,7 @@ export type WorktreeGateState =
 
 export const NOT_A_GIT_REPO_TEXT = '该目录不是 git 仓库'
 
-async function probe(cwd: string): Promise<WorktreeGateState> {
+async function probe(transport: import('../../api/client').Transport, cwd: string): Promise<WorktreeGateState> {
   try {
     const status = await transport.workspaceGitStatus({ cwd })
     if (status.subdirectory) return { status: 'not-repo', reason: '请先选择仓库根目录' }
@@ -26,6 +25,7 @@ async function probe(cwd: string): Promise<WorktreeGateState> {
 // Keep only this mounted view's result. A path may point to a different
 // checkout after git init, checkout, a reconnect or a device switch.
 export function useWorktreeGate(cwd?: string): WorktreeGateState {
+  const { transport, useChatStore } = usePane()
   const scope = useChatStore(workspaceScope)
   const revision = useChatStore((s) => s.workspaceGitRevision)
   const available = useChatStore(s => workspaceCan(s, 'worktree') && workspaceCan(s, 'gitRead'))
@@ -37,7 +37,7 @@ export function useWorktreeGate(cwd?: string): WorktreeGateState {
     const refresh = () => {
       const request = ++seq
       setResult(undefined)
-      void probe(cwd).then((state) => {
+      void probe(transport, cwd).then((state) => {
         if (active && request === seq) setResult({ scope, state })
       })
     }
@@ -51,7 +51,7 @@ export function useWorktreeGate(cwd?: string): WorktreeGateState {
       window.removeEventListener('focus', refresh)
       off?.()
     }
-  }, [scope, cwd, available, revision])
+  }, [transport, scope, cwd, available, revision])
   if (!cwd || !available) return { status: 'idle' }
   return result?.scope === scope ? result.state : { status: 'checking' }
 }

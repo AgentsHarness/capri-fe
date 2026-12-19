@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   GitBranch,
@@ -10,8 +11,6 @@ import type { WorkspaceGitStatus } from '../../../api/rpc/git'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../../../store/chat/workspace'
 import { useGitPreview } from './useGitPreview'
 import { Spinner } from '../../ui/Spinner'
-import { useChatStore } from '../../../store/chat'
-import { transport } from '../../../api/client'
 import {
   CONFIRM_WINDOW_MS,
   toRows,
@@ -46,6 +45,7 @@ import { GitRepoStateBanner } from './GitRepoStateBanner'
 type PanelProps = { open: boolean; onClose: () => void }
 
 export function GitPanel(props: PanelProps) {
+  const { useChatStore } = usePane()
   const scope = useChatStore(workspaceScope)
   const enabled = useChatStore((s) => workspaceCan(s, 'gitRead'))
   if (!enabled || !props.open) return null
@@ -53,6 +53,7 @@ export function GitPanel(props: PanelProps) {
 }
 
 function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: string }) {
+  const { surface, transport, useChatStore } = usePane()
   const readOnly = !useChatStore((s) => workspaceCan(s, 'gitWrite'))
   const syncAllowed = useChatStore((s) => workspaceCan(s, 'gitSync'))
   const cwd = useChatStore(workspaceCwd)
@@ -63,7 +64,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     alive.current = true
     return () => { alive.current = false }
   }, [])
-  const current = useCallback(() => alive.current && workspaceScope(useChatStore.getState()) === scope, [scope])
+  const current = useCallback(() => alive.current && workspaceScope(useChatStore.getState()) === scope, [useChatStore, scope])
   const gitInfo = useChatStore((s) => s.gitInfo)
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('changes')
@@ -182,7 +183,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
         if (seq === reqSeq.current) setLoading(false)
       }
     },
-    [cwd, sessionId, current],
+    [transport, cwd, sessionId, current],
   )
 
   const refreshBranches = useCallback(async () => {
@@ -201,7 +202,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     } finally {
       if (seq === branchReqSeq.current) setBranchesLoading(false)
     }
-  }, [current, cwd, target])
+  }, [transport, current, cwd, target])
 
   const loadLog = useCallback(async (skip = 0) => {
     if (!current() || !cwd) return
@@ -218,7 +219,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     } finally {
       if (seq === logSeq.current) setLogLoading(false)
     }
-  }, [current, cwd, target])
+  }, [transport, current, cwd, target])
   const refreshLog = useCallback(() => loadLog(), [loadLog])
 
   const refreshStashes = useCallback(async () => {
@@ -233,21 +234,21 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     } finally {
       if (seq === stashSeq.current) setStashLoading(false)
     }
-  }, [current, cwd, target])
+  }, [transport, current, cwd, target])
 
   const refreshRepoState = useCallback(async () => {
     if (!current() || !cwd) return
     const seq = ++stateSeq.current
     const state = await transport.gitRepoState(target).catch(() => undefined)
     if (seq === stateSeq.current) setRepoState(state)
-  }, [current, cwd, target])
+  }, [transport, current, cwd, target])
 
   const refreshHead = useCallback(async () => {
     if (!current() || !cwd) return
     const seq = ++headSeq.current
     const res = await transport.gitLog({ ...target, maxCount: 1 }).catch(() => undefined)
     if (seq === headSeq.current) setHeadCommit(res?.commits?.[0])
-  }, [current, cwd, target])
+  }, [transport, current, cwd, target])
 
   const refreshAll = useCallback(async (tab?: ActiveTab) => {
     if (!current()) return
@@ -259,7 +260,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
       if (tab === 'sync') pending.push(refreshStashes())
     }
     await Promise.all(pending)
-  }, [current, cwd, refresh, refreshBranches, refreshRepoState, refreshHead, refreshLog, refreshStashes])
+  }, [useChatStore, current, cwd, refresh, refreshBranches, refreshRepoState, refreshHead, refreshLog, refreshStashes])
 
   useEffect(() => {
     void refreshAll()
@@ -286,12 +287,13 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
       window.clearTimeout(timer)
       unsub()
     }
-  }, [refreshPanel, sessionId])
+  }, [transport, refreshPanel, sessionId])
 
   // Esc closes; focus panel for keyboard capture.
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -301,7 +303,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, onClose])
+  }, [surface, open, onClose])
 
   const selectedCommit = commits.find((c) => c.hash === selectedCommitHash)
   useEffect(() => {
@@ -320,7 +322,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
       if (active) setCommitDiff({ loading: false, error: e instanceof Error ? e.message : String(e) })
     })
     return () => { active = false }
-  }, [activeTab, current, selectedCommit, target])
+  }, [transport, activeTab, current, selectedCommit, target])
 
   const filteredBranches = useMemo(() => {
     const q = branchFilter.trim().toLowerCase()
@@ -367,7 +369,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
         writing.current = false
         setBusyOp(undefined)
       }
-    }, [readOnly, current, cwd, canSync, refreshPanel, scope],
+    }, [useChatStore, readOnly, current, cwd, canSync, refreshPanel, scope],
   )
 
   const onDiscardClick = (e: React.MouseEvent, row: StatusRow) => {
@@ -514,7 +516,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="flex h-[100dvh] w-full max-w-[1080px] flex-col overflow-hidden rounded-none border-0 border-gn-prompt-border bg-gn-bg-dark text-gn-fg shadow-2xl gn-modal-panel outline-none sm:my-auto sm:h-[min(88vh,860px)] sm:rounded-2xl sm:border pb-[env(safe-area-inset-bottom)]"
+        className="flex h-[100cqh] w-full max-w-[1080px] flex-col overflow-hidden rounded-none border-0 border-gn-prompt-border bg-gn-bg-dark text-gn-fg shadow-2xl gn-modal-panel outline-none sm:my-auto sm:h-[min(88cqh,860px)] sm:rounded-2xl sm:border pb-[env(safe-area-inset-bottom)]"
       >
         {/* Top bar: identity + branch + actions. Tabs live on their own strip. */}
         <GitPanelHeader

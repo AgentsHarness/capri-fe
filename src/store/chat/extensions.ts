@@ -13,7 +13,7 @@ function knownAction(key: string): key is ExtensionKey {
 export function extension(s: ChatState, key: Extension, manage = false): boolean {
   if (s.guestIdentity) return false
   const runtime = currentRuntime(s)
-  const recovery = s.conn === 'error' && runtimeFeatures(runtime?.id)?.restart?.key === key
+  const recovery = s.conn === 'error' && runtimeFeatures(runtime?.id, s)?.restart?.key === key
   if (!recovery && s.conn !== 'ready' && s.conn !== 'busy') return false
   const action = manage ? `${key}.manage` : key
   return knownAction(action) && extensionGranted(runtime, action)
@@ -28,7 +28,7 @@ export function sessionExtension(s: ChatState, key: Extension, manage = false) {
 }
 
 function grantedFeature<K extends keyof RuntimeFeatures>(s: ChatState, name: K): RuntimeFeatures[K] | undefined {
-  const slot = runtimeFeatures(currentRuntime(s)?.id)?.[name]
+  const slot = runtimeFeatures(currentRuntime(s)?.id, s)?.[name]
   if (!slot || !extension(s, slot.key, slot.manage)) return
   if (slot.workspaceWrite && !workspaceCan(s, 'mkdir')) return
   if (!slot.requires || extension(s, slot.requires)) return slot

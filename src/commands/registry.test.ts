@@ -4,18 +4,24 @@ import { describe, expect, it, vi } from 'vitest'
 import { afterEach, beforeEach } from 'vitest'
 
 // registry 依赖 chat / promptQueue store；theme store 用真实实现（jsdom 可跑）。
-vi.mock('../store/chat', () => ({
-  useChatStore: {
-    getState: vi.fn(),
-    setState: vi.fn(),
-    subscribe: vi.fn(() => () => {}),
-  },
-}))
-vi.mock('../store/promptQueue', () => ({
-  usePromptQueue: {
-    getState: vi.fn(),
-  },
-}))
+vi.mock('../store/chat/store', () => {
+  const service = {
+    useChatStore: {
+      getState: vi.fn(),
+      setState: vi.fn(),
+      subscribe: vi.fn(() => () => {}),
+    },
+  }
+  return { ...service, chatFor: () => service }
+})
+vi.mock('../store/promptQueue', () => {
+  const service = {
+    usePromptQueue: {
+      getState: vi.fn(),
+    },
+  }
+  return { ...service, queueFor: () => service }
+})
 
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'

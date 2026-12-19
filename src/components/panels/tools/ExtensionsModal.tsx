@@ -1,9 +1,8 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCodexTheme } from '../../../store/theme'
 import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { useChatStore } from '../../../store/chat'
-import { useUiStore } from '../../../store/ui'
 import type { ExtensionsPayload } from '../../../api/transport'
 import type { ExtensionHook, ExtensionPlugin, ExtensionSkill } from '../../../api/types/extensions'
 import { SkillItem } from './SkillItem'
@@ -217,6 +216,7 @@ function GroupHeader({
 }
 
 export function ExtensionsModal() {
+  const { useChatStore, useUiStore } = usePane()
   const tab = useUiStore((s) => s.overlay?.kind === 'extensions' ? s.overlay.tab : undefined)
   const available = useChatStore((s) => tab && canManageExtensions(s, tab))
   const scope = useChatStore(extensionScope)
@@ -225,6 +225,7 @@ export function ExtensionsModal() {
 }
 
 function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
+  const { surface, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const close = useUiStore((s) => s.closeOverlay)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -327,6 +328,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -336,7 +338,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [close])
+  }, [surface, close])
 
 
   return (
@@ -427,7 +429,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
           </div>
         )}
 
-        <div className="max-h-[52vh] overflow-y-auto">
+        <div className="max-h-[52cqh] overflow-y-auto">
           {tab === 'workflows' ? (
             <WorkflowsTab loading={loading} error={error} workflows={workflows} onRetry={refresh} />
           ) : loading ? (
@@ -484,6 +486,7 @@ function HookItem({
   busy?: boolean
   onToggle: (h: ExtensionHook) => void
 }) {
+  const { useChatStore } = usePane()
   const manageHooks = useChatStore(s => !!feature(s, 'manageHooks'))
   const badge =
     h.pinned === true ? '[policy]' : h.disabled === true ? '[disabled]' : null

@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, X } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import { InteractionCountdown } from './InteractionCountdown'
 import { Glyphs } from '../../theme/glyphs'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
@@ -85,6 +85,7 @@ function formatPlanFeedback(
 }
 
 export function PlanApproval() {
+  const { surface, useChatStore } = usePane()
   const codex = useCodexTheme()
   const xaiRequests = useChatStore((s) => s.xaiRequests)
   const respondXai = useChatStore((s) => s.respondXai)
@@ -266,6 +267,7 @@ export function PlanApproval() {
   useEffect(() => {
     if (!req) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.isComposing || e.metaKey || e.altKey) return
       const st = useChatStore.getState()
       if (st.viewerEntryId || st.viewerTask) return
@@ -276,7 +278,7 @@ export function PlanApproval() {
       const onButton = t instanceof Element && t.closest('button') != null
 
       if (e.key === 'Escape') {
-        if (hasOpenLightbox()) return
+        if (hasOpenLightbox(surface.portal)) return
         e.preventDefault()
         e.stopImmediatePropagation()
         if (selection) {
@@ -452,11 +454,11 @@ export function PlanApproval() {
 
               {showPlan &&
                 (viewMode === 'markdown' ? (
-                  <div className="gn-no-scrollbar max-h-[42vh] overflow-y-auto px-3.5 py-2.5 text-[12.5px] leading-relaxed text-gn-fg2">
+                  <div className="gn-no-scrollbar max-h-[42cqh] overflow-y-auto px-3.5 py-2.5 text-[12.5px] leading-relaxed text-gn-fg2">
                     <Markdown source={planContent as string} />
                   </div>
                 ) : (
-                  <div className="gn-no-scrollbar max-h-[42vh] overflow-y-auto py-1 text-[12.5px]">
+                  <div className="gn-no-scrollbar max-h-[42cqh] overflow-y-auto py-1 text-[12.5px]">
                     {/* 行号 1:1 —— TUI Commenting 模式的计划预览（行号 + 点击选行 + 行后内联批注）。 */}
                     <div
                       className="select-none"

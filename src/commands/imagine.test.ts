@@ -2,17 +2,23 @@
 import { describe, expect, it, vi } from 'vitest'
 import { beforeEach } from 'vitest'
 
-vi.mock('../store/chat', () => ({
-  useChatStore: {
-    getState: vi.fn(),
-    setState: vi.fn(),
-  },
-}))
-vi.mock('../store/promptQueue', () => ({
-  usePromptQueue: {
-    getState: vi.fn(),
-  },
-}))
+vi.mock('../store/chat/store', () => {
+  const service = {
+    useChatStore: {
+      getState: vi.fn(),
+      setState: vi.fn(),
+    },
+  }
+  return { ...service, chatFor: () => service }
+})
+vi.mock('../store/promptQueue', () => {
+  const service = {
+    usePromptQueue: {
+      getState: vi.fn(),
+    },
+  }
+  return { ...service, queueFor: () => service }
+})
 
 import { useChatStore } from '../store/chat'
 import { usePromptQueue } from '../store/promptQueue'

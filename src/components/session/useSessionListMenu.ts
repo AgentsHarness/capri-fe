@@ -1,5 +1,5 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useChatStore } from '../../store/chat'
 import { sanitizeTitle } from '../../store/historyGroups'
 import type { SessionRow } from '../../store/chat/sessionRows'
 
@@ -41,6 +41,7 @@ export function useSessionListMenu(
   skipAnchorRef: React.RefObject<boolean>,
   listRootRef: React.RefObject<HTMLDivElement | null>,
 ): SessionListMenuState {
+  const { surface, useChatStore } = usePane()
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
   const renameInputRef = useRef<HTMLInputElement>(null)
@@ -104,6 +105,7 @@ export function useSessionListMenu(
   useEffect(() => {
     if (!deleteTarget) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape' || e.isComposing) return
       e.preventDefault()
       e.stopPropagation()
@@ -111,7 +113,7 @@ export function useSessionListMenu(
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [deleteTarget])
+  }, [surface, deleteTarget])
   const confirmDelete = async () => {
     if (!deleteTarget || deleting) return
     const { sessionId, cwd } = deleteTarget
@@ -151,6 +153,7 @@ export function useSessionMenuPosition(
   closeMenu: () => void,
   listRootRef: React.RefObject<HTMLElement | null>,
 ) {
+  const { surface } = usePane()
   // 实测尺寸后的落位；null = 还没量到（先前按锚点渲染，布局副作用在绘制前
   // 纠正，不会闪）。
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
@@ -168,11 +171,11 @@ export function useSessionMenuPosition(
       if (!el) return
       const pad = 8
       const r = el.getBoundingClientRect()
-      const vw = window.innerWidth
-      const vh = window.innerHeight
-      const x = Math.max(pad, Math.min(menu.x, vw - r.width - pad))
-      const yDown = menu.y
-      const yUp = menu.flipY - r.height
+      const vw = surface.bounds.width
+      const vh = surface.bounds.height
+      const x = Math.max(pad, Math.min(menu.x - surface.bounds.left, vw - r.width - pad))
+      const yDown = menu.y - surface.bounds.top
+      const yUp = menu.flipY - surface.bounds.top - r.height
       const y =
         yDown + r.height <= vh - pad ? yDown : yUp >= pad ? yUp : Math.max(pad, vh - r.height - pad)
       setMenuPos({ x, y })
@@ -180,7 +183,7 @@ export function useSessionMenuPosition(
     place()
     window.addEventListener('resize', place)
     return () => window.removeEventListener('resize', place)
-  }, [menu])
+  }, [surface, menu])
   // Esc closes the menu; scrolling the list while the menu floats over a
   // row would strand it on the wrong row, so the list scrolling dismisses
   // it too. Scoped to the LIST only: the main scrollback auto-scrolls
@@ -190,6 +193,7 @@ export function useSessionMenuPosition(
   useEffect(() => {
     if (!menu) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape' || e.isComposing) return
       e.preventDefault()
       e.stopPropagation()
@@ -210,6 +214,6 @@ export function useSessionMenuPosition(
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('scroll', onScroll, true)
     }
-  }, [menu, closeMenu, listRootRef])
+  }, [surface, menu, closeMenu, listRootRef])
   return { menuPos, menuRef }
 }

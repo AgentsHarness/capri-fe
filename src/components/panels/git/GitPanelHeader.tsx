@@ -87,7 +87,7 @@ export function GitPanelHeader({
                 onClick={() => setActiveTab('sync')}
                 aria-label="查看分支与同步"
                 title={branch}
-                className="flex min-w-0 max-w-[38vw] items-center gap-1 truncate rounded px-1 py-0.5 font-mono text-[12px] text-gn-cyan hover:bg-gn-bg-highlight sm:max-w-[220px]"
+                className="flex min-w-0 max-w-[38cqw] items-center gap-1 truncate rounded px-1 py-0.5 font-mono text-[12px] text-gn-cyan hover:bg-gn-bg-highlight sm:max-w-[220px]"
               >
                 <GitBranchIcon size={12} className="shrink-0" aria-hidden />
                 <span className="truncate">{branch === '(detached)' ? 'detached' : branch}</span>

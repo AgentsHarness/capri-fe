@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import { useRef, useState, type ReactNode } from 'react'
 import { Ellipsis, GitFork, Maximize2 } from 'lucide-react'
 import { useAnchoredMenu } from '../../../hooks/useAnchoredMenu'
@@ -5,9 +6,8 @@ import { useCodexTheme } from '../../../store/theme'
 import { MessageCopyButton, MessageFooter } from '../MessageFooter'
 import { Spinner } from '../../ui/Spinner'
 import type { ScrollEntry } from '../../../api/types'
-import { openBranches } from '../../../commands/runtime'
+import { commandRuntimeFor } from '../../../commands/runtime'
 import { branchAccess } from '../../../store/chat/commandAccess'
-import { useChatStore } from '../../../store/chat'
 import { useFePrefs } from '../../../store/historyPins'
 import { mergeLiveText } from '../../../scrollback/liveText'
 import { Markdown } from '../../ui/Markdown'
@@ -54,6 +54,8 @@ export function AssistantEntry({
   chrome: EntryChrome
   showActionsByDefault?: boolean
 }) {
+  const { paneScope, useChatStore } = usePane()
+  const { openBranches } = commandRuntimeFor(paneScope)
   const { shell, liveText, openViewer, inMini, readonly = false } = chrome
   const codex = useCodexTheme()
   const smoothStream = useFePrefs((s) => s.fePrefs.streamTextSmooth)

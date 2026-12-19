@@ -1,10 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { useMetricScope, useMetricRead } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
-import { useUiStore } from '../../store/ui'
-import { transport } from '../../api/client'
 import type { SessionUsageData, SessionUsageModel } from '../../api/types'
 import { formatTurnDuration } from '../../store/chat/format'
 import { UsageInfoTabs } from './UsageInfoTabs'
@@ -19,6 +17,7 @@ const USD_TICKS_PER_USD = 1e10
  * lifetime (since session start, or since the last /resume).
  */
 export function SessionUsageModal() {
+  const { surface, transport, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const scope = useMetricScope('sessionUsage')
   const requested = useUiStore((s) => s.overlay?.kind === 'session-usage')
@@ -55,7 +54,7 @@ export function SessionUsageModal() {
     } finally {
       if (seq === reqSeq.current) setLoading(false)
     }
-  }, [read])
+  }, [useChatStore, transport, read])
 
   useEffect(() => {
     if (!open) return
@@ -63,6 +62,7 @@ export function SessionUsageModal() {
     setError(undefined)
     void fetchUsage()
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -78,7 +78,7 @@ export function SessionUsageModal() {
       invalidate()
       window.removeEventListener('keydown', onKey, true)
     }
-  }, [open, scope, fetchUsage, close])
+  }, [surface, open, scope, fetchUsage, close])
 
   if (!open) return null
 

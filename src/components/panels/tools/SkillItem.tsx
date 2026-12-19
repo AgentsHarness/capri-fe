@@ -1,12 +1,11 @@
+import { usePane } from '../../../hooks/usePane'
 import { useState } from 'react'
 import type { AgentSkill } from '../../../api/types/sessions'
-import { matchSlash } from '../../../commands/registry'
-import { sendPrompt } from '../../../commands/shared'
-import { useChatStore } from '../../../store/chat'
+import { commandsFor } from '../../../commands/registry'
+import { sharedFor } from '../../../commands/shared'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { catalog, readCatalog } from '../../../store/chat/commandCatalog'
 import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
-import { useUiStore } from '../../../store/ui'
 import { Spinner } from '../../ui/Spinner'
 
 export function SkillItem({ s, busy, onToggle }: {
@@ -14,6 +13,9 @@ export function SkillItem({ s, busy, onToggle }: {
   busy?: string
   onToggle: (skill: AgentSkill) => void
 }) {
+  const { paneScope, useChatStore, useUiStore } = usePane()
+  const { sendPrompt } = sharedFor(paneScope)
+  const { matchSlash } = commandsFor(paneScope)
   const [open, setOpen] = useState(false)
   const [args, setArgs] = useState('')
   const [pending, setPending] = useState(false)

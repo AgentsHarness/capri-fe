@@ -14,7 +14,7 @@ const transportMock = vi.hoisted(() => ({
 
 vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
 
-vi.mock('../../../store/chat', async () => {
+vi.mock('../../../store/chat/store', async () => {
   const { connectedRuntime } = await import('../../../test/runtime')
   const state = {
     ...connectedRuntime('grok', {
@@ -23,13 +23,18 @@ vi.mock('../../../store/chat', async () => {
     }),
     cwd: '/ws', emptyCwd: '/ws', conn: 'ready',
   }
-  return { useChatStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) }
+  const service = { useChatStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) }
+  return { ...service, chatFor: () => service }
 })
 
-import { AgentsModal, openAgentsModal } from './AgentsModal'
+import { AgentsModal } from './AgentsModal'
+import { openAgentsModal } from '../../../commands/catalogs'
 import { pushToast } from '../../../store/toast'
 
-vi.mock('../../../store/toast', () => ({ pushToast: vi.fn() }))
+vi.mock('../../../store/toast', () => {
+  const service = { pushToast: vi.fn() }
+  return { ...service, toastFor: () => service }
+})
 const toastMock = vi.mocked(pushToast)
 
 function agent(over: Partial<AgentRow> = {}): AgentRow {

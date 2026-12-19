@@ -1,12 +1,13 @@
-import { transport } from '../../api/client'
+import { paneOf } from '../paneScope'
+import { paneService } from '../paneScope'
 import type { RuntimeModels } from '../../api/rpc/runtimes'
 import { resolveEffort } from '../../lib/modelEffort'
-import { pushToast } from '../toast'
+import { toastFor } from '../toast'
 import { appendEntry } from './entries'
 import { blockGuestWrite } from './guestMode'
 import { activeContextWindow, formatContextWindow, modelLabel, modelTitle } from './model'
 import { applyCatalog, modelAccess, modelBusy, modelRows, readModels, validChoice } from './modelCatalog'
-import { beginModelSwitch, endModelSwitch } from './modelSwitchEcho'
+import { modelEchoFor } from './modelSwitchEcho'
 import { usePins } from '../historyPins'
 import { viewRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
@@ -24,6 +25,7 @@ function matchesSelection(state: ChatState, choice: Choice) {
 // A selection is committed once. Never retry a failed effort with another
 // write. Only explicit, confirmed selections update the Hub.
 export async function confirmSelection(get: () => ChatState, set: SetState, choice: Choice, result: Result) {
+  const { pushToast } = toastFor(get)
   const scope = workspaceScope(get())
   if (result.models) applyCatalog(get(), set, result.models)
   else {
@@ -43,12 +45,15 @@ export async function confirmSelection(get: () => ChatState, set: SetState, choi
   return true
 }
 
-const writes = new Map<string, Promise<void>>()
+const writesFor = paneService(() => new Map<string, Promise<void>>())
 
 export async function selectRuntimeModel(
   get: () => ChatState, set: SetState, modelId: string, requested?: string,
   opts?: { contextWindow?: number },
 ) {
+  const { pushToast } = toastFor(get)
+  const { beginModelSwitch, endModelSwitch } = modelEchoFor(get)
+  const { transport } = paneOf(get)
   const state = get()
   if (blockGuestWrite(state)) return
   const access = modelAccess(state)
@@ -116,6 +121,7 @@ export async function selectRuntimeModel(
   }
   // Serialize rapid clicks in intent order. A queued choice is validated
   // again against the live directory before reaching the peer.
+  const writes = writesFor(get)
   const prior = writes.get(key)
   const operation = prior ? prior.then(run) : run()
   writes.set(key, operation)

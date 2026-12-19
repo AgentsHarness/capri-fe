@@ -1,3 +1,4 @@
+import { paneService } from '../paneScope'
 import type { AcpEvent, ScrollEntry } from '../../api/types'
 import type { ChatState, SetState } from './types'
 import { formatElapsed } from './format'
@@ -12,159 +13,6 @@ import { formatElapsed } from './format'
 // 流式事件"强制先 flush——tool_call/chunk/回合终态等收口类事件处理前，
 // 缓冲的思考文本必已写入 liveStream（再由边界路径 flushLiveStream 入条目）。
 export type StreamBufKind = 'thought' | 'assistant'
-
-export let streamBufText = ''
-export let streamBufKind: StreamBufKind | null = null
-export let streamBufRaf: number | null = null
-/** 缓冲内 chunk 携带的 elapsedMs（replay），flush 时"最后一个 chunk 生效"。 */
-export let streamBufElapsedMs: number | undefined
-/** DEV: chunks coalesced into the current streamBuf frame (perf.mark detail). */
-export let streamBufChunkCount = 0
-
-/** 追加一段流式文本到合并缓冲；首次追加时调度 rAF flush。 */
-export function appendStreamBuf(
-  set: SetState,
-  get: () => ChatState,
-  kind: StreamBufKind,
-  text: string,
-  elapsedMs?: number,
-): void {
-  if (!text) return
-  // 缓冲里是另一种流（异常交错，如回答中回补思考）：先落库保序。
-  if (streamBufKind != null && streamBufKind !== kind) flushStreamBuf(set, get)
-  streamBufText += text
-  streamBufKind = kind
-  streamBufChunkCount++
-  if (elapsedMs != null) streamBufElapsedMs = elapsedMs
-  if (streamBufRaf == null) {
-    streamBufRaf = requestAnimationFrame(() => {
-      streamBufRaf = null
-      flushStreamBuf(set, get)
-    })
-  }
-}
-
-/**
- * 把缓冲的流式文本一次性落库（每帧至多一次）。目标条目已被收口/清除时
- * 丢弃缓冲（stop/会话切换后的残留文本不应再入 scrollback）。
- * 落库目标 = liveStream（不直接写 entry.text）。
- */
-export function flushStreamBuf(set: SetState, get: () => ChatState): void {
-  const text = streamBufText
-  const kind = streamBufKind
-  if (!text || !kind) return
-  const bufElapsedMs = streamBufElapsedMs
-  const chunkCount = streamBufChunkCount
-  streamBufText = ''
-  streamBufKind = null
-  streamBufElapsedMs = undefined
-  streamBufChunkCount = 0
-  if (streamBufRaf != null) {
-    cancelAnimationFrame(streamBufRaf)
-    streamBufRaf = null
-  }
-  const dev = import.meta.env.DEV
-  if (
-    dev &&
-    typeof performance !== 'undefined' &&
-    typeof performance.mark === 'function'
-  ) {
-    try {
-      performance.mark('acp:stream-flush', {
-        detail: { textLen: text.length, kind, chunks: chunkCount },
-      })
-    } catch {
-      // Older engines may reject mark options; ignore.
-    }
-  }
-  let s = get()
-  const openId = kind === 'thought' ? s.openThoughtId : s.openAssistantId
-  // liveStream 还挂在另一条上时先写回，禁止用本段缓冲覆盖对方正文。
-  // 同一生成流的 assistant → thought 切换保留 assistant 指针；显式
-  // 流边界和工具/回合收口再结束它。
-  if (s.liveStream && s.liveStream.entryId !== openId) {
-    const foreignId = s.liveStream.entryId
-    s = flushLiveStream(s)
-    set({
-      entries: s.entries.map((e) =>
-        e.id === foreignId && e.kind === 'assistant'
-          ? {
-              ...e,
-              // A thought from the same agent stream temporarily owns
-              // liveStream, but the assistant entry remains logically open.
-              streaming: kind === 'thought' && s.openAssistantId === foreignId,
-            }
-          : e,
-      ),
-      liveStream: s.liveStream,
-    })
-    s = get()
-  }
-  if (kind === 'thought') {
-    const openThoughtId = s.openThoughtId
-    if (
-      !openThoughtId ||
-      !s.entries.some((e) => e.id === openThoughtId && e.kind === 'thought')
-    ) {
-      // 已收口/被清除：丢弃缓冲文本。
-      return
-    }
-    set({
-      conn: 'busy',
-      phaseText: 'Thinking…',
-      awaitingNext: false,
-      openThoughtId,
-      // The assistant pointer stays open when this thought belongs to the
-      // same generation stream; it is cleared by an explicit stream boundary
-      // or tool/turn seal instead.
-      openAssistantId: s.openAssistantId,
-      // 只有正在流的行经 liveText 重渲染——分组/折叠/memo 全跳过。
-      liveStream: {
-        entryId: openThoughtId,
-        text:
-          (s.liveStream?.entryId === openThoughtId ? s.liveStream.text : '') +
-          text,
-        // Last chunk wins (TUI tracker updates on every chunk).
-        ...(bufElapsedMs != null ? { elapsedMs: bufElapsedMs } : {}),
-      },
-    })
-    assertStreamInvariants(get(), 'flushStreamBuf:thought')
-    return
-  }
-  // assistant
-  const openAssistantId = s.openAssistantId
-  if (
-    !openAssistantId ||
-    !s.entries.some((e) => e.id === openAssistantId && e.kind === 'assistant')
-  ) {
-    return // 已收口：丢弃缓冲文本。
-  }
-  set({
-    conn: 'busy',
-    phaseText: 'Responding…',
-    awaitingNext: false,
-    openAssistantId,
-    liveStream: {
-      entryId: openAssistantId,
-      text:
-        (s.liveStream?.entryId === openAssistantId ? s.liveStream.text : '') +
-        text,
-    },
-  })
-  assertStreamInvariants(get(), 'flushStreamBuf:assistant')
-}
-
-/** 会话/历史切换：丢弃未落库的流式文本与字符统计。 */
-export function clearStreamBuf(): void {
-  streamBufText = ''
-  streamBufKind = null
-  streamBufElapsedMs = undefined
-  streamBufChunkCount = 0
-  if (streamBufRaf != null) {
-    cancelAnimationFrame(streamBufRaf)
-    streamBufRaf = null
-  }
-}
 
 export function flushLiveStream(s: ChatState): ChatState {
   const ls = s.liveStream
@@ -398,31 +246,190 @@ export function sealThoughtVisual(s: ChatState): ChatState {
   }
 }
 
+export const streamFor = paneService(() => {
+  let streamBufText = ''
+  let streamBufKind: StreamBufKind | null = null
+  let streamBufRaf: number | null = null
+  /** 缓冲内 chunk 携带的 elapsedMs（replay），flush 时"最后一个 chunk 生效"。 */
+  let streamBufElapsedMs: number | undefined
+  /** DEV: chunks coalesced into the current streamBuf frame (perf.mark detail). */
+  let streamBufChunkCount = 0
 
-/**
- * Flush the rAF stream buffer when the next event is not the same kind.
- *
- * 同类流式事件（thought→thought / chunk→chunk）**必须**继续攒进缓冲，
- * 否则 rAF 合帧完全失效：每个 chunk 都同步 flush 一次 = 每个 chunk 一次
- * set() + 一次整树渲染，正是本模块要消除的移动端卡顿。异类流（thought
- * ↔ assistant）与一切非流式事件（tool_call / 回合终态 / …）在处理前
- * 必须先落库，保证 scrollback 顺序（见模块头「顺序保证」）。
- *
- * 同类不 flush 的前提由调用方保证：prepareAgentStream 在 streamStartMs
- * 变化（生成流切换）时自己先 flushStreamBuf 再收口旧流。
- */
-export function flushStreamBufBeforeEvent(
-  set: SetState,
-  get: () => ChatState,
-  ev: AcpEvent,
-): void {
-  const incoming: StreamBufKind | null =
-    ev.type === 'thought' ? 'thought' : ev.type === 'chunk' ? 'assistant' : null
-  if (incoming == null) {
-    if (streamBufText !== '') flushStreamBuf(set, get)
-    return
+  /** 追加一段流式文本到合并缓冲；首次追加时调度 rAF flush。 */
+  function appendStreamBuf(
+    set: SetState,
+    get: () => ChatState,
+    kind: StreamBufKind,
+    text: string,
+    elapsedMs?: number,
+  ): void {
+    if (!text) return
+    // 缓冲里是另一种流（异常交错，如回答中回补思考）：先落库保序。
+    if (streamBufKind != null && streamBufKind !== kind) flushStreamBuf(set, get)
+    streamBufText += text
+    streamBufKind = kind
+    streamBufChunkCount++
+    if (elapsedMs != null) streamBufElapsedMs = elapsedMs
+    if (streamBufRaf == null) {
+      streamBufRaf = requestAnimationFrame(() => {
+        streamBufRaf = null
+        flushStreamBuf(set, get)
+      })
+    }
   }
-  if (streamBufKind != null && streamBufKind !== incoming) {
-    flushStreamBuf(set, get)
+
+  /**
+   * 把缓冲的流式文本一次性落库（每帧至多一次）。目标条目已被收口/清除时
+   * 丢弃缓冲（stop/会话切换后的残留文本不应再入 scrollback）。
+   * 落库目标 = liveStream（不直接写 entry.text）。
+   */
+  function flushStreamBuf(set: SetState, get: () => ChatState): void {
+    const text = streamBufText
+    const kind = streamBufKind
+    if (!text || !kind) return
+    const bufElapsedMs = streamBufElapsedMs
+    const chunkCount = streamBufChunkCount
+    streamBufText = ''
+    streamBufKind = null
+    streamBufElapsedMs = undefined
+    streamBufChunkCount = 0
+    if (streamBufRaf != null) {
+      cancelAnimationFrame(streamBufRaf)
+      streamBufRaf = null
+    }
+    const dev = import.meta.env.DEV
+    if (
+      dev &&
+      typeof performance !== 'undefined' &&
+      typeof performance.mark === 'function'
+    ) {
+      try {
+        performance.mark('acp:stream-flush', {
+          detail: { textLen: text.length, kind, chunks: chunkCount },
+        })
+      } catch {
+        // Older engines may reject mark options; ignore.
+      }
+    }
+    let s = get()
+    const openId = kind === 'thought' ? s.openThoughtId : s.openAssistantId
+    // liveStream 还挂在另一条上时先写回，禁止用本段缓冲覆盖对方正文。
+    // 同一生成流的 assistant → thought 切换保留 assistant 指针；显式
+    // 流边界和工具/回合收口再结束它。
+    if (s.liveStream && s.liveStream.entryId !== openId) {
+      const foreignId = s.liveStream.entryId
+      s = flushLiveStream(s)
+      set({
+        entries: s.entries.map((e) =>
+          e.id === foreignId && e.kind === 'assistant'
+            ? {
+                ...e,
+                // A thought from the same agent stream temporarily owns
+                // liveStream, but the assistant entry remains logically open.
+                streaming: kind === 'thought' && s.openAssistantId === foreignId,
+              }
+            : e,
+        ),
+        liveStream: s.liveStream,
+      })
+      s = get()
+    }
+    if (kind === 'thought') {
+      const openThoughtId = s.openThoughtId
+      if (
+        !openThoughtId ||
+        !s.entries.some((e) => e.id === openThoughtId && e.kind === 'thought')
+      ) {
+        // 已收口/被清除：丢弃缓冲文本。
+        return
+      }
+      set({
+        conn: 'busy',
+        phaseText: 'Thinking…',
+        awaitingNext: false,
+        openThoughtId,
+        // The assistant pointer stays open when this thought belongs to the
+        // same generation stream; it is cleared by an explicit stream boundary
+        // or tool/turn seal instead.
+        openAssistantId: s.openAssistantId,
+        // 只有正在流的行经 liveText 重渲染——分组/折叠/memo 全跳过。
+        liveStream: {
+          entryId: openThoughtId,
+          text:
+            (s.liveStream?.entryId === openThoughtId ? s.liveStream.text : '') +
+            text,
+          // Last chunk wins (TUI tracker updates on every chunk).
+          ...(bufElapsedMs != null ? { elapsedMs: bufElapsedMs } : {}),
+        },
+      })
+      assertStreamInvariants(get(), 'flushStreamBuf:thought')
+      return
+    }
+    // assistant
+    const openAssistantId = s.openAssistantId
+    if (
+      !openAssistantId ||
+      !s.entries.some((e) => e.id === openAssistantId && e.kind === 'assistant')
+    ) {
+      return // 已收口：丢弃缓冲文本。
+    }
+    set({
+      conn: 'busy',
+      phaseText: 'Responding…',
+      awaitingNext: false,
+      openAssistantId,
+      liveStream: {
+        entryId: openAssistantId,
+        text:
+          (s.liveStream?.entryId === openAssistantId ? s.liveStream.text : '') +
+          text,
+      },
+    })
+    assertStreamInvariants(get(), 'flushStreamBuf:assistant')
   }
-}
+
+  /** 会话/历史切换：丢弃未落库的流式文本与字符统计。 */
+  function clearStreamBuf(): void {
+    streamBufText = ''
+    streamBufKind = null
+    streamBufElapsedMs = undefined
+    streamBufChunkCount = 0
+    if (streamBufRaf != null) {
+      cancelAnimationFrame(streamBufRaf)
+      streamBufRaf = null
+    }
+  }
+
+
+  /**
+   * Flush the rAF stream buffer when the next event is not the same kind.
+   *
+   * 同类流式事件（thought→thought / chunk→chunk）**必须**继续攒进缓冲，
+   * 否则 rAF 合帧完全失效：每个 chunk 都同步 flush 一次 = 每个 chunk 一次
+   * set() + 一次整树渲染，正是本模块要消除的移动端卡顿。异类流（thought
+   * ↔ assistant）与一切非流式事件（tool_call / 回合终态 / …）在处理前
+   * 必须先落库，保证 scrollback 顺序（见模块头「顺序保证」）。
+   *
+   * 同类不 flush 的前提由调用方保证：prepareAgentStream 在 streamStartMs
+   * 变化（生成流切换）时自己先 flushStreamBuf 再收口旧流。
+   */
+  function flushStreamBufBeforeEvent(
+    set: SetState,
+    get: () => ChatState,
+    ev: AcpEvent,
+  ): void {
+    const incoming: StreamBufKind | null =
+      ev.type === 'thought' ? 'thought' : ev.type === 'chunk' ? 'assistant' : null
+    if (incoming == null) {
+      if (streamBufText !== '') flushStreamBuf(set, get)
+      return
+    }
+    if (streamBufKind != null && streamBufKind !== incoming) {
+      flushStreamBuf(set, get)
+    }
+  }
+
+  return { appendStreamBuf, flushStreamBuf, clearStreamBuf, flushStreamBufBeforeEvent }
+})
+
+export const { appendStreamBuf, flushStreamBuf, clearStreamBuf, flushStreamBufBeforeEvent } = streamFor()

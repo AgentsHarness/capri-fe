@@ -1,11 +1,9 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { feature } from '../../store/chat/extensions'
 import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
-import { useUiStore } from '../../store/ui'
-import { transport } from '../../api/client'
 import type { SessionInfoDetail, SessionInfoExt } from '../../api/types'
 import { fmtTok, shortCwd } from '../../format'
 import { contextUrgencyColor } from '../../theme/contextColor'
@@ -26,6 +24,7 @@ type AgentExt = Omit<SessionInfoExt, 'context'> & {
 
 /** The roster and hello supply the summary. Load agent details on demand. */
 export function SessionInfoModal() {
+  const { surface, transport, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const scope = useMetricScope('sessionInfo')
   const requested = useUiStore((s) => s.overlay?.kind === 'session-info')
@@ -87,7 +86,7 @@ export function SessionInfoModal() {
     } catch (error) {
       if (seq === reqSeq.current) setExtError(errMsg(error))
     }
-  }, [sessionDetails])
+  }, [useChatStore, transport, sessionDetails])
 
   useEffect(() => {
     if (!open) return
@@ -100,6 +99,7 @@ export function SessionInfoModal() {
     setShowResolved(true)
     void fetchInfo()
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -115,7 +115,7 @@ export function SessionInfoModal() {
       invalidate()
       window.removeEventListener('keydown', onKey, true)
     }
-  }, [open, scope, fetchInfo, close])
+  }, [surface, open, scope, fetchInfo, close])
 
   if (!open) return null
 

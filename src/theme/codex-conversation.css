@@ -24,7 +24,7 @@
   .gn-task-detail { flex: none; max-width: 28%; }
   .gn-task-meta {
     max-width: 22%;
-    @media (width < 40rem) { display: none; }
+    @container capri (width < 40rem) { display: none; }
   }
 
   #running-tasks-bar {
@@ -104,7 +104,7 @@
       padding: 8px 12px;
       font-size: 13px;
       line-height: 1.45;
-      @media (width < 40rem) { font-size: 16px; }
+      @container capri (width < 40rem) { font-size: 16px; }
     }
   }
 
@@ -223,7 +223,7 @@
     img { width: 18px; height: 18px; object-fit: contain; border-radius: 4px; }
   }
 
-  @media (width < 40rem) {
+  @container capri (width < 40rem) {
     .gn-queue-message:has(.gn-queue-images) {
       flex-wrap: wrap;
       > .truncate { flex: 1; }
@@ -320,14 +320,14 @@
     .gn-image-attachment img {
       width: auto;
       min-width: 96px;
-      max-width: min(232px, 55vw);
+      max-width: min(232px, 55cqw);
       height: auto;
       max-height: 160px;
     }
   }
-  @media (width < 40rem) {
+  @container capri (width < 40rem) {
     .gn-image-gallery:has(> div + div), .gn-user-images > div:has(> div + div) {
-      .gn-image-attachment img { max-width: calc(45vw - 28px); }
+      .gn-image-attachment img { max-width: calc(45cqw - 28px); }
     }
   }
   .gn-image-gallery {
@@ -348,7 +348,7 @@
   .gn-reply img[data-no-fold], .gn-md img[data-no-fold] {
     border-radius: 12px;
     max-width: 100%;
-    max-height: 60vh;
+    max-height: 60cqh;
     object-fit: contain;
   }
 
@@ -419,7 +419,7 @@
         border-bottom: 1px solid var(--color-gn-prompt-border);
         &:has(a) { min-width: 10em; }
         &:has(code) { min-width: 12em; }
-        @media (width < 40rem) {
+        @container capri (width < 40rem) {
           font-size: 13.5px;
           min-width: 3.5em;
           padding-inline: 0.45em;

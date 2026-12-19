@@ -8,6 +8,7 @@ import { toolDefaultDisplay } from '../../../scrollback/toolDefault'
 import { isEditToolKind } from '../../../theme/toolFamily'
 import { planTodos, toolVerb } from '../format'
 import {
+  toolsFor,
   absorbBashOutputIntoBgTask,
   absorbTaskOutputIntoBgTask,
   extractTarget,
@@ -15,7 +16,6 @@ import {
   isOrphanBashStreamUpdate,
   mergeToolCall,
   shouldSuppressToolFromScrollback,
-  suppressedToolIds,
   toolCallIdOf,
   toolKindName,
 } from '../tools'
@@ -25,13 +25,15 @@ import {
 } from '../stream'
 import { busyPlausibleForView } from '../turnStatus'
 import { liteAfterLiveBody } from '../historyFill'
-import { historyReplayActive } from '../globals'
+import { globalsFor } from '../globals'
 
 export function handleToolEvent(
   set: SetState,
   get: () => ChatState,
   ev: AcpEvent,
 ): boolean {
+  const { suppressedToolIds } = toolsFor(get)
+  const { historyReplayActive } = globalsFor(get)
   switch (ev.type) {
       case 'tool_call': {
         // 多会话广播（host withSid 约定）：非当前会话忽略。

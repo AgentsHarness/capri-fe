@@ -1,9 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef } from 'react'
 import { native, type NativeAction } from '../../api/rpc/native'
 import { useNativeRead } from '../../hooks/useNativeRead'
-import { useChatStore } from '../../store/chat'
 import { turnIsLive } from '../../store/chat/turnStatus'
-import { useUiStore } from '../../store/ui'
 import { ExistingTask } from './ExistingTasks'
 import { CreateSchedule, ScheduleRow, type Schedule } from './DshSchedules'
 
@@ -44,6 +43,7 @@ function useExistingTasks() {
 const scoped = { currentOnly: true }
 
 export function useTaskRows() {
+  const { useChatStore, useUiStore } = usePane()
   const tasks = useExistingTasks()
   const result = useNativeRead<{ currentOnly?: boolean; items: Schedule[] }>(native.schedules, scoped)
   const { scope, refresh } = result
@@ -62,7 +62,7 @@ export function useTaskRows() {
   }, [scope, active, refresh])
   useEffect(() => {
     if (draft && draft.scope !== scope) useUiStore.getState().closeOverlay('schedule')
-  }, [scope, draft])
+  }, [useUiStore, scope, draft])
   if (scope) for (const row of rows) {
     tasks.push(<ScheduleRow key={scope + row.id} scope={scope} task={row} refresh={refresh} />)
   }

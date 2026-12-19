@@ -1,11 +1,12 @@
 import { shouldNotify } from '../../notifyConfig'
-import { dismissToast, pushToast } from '../../toast'
+import { toastFor } from '../../toast'
 import type { ChatState, SetState } from '../types'
 import {
   NOTICE_DEDUP_WINDOW_MS,
 } from '../globals'
 
 export function noticeActions(set: SetState, get: () => ChatState) {
+  const { dismissToast, pushToast } = toastFor(get)
   return {
   clearCompletedNotice: (sessionId) => {
     if (!sessionId) return
@@ -69,7 +70,7 @@ export function noticeActions(set: SetState, get: () => ChatState) {
       try {
         void Promise.resolve(Notification.requestPermission())
           .then((p) => {
-            if (!get().completedNotices[sessionId]) {
+            if (get().hostId !== s.hostId || !get().completedNotices[sessionId]) {
               dismissToast(toastId)
               return
             }

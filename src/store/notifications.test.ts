@@ -58,6 +58,19 @@ it('普通权限和范围审批按会话与收到时间去重，遵循通知设�
 })
 
 describe('完成提醒：sessions 状态转移的统一订阅', () => {
+  it('两台设备会话同名时，不把切换前尚未派发的完成提醒写到下一台设备', async () => {
+    const original = useChatStore.getState()
+    try {
+      useChatStore.setState({ hostId: 'one', sessions: [row('shared', true)], completedNotices: {} })
+      useChatStore.setState({ sessions: [row('shared', false)] })
+      useChatStore.setState({ hostId: 'two', sessions: [row('shared', true)] })
+      await Promise.resolve()
+      expect(useChatStore.getState().completedNotices).toEqual({})
+    } finally {
+      useChatStore.setState(original)
+    }
+  })
+
   it('busy true → false 的会话各记一次完成（当前会话除外）', async () => {
     useChatStore.setState({
       sessionId: 'cur',

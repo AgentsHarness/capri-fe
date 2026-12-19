@@ -1,8 +1,7 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, MessageSquare, RefreshCw, Server, X } from 'lucide-react'
 import { Spinner } from '../../ui/Spinner'
-import { transport } from '../../../api/client'
-import { useChatStore } from '../../../store/chat'
 import type { HubRelayStats, SubscriberRow } from '../../../api/types'
 import { describeUserAgent, fmtConnectedFor, shortenIP } from '../../../lib/subscriberFormat'
 
@@ -26,6 +25,7 @@ function sessionLabel(sessionId: string, titles: Map<string, string>): string {
 }
 
 export function SubscribersPanel({ onClose }: { onClose: () => void }) {
+  const { surface, transport, useChatStore } = usePane()
   const mode = useChatStore((s) => s.mode)
   const feSubscribers = useChatStore((s) => s.feSubscribers)
   const selfId = useChatStore((s) => s.feSubscriberId)
@@ -53,7 +53,7 @@ export function SubscribersPanel({ onClose }: { onClose: () => void }) {
     } finally {
       setLoading(false)
     }
-  }, [mode])
+  }, [transport, mode])
 
   useEffect(() => {
     void load()
@@ -82,6 +82,7 @@ export function SubscribersPanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
@@ -89,7 +90,7 @@ export function SubscribersPanel({ onClose }: { onClose: () => void }) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [surface, onClose])
 
   // 会话标题：侧栏已有会话列表 → 直接查；历史里没有的（别的页在看很久
   // 以前的会话）就显示 id 前缀。
@@ -121,7 +122,7 @@ export function SubscribersPanel({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-label="在线订阅者"
-        className="gn-modal-panel my-auto flex max-h-[85dvh] w-full min-w-0 max-w-3xl flex-col select-text touch-pan-y"
+        className="gn-modal-panel my-auto flex max-h-[85cqh] w-full min-w-0 max-w-3xl flex-col select-text touch-pan-y"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <header className="gn-modal-header">

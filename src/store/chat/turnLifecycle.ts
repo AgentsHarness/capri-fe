@@ -1,20 +1,20 @@
+import type { PaneOwner } from '../paneScope'
+import { paneService } from '../paneScope'
 import type { ContentBlock, ScrollEntry } from '../../api/types'
-import { transport } from '../../api/client'
 import type { ChatState, SetState } from './types'
 import { nid } from './ids'
 import { toolVerb } from './format'
 import {
-  clearStreamBuf,
+  streamFor,
   finishThought,
   flushLiveStream,
-  flushStreamBuf,
   isEmptyAssistant,
   sealAssistantStream,
   sealThought,
 } from './stream'
 import { isTurnEndLine, tailHasRetryBanner, turnIsLive, turnMarker } from './turnStatus'
 import { isBashBlocks, promptAttachments, userRowText } from '../promptQueue'
-import { historyReplayActive } from './globals'
+import { globalsFor } from './globals'
 import type { StreamBufKind } from './stream'
 
 export type { StreamBufKind }
@@ -47,6 +47,7 @@ export function finalizeTurn(
   stopReason: string | undefined,
   wireElapsedMs?: number,
 ): void {
+  const { flushStreamBuf } = streamFor(get)
   // 流式缓冲先落库：收口前的最后一段思考文本不能丢（兜底定时器路径
   // 不经 handleEvent，这里统一保证）。
   flushStreamBuf(set, get)
@@ -119,7 +120,7 @@ export function finalizeTurn(
       xaiRequests: [],
       liveStream: null,
       entries: [
-        ...settleTurnEntries(flushed.entries),
+        ...settleTurnEntries(flushed.entries, {}, get),
         ...(marker ? [marker] : []),
       ],
     }
@@ -142,6 +143,7 @@ export function adoptTurn(
   get: () => ChatState,
   adopted: { id: string; text: string; blocks?: ContentBlock[] },
 ): boolean {
+  const { flushStreamBuf } = streamFor(get)
   if (turnIsLive(get())) return false
   flushStreamBuf(set, get)
   // Seal any leftover thought from prior turn, then append the user row.
@@ -261,15 +263,6 @@ export const SUBAGENT_VIEW_ACTIVITY_TYPES = new Set([
   'reasoning_completed',
 ])
 
-export let subagentSettleTimer: number | null = null
-
-export function clearSubagentSettleTimer(): void {
-  if (subagentSettleTimer != null) {
-    window.clearTimeout(subagentSettleTimer)
-    subagentSettleTimer = null
-  }
-}
-
 /** 父回合是否有未决活动（open 流式条目 / 运行中工具）。 */
 export function parentTurnHasOpenActivity(s: ChatState): boolean {
   if (s.openAssistantId != null || s.openThoughtId != null) return true
@@ -278,32 +271,6 @@ export function parentTurnHasOpenActivity(s: ChatState): boolean {
       (e.kind === 'tool' && (e.status === 'pending' || e.status === 'in_progress')) ||
       (e.kind === 'thought' && e.streaming),
   )
-}
-
-/**
- * 武装兜底：已知子代理会话的收口事件到达且父回合 live、无未决父活动时，
- * 延迟收口父回合（触发时再复核一次同样的条件）。同一等待窗口内重复的
- * 终态事件不重复武装。
- */
-export function armSubagentTurnSettleFallback(
-  set: SetState,
-  get: () => ChatState,
-): void {
-  const s = get()
-  if (!turnIsLive(s) || parentTurnHasOpenActivity(s)) return
-  if (subagentSettleTimer != null) return
-  // 武装时捕获兜底所属的父会话：定时器可能在会话切换之后才触发，而
-  // finalizeTurn 作用于当前会话的 conn/entries/streamBuf——跨会话触发
-  // 会把刚切换的新会话的活跃回合错误收口。
-  const armedSessionId = s.sessionId
-  subagentSettleTimer = window.setTimeout(() => {
-    subagentSettleTimer = null
-    const cur = get()
-    // 会话已切换：兜底属于离开的会话，绝不为当前会话收口。
-    if (cur.sessionId !== armedSessionId) return
-    if (!turnIsLive(cur) || parentTurnHasOpenActivity(cur)) return
-    finalizeTurn(set, get, undefined)
-  }, SUBAGENT_SETTLE_GRACE_MS)
 }
 
 /**
@@ -316,58 +283,6 @@ export function armSubagentTurnSettleFallback(
  * 通道仍开 → no-op（瞬断自愈或结果已由 live 通道渲染）。
  */
 export const TURN_BLIP_GRACE_MS = 10_000
-
-export let turnBlipTimer: number | null = null
-
-export function clearTurnBlipTimer(): void {
-  if (turnBlipTimer != null) {
-    window.clearTimeout(turnBlipTimer)
-    turnBlipTimer = null
-  }
-}
-
-/**
- * 武装瞬断看门狗。捕获武装时的回合身份（会话 + turnStartedAt）：触发
- * 时同一回合仍 live 才动作——回合已收口 / 新回合已开始 / 会话已切换
- * 都不该补错误态（那会污染已成功收口的视图）。
- */
-export function armTurnBlipWatchdog(
-  set: SetState,
-  get: () => ChatState,
-  msg: string,
-): void {
-  if (turnBlipTimer != null) return
-  const armedSessionId = get().sessionId
-  const armedTurnStart = get().turnStartedAt
-  turnBlipTimer = window.setTimeout(() => {
-    turnBlipTimer = null
-    const cur = get()
-    if (cur.sessionId !== armedSessionId || cur.turnStartedAt !== armedTurnStart) {
-      return
-    }
-    if (!turnIsLive(cur)) return
-    // 通道仍开：回合还在正常推进（长工具调用、静默期都可能）——不动。
-    if (transport.isLiveOpen()) return
-    clearStreamBuf()
-    // 看门狗触发时 live 通道已断——live error 事件不会再来，顶栏提示必须
-    // 就地设置（host 级失败，会话无关，不进时间线、不写 statusText）。
-    get().setLayerError('host', {
-      level: 'error',
-      message: msg,
-      at: Date.now(),
-    })
-    set({
-      ...sealThought(cur),
-      pendingOptimisticUserId: undefined,
-      conn: 'error',
-      statusText: '',
-      awaitingNext: false,
-      turnStartedAt: undefined,
-      currentPromptId: undefined,
-      promptAcceptedAt: undefined,
-    })
-  }, TURN_BLIP_GRACE_MS)
-}
 
 /**
  * Whether the scrollback tail already ends with a turn-end marker/cue and
@@ -438,7 +353,9 @@ export function turnFailureMarkerSuppressed(
 export function settleTurnEntries(
   entries: ScrollEntry[],
   opts: { replay?: boolean } = {},
+  owner?: PaneOwner,
 ): ScrollEntry[] {
+  const { historyReplayActive } = globalsFor(owner)
   const replay = opts.replay === true || historyReplayActive()
   const kept: ScrollEntry[] = []
   for (const e of entries) {
@@ -472,3 +389,99 @@ export function settleTurnEntries(
   }
   return kept
 }
+
+export const turnTimersFor = paneService((pane) => {
+  const { transport } = pane
+  const { clearStreamBuf } = streamFor(pane)
+
+  let subagentSettleTimer: number | null = null
+
+  function clearSubagentSettleTimer(): void {
+    if (subagentSettleTimer != null) {
+      window.clearTimeout(subagentSettleTimer)
+      subagentSettleTimer = null
+    }
+  }
+
+  /**
+   * 武装兜底：已知子代理会话的收口事件到达且父回合 live、无未决父活动时，
+   * 延迟收口父回合（触发时再复核一次同样的条件）。同一等待窗口内重复的
+   * 终态事件不重复武装。
+   */
+  function armSubagentTurnSettleFallback(
+    set: SetState,
+    get: () => ChatState,
+  ): void {
+    const s = get()
+    if (!turnIsLive(s) || parentTurnHasOpenActivity(s)) return
+    if (subagentSettleTimer != null) return
+    // 武装时捕获兜底所属的父会话：定时器可能在会话切换之后才触发，而
+    // finalizeTurn 作用于当前会话的 conn/entries/streamBuf——跨会话触发
+    // 会把刚切换的新会话的活跃回合错误收口。
+    const armedSessionId = s.sessionId
+    subagentSettleTimer = window.setTimeout(() => {
+      subagentSettleTimer = null
+      const cur = get()
+      // 会话已切换：兜底属于离开的会话，绝不为当前会话收口。
+      if (cur.sessionId !== armedSessionId) return
+      if (!turnIsLive(cur) || parentTurnHasOpenActivity(cur)) return
+      finalizeTurn(set, get, undefined)
+    }, SUBAGENT_SETTLE_GRACE_MS)
+  }
+
+  let turnBlipTimer: number | null = null
+
+  function clearTurnBlipTimer(): void {
+    if (turnBlipTimer != null) {
+      window.clearTimeout(turnBlipTimer)
+      turnBlipTimer = null
+    }
+  }
+
+  /**
+   * 武装瞬断看门狗。捕获武装时的回合身份（会话 + turnStartedAt）：触发
+   * 时同一回合仍 live 才动作——回合已收口 / 新回合已开始 / 会话已切换
+   * 都不该补错误态（那会污染已成功收口的视图）。
+   */
+  function armTurnBlipWatchdog(
+    set: SetState,
+    get: () => ChatState,
+    msg: string,
+  ): void {
+    if (turnBlipTimer != null) return
+    const armedSessionId = get().sessionId
+    const armedTurnStart = get().turnStartedAt
+    turnBlipTimer = window.setTimeout(() => {
+      turnBlipTimer = null
+      const cur = get()
+      if (cur.sessionId !== armedSessionId || cur.turnStartedAt !== armedTurnStart) {
+        return
+      }
+      if (!turnIsLive(cur)) return
+      // 通道仍开：回合还在正常推进（长工具调用、静默期都可能）——不动。
+      if (transport.isLiveOpen()) return
+      clearStreamBuf()
+      // 看门狗触发时 live 通道已断——live error 事件不会再来，顶栏提示必须
+      // 就地设置（host 级失败，会话无关，不进时间线、不写 statusText）。
+      get().setLayerError('host', {
+        level: 'error',
+        message: msg,
+        at: Date.now(),
+      })
+      set({
+        ...sealThought(cur),
+        pendingOptimisticUserId: undefined,
+        conn: 'error',
+        statusText: '',
+        awaitingNext: false,
+        turnStartedAt: undefined,
+        currentPromptId: undefined,
+        promptAcceptedAt: undefined,
+      })
+    }, TURN_BLIP_GRACE_MS)
+  }
+
+  return { clearSubagentSettleTimer, armSubagentTurnSettleFallback, clearTurnBlipTimer, armTurnBlipWatchdog }
+})
+
+export const { clearSubagentSettleTimer, armSubagentTurnSettleFallback, clearTurnBlipTimer, armTurnBlipWatchdog } = turnTimersFor()

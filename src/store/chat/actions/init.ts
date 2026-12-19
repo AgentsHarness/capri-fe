@@ -1,30 +1,19 @@
+import { elicitationFor } from '../../mcpElicitWait'
+import { paneOf } from '../../paneScope'
 import type { StoreApi } from 'zustand'
-import { transport } from '../../../api/client'
-import { applyQueueChanged } from '../../promptQueue'
+import { initialPaneView } from '../../../lib/splitPane'
+import { queueFor } from '../../promptQueue'
+import { streamFor } from '../stream'
 import { usePins } from '../../historyPins'
 import type { ChatState, SetState } from '../types'
-import {
-  runtime,
-  bufferHistoryWindowEvent,
-  clearContinueSessionTimer,
-  clearPeerSessionLoad,
-} from '../globals'
-import {
-  applyDensityDefaults,
-  loadGlobalModeFlags,
-  loadPlanModes,
-  MODE_FLAGS_KEY,
-  PLAN_FLAGS_KEY,
-  saveModeFlags,
-  savePlanMode,
-} from '../modePersist'
+import { globalsFor } from '../globals'
+import { modesFor, applyDensityDefaults, MODE_FLAGS_KEY, PLAN_FLAGS_KEY } from '../modePersist'
 import { applyModeFlags } from '../modeApply'
 import { isPlanPermissionSignal, permissionOf } from '../modeView'
 import { watchNativePreferences } from '../nativePreferences'
 import { densityForRank } from '../../settings'
 import {
-  armSubagentTurnSettleFallback,
-  clearSubagentSettleTimer,
+  turnTimersFor,
   PARENT_TURN_ACTIVITY_TYPES,
   SUBAGENT_VIEW_ACTIVITY_TYPES,
   TURN_TERMINAL_TYPES,
@@ -71,6 +60,11 @@ export function initChat(
   get: () => ChatState,
   api: StoreApi<ChatState>,
 ): () => void {
+    const { bufferHistoryWindowEvent, clearContinueSessionTimer, clearPeerSessionLoad, runtime } = globalsFor(get)
+    const { armSubagentTurnSettleFallback, clearSubagentSettleTimer, clearTurnBlipTimer } = turnTimersFor(get)
+    const { applyQueueChanged } = queueFor(get)
+    const { loadGlobalModeFlags, loadPlanModes, modeStorageKey, saveModeFlags, savePlanMode } = modesFor(get)
+    const { target, transport } = paneOf(get)
     const unsub = transport.onEvent((ev) => {
       const s = get()
       if (ev.type === 'local_sse_disconnected' && s.mode === 'local') {
@@ -247,6 +241,7 @@ export function initChat(
         selectedHostId: undefined,
         hostId: undefined,
         hostName: 'Localhost',
+        ...(target && initialPaneView(target, transport.getLocalHostId() ?? undefined)),
       })
     }
     const stopNativePreferences = watchNativePreferences(api)
@@ -264,19 +259,19 @@ export function initChat(
     // 照样触发（多同步一次），卸载场景更是在 transport.disconnect()
     // 之后触发，必然被 abort 并打一行控制台错误。
     const pinsSyncTimer = setTimeout(() => {
-      void usePins.getState().syncPrefsFromHub()
+      if (!target) void usePins.getState().syncPrefsFromHub()
     }, 0)
     // 多 Tab 同步：监听 storage 事件，当另一标签页（同源）切换了全局权限模式
     // （ask / auto / always-approve）或当前会话的 planMode 时，本标签页立即同步。
     const onStorage = (e: StorageEvent) => {
-      if (e.key === MODE_FLAGS_KEY) {
+      if (e.key === modeStorageKey(MODE_FLAGS_KEY)) {
         const flags = loadGlobalModeFlags()
         if (flags.permissionMode !== undefined) {
           applyModeFlags(set, { permissionMode: flags.permissionMode })
         } else {
           set({ permissionMode: undefined })
         }
-      } else if (e.key === PLAN_FLAGS_KEY) {
+      } else if (e.key === modeStorageKey(PLAN_FLAGS_KEY)) {
         const curSid = get().sessionId
         if (curSid) {
           const planModes = loadPlanModes()
@@ -310,6 +305,11 @@ export function initChat(
       stopNativePreferences()
       clearContinueSessionTimer()
       clearPeerSessionLoad()
+      clearSubagentSettleTimer()
+      clearTurnBlipTimer()
+      streamFor(get).clearStreamBuf()
+      elicitationFor(get).clearUrlWait()
+      runtime.sessionSwitchGen++
       get().stopTopTaskPolling()
       set({ runtimeHost: undefined, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
       transport.disconnect()

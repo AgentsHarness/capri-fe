@@ -1,9 +1,9 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw, Search, Server, X } from 'lucide-react'
 import type { McpListServer } from '../../../api/transport'
 import { usePendingAction } from '../../../hooks/usePendingAction'
 import { isMcpConnected, rowMatchesQuery, serverGroup, toolCountOf, type McpRow } from '../../../lib/mcpPanel'
-import { useChatStore } from '../../../store/chat'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { extensionScope, feature } from '../../../store/chat/extensions'
 import { hasPendingInteraction } from '../../../store/chat/pending'
@@ -12,6 +12,7 @@ import { McpServerCard } from './mcp/McpServerCard'
 const iconButton = 'inline-flex size-8 shrink-0 items-center justify-center rounded text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-50'
 
 export function McpPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { surface, useChatStore } = usePane()
   const sessionList = useChatStore(state => !!feature(state, 'mcp')?.session)
   const manage = useChatStore(state => feature(state, 'manageMcp'))
   const idle = useChatStore(state => commandAccess(state).idle)
@@ -59,20 +60,21 @@ export function McpPanel({ open, onClose }: { open: boolean; onClose: () => void
     }
     void load()
     return () => { cancelled = true }
-  }, [open, scope, refresh, mcpVersion, mcpList, syncMcpServers])
+  }, [useChatStore, open, scope, refresh, mcpVersion, mcpList, syncMcpServers])
 
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
+      if (!surface.ownsKeys(event)) return
       if (event.key !== 'Escape' || event.isComposing || hasPendingInteraction(useChatStore.getState()) ||
-          document.querySelector('dialog.gn-confirm[open]')) return
+          surface.query('dialog.gn-confirm[open]')) return
       event.preventDefault()
       event.stopPropagation()
       onClose()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, onClose])
+  }, [surface, useChatStore, open, onClose])
 
   const rows = useMemo(() => {
     if (sessionList) return list
@@ -120,7 +122,7 @@ export function McpPanel({ open, onClose }: { open: boolean; onClose: () => void
       style={responding ? { display: 'none' } : undefined} role="dialog" aria-modal="true" aria-label="MCP 服务器"
       onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
       <div ref={panelRef} tabIndex={-1}
-        className="gn-modal-panel flex max-h-[min(85dvh,760px)] w-full min-w-0 max-w-[680px] flex-col shadow-2xl">
+        className="gn-modal-panel flex max-h-[min(85cqh,760px)] w-full min-w-0 max-w-[680px] flex-col shadow-2xl">
         <header className="gn-modal-header justify-between py-2.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="flex items-center gap-2 whitespace-nowrap text-[14px] font-bold text-gn-fg">

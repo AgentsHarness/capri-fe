@@ -1,11 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
-import { useUiStore } from '../../store/ui'
-import { transport } from '../../api/client'
-import { pushToast } from '../../store/toast'
 
 /** /search returns one bounded snapshot for the selected workspace. */
 type ContentMatch = {
@@ -82,12 +79,14 @@ function parseResult(raw: unknown): ContentSearchResult {
 }
 
 export function ContentSearchModal() {
+  const { useChatStore } = usePane()
   const scope = useChatStore(workspaceScope)
   const enabled = useChatStore((s) => workspaceCan(s, 'contentSearch') && !!workspaceCwd(s))
   return enabled ? <WorkspaceSearch key={scope} /> : null
 }
 
 function WorkspaceSearch() {
+  const { pushToast, surface, transport, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const open = useUiStore((s) => s.overlay?.kind === 'content-search')
   const prefill = useUiStore((s) =>
@@ -153,7 +152,7 @@ function WorkspaceSearch() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [open, query])
+  }, [transport, useChatStore, open, query])
 
   /** Copy `path:line` — row click / Enter (TUI yank path). */
   const copyHit = useCallback((idx: number) => {
@@ -164,7 +163,7 @@ function WorkspaceSearch() {
       .writeText(text)
       .then(() => pushToast(`已复制 ${text}`))
       .catch(() => pushToast('复制失败：剪贴板不可用'))
-  }, [rows])
+  }, [pushToast, rows])
 
   // Keep the selected row visible while ↑/↓ walks the list.
   useEffect(() => {
@@ -175,6 +174,7 @@ function WorkspaceSearch() {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       const prevent = () => {
         e.preventDefault()
         e.stopPropagation()
@@ -201,7 +201,7 @@ function WorkspaceSearch() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, rows.length, sel, copyHit, closeContentSearch])
+  }, [surface, open, rows.length, sel, copyHit, closeContentSearch])
 
   if (!open) return null
 
@@ -247,7 +247,7 @@ function WorkspaceSearch() {
           )}
         </div>
 
-        <div ref={listRef} className="gn-no-scrollbar max-h-[52vh] min-h-[120px] overflow-y-auto">
+        <div ref={listRef} className="gn-no-scrollbar max-h-[52cqh] min-h-[120px] overflow-y-auto">
           {noRoot ? (
             <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
               暂无活动会话工作目录 — 先打开一个会话再搜索

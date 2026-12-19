@@ -1,6 +1,6 @@
+import { usePane } from '../../../hooks/usePane'
 import { Check, ChevronLeft } from 'lucide-react'
 import { Spinner } from '../../ui/Spinner'
-import { transport } from '../../../api/client'
 import {
   type ChangeFilter,
   type DiffHunkBlock,
@@ -70,6 +70,7 @@ export function GitChangesTab({
   onDiscardClick,
   onStageHunk,
 }: GitChangesTabProps) {
+  const { transport } = usePane()
   const selectedPath = selectedRow?.path
   const fileRow = (row: StatusRow) => (
     <FileRow

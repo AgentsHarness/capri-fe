@@ -1,16 +1,16 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect } from 'react'
 import { native } from '../../api/rpc/native'
 import { useNativeRead } from '../../hooks/useNativeRead'
 import { usePendingAction } from '../../hooks/usePendingAction'
-import { useChatStore } from '../../store/chat'
 import { nid } from '../../store/chat/ids'
-import { nativeScope, runNative } from '../../store/chat/native'
-import { patchSide, sideText, type SideQuestion, type SideReply } from '../../store/chat/sideQuestion'
-import { pushToast } from '../../store/toast'
+import { nativeFor, nativeScope } from '../../store/chat/native'
+import { sideQuestionsFor, sideText, type SideQuestion, type SideReply } from '../../store/chat/sideQuestion'
 
 type Side = { id: string; title?: string | { title?: string }; live: boolean; createdAt: number }
 
 export function SideQuestions() {
+  const { useChatStore } = usePane()
   const { scope, data } = useNativeRead<Side[]>(native.sideChats)
   const entries = useChatStore(s => scope ? s.entries : undefined)
   useEffect(() => {
@@ -24,12 +24,15 @@ export function SideQuestions() {
         }))
       return restored.length ? { entries: [...s.entries, ...restored] } : s
     })
-  }, [data, scope])
+  }, [useChatStore, data, scope])
   return scope && entries?.filter(e => e.kind === 'btw').map(e => e.sideId && !e.error && (e.streaming || (e.open && !e.answer))
     ? <ReadReply key={e.id} id={e.id} sideId={e.sideId} scope={scope} /> : null)
 }
 
 function ReadReply({ scope, id, sideId }: { scope: string; id: string; sideId: string }) {
+  const { paneScope } = usePane()
+  const { runNative } = nativeFor(paneScope)
+  const { patchSide } = sideQuestionsFor(paneScope)
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -56,11 +59,14 @@ function ReadReply({ scope, id, sideId }: { scope: string; id: string; sideId: s
     }
     void read()
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [scope, id, sideId])
+  }, [runNative, patchSide, scope, id, sideId])
   return null
 }
 
 export function SideAction({ entry }: { entry: SideQuestion }) {
+  const { paneScope, pushToast, useChatStore } = usePane()
+  const { patchSide } = sideQuestionsFor(paneScope)
+  const { runNative } = nativeFor(paneScope)
   const scope = useChatStore(s => nativeScope(s, native.stopSide))
   const { busy, run } = usePendingAction()
   if ((!entry.streaming && !entry.error) || !scope) return null

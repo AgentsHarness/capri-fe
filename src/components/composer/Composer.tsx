@@ -1,15 +1,13 @@
+import { usePane } from '../../hooks/usePane'
 import { useShallow } from 'zustand/react/shallow'
 import type { ContentBlock } from '../../api/types'
 import { cancelBeforeSend, queueAccess } from '../../store/chat/queueAccess'
 import { turnIsLive } from '../../store/chat/turnStatus'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useChatStore } from '../../store/chat'
 import { useFePrefs, usePins } from '../../store/historyPins'
 import { hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
 import { sessionInUse, workspaceScope } from '../../store/chat/workspace'
-import { dismissToast, pushToast } from '../../store/toast'
 import { blockSessionSend, DIRECTORY_TOAST, needsWorkingDirectory, type SendOptions } from '../../store/chat/send'
-import { usePromptQueue } from '../../store/promptQueue'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { literalSlashPadding, inputOption } from '../../store/chat/extensions'
 import { historyShortcut } from '../../store/chat/commandAccess'
@@ -24,7 +22,7 @@ import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { promptImageChips } from '../../lib/composerBlocks'
 import { useScrollbarGutter } from '../../hooks/useScrollbarGutter'
 import { useEscLadder } from './useEscLadder'
-import { clearEscArm, escArmTimestamp } from '../../hooks/useScrollbackKeys'
+import { escapeFor } from '../../hooks/useScrollbackKeys'
 import { useModeMenu } from './useModeMenu'
 import {
   loadPromptHistory,
@@ -39,7 +37,7 @@ import { useAtPicker } from './useAtPicker'
 import { useComposerDraft } from './useComposerDraft'
 import { useComposerKeydown } from './useComposerKeydown'
 import { useSendQueuedItem } from './useSendQueuedItem'
-import { noteLocalPrompt } from './localPrompt'
+import { localPromptFor } from './localPrompt'
 import { TurnStatusLine } from './TurnStatusLine'
 import { ComposerFooter, SessionInUseNotice } from './ComposerFooter'
 import { EmptyStatePicker } from '../scrollback/EmptyState'
@@ -52,6 +50,8 @@ import { InterjectConfirmModal } from './InterjectConfirmModal'
 
 /** Composer：底部输入区（草稿 / 队列 / 菜单 / 发送）。 */
 export function Composer({ guest = false }: { guest?: boolean }) {
+  const { compactPane, dismissToast, paneScope, pushToast, surface, useChatStore, usePromptQueue } = usePane()
+  const { noteLocalPrompt } = localPromptFor(paneScope)
   const isTouch = useTouchUi()
   const taRef = useRef<HTMLTextAreaElement>(null)
   const conn = useChatStore((s) => s.conn)
@@ -62,7 +62,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const needsDirectory = useChatStore(needsWorkingDirectory)
   useEffect(() => {
     if (needsDirectory) return () => dismissToast(DIRECTORY_TOAST)
-  }, [needsDirectory])
+  }, [dismissToast, needsDirectory])
 
   const draft = useComposerDraft({ taRef, guest, isTouch })
   const {
@@ -99,13 +99,13 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     setText('')
     setChips([])
     setHistOpen(false)
-    if (!isTouch) taRef.current?.focus()
-  }, [composerClearNonce, isTouch, setText, setChips])
+    if (!isTouch && surface.active) taRef.current?.focus()
+  }, [surface, composerClearNonce, isTouch, setText, setChips])
   // Mirror the draft length for the global handler (write-only store
   // field — nothing subscribes, so per-keystroke updates cost no render).
   useEffect(() => {
-    useChatStore.setState({ composerDraftLen: text.length })
-  }, [text])
+    useChatStore.setState({ composerDraftLen: text.length || chips.length })
+  }, [useChatStore, text, chips.length])
   // 立即发送确认拦截（若有未决提问或权限审批，需弹窗确认才抢占）
   const [interjectTarget, setInterjectTarget] = useState<{ id: string; scope: string; version?: number } | null>(null)
   // Keep focus in sync with store focusMode (Tab toggles on desktop) — but skip
@@ -121,12 +121,12 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       if (focusMode !== 'prompt') taRef.current?.blur()
       return
     }
-    if (focusMode === 'prompt') {
+    if (focusMode === 'prompt' && surface.active) {
       taRef.current?.focus()
     } else {
       taRef.current?.blur()
     }
-  }, [focusMode, isTouch, guest])
+  }, [surface, focusMode, isTouch, guest])
 
   const send = useChatStore((s) => s.send)
   // 只记录本端刚发出、还在等回执的回合。忙时入队不会改变 currentPromptId。
@@ -139,7 +139,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           opts?.onLocalEcho?.(target, promptId)
         },
       }),
-    [send],
+    [noteLocalPrompt, send],
   )
   /** TUI FollowUps state — turn-end suggestion chips (x.ai/follow_ups). */
   const followUps = useChatStore((s) => s.followUps)
@@ -276,7 +276,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           if (fromShell) setShellMode(false)
           consumeDraftForSend()
           if (isTouch) taRef.current.blur()
-          else taRef.current.focus()
+          else if (surface.active) taRef.current.focus()
         },
       })
     } finally {
@@ -298,7 +298,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       return
     }
     if (blockSessionSend(st)) {
-      if (!isTouch) taRef.current?.focus()
+      if (!isTouch && surface.active) taRef.current?.focus()
       return
     }
     // 原文发送写法（`\/…` / 行首空白 + `/…`）的前缀是 composer 语法，
@@ -318,7 +318,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     setShellMode(item.shell === true)
     setHistOpen(false)
     setPendingCaret(item.text.length)
-    if (!isTouch) taRef.current?.focus()
+    if (!isTouch && surface.active) taRef.current?.focus()
   }
 
   /**
@@ -351,7 +351,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     if (!plain && slashState.submitSlash(() => sendNow(true))) return
     const st = useChatStore.getState()
     if (blockSessionSend(st)) {
-      if (!isTouch) taRef.current?.focus()
+      if (!isTouch && surface.active) taRef.current?.focus()
       return
     }
     if (!trimmed && !chips.some(chip => chip.image)) return
@@ -455,8 +455,8 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     setChips(images)
     setShellMode(!!branchDraft.isShell && sessionCapability(state, 'shell'))
     setPendingCaret(branchDraft.text.length)
-    taRef.current?.focus()
-  }, [branchDraft, chips, setChips, setPendingCaret, setPicked, setShellMode, setText, shellMode, text])
+    if (surface.active) taRef.current?.focus()
+  }, [pushToast, useChatStore, surface, branchDraft, chips, setChips, setPendingCaret, setPicked, setShellMode, setText, shellMode, text])
 
   // Close the recall panel on outside-the-composer click (same chrome-scope
   // dismissal as the slash menu; Esc is handled in the textarea key handler
@@ -534,8 +534,8 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     disarmEsc,
     armEsc,
     escArmAtRef,
-    clearEscArm,
-    escArmTimestamp,
+    clearEscArm: () => { escapeFor(paneScope).escArmAt = 0 },
+    escArmTimestamp: () => escapeFor(paneScope).escArmAt,
     histOpen,
     histSel,
     histItems,
@@ -589,7 +589,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
             }}>在空输入框取回提问</button>
           <button type="button" className="shrink-0" onClick={() => setDeferredPrompt(undefined)}>关闭</button>
         </div>}
-        <div id="capri-xai-question-anchor" />
+        <div data-question-anchor="" id={compactPane ? undefined : 'capri-xai-question-anchor'} />
         <TurnStatusLine guest={guest} />
         {/* 内联发送队列（无弹窗）：排队消息正文 + 行内操作。访客以只读态
             挂载——正文与附图可见，发送/编辑/删除/拖拽/队首模式都收起

@@ -4,6 +4,7 @@ import { ShareGuestModal, type ShareTarget } from './ShareGuestModal'
 
 const { transportMock } = vi.hoisted(() => ({
   transportMock: {
+    onEvent: vi.fn(),
     listGuestTokens: vi.fn(async () => [] as unknown[]),
     createGuestToken: vi.fn(),
     addGuestSessions: vi.fn(),
@@ -21,7 +22,10 @@ const { transportMock } = vi.hoisted(() => ({
   },
 }))
 vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
-vi.mock('../../../store/toast', () => ({ pushToast: vi.fn() }))
+vi.mock('../../../store/toast', () => {
+  const service = { pushToast: vi.fn() }
+  return { ...service, toastFor: () => service }
+})
 
 const record = (over: Record<string, unknown> = {}) => ({
   id: 'g_1',

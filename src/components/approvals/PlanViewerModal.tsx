@@ -1,9 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { feature } from '../../store/chat/extensions'
-import { useChatStore } from '../../store/chat'
-import { useUiStore } from '../../store/ui'
 import { planDocFromEntries, planDocFromRequests } from '../../scrollback/planDoc'
 import { Markdown } from '../ui/Markdown'
 import { hasOpenLightbox } from '../../lib/lightboxState'
@@ -26,6 +25,7 @@ import { CheckMarkIcon, TodoMark } from '../scrollback/todoMark'
  * such — a todo list is not a plan.
  */
 export function PlanViewerModal() {
+  const { surface, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const open = useUiStore((s) => s.overlay?.kind === 'plan-viewer')
   const close = useUiStore((s) => s.closeOverlay)
@@ -44,8 +44,9 @@ export function PlanViewerModal() {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
-        if (hasOpenLightbox()) return
+        if (hasOpenLightbox(surface.portal)) return
         e.preventDefault()
         e.stopPropagation()
         close()
@@ -54,7 +55,7 @@ export function PlanViewerModal() {
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, close])
+  }, [surface, open, close])
 
   // 每次打开重新拉一次 plan.md：plan 模式下正文是边写边落盘的。
   useEffect(() => {
@@ -110,7 +111,7 @@ export function PlanViewerModal() {
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="mt-8 flex max-h-[min(80vh,36rem)] w-full max-w-[640px] flex-col gn-modal-panel"
+        className="mt-8 flex max-h-[min(80cqh,36rem)] w-full max-w-[640px] flex-col gn-modal-panel"
       >
         <header className="gn-modal-header">
           <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '当前计划' : '/view-plan'}</span>

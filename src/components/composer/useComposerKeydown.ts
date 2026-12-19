@@ -1,14 +1,11 @@
+import { usePane } from '../../hooks/usePane'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { ContentBlock } from '../../api/types'
-import { useChatStore } from '../../store/chat'
 import { canCycleMode } from '../../store/chat/commandAccess'
 import { queueAccess } from '../../store/chat/queueAccess'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { blockSessionSend } from '../../store/chat/send'
 import { workspaceScope } from '../../store/chat/workspace'
-import { usePromptQueue } from '../../store/promptQueue'
-import { pushToast } from '../../store/toast'
-import { transport } from '../../api/client'
 import { isMultilineEnabled, isSlashLiteral } from '../../commands/registry'
 import { chipOccurrenceAt, type PasteChip } from './pasteChips'
 import type { HistoryItem } from './promptHistory'
@@ -77,6 +74,7 @@ type ComposerKeydownOptions = {
 
 /** Composer 输入框键盘状态机（Esc 阶梯、队列/历史/斜杠/@ 菜单、chip 原子编辑）。 */
 export function useComposerKeydown(options: ComposerKeydownOptions) {
+  const { pushToast, transport, useChatStore, usePromptQueue } = usePane()
   const {
     guest,
     taRef,

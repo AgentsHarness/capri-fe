@@ -1,15 +1,14 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { transport } from '../../api/client'
 import type { NativeSessionHit } from '../../api/types/session.payloads.generated'
-import { useChatStore } from '../../store/chat'
-import { changeArchive } from '../../store/chat/archive'
+import { archiveFor } from '../../store/chat/archive'
 import { hostRuntimes, viewRuntime } from '../../store/chat/runtimes'
-import { useUiStore } from '../../store/ui'
 import { ModalShell } from '../panels/host/HostActions'
 import { ConfirmButton } from '../ui/ConfirmButton'
 
 export function ArchivePanel() {
+  const { useChatStore, useUiStore } = usePane()
   const hostId = useUiStore(s => s.overlay?.kind === 'archive' ? s.overlay.hostId : undefined)
   const ready = useChatStore(s => !!hostId && s.hostId === hostId && !s.guestIdentity && !!hostRuntimes(s))
   if (!hostId || !ready) return null
@@ -17,6 +16,8 @@ export function ArchivePanel() {
 }
 
 function ArchiveList({ hostId }: { hostId: string }) {
+  const { paneScope, surface, transport, useChatStore, useUiStore } = usePane()
+  const { changeArchive } = archiveFor(paneScope)
   const close = useUiStore(s => s.closeOverlay)
   const runtimes = useChatStore(hostRuntimes)?.filter(r => r.available && r.capabilities.nativeArchive) ?? []
   const [choice, setChoice] = useState(() => viewRuntime(useChatStore.getState()))
@@ -29,13 +30,14 @@ function ArchiveList({ hostId }: { hostId: string }) {
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing || document.querySelector('dialog[open]')) return
+      if (!surface.ownsKeys(event)) return
+      if (event.key !== 'Escape' || event.isComposing || surface.query('dialog[open]')) return
       event.stopPropagation()
       close('archive')
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [close])
+  }, [surface, close])
   useEffect(() => {
     if (!runtimeId) { close('archive'); return }
     let cancelled = false
@@ -48,7 +50,7 @@ function ArchiveList({ hostId }: { hostId: string }) {
       if (!cancelled) setError(err instanceof Error ? err.message : String(err))
     }).finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [close, runtimeId, attempt])
+  }, [transport, close, runtimeId, attempt])
   const change = async (action: 'restore' | 'delete', { sessionId, runtimeId, cwd }: NativeSessionHit) => {
     if (busy || loading) return
     setBusy(true)
@@ -76,7 +78,7 @@ function ArchiveList({ hostId }: { hostId: string }) {
         </div>
         {error && <p role="alert" className="py-2 text-gn-red">{error}</p>}
         {!error && !rows.length && <p role="status" className="py-2 text-gn-muted">{loading ? '正在读取归档…' : '暂无已归档会话'}</p>}
-        <ul className="max-h-[60dvh] overflow-y-auto overscroll-contain" aria-busy={loading || busy}>
+        <ul className="max-h-[60cqh] overflow-y-auto overscroll-contain" aria-busy={loading || busy}>
           {rows.map(row => (
             <li key={row.sessionId} className="flex items-center gap-2 border-t border-gn-prompt-border/60 py-3">
               <div className="min-w-0 flex-1">

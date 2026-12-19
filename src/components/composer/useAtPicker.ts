@@ -1,8 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { useChatStore } from '../../store/chat'
 import { canReferenceFiles, workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import type { FileSearchState } from '../../store/chat/typesPublic'
-import { transport } from '../../api/client'
 import { atTokenAt } from '../../lib/atToken'
 import { pruneChips, type PasteChip } from './pasteChips'
 
@@ -30,6 +29,7 @@ type AtPickerOpts = {
  * it's closed) and shell mode.
  */
 export function useAtPicker(opts: AtPickerOpts) {
+  const { transport, useChatStore } = usePane()
   const { text, setText, setChips, setPendingCaret, taRef, composerChromeRef, shellMode, slashOpen } = opts
   const enabled = useChatStore(canReferenceFiles)
   const scope = useChatStore(workspaceScope)

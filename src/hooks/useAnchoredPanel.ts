@@ -1,3 +1,4 @@
+import { usePane } from './usePane'
 import { useLayoutEffect, useState } from 'react'
 import type { RefObject } from 'react'
 import { placePanel } from '../lib/menuPlacement'
@@ -29,6 +30,7 @@ export function useAnchoredPanel({
   gap?: number
   pad?: number
 }): AnchoredPanelPosition | null {
+  const { surface } = usePane()
   const [pos, setPos] = useState<AnchoredPanelPosition | null>(null)
 
   useLayoutEffect(() => {
@@ -39,8 +41,8 @@ export function useAnchoredPanel({
     const place = () => {
       const anchor = anchorRef.current
       if (!anchor) return
-      const rect = anchor.getBoundingClientRect()
-      const vw = window.innerWidth
+      const rect = surface.rect(anchor)
+      const vw = surface.bounds.width
       const width = Math.min(maxWidth, Math.round(vw * vwFraction))
       const next = placePanel(rect.right, width, vw, pad)
       const top = rect.bottom + gap
@@ -59,7 +61,7 @@ export function useAnchoredPanel({
       window.removeEventListener('scroll', place, true)
       window.visualViewport?.removeEventListener('resize', place)
     }
-  }, [open, anchorRef, maxWidth, vwFraction, gap, pad])
+  }, [surface, open, anchorRef, maxWidth, vwFraction, gap, pad])
 
   return pos
 }

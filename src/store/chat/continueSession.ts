@@ -1,25 +1,12 @@
+import type { Transport } from '../../api/client'
+import { paneOf } from '../paneScope'
 import { currentExtension, feature } from './extensions'
-import { transport } from '../../api/client'
-import { usePromptQueue } from '../promptQueue'
+import { queueFor } from '../promptQueue'
 import type { ChatState, SetState } from './types'
-import {
-  clearContinueSessionTimer,
-  clearHistoryWindowBuffer,
-  clearPeerSessionLoad,
-  captureAsyncScope,
-  isAsyncScopeCurrent,
-  runtime,
-} from './globals'
+import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { syncPendingForSession } from './pending'
 import { replayHistoryWindowBuffer } from './loadHistory'
-import {
-  currentReseedGen,
-  ensureDefaultModeFlags,
-  permissionSeedMeta,
-  restoreModeFlags,
-  savePlanMode,
-  sessionModeFlags,
-} from './modePersist'
+import { modesFor, permissionSeedMeta, sessionModeFlags } from './modePersist'
 import { sessionModesPatch } from './modeApply'
 import { isKnownPermissionMode, normalizePermissionMode, type PermissionMode } from './modeView'
 import { applySessionModelState, parseConfigOptions } from './model'
@@ -28,11 +15,13 @@ import { restoreRuntimeMode } from './runtimeModes'
 import { buildSessionRowIndex } from './sessionRows'
 import { hasLiveRunningWork } from './topTasks'
 export type PreparedSession = {
-  loaded: Awaited<ReturnType<typeof transport.sessionResume>> & { seededPermission?: PermissionMode }
-  page: Awaited<ReturnType<typeof transport.loadSessionHistory>>
+  loaded: Awaited<ReturnType<Transport['sessionResume']>> & { seededPermission?: PermissionMode }
+  page: Awaited<ReturnType<Transport['loadSessionHistory']>>
 }
 
 export async function resumeTarget(get: () => ChatState, sessionId: string, cwd: string): Promise<PreparedSession['loaded']> {
+  const { transport } = paneOf(get)
+  const { ensureDefaultModeFlags, restoreModeFlags } = modesFor(get)
   const state = get()
   const mode = feature({ ...state, sessionId }, 'mode')
   if (!mode) return transport.sessionResume({ sessionId, cwd })
@@ -60,6 +49,10 @@ export async function continueSession(
   cwd: string,
   prepared?: PreparedSession,
 ): Promise<void> {
+  const { clearContinueSessionTimer, clearHistoryWindowBuffer, clearPeerSessionLoad, runtime } = globalsFor(get)
+  const { transport } = paneOf(get)
+  const { usePromptQueue } = queueFor(get)
+  const { currentReseedGen, savePlanMode } = modesFor(get)
     if (get().hostUpgradeRequired || get().historyLoading || get().historyLoadingMore) return
     get().stopTopTaskPolling()
     // A previous session's grace-window callback must never fire after we

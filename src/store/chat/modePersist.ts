@@ -1,3 +1,4 @@
+import { paneService } from '../paneScope'
 import { currentExtension, feature } from './extensions'
 import {
   loadJSON,
@@ -10,8 +11,7 @@ import type { ToolCallDensity } from '../../api/transport'
 import {
   densityCollapsesCommands,
   densityCollapsesEdits,
-  ensureUiSettings,
-  uiSettingsLoaded,
+  settingsFor,
 } from '../settings'
 import { toolDefaultDisplay } from '../../scrollback/toolDefault'
 import { isBashModeTool } from './tools'
@@ -48,84 +48,6 @@ export function normalizeModeFlags(flags: LegacyModeFlags): ModeFlags {
   return flags.confirmedAsk === true ? { confirmedAsk: true } : {}
 }
 
-export function loadGlobalModeFlags(): ModeFlags {
-  const parsed = loadJSON<unknown>(MODE_FLAGS_KEY, {})
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-  // 白名单提取：只认权限字段，其余一律忽略——旧格式（per-session
-  // map）或未知结构读出来就是 {}，绝不把杂散 key 展开进 store。
-  const o = parsed as Record<string, unknown>
-  return normalizeModeFlags({
-    yoloMode: typeof o.yoloMode === 'boolean' ? o.yoloMode : undefined,
-    autoMode: typeof o.autoMode === 'boolean' ? o.autoMode : undefined,
-    permissionMode: typeof o.permissionMode === 'string' ? o.permissionMode : undefined,
-    confirmedAsk: o.confirmedAsk === true,
-  })
-}
-
-/** Persist the GLOBAL permission-mode flags (shared by every session). */
-export function saveModeFlags(flags: LegacyModeFlags): void {
-  const n = normalizeModeFlags(flags)
-  if (n.permissionMode === undefined && n.confirmedAsk !== true) {
-    // Empty / hello-ask: drop the key so sessionModeFlags falls through
-    // to config.toml instead of treating ask as a write.
-    removeKey(MODE_FLAGS_KEY)
-    return
-  }
-  saveJSON(MODE_FLAGS_KEY, n)
-}
-
-/**
- * Persist a client-confirmed permission write (setMode / settings /
- * yolo_mode_changed echo). Non-ask → permissionMode; ask/normal →
- * `confirmedAsk` so a later maybeReseed does not re-push config.toml.
- */
-export function persistConfirmedPermission(flags: LegacyModeFlags): void {
-  const n = normalizeModeFlags(flags)
-  if (n.permissionMode !== undefined) {
-    saveModeFlags(n)
-    return
-  }
-  saveModeFlags({ confirmedAsk: true })
-}
-
-/** The global permission-mode flags this client last knew ({} when unknown). */
-export function restoreModeFlags(): ModeFlags {
-  return loadGlobalModeFlags()
-}
-
-export function loadPlanModes(): Record<string, boolean> {
-  const parsed = loadJSON<Record<string, boolean>>(PLAN_FLAGS_KEY, {})
-  return parsed && typeof parsed === 'object' ? parsed : {}
-}
-
-/** Persist one session's plan-mode copy (replay is the authority, this is a hint). */
-export function savePlanMode(sessionId: string, planMode: boolean): void {
-  const map = loadPlanModes()
-  map[sessionId] = planMode
-  saveJSON(PLAN_FLAGS_KEY, map)
-}
-
-/** Clear one session's plan-mode copy. */
-export function clearPlanMode(sessionId?: string): void {
-  if (!sessionId) return
-  const map = loadPlanModes()
-  if (sessionId in map) {
-    delete map[sessionId]
-    saveJSON(PLAN_FLAGS_KEY, map)
-  }
-}
-
-/** Restore one session's plan-mode copy ({} when unknown). */
-export function restorePlanMode(sessionId?: string): Partial<Pick<ChatState, 'planMode'>> {
-  if (!sessionId) return {}
-  try {
-    const v = loadPlanModes()[sessionId]
-    return typeof v === 'boolean' ? { planMode: v } : {}
-  } catch {
-    return {}
-  }
-}
-
 // ── exit_plan_mode approval grace window ────────────────────────────
 // After the FE approves/abandons a plan it clears planMode locally (the
 // agent does not reliably re-broadcast afterwards). SSE events and the
@@ -136,10 +58,6 @@ export function restorePlanMode(sessionId?: string): Partial<Pick<ChatState, 'pl
 // causally later than any in-flight pre-exit event. After the window a
 // 'plan' signal applies normally (the agent genuinely re-entered plan).
 export const PLAN_EXIT_GRACE_MS = 1500
-export let planExitApprovedAt = 0
-export function planOnWithinGrace(): boolean {
-  return Date.now() - planExitApprovedAt < PLAN_EXIT_GRACE_MS
-}
 
 // ── client-global default permission mode (config.toml [ui]) ──
 // Used to SEED the agent (session/new `_meta` / maybeReseed setMode).
@@ -198,43 +116,6 @@ export function effectivePermissionLabelFromUi(
   ui?: Record<string, unknown>,
 ): PermissionModeLabel {
   return permissionLabelFromFlags(permissionFlagsFromUi(ui))
-}
-
-export let cachedDefaultModeFlags: ModeFlags | undefined
-export let cachedDefaultFlagsPromise: Promise<ModeFlags> | null = null
-
-/**
- * Fetch the client-global default permission flags (host /api/extensions/grok/settings,
- * shared cache in settings.ts). A FAILED fetch is NOT cached: the abort
- * window during host-switch / reconnect (abortInflight kills in-flight
- * fetches) must not permanently lose the config default — the next
- * caller simply retries. Only a resolved settings payload marks the
- * default as loaded.
- */
-/** Keep the permission-default cache in lockstep after a settings write. */
-export function syncDefaultModeFlagsFromUi(ui: Record<string, unknown>): void {
-  cachedDefaultModeFlags = permissionFlagsFromUi(ui)
-  cachedDefaultFlagsPromise = Promise.resolve(cachedDefaultModeFlags)
-}
-
-export function resetDefaultModeFlags() {
-  bumpReseedGen()
-  cachedDefaultModeFlags = undefined
-  cachedDefaultFlagsPromise = null
-}
-
-export function ensureDefaultModeFlags(): Promise<ModeFlags> {
-  const promise = cachedDefaultFlagsPromise ??= ensureUiSettings().then((ui): ModeFlags => {
-    if (promise !== cachedDefaultFlagsPromise) return {}
-    if (uiSettingsLoaded()) {
-      cachedDefaultModeFlags = permissionFlagsFromUi(ui)
-      return cachedDefaultModeFlags
-    }
-    // Fetch failed (resolved {}): don't cache — retry next call.
-    cachedDefaultFlagsPromise = null
-    return {}
-  })
-  return cachedDefaultFlagsPromise
 }
 
 /**
@@ -407,120 +288,267 @@ export function permissionSeedMeta(
 // composer badge updates only after setMode succeeds (or hello already
 // reported non-ask). Painting before the write is a false always-approve.
 export const LAST_AGENT_STARTED_KEY = KEY.lastAgentStartedAt
-
-export function consumeAgentInstance(agentStartedAt: number | undefined): {
-  restarted: boolean
-  saved: ModeFlags
-} {
-  const saved = restoreModeFlags()
-  if (typeof agentStartedAt !== 'number' || agentStartedAt <= 0) {
-    return { restarted: false, saved }
-  }
-  let prev: string | null = loadStr(LAST_AGENT_STARTED_KEY)
-  if (prev === String(agentStartedAt)) {
-    return { restarted: false, saved }
-  }
-  saveStr(LAST_AGENT_STARTED_KEY, String(agentStartedAt))
-  removeKey(MODE_FLAGS_KEY)
-  return { restarted: true, saved }
-}
-
-export let reseedGen = 0
 /** Agent stamp we already pushed a config/last-known seed for. Shared
  *  across reloads so a refresh does not fire another setMode (that RPC
  *  was serializing with Shift+Tab and making cycleMode feel lagged). */
 export const RESEED_STAMP_KEY = KEY.permissionReseededFor
 
-export function currentAgentStamp(): string | null {
-  return loadStr(LAST_AGENT_STARTED_KEY)
-}
+export const modesFor = paneService((pane) => {
+  const { transport } = pane
+  const { ensureUiSettings, uiSettingsLoaded } = settingsFor(pane)
 
-export function alreadyReseeded(stamp: string | null): boolean {
-  if (!stamp) return false
-  return loadStr(RESEED_STAMP_KEY) === stamp
-}
-
-export function markReseeded(stamp: string | null): void {
-  if (!stamp) return
-  saveStr(RESEED_STAMP_KEY, stamp)
-}
-
-/**
- * After hello: if the host snapshot is still ask, push last-known /
- * config.toml non-ask onto the agent. The badge stays ask until setMode
- * succeeds — Shift+Tab bumps `reseedGen` so an in-flight seed cannot
- * overwrite a user cycle. At most one setMode per agent instance.
- */
-export async function maybeReseedPermissionMode(
-  set: SetState,
-  get: () => ChatState,
-  opts: { saved: ModeFlags; snapshotMode: unknown },
-): Promise<void> {
-  const state = get()
-  const modes = feature(state, 'mode')
-  if (!modes) return
-  const gen = ++reseedGen
-  const current = currentExtension(get, modes.key)
-  const defaults = await ensureDefaultModeFlags()
-  if (gen !== reseedGen || !current()) return
-  const snap = permissionModeFromSnapshot(opts.snapshotMode)
-  if (permissionOf(snap) !== 'ask') {
-    markReseeded(currentAgentStamp())
-    return
+  function modeStorageKey(key: string) {
+    if (!pane.target) return key
+    const hostId = transport.getHost() ?? transport.getLocalHostId()
+    return key + '.pane.' + (hostId ?? '')
   }
-  const seedFrom = sessionModeFlags(opts.saved, defaults)
-  const seed = permissionSeedMeta(seedFrom)
-  if (!seed) return
-  const stamp = currentAgentStamp()
-  if (alreadyReseeded(stamp)) return
-  if (gen !== reseedGen || !current()) return
-  const paint = (flags: ModeFlags) => {
+
+  function loadGlobalModeFlags(): ModeFlags {
+    const parsed = loadJSON<unknown>(modeStorageKey(MODE_FLAGS_KEY), {})
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    // 白名单提取：只认权限字段，其余一律忽略——旧格式（per-session
+    // map）或未知结构读出来就是 {}，绝不把杂散 key 展开进 store。
+    const o = parsed as Record<string, unknown>
+    return normalizeModeFlags({
+      yoloMode: typeof o.yoloMode === 'boolean' ? o.yoloMode : undefined,
+      autoMode: typeof o.autoMode === 'boolean' ? o.autoMode : undefined,
+      permissionMode: typeof o.permissionMode === 'string' ? o.permissionMode : undefined,
+      confirmedAsk: o.confirmedAsk === true,
+    })
+  }
+
+  /** Persist the GLOBAL permission-mode flags (shared by every session). */
+  function saveModeFlags(flags: LegacyModeFlags): void {
+    const n = normalizeModeFlags(flags)
+    if (n.permissionMode === undefined && n.confirmedAsk !== true) {
+      // Empty / hello-ask: drop the key so sessionModeFlags falls through
+      // to config.toml instead of treating ask as a write.
+      removeKey(modeStorageKey(MODE_FLAGS_KEY))
+      return
+    }
+    saveJSON(modeStorageKey(MODE_FLAGS_KEY), n)
+  }
+
+  /**
+   * Persist a client-confirmed permission write (setMode / settings /
+   * yolo_mode_changed echo). Non-ask → permissionMode; ask/normal →
+   * `confirmedAsk` so a later maybeReseed does not re-push config.toml.
+   */
+  function persistConfirmedPermission(flags: LegacyModeFlags): void {
+    const n = normalizeModeFlags(flags)
+    if (n.permissionMode !== undefined) {
+      saveModeFlags(n)
+      return
+    }
+    saveModeFlags({ confirmedAsk: true })
+  }
+
+  /** The global permission-mode flags this client last knew ({} when unknown). */
+  function restoreModeFlags(): ModeFlags {
+    return loadGlobalModeFlags()
+  }
+
+  function loadPlanModes(): Record<string, boolean> {
+    const parsed = loadJSON<Record<string, boolean>>(modeStorageKey(PLAN_FLAGS_KEY), {})
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  }
+
+  /** Persist one session's plan-mode copy (replay is the authority, this is a hint). */
+  function savePlanMode(sessionId: string, planMode: boolean): void {
+    const map = loadPlanModes()
+    map[sessionId] = planMode
+    saveJSON(modeStorageKey(PLAN_FLAGS_KEY), map)
+  }
+
+  /** Clear one session's plan-mode copy. */
+  function clearPlanMode(sessionId?: string): void {
+    if (!sessionId) return
+    const map = loadPlanModes()
+    if (sessionId in map) {
+      delete map[sessionId]
+      saveJSON(modeStorageKey(PLAN_FLAGS_KEY), map)
+    }
+  }
+
+  /** Restore one session's plan-mode copy ({} when unknown). */
+  function restorePlanMode(sessionId?: string): Partial<Pick<ChatState, 'planMode'>> {
+    if (!sessionId) return {}
+    try {
+      const v = loadPlanModes()[sessionId]
+      return typeof v === 'boolean' ? { planMode: v } : {}
+    } catch {
+      return {}
+    }
+  }
+  let planExitApprovedAt = 0
+  function planOnWithinGrace(): boolean {
+    return Date.now() - planExitApprovedAt < PLAN_EXIT_GRACE_MS
+  }
+
+  let cachedDefaultModeFlags: ModeFlags | undefined
+  let cachedDefaultFlagsPromise: Promise<ModeFlags> | null = null
+
+  /**
+   * Fetch the client-global default permission flags (host /api/extensions/grok/settings,
+   * shared cache in settings.ts). A FAILED fetch is NOT cached: the abort
+   * window during host-switch / reconnect (abortInflight kills in-flight
+   * fetches) must not permanently lose the config default — the next
+   * caller simply retries. Only a resolved settings payload marks the
+   * default as loaded.
+   */
+  /** Keep the permission-default cache in lockstep after a settings write. */
+  function syncDefaultModeFlagsFromUi(ui: Record<string, unknown>): void {
+    cachedDefaultModeFlags = permissionFlagsFromUi(ui)
+    cachedDefaultFlagsPromise = Promise.resolve(cachedDefaultModeFlags)
+  }
+
+  function resetDefaultModeFlags() {
+    bumpReseedGen()
+    cachedDefaultModeFlags = undefined
+    cachedDefaultFlagsPromise = null
+  }
+
+  function ensureDefaultModeFlags(): Promise<ModeFlags> {
+    const promise = cachedDefaultFlagsPromise ??= ensureUiSettings().then((ui): ModeFlags => {
+      if (promise !== cachedDefaultFlagsPromise) return {}
+      if (uiSettingsLoaded()) {
+        cachedDefaultModeFlags = permissionFlagsFromUi(ui)
+        return cachedDefaultModeFlags
+      }
+      // Fetch failed (resolved {}): don't cache — retry next call.
+      cachedDefaultFlagsPromise = null
+      return {}
+    })
+    return cachedDefaultFlagsPromise
+  }
+
+  function consumeAgentInstance(agentStartedAt: number | undefined): {
+    restarted: boolean
+    saved: ModeFlags
+  } {
+    const saved = restoreModeFlags()
+    if (typeof agentStartedAt !== 'number' || agentStartedAt <= 0) {
+      return { restarted: false, saved }
+    }
+    const prev = currentAgentStamp()
+    if (prev === String(agentStartedAt)) {
+      return { restarted: false, saved }
+    }
+    saveStr(modeStorageKey(LAST_AGENT_STARTED_KEY), String(agentStartedAt))
+    removeKey(modeStorageKey(MODE_FLAGS_KEY))
+    return { restarted: true, saved }
+  }
+
+  let reseedGen = 0
+
+  function currentAgentStamp(): string | null {
+    return loadStr(modeStorageKey(LAST_AGENT_STARTED_KEY))
+  }
+
+  function alreadyReseeded(stamp: string | null): boolean {
+    if (!stamp) return false
+    return loadStr(modeStorageKey(RESEED_STAMP_KEY)) === stamp
+  }
+
+  function markReseeded(stamp: string | null): void {
+    if (!stamp) return
+    saveStr(modeStorageKey(RESEED_STAMP_KEY), stamp)
+  }
+
+  /**
+   * After hello: if the host snapshot is still ask, push last-known /
+   * config.toml non-ask onto the agent. The badge stays ask until setMode
+   * succeeds — Shift+Tab bumps `reseedGen` so an in-flight seed cannot
+   * overwrite a user cycle. At most one setMode per agent instance.
+   */
+  async function maybeReseedPermissionMode(
+    set: SetState,
+    get: () => ChatState,
+    opts: { saved: ModeFlags; snapshotMode: unknown },
+  ): Promise<void> {
+    if (pane.target) return
+    const state = get()
+    const modes = feature(state, 'mode')
+    if (!modes) return
+    const gen = ++reseedGen
+    const current = currentExtension(get, modes.key)
+    const defaults = await ensureDefaultModeFlags()
     if (gen !== reseedGen || !current()) return
-    markReseeded(stamp)
-    set({ ...flags })
-    // historyLoading skips the store subscriber — persist here so the
-    // successful write survives a refresh even if replay is in flight.
-    persistConfirmedPermission(flags)
+    const snap = permissionModeFromSnapshot(opts.snapshotMode)
+    if (permissionOf(snap) !== 'ask') {
+      markReseeded(currentAgentStamp())
+      return
+    }
+    const seedFrom = sessionModeFlags(opts.saved, defaults)
+    const seed = permissionSeedMeta(seedFrom)
+    if (!seed) return
+    const stamp = currentAgentStamp()
+    if (alreadyReseeded(stamp)) return
+    if (gen !== reseedGen || !current()) return
+    const paint = (flags: ModeFlags) => {
+      if (gen !== reseedGen || !current()) return
+      markReseeded(stamp)
+      set({ ...flags })
+      // historyLoading skips the store subscriber — persist here so the
+      // successful write survives a refresh even if replay is in flight.
+      persistConfirmedPermission(flags)
+    }
+    try {
+      await modes.set(seed.yoloMode ? 'always-approve' : 'auto', state.sessionId)
+      paint(seed.yoloMode ? YOLO_FLAGS : AUTO_FLAGS)
+    } catch {
+      /* leave the badge as the agent echo; do not paint a failed write */
+    }
   }
-  try {
-    await modes.set(seed.yoloMode ? 'always-approve' : 'auto', state.sessionId)
-    paint(seed.yoloMode ? YOLO_FLAGS : AUTO_FLAGS)
-  } catch {
-    /* leave the badge as the agent echo; do not paint a failed write */
+
+  async function applyLivePermission(set: SetState, get: () => ChatState, mode: PermissionModeLabel) {
+    bumpReseedGen()
+    const state = get()
+    const modes = feature(state, 'mode')
+    if (!state.sessionId || !modes) return
+    const current = currentExtension(get, modes.key)
+    try {
+      await modes.set(mode === 'ask' ? 'normal' : mode, state.sessionId)
+    } catch {
+      if (current()) throw new Error('默认已写入，但当前会话未能切到 ' + mode + '，请核对状态')
+      return
+    }
+    if (!current()) return
+    set({ permissionMode: mode === 'ask' ? undefined : mode })
+    persistConfirmedPermission({ permissionMode: mode })
+    markReseeded(currentAgentStamp())
   }
-}
 
-export async function applyLivePermission(set: SetState, get: () => ChatState, mode: PermissionModeLabel) {
-  bumpReseedGen()
-  const state = get()
-  const modes = feature(state, 'mode')
-  if (!state.sessionId || !modes) return
-  const current = currentExtension(get, modes.key)
-  try {
-    await modes.set(mode === 'ask' ? 'normal' : mode, state.sessionId)
-  } catch {
-    if (current()) throw new Error('默认已写入，但当前会话未能切到 ' + mode + '，请核对状态')
-    return
+  function bumpReseedGen(): number {
+    return ++reseedGen
   }
-  if (!current()) return
-  set({ permissionMode: mode === 'ask' ? undefined : mode })
-  persistConfirmedPermission({ permissionMode: mode })
-  markReseeded(currentAgentStamp())
-}
 
-export function bumpReseedGen(): number {
-  return ++reseedGen
-}
+  function currentReseedGen(): number {
+    return reseedGen
+  }
 
-export function currentReseedGen(): number {
-  return reseedGen
-}
+  function markPlanExitApproved(): void {
+    planExitApprovedAt = Date.now()
+  }
 
-export function markPlanExitApproved(): void {
-  planExitApprovedAt = Date.now()
-}
+  /** 测试用：清掉 exit_plan_mode 宽限期，避免用例互相污染。 */
+  function resetPlanExitApprovedForTest(): void {
+    planExitApprovedAt = 0
+  }
 
-/** 测试用：清掉 exit_plan_mode 宽限期，避免用例互相污染。 */
-export function resetPlanExitApprovedForTest(): void {
-  planExitApprovedAt = 0
-}
+  return {
+    modeStorageKey, loadGlobalModeFlags, saveModeFlags, persistConfirmedPermission, restoreModeFlags,
+    loadPlanModes, savePlanMode, clearPlanMode, restorePlanMode, planOnWithinGrace,
+    syncDefaultModeFlagsFromUi, resetDefaultModeFlags, ensureDefaultModeFlags, consumeAgentInstance,
+    currentAgentStamp, alreadyReseeded, markReseeded, maybeReseedPermissionMode, applyLivePermission,
+    bumpReseedGen, currentReseedGen, markPlanExitApproved, resetPlanExitApprovedForTest,
+  }
+})
+
+export const {
+  modeStorageKey, loadGlobalModeFlags, saveModeFlags, persistConfirmedPermission, restoreModeFlags,
+  loadPlanModes, savePlanMode, clearPlanMode, restorePlanMode, planOnWithinGrace,
+  syncDefaultModeFlagsFromUi, resetDefaultModeFlags, ensureDefaultModeFlags, consumeAgentInstance,
+  currentAgentStamp, alreadyReseeded, markReseeded, maybeReseedPermissionMode, applyLivePermission,
+  bumpReseedGen, currentReseedGen, markPlanExitApproved, resetPlanExitApprovedForTest,
+} = modesFor()

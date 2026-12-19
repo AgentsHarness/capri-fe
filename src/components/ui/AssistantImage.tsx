@@ -1,12 +1,11 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { ImageOff, LoaderCircle, RotateCw } from 'lucide-react'
-import { transport } from '../../api/client'
 import { native } from '../../api/rpc/native'
 import { nativeMedia, type NativeFile } from '../../lib/nativeMedia'
 import { workspaceFilePath } from '../../lib/localPaths'
-import { useChatStore } from '../../store/chat'
-import { nativeScope, runNative } from '../../store/chat/native'
+import { nativeFor, nativeScope } from '../../store/chat/native'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { usePreviewUrl } from '../../hooks/usePreviewUrl'
 import { usePreviewFile } from '../../hooks/usePreviewFile'
@@ -27,6 +26,7 @@ export function AssistantImage({ src, alt }: { src?: string | Blob; alt?: string
 }
 
 function LocalImage({ src, alt }: { src: string; alt?: string }) {
+  const { transport, useChatStore } = usePane()
   const context = useChatStore(useShallow(workspaceFileContext))
   const path = context && workspaceFilePath(src, context.cwd, context.homeDir)
   const label = alt || path?.split('/').pop() || '图片'
@@ -35,7 +35,7 @@ function LocalImage({ src, alt }: { src: string; alt?: string }) {
     const { hostId, sessionId, cwd } = context
     const blob = await transport.workspaceFile({ hostId, sessionId, cwd, path, imageOnly: true }, signal)
     return { blob, name: path.split('/').pop() || label }
-  }, [context, path, label])
+  }, [useChatStore, transport, context, path, label])
   if (!context || !path) {
     return <span className="text-gn-muted">{label} · 当前工作区无法预览</span>
   }
@@ -43,6 +43,8 @@ function LocalImage({ src, alt }: { src: string; alt?: string }) {
 }
 
 export function GeneratedImage({ image }: { image: Record<string, string> }) {
+  const { paneScope, useChatStore } = usePane()
+  const { runNative } = nativeFor(paneScope)
   const scope = useChatStore(s => nativeScope(s, native.codexImage))
   const { turnId, itemId, index, sourceKey } = image
   const read = useCallback(async (signal: AbortSignal) => {
@@ -51,7 +53,7 @@ export function GeneratedImage({ image }: { image: Record<string, string> }) {
     const file = nativeMedia(result)?.files[0]
     if (!file?.blob.type.startsWith('image/')) throw new Error('无法读取生成的图片')
     return file
-  }, [scope, turnId, itemId, index, sourceKey])
+  }, [runNative, scope, turnId, itemId, index, sourceKey])
   if (!scope) return null
   return <ImagePreview key={JSON.stringify([scope, turnId, itemId, index, sourceKey])} read={read} label="生成的图片" />
 }
@@ -63,7 +65,7 @@ function ImagePreview({ read, path, href, label }: PreviewProps) {
   const src = usePreviewUrl(image?.blob)
   if (unsupported && href) return <AssistantLink href={href}>{label}</AssistantLink>
   if (src && !failed) {
-    return <ZoomableImage src={src} downloadName={image?.name} alt={label} className={path ? imageClass : imageClass + ' max-h-[60vh] object-contain'} onError={() => setFailed(true)} />
+    return <ZoomableImage src={src} downloadName={image?.name} alt={label} className={path ? imageClass : imageClass + ' max-h-[60cqh] object-contain'} onError={() => setFailed(true)} />
   }
   return (
     <span ref={placeholder} role="status" className="my-1 inline-flex max-w-full items-center gap-1.5 align-middle text-[13px] text-gn-muted">

@@ -1,6 +1,7 @@
-import { transport } from '../../api/client'
+import { paneOf } from '../paneScope'
+import { paneService } from '../paneScope'
 import type { NativeAction } from '../../api/rpc/native'
-import { useChatStore } from '../chat'
+import { chatFor } from './store'
 import { commandAccess } from './commandAccess'
 import { extensionScope } from './extensions'
 import { hasPendingInteraction } from './pending'
@@ -28,13 +29,22 @@ export function nativeBusy(state: ChatState, action: NativeAction) {
   return !!action.write && !action.live && (!commandAccess(state).idle || !!state.pendingBranch || hasPendingInteraction(state))
 }
 
-export async function runNative(scope: string, action: NativeAction, params: Record<string, unknown> = {}, signal?: AbortSignal) {
-  const get = useChatStore.getState
-  const state = get()
-  const provider = nativeProvider(state)
-  if (!provider || !state.sessionId || scope !== nativeScope(state, action)) throw new Error('会话或操作权限已变化')
-  if (nativeBusy(state, action)) throw new Error('请等待当前回合结束')
-  const result = await transport.providers[provider].native(action, { sessionId: state.sessionId, cwd: state.cwd }, params, signal)
-  if (scope !== nativeScope(get(), action)) throw new Error('会话已切换')
-  return result
-}
+export const nativeFor = paneService((pane) => {
+  const { transport } = paneOf(pane)
+  const { useChatStore } = chatFor(pane)
+
+  async function runNative(scope: string, action: NativeAction, params: Record<string, unknown> = {}, signal?: AbortSignal) {
+    const get = useChatStore.getState
+    const state = get()
+    const provider = nativeProvider(state)
+    if (!provider || !state.sessionId || scope !== nativeScope(state, action)) throw new Error('会话或操作权限已变化')
+    if (nativeBusy(state, action)) throw new Error('请等待当前回合结束')
+    const result = await transport.providers[provider].native(action, { sessionId: state.sessionId, cwd: state.cwd }, params, signal)
+    if (scope !== nativeScope(get(), action)) throw new Error('会话已切换')
+    return result
+  }
+
+  return { runNative }
+})
+
+export const { runNative } = nativeFor()

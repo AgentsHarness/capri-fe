@@ -1,14 +1,9 @@
 import { currentExtension } from '../extensions'
 import { draftPermissionControl, modeControl } from '../commandAccess'
 import { workspaceScope } from '../workspace'
-import { pushToast } from '../../toast'
+import { toastFor } from '../../toast'
 import type { ChatState, SetState } from '../types'
-import {
-  bumpReseedGen,
-  currentReseedGen,
-  persistConfirmedPermission,
-  savePlanMode,
-} from '../modePersist'
+import { modesFor } from '../modePersist'
 import { turnOnAlwaysApprove } from '../modeApply'
 import { appendEntry } from '../entries'
 import { blockGuestWrite } from '../guestMode'
@@ -22,6 +17,8 @@ import {
 } from '../modeView'
 
 export function modeActions(set: SetState, get: () => ChatState) {
+  const { bumpReseedGen, currentReseedGen, persistConfirmedPermission, savePlanMode } = modesFor(get)
+  const { pushToast } = toastFor(get)
   const actions = {
   cycleMode: async () => {
     if (blockGuestWrite(get())) return

@@ -1,5 +1,5 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef } from 'react'
-import { useChatStore } from '../../store/chat'
 import type { ScrollEntry } from '../../api/types'
 import { hasOpenLightbox } from '../../lib/lightboxState'
 import { useStickToBottom } from '../../hooks/useStickToBottom'
@@ -14,6 +14,7 @@ import { ViewerBody, ViewerCloseButton } from './BlockViewerBody'
  * Esc 只在无外层时兜底；按钮 / 背景点击总是可用。
  */
 export function BlockBodyDialog({ entry, onClose }: { entry: ScrollEntry; onClose: () => void }) {
+  const { surface, useChatStore } = usePane()
   const panelRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const sessionCwd = useChatStore((s) => s.historyCwd ?? s.cwd)
@@ -27,8 +28,9 @@ export function BlockBodyDialog({ entry, onClose }: { entry: ScrollEntry; onClos
   useEffect(() => {
     panelRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
-        if (hasOpenLightbox()) return
+        if (hasOpenLightbox(surface.portal)) return
         e.preventDefault()
         e.stopPropagation()
         onClose()
@@ -36,7 +38,7 @@ export function BlockBodyDialog({ entry, onClose }: { entry: ScrollEntry; onClos
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [surface, onClose])
 
   return (
     <div

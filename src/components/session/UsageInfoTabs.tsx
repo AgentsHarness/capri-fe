@@ -1,6 +1,5 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
-import { useUiStore } from '../../store/ui'
-import { useChatStore } from '../../store/chat'
 import { sessionCapability } from '../../store/chat/runtimes'
 
 /** TUI usage-info modal tabs（/context /usage /session-info 同一弹窗族）。 */
@@ -18,6 +17,7 @@ const TABS: { id: UsageInfoTabId; label: string; codexLabel: string }[] = [
  * modal unmounts and the target mounts in the same commit.
  */
 export function UsageInfoTabs({ active }: { active: UsageInfoTabId }) {
+  const { useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const info = useChatStore((s) => sessionCapability(s, 'sessionInfo'))
   const context = useChatStore((s) => sessionCapability(s, 'contextUsage'))

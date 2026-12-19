@@ -1,9 +1,9 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Circle, CircleDot, Diamond, X } from 'lucide-react'
 import { useRemainingSeconds } from '../../hooks/useRemainingSeconds'
 import { CountdownLabel } from './InteractionCountdown'
-import { useChatStore } from '../../store/chat'
 import { deadlineOf } from '../../store/chat/pending'
 import { questionCard, sameInteraction } from '../../api/interaction'
 import type { AskQuestion, PendingReq } from '../../api/types'
@@ -37,6 +37,7 @@ import { Spinner } from '../ui/Spinner'
 const ANCHOR_ID = 'capri-xai-question-anchor'
 
 export function QuestionModal() {
+  const { useChatStore } = usePane()
   const req = useChatStore((s) => s.xaiRequests.find(questionCard))
   const hostId = useChatStore(s => s.hostId)
   if (!req) return null
@@ -46,6 +47,7 @@ export function QuestionModal() {
 }
 
 function QuestionCard({ req }: { req: PendingReq }) {
+  const { surface, useChatStore } = usePane()
   const respondXai = useChatStore((s) => s.respondXai)
   const dismissXai = useChatStore((s) => s.dismissXai)
 
@@ -93,8 +95,8 @@ function QuestionCard({ req }: { req: PendingReq }) {
   // the Composer's anchor so it reads as an inline card above the input.
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   useEffect(() => {
-    setAnchor(document.getElementById(ANCHOR_ID))
-  }, [])
+    setAnchor(surface.query<HTMLElement>('[data-question-anchor], #' + ANCHOR_ID))
+  }, [surface])
 
   /** Toggle (multi) / set (single) an option — pure, stable. */
   const toggleOption = useCallback((qi: number, oi: number, multi?: boolean) => {
@@ -224,6 +226,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
   // NOT in a text field; the freeform input owns its keys while focused.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.isComposing || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement | null
       const typing =
@@ -231,7 +234,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
 
       // Esc ladder: freeform input state → option navigation → close.
       if (e.key === 'Escape') {
-        if (hasOpenLightbox()) return
+        if (hasOpenLightbox(surface.portal)) return
         e.preventDefault()
         e.stopImmediatePropagation()
         if (inputActive) {
@@ -337,7 +340,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
   // Fallback lookup: if the anchor effect hasn't run yet (theoretical
   // first-render race), read the DOM directly so the card still shows.
   const anchorEl =
-    anchor ?? (typeof document !== 'undefined' ? document.getElementById(ANCHOR_ID) : null)
+    anchor ?? (typeof document !== 'undefined' ? surface.query<HTMLElement>('[data-question-anchor], #' + ANCHOR_ID) : null)
   if (!anchorEl) return null
 
   const q = questions[activeTab]
@@ -387,7 +390,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
         {q ? (
           <fieldset className="min-w-0" disabled={submitting !== null || expired}>
             <legend className="mb-2.5 max-w-full text-[13.5px] font-semibold leading-snug text-gn-fg">
-              <span className={permission ? 'block max-h-[28vh] select-text overflow-auto whitespace-pre-wrap break-all font-mono' : undefined}>
+              <span className={permission ? 'block max-h-[28cqh] select-text overflow-auto whitespace-pre-wrap break-all font-mono' : undefined}>
                 {q.question}
               </span>
             </legend>
@@ -395,7 +398,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
             <div
               ref={choicesRef}
               className={`gn-no-scrollbar flex flex-col gap-1.5 overflow-y-auto ${
-                hasAnyPreview ? 'max-h-[36vh]' : 'max-h-[48vh]'
+                hasAnyPreview ? 'max-h-[36cqh]' : 'max-h-[48cqh]'
               }`}
             >
               {q.options.map((opt, oi) => {

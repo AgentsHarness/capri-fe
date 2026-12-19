@@ -69,7 +69,7 @@ export function ThemePicker() {
             aria-label="close theme menu"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute right-0 top-full z-40 mt-1 w-48 max-w-[90vw] max-h-[75dvh] overflow-y-auto! gn-menu gn-theme-menu">
+          <div className="absolute right-0 top-full z-40 mt-1 w-48 max-w-[90cqw] max-h-[75cqh] overflow-y-auto! gn-menu gn-theme-menu">
             <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">
               {family.id === 'codex' ? '主题' : 'theme'}
             </div>

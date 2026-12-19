@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import {
   useCallback,
   useEffect,
@@ -7,7 +8,6 @@ import {
   type RefObject,
 } from 'react'
 import type { ScrollEntry } from '../../api/types'
-import { useChatStore } from '../../store/chat'
 import { usePins } from '../../store/historyPins'
 import { cancelSmoothScroll, smoothScrollTop } from '../../lib/smoothScroll'
 import {
@@ -33,6 +33,7 @@ export function useFollowScroll(
   wsBarElRef: MutableRefObject<HTMLDivElement | null>,
   wsBarH: number,
 ) {
+  const { surface, useChatStore } = usePane()
   // Auto-follow only when near bottom (every mounted row is at real
   // height — full entry list mounted, no content-visibility
   // placeholders — so a direct scrollTop write lands exactly at the tail).
@@ -207,10 +208,10 @@ export function useFollowScroll(
   // 显式回底手势（G）：TUI goto_bottom 先释放 pin_reserve 再落真实尾部，
   // 否则「回底」只会回到钉住的那一页。
   useEffect(() => {
-    const onRelease = () => releasePin()
+    const onRelease = () => { if (surface.active) releasePin() }
     window.addEventListener(PIN_RELEASE_EVENT, onRelease)
     return () => window.removeEventListener(PIN_RELEASE_EVENT, onRelease)
-  }, [releasePin])
+  }, [surface, releasePin])
   // 发送消息（新的 user 行落到末尾，含 `!` 直执行）→ 视口跳回最新位置。
   // 发送后翻页（默认 true）：把刚发的 prompt 钉到可读区
   // 顶部（workspace bar 下沿），响应从新的一页开始；false 时直接回到底部。
@@ -281,7 +282,7 @@ export function useFollowScroll(
       }
       pinStreamScroll(s.liveStream != null)
     })
-  }, [pinStreamScroll])
+  }, [useChatStore, pinStreamScroll])
 
   return { scrollToBottom, pinStreamScroll }
 }

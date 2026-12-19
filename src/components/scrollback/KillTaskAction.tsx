@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState } from 'react'
 import { CircleStop } from 'lucide-react'
 import { ChipDropdown } from '../ui/ChipDropdown'
@@ -43,6 +44,7 @@ export function KillTaskAction({
   /** 访客只读：终止是写操作，整块不渲染（含浮层）。 */
   hidden?: boolean
 }) {
+  const { surface } = usePane()
   const [open, setOpen] = useState(false)
   /** 终止请求在飞：`[kill]` 转圈，浮层已关，避免重复发同一笔。 */
   const [killing, setKilling] = useState(false)
@@ -53,6 +55,7 @@ export function KillTaskAction({
   useEffect(() => {
     if (!open) return
     const onKey = (ev: KeyboardEvent) => {
+      if (!surface.ownsKeys(ev)) return
       if (ev.key === 'Escape') {
         ev.stopPropagation()
         setOpen(false)
@@ -60,7 +63,7 @@ export function KillTaskAction({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open])
+  }, [surface, open])
 
   const run = (notifyAgent: boolean) => {
     if (killing) return

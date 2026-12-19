@@ -1,7 +1,7 @@
-import { transport } from '../../../api/client'
+import type { Transport } from '../../../api/client'
 import type { RuntimeFeatures } from '../runtimeFeatures'
 
-export function sessionMcp(runtimeId: 'codex' | 'dsh' | 'pi'): Pick<RuntimeFeatures, 'mcp' | 'manageMcp'> {
+export function sessionMcp(transport: Transport, runtimeId: 'codex' | 'dsh' | 'pi'): Pick<RuntimeFeatures, 'mcp' | 'manageMcp'> {
   const rpc = () => transport.providers[runtimeId]
   return {
     mcp: {

@@ -24,7 +24,10 @@ vi.mock('../../api/client', () => ({
   },
 }))
 
-vi.mock('../toast', () => ({ pushToast: vi.fn(), dismissToast: vi.fn() }))
+vi.mock('../toast', () => {
+  const service = { pushToast: vi.fn(), dismissToast: vi.fn() }
+  return { ...service, toastFor: () => service }
+})
 
 const NEW_SID = 's-wt-1'
 const SRC = '/repo'

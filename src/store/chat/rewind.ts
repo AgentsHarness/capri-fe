@@ -1,4 +1,4 @@
-import { transport } from '../../api/client'
+import { paneOf } from '../paneScope'
 import { activityAccess } from './activity'
 import { INITIAL_TURNS } from './historyPage'
 import { loadHistoryWithTaskProbe } from './loadHistory'
@@ -37,6 +37,7 @@ async function waitRewindAligned(
   target: number | undefined,
   get: () => ChatState,
 ): Promise<boolean> {
+  const { transport } = paneOf(get)
   const scope = workspaceScope(get())
   if (target == null) return true
   for (let attempt = 0; attempt < REWIND_ALIGN_MAX_ATTEMPTS; attempt++) {

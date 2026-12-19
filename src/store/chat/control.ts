@@ -1,5 +1,5 @@
 import { turnIsLive } from './turnStatus'
-import { usePromptQueue } from '../promptQueue'
+import { queueFor } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 
 // While busy the queue strip tracks acceptance and the selected behavior.
@@ -9,6 +9,7 @@ export function sendControlPrompt(
   text: string,
   feedback: string,
 ): void {
+  const { usePromptQueue } = queueFor(get)
   const st = get()
   if (turnIsLive(st)) {
     if (!st.sessionId) return

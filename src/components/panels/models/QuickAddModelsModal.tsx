@@ -1,9 +1,9 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Boxes, Eye, EyeOff, Info, LoaderCircle, RefreshCw, Search, X, Zap } from 'lucide-react'
 import { useModelAccess } from './useModelAccess'
 import type { CustomModelConfig } from '../../../api/types'
-import { pushToast } from '../../../store/toast'
 import {
   extractEndpoints,
   generateModelConfigKey,
@@ -32,6 +32,7 @@ export function QuickAddModelsModal({
   existingModels: CustomModelConfig[]
   onAdded: () => void
 }) {
+  const { pushToast, surface } = usePane()
   const { write } = useModelAccess()
   const generation = useRef(0)
   useEffect(() => () => { generation.current++ }, [isOpen])
@@ -106,11 +107,12 @@ export function QuickAddModelsModal({
   useEffect(() => {
     if (!isOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isOpen, onClose])
+  }, [surface, isOpen, onClose])
 
   const effectiveBaseUrl = selectedEndpointKey === 'custom' ? customBaseUrl : customBaseUrl
   const existingKeySet = useMemo(() => new Set(existingModels.map((m) => m.id)), [existingModels])
@@ -340,7 +342,7 @@ export function QuickAddModelsModal({
       }}
     >
       <div
-        className="gn-modal-panel flex w-full max-w-[700px] flex-col max-h-[90dvh] sm:max-h-[85vh] text-[12px]"
+        className="gn-modal-panel flex w-full max-w-[700px] flex-col max-h-[90cqh] sm:max-h-[85cqh] text-[12px]"
         role="dialog"
         aria-modal="true"
         aria-label="快速添加自定义模型"
@@ -545,7 +547,7 @@ export function QuickAddModelsModal({
               )}
 
               {/* 列表区域 */}
-              <div className="max-h-[42vh] sm:max-h-[320px] overflow-y-auto rounded border border-gn-prompt-border/60 bg-gn-bg-dark/30">
+              <div className="max-h-[42cqh] sm:max-h-[320px] overflow-y-auto rounded border border-gn-prompt-border/60 bg-gn-bg-dark/30">
                 {filteredModels.length === 0 ? (
                   <div className="py-6 text-center text-[11px] text-gn-muted">
                     没有匹配的模型条目
@@ -710,6 +712,6 @@ export function QuickAddModelsModal({
         </footer>
       </div>
     </div>,
-    document.body,
+    surface.portal,
   )
 }

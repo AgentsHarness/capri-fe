@@ -1,9 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { native, type NativeAction } from '../../api/rpc/native'
 import { useNativeRead } from '../../hooks/useNativeRead'
 import { usePendingAction } from '../../hooks/usePendingAction'
-import { useChatStore } from '../../store/chat'
-import { nativeScope, runNative } from '../../store/chat/native'
-import { pushToast } from '../../store/toast'
+import { nativeFor, nativeScope } from '../../store/chat/native'
 import { ConfirmButton } from '../ui/ConfirmButton'
 
 const activeOnly = { activeOnly: true }
@@ -17,6 +16,8 @@ export function ExistingShares() {
 export function ExistingTask({ title, action, label = '停止', params, refresh }: {
   title: string; label?: string; action: NativeAction; params: Record<string, unknown>; refresh: () => void
 }) {
+  const { paneScope, pushToast, useChatStore } = usePane()
+  const { runNative } = nativeFor(paneScope)
   const { busy, run } = usePendingAction()
   const scope = useChatStore(s => nativeScope(s, action))
   return <div className="flex shrink-0 items-center gap-3 px-2 text-xs text-gn-fg">

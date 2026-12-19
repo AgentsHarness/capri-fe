@@ -1,3 +1,4 @@
+import { paneService } from '../paneScope'
 import { resultFields } from '../../scrollback/toolResult'
 import { isExecuteToolFunctionName, mergeToolInput, toolRawInput } from '../../scrollback/toolInput'
 import type { ToolCall } from '../../api/types'
@@ -5,16 +6,6 @@ import type { ChatState } from './types'
 import { nonBlankStr, wireTaskId } from './util'
 
 export { isExecuteToolFunctionName, toolRawInput }
-
-/**
- * Tool call IDs suppressed from scrollback (TUI suppressed_tools +
- * bg_deferred_tools). Cleared when the transcript is reset.
- */
-export const suppressedToolIds = new Set<string>()
-
-export function clearSuppressedTools() {
-  suppressedToolIds.clear()
-}
 
 export function extractTarget(tc: ToolCall): string {
   const ri = toolRawInput(tc)
@@ -264,6 +255,22 @@ export function absorbTaskOutputIntoBgTask(
     }),
   })
 }
+
+export const toolsFor = paneService(() => {
+  /**
+   * Tool call IDs suppressed from scrollback (TUI suppressed_tools +
+   * bg_deferred_tools). Cleared when the transcript is reset.
+   */
+  const suppressedToolIds = new Set<string>()
+
+  function clearSuppressedTools() {
+    suppressedToolIds.clear()
+  }
+
+  return { suppressedToolIds, clearSuppressedTools }
+})
+
+export const { suppressedToolIds, clearSuppressedTools } = toolsFor()
 
 /** Bash rawOutput payload from execute tool streaming. */
 export function bashRawOutput(tc: ToolCall): Record<string, unknown> | null {

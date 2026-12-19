@@ -8,7 +8,7 @@ export function VideoPlayer({ src, name }: { src: string; name: string }) {
     <span className="my-2 block max-w-full" data-no-fold="">
       <video
         controls playsInline preload="metadata" aria-label={name} src={src}
-        className="max-h-[60dvh] max-w-full rounded-xl bg-black"
+        className="max-h-[60cqh] max-w-full rounded-xl bg-black"
         onError={() => setFailed(true)}
         onLoadedMetadata={() => setFailed(false)}
         onKeyDown={event => event.stopPropagation()}
@@ -53,7 +53,7 @@ function TextPreview({ file }: { file: Blob }) {
           <button disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>下一页</button>
         </div>
       )}
-      <pre key={page} className="max-h-[58dvh] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[13px] leading-relaxed">{text ?? '正在读取…'}</pre>
+      <pre key={page} className="max-h-[58cqh] overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-[13px] leading-relaxed">{text ?? '正在读取…'}</pre>
     </>
   )
 }
@@ -73,7 +73,7 @@ export const FilePreview = memo(function FilePreview({ file, name }: { file: Blo
   if (!url) return null
   if (source.type.startsWith('video/')) return <VideoPlayer src={url} name={name} />
   if (file.type.startsWith('image/')) {
-    return <img className="mx-auto max-h-[65dvh] max-w-full object-contain" src={url} alt={name} />
+    return <img className="mx-auto max-h-[65cqh] max-w-full object-contain" src={url} alt={name} />
   }
-  return <iframe title={name} sandbox={file.type === 'text/html' ? '' : undefined} className="h-[62dvh] w-full bg-white" src={url} />
+  return <iframe title={name} sandbox={file.type === 'text/html' ? '' : undefined} className="h-[62cqh] w-full bg-white" src={url} />
 })

@@ -1,5 +1,6 @@
+import { paneOf } from '../paneScope'
+import { paneService, type PaneOwner } from '../paneScope'
 import type { ScrollEntry, SessionHistoryPage, ToolCall } from '../../api/types'
-import { transport } from '../../api/client'
 import { isEditToolKind } from '../../theme/toolFamily'
 import { mergeToolInput, toolRawInput } from '../../scrollback/toolInput'
 import {
@@ -8,7 +9,7 @@ import {
 } from '../../scrollback/toolDetail'
 import { currentLiteReplay } from '../historyPins'
 import type { ChatState, SetState } from './types'
-import { captureAsyncScope, isAsyncScopeCurrent, runtime } from './globals'
+import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { envelopeMsgSeq, envelopeToEvents, type RawEnvelope } from './envelopeParse'
 import { toolCallIdOf } from './tools'
 
@@ -24,23 +25,18 @@ import { toolCallIdOf } from './tools'
 // - 幂等：同一区间补两次结果一致（正文来自同一份全量信封）；
 // - 零结构变化：不增删条目、不改顺序，只动 raw 的正文/参数与补全态；
 // - 切会话作废：结果回来后先过 scope / sessionSwitchGen 校验，整包丢弃。
-
 /** 同一区间只拉一次：在途共享同一 promise + 已成功集合（切会话清空）。 */
-const fillInflight = new Map<string, Promise<void>>()
-const fillSettled = new Set<string>()
-
-/** flushLiteFills 不带参数调用时用的 store 句柄（store 初始化时登记）。 */
-let activeStore: { set: SetState; get: () => ChatState } | null = null
-
+const fillsFor = paneService(() => ({
+  fillInflight: new Map<string, Promise<void>>(), fillSettled: new Set<string>(),
+  store: null as { set: SetState; get: () => ChatState } | null,
+}))
 export function registerHistoryFillStore(set: SetState, get: () => ChatState): void {
-  activeStore = { set, get }
+  fillsFor(get).store = { set, get }
 }
-
 /** 一个补全窗口：offset/limit（更早轮 / 上滑翻页）或 turnIndex（当前轮）。 */
 export type FillWindow =
   | { offset: number; limit: number; turnIndex?: undefined }
   | { turnIndex: number; offset?: undefined; limit?: undefined }
-
 /** 补全目标：缺省主 scrollback 的 entries，或某个子代理迷你视图的 items。 */
 export type FillTarget = { childSessionId?: undefined } | { childSessionId: string }
 
@@ -165,20 +161,18 @@ export function liteFillSummary(s: ChatState): string {
   if (pending + loading + failed === 0) return ''
   return `${pending}.${loading}.${failed}`
 }
-
 /** 补全窗口的去重键（会话 + 闭区间；turnIndex 与 offset 空间分开记）。 */
 function windowKey(sid: string, win: FillWindow): string {
   return win.turnIndex != null
     ? `${sid}@turn:${win.turnIndex}`
     : `${sid}@${win.offset}:${win.offset + win.limit - 1}`
 }
-
 /** 切会话或重建快照时，清空正文去重集合。 */
-export function resetToolFillCache(): void {
+export function resetToolFillCache(owner?: PaneOwner): void {
+  const { fillInflight, fillSettled } = fillsFor(owner)
   fillInflight.clear()
   fillSettled.clear()
 }
-
 /** 一页全量信封里，某次工具调用目前为止的正文（按 toolCallId 合并后）。 */
 export type ToolBody = {
   hasRawOutput: boolean
@@ -219,7 +213,6 @@ export function extractToolBodies(updates: unknown[]): Map<string, ToolBody> {
 }
 
 export type ThoughtRun = { msgSeq: number; msgSeqEnd: number; text: string }
-
 /** 从 detail=full 页里按连续 thought chunk 拼出各段正文。 */
 export function extractThoughtRuns(updates: unknown[]): ThoughtRun[] {
   const out: ThoughtRun[] = []
@@ -269,7 +262,6 @@ function applyThoughtBodies(entries: ScrollEntry[], runs: ThoughtRun[]): ScrollE
   })
   return changed ? next : entries
 }
-
 /** 合并同一调用的正文和参数。 */
 function mergeInto(body: ToolBody, up: ToolCall): void {
   if ('rawOutput' in up) {
@@ -286,7 +278,6 @@ function mergeInto(body: ToolBody, up: ToolCall): void {
     body.hasRawInput = true
   }
 }
-
 /** 有 toolCallId 的调用：按 id 合并正文。 */
 function mergeToolBody(out: Map<string, ToolBody>, key: string, up: ToolCall): void {
   let body = out.get(key)
@@ -307,7 +298,6 @@ export function clearLiteMark(raw: ToolCall): ToolCall {
   delete cleared.lite
   return { ...raw, _meta: cleared }
 }
-
 /** 带 host `_meta.lite` 标记 = 这份 raw 来自 lite 投影（正文 / 参数可能被裁）。 */
 function hasLiteMark(raw: ToolCall): boolean {
   const meta = raw._meta
@@ -337,7 +327,6 @@ const LITE_DELETED_BODY_KEYS = new Set([
   'contentConcise',
   'planContent',
 ])
-
 /** host `liteLongStringBytes`：未知键长字符串按正文删。 */
 const LITE_LONG_STRING_BYTES = 512
 
@@ -370,7 +359,6 @@ function hasProjectedBody(v: unknown, budget = 256): boolean {
   }
   return false
 }
-
 /** 字符串 / 数组 / 含字符串的对象算载荷；数字布尔不算（match_count 等标量）。 */
 function isPayloadValue(v: unknown, budget = 8): boolean {
   if (budget <= 0 || v == null || liteStubIn(v)) return false
@@ -408,7 +396,6 @@ function incomingHasExtraPayload(current: unknown, incoming: unknown, budget = 2
   }
   return false
 }
-
 /** 当前没 live 正文、快照多出载荷 → 整段换成 full；已有正文则保护 live。 */
 function incomingFillsLiteSkeleton(current: unknown, incoming: unknown): boolean {
   if (incoming == null || liteStubIn(incoming)) return false
@@ -485,7 +472,6 @@ export function applyToolBodies<T extends ScrollEntry>(
   })
   return changed ? next : entries
 }
-
 /** 给目标集合里的 lite 工具行打补全态（loading / error）。 */
 function markLiteState(
   entries: ScrollEntry[],
@@ -502,7 +488,6 @@ function markLiteState(
   })
   return changed ? next : entries
 }
-
 /** 补全后仍欠正文的行数（`ids` 里没进 filled 的那几行）。 */
 function countLiteOwed(entries: ScrollEntry[], ids: Set<string>): number {
   let n = 0
@@ -546,7 +531,6 @@ function readTarget(get: () => ChatState, target: FillTarget): ScrollEntry[] {
   if (!sid) return s.entries ?? []
   return (s.subagentViews ?? {})[sid]?.items ?? []
 }
-
 /** 这一批条目 id 是否还在目标视图里（视图被重建过就是全新一批 id）。 */
 function rowsStillOwned(get: () => ChatState, target: FillTarget, ids: Set<string>): boolean {
   const have = new Set(readTarget(get, target).map((e) => e.id))
@@ -597,6 +581,8 @@ export function fillToolBodies(
   get: () => ChatState,
   req: FillRequest,
 ): Promise<void> {
+  const { runtime } = globalsFor(get)
+  const { transport } = paneOf(get)
   const target = req.target ?? {}
   const fetchSessionId = req.fetchSessionId ?? req.sessionId
   const key = windowKey(fetchSessionId, req.win)
@@ -610,6 +596,7 @@ export function fillToolBodies(
     req.win.turnIndex == null && !req.background,
   )
   if (ids.size === 0) return Promise.resolve()
+  const { fillInflight, fillSettled } = fillsFor(get)
   const running = fillInflight.get(key)
   if (running) return running
   if (!req.background) {
@@ -868,8 +855,8 @@ export async function fillAllLiteTurns(
   set?: SetState,
   get?: () => ChatState,
 ): Promise<void> {
-  const currentSet = typeof set === 'function' ? set : activeStore?.set
-  const currentGet = typeof get === 'function' ? get : activeStore?.get
+  const currentSet = typeof set === 'function' ? set : fillsFor(get).store?.set
+  const currentGet = typeof get === 'function' ? get : fillsFor(get).store?.get
   if (!currentSet || !currentGet) return
 
   const s = currentGet()

@@ -3,16 +3,19 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../api/client', () => ({
   transport: { providers: { grok: { settings: vi.fn() } } },
 }))
-vi.mock('../settings', () => ({
-  ensureUiSettings: vi.fn(),
-  uiBool: vi.fn(() => false),
-  uiString: vi.fn(() => undefined),
-  uiSettings: vi.fn(() => ({})),
-  uiSettingsLoaded: vi.fn(),
-  toolCallDensity: vi.fn(() => 'compact-all-grouped'),
-  densityCollapsesEdits: vi.fn(() => true),
-  densityCollapsesCommands: vi.fn(() => true),
-}))
+vi.mock('../settings', () => {
+  const service = {
+    ensureUiSettings: vi.fn(),
+    uiBool: vi.fn(() => false),
+    uiString: vi.fn(() => undefined),
+    uiSettings: vi.fn(() => ({})),
+    uiSettingsLoaded: vi.fn(),
+    toolCallDensity: vi.fn(() => 'compact-all-grouped'),
+    densityCollapsesEdits: vi.fn(() => true),
+    densityCollapsesCommands: vi.fn(() => true),
+  }
+  return { ...service, settingsFor: () => service }
+})
 
 import {
   applyDensityDefaults,

@@ -14,9 +14,12 @@ import { useHistoryPaging } from './useHistoryPaging'
 
 // 只用来做「loadMoreHistory 有没有真的开跑」的早退探测。
 const storeMock = { historyLoadingMore: false }
-vi.mock('../../store/chat', () => ({
-  useChatStore: { getState: () => storeMock },
-}))
+vi.mock('../../store/chat/store', () => {
+  const service = {
+    useChatStore: { getState: () => storeMock },
+  }
+  return { ...service, chatFor: () => service }
+})
 
 type Props = {
   scrollTop: number

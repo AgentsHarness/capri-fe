@@ -1,6 +1,6 @@
+import { usePane } from './usePane'
 import { useState } from 'react'
 import { shallow } from 'zustand/shallow'
-import { useChatStore } from '../store/chat'
 import { activeRuntimeScope, hostDisconnected } from '../store/chat/runtimes'
 import type { ChatState } from '../store/chat/types'
 import { workspaceCwd } from '../store/chat/workspace'
@@ -11,6 +11,7 @@ export function hostDisplayScope(state: ChatState) {
 }
 
 export function useHostDisplay<Value>(value: Value) {
+  const { useChatStore } = usePane()
   const scope = useChatStore(hostDisplayScope)
   const disconnected = useChatStore(hostDisconnected)
   const [last, setLast] = useState<{ scope: string; value: Value } | undefined>(() => disconnected ? undefined : { scope, value })

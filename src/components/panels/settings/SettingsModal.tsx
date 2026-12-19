@@ -1,11 +1,9 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ArrowLeft, Bot, Search, Server, Settings, Sun, UserRound, Users } from 'lucide-react'
 import { useActiveTheme, useThemeStore } from '../../../store/theme'
 import { THEMES } from '../../../theme/palettes'
-import { transport } from '../../../api/client'
-import { useChatStore } from '../../../store/chat'
-import { applyRuntimeStatus } from '../../../store/chat/refreshRuntimes'
-import { useUiStore } from '../../../store/ui'
+import { runtimeStatusFor } from '../../../store/chat/refreshRuntimes'
 import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
 import { ChoiceTabs, SettingRow, SettingsGroup, ToggleTabs, settingSelectClass } from './SettingsRows'
@@ -70,6 +68,8 @@ const WORKSPACE_GROUP_NAME_CHOICES: { id: 'short' | 'full'; label: string }[] = 
 
 /** Browser and host preferences are available independently of native settings. */
 export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
+  const { paneScope, surface, transport, useChatStore, useUiStore } = usePane()
+  const { applyRuntimeStatus } = runtimeStatusFor(paneScope)
   const [query, setQuery] = useState('')
   const mode = useChatStore((s) => s.mode)
   const hostId = useChatStore((s) => s.selectedHostId)
@@ -90,6 +90,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (useChatStore.getState().guestIdentity || e.key !== 'F2' || e.metaKey || e.ctrlKey || e.altKey) return
       const target = e.target as HTMLElement | null
       const inField =
@@ -103,7 +104,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [openSettings])
+  }, [useChatStore, surface, openSettings])
 
   useEffect(() => {
     if (!open || !transport.prefsOrigin()) {
@@ -122,7 +123,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     return () => {
       alive = false
     }
-  }, [open])
+  }, [transport, open])
 
   useEffect(() => {
     if (!open) {
@@ -131,8 +132,9 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
       return
     }
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape' && !e.isComposing) {
-        if (document.querySelector('dialog.gn-confirm[open]')) return
+        if (surface.query('dialog.gn-confirm[open]')) return
         if (e.target instanceof HTMLInputElement && e.target.type === 'search' && e.target.value) {
           e.preventDefault()
           e.stopPropagation()
@@ -147,7 +149,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, close])
+  }, [surface, open, close])
 
   if (!open) return null
 

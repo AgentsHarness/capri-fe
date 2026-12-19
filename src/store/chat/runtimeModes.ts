@@ -1,4 +1,4 @@
-import { transport } from '../../api/client'
+import { paneOf } from '../paneScope'
 import type { AgentPresetOption, ModeOption, ModePatch } from '../../api/types/session.payloads.generated'
 import { commandAccess } from './commandAccess'
 import { currentRuntime, viewRuntime } from './runtimes'
@@ -20,6 +20,7 @@ export function runtimeModeSnapshot(state: ChatState, raw: unknown) {
 // A reconnect only lists resident sessions. For an evicted Codex session the
 // read-only state endpoint can still resolve the saved preset without a writer.
 export function restoreRuntimeMode(get: () => ChatState, set: SetState, raw: unknown) {
+  const { transport } = paneOf(get)
   const state = get()
   if (!state.sessionId) return
   const snapshot = runtimeModeSnapshot(state, raw)
@@ -56,6 +57,7 @@ export function modeAccess(state: ChatState, options?: ModeOption[], patch?: Mod
 }
 
 export function readRuntimeModes(state: ChatState) {
+  const { transport } = paneOf(state)
   return transport.runtimeModes(viewRuntime(state), state.sessionId)
 }
 
@@ -81,6 +83,7 @@ export function selectAgentPreset(state: ChatState, scope: string, agentPreset: 
 // A draft selection belongs to one empty workspace. A live selection only
 // becomes visible after the owning session has confirmed it.
 export async function changeRuntimeMode(get: () => ChatState, set: SetState, scope: string, patch: ModePatch, options?: ModeOption[]) {
+  const { transport } = paneOf(get)
   const state = get()
   if (workspaceScope(state) !== scope || !modeAccess(state, options, patch).write) return
   if (!state.sessionId) {

@@ -1,4 +1,4 @@
-import { transport } from '../../../api/client'
+import { paneOf } from '../../paneScope'
 import type { GuestIdentity, GuestSessionItem, GuestSessionState, HostStatus } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { resetSessionState } from '../reset'
@@ -49,6 +49,7 @@ function readGuestStatus(status: HostStatus, sessionId: string): GuestSessionSta
 }
 
 export function guestActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
   let latestRefresh: Promise<void> | undefined
   let sessionsRevision = 0
   // 首次切换、Hub hello 和状态行可能同时读 status。最后发出的请求接手

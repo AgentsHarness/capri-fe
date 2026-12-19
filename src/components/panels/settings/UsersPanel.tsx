@@ -1,14 +1,14 @@
+import { usePane } from '../../../hooks/usePane'
 import { ConfirmButton } from '../../ui/ConfirmButton'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
-import { transport } from '../../../api/client'
 import type { UserRecord, UserTokenIssue } from '../../../api/types'
-import { pushToast } from '../../../store/toast'
 import { CopyButton } from '../host/ShareGuestModal'
 import { Spinner } from '../../ui/Spinner'
 
 /** 设置 → 用户：管理员创建用户、重置 token、删除用户。列表不显示 token。 */
 export function UsersPanel() {
+  const { pushToast, transport } = usePane()
   const mode = transport.getConnectionMode()
   const [users, setUsers] = useState<UserRecord[] | null>(null)
   const [error, setError] = useState<string>()
@@ -26,7 +26,7 @@ export function UsersPanel() {
       setUsers([])
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [mode])
+  }, [transport, mode])
 
   useEffect(() => {
     void load()

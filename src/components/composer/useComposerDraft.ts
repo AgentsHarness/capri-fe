@@ -1,6 +1,6 @@
+import { usePane } from '../../hooks/usePane'
 import { workspaceScope } from '../../store/chat/workspace'
 import { canUseImages, imageInputSupport, readModels } from '../../store/chat/modelCatalog'
-import { pushToast } from '../../store/toast'
 import {
   useEffect,
   useMemo,
@@ -22,7 +22,6 @@ import {
   type PasteChip,
 } from './pasteChips'
 import { buildComposerBlocks } from '../../lib/composerBlocks'
-import { useChatStore } from '../../store/chat'
 import { useCodexTheme } from '../../store/theme'
 
 type ComposerDraftOptions = {
@@ -38,6 +37,7 @@ type ComposerDraftOptions = {
 export type ComposerDraft = ReturnType<typeof useComposerDraft>
 
 export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions) {
+  const { pushToast, surface, useChatStore } = usePane()
   const codex = useCodexTheme()
   const focusMode = useChatStore((s) => s.focusMode)
   const [text, setText] = useState('')
@@ -265,13 +265,13 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
     const remeasure = () => {
       // Reset height first so scrollHeight reports the full content.
       el.style.height = 'auto'
-      const max = Math.floor(window.innerHeight / 2)
+      const max = Math.floor(surface.bounds.height / 2)
       el.style.height = `${Math.min(el.scrollHeight, max)}px`
     }
     remeasure()
     window.addEventListener('resize', remeasure)
     return () => window.removeEventListener('resize', remeasure)
-  }, [text, chips, taRef, codex])
+  }, [surface, text, chips, taRef, codex])
 
   // Restore the caret after a programmatic text edit (chip insert/expand).
   // Runs once per pending request (deps on pendingCaret) — the request is

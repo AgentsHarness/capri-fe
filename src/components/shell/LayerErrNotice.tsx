@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { feature } from '../../store/chat/extensions'
 import { useState } from 'react'
 import { CircleAlert, LoaderCircle, TriangleAlert, X } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import { useCodexTheme } from '../../store/theme'
 import type { LayerErr } from '../../store/chat/types'
 
@@ -28,6 +28,7 @@ export function LayerErrNotice({
    */
   allowRestart?: boolean
 }) {
+  const { useChatStore } = usePane()
   const codex = useCodexTheme()
   const dismissNotice = useChatStore((s) => s.dismissNotice)
   const restartAllowed = useChatStore(s => !!feature(s, 'restart'))
@@ -69,7 +70,7 @@ export function LayerErrNotice({
       )}
       <span
         className={codex
-          ? 'gn-layer-message min-w-0 max-h-[25dvh] overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere text-gn-fg select-text'
+          ? 'gn-layer-message min-w-0 max-h-[25cqh] overflow-y-auto overscroll-contain whitespace-pre-wrap wrap-anywhere text-gn-fg select-text'
           : 'min-w-0 flex-1 break-words lg:flex-initial lg:truncate'}
         title={err.message}
       >

@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 /**
  * Fullscreen block viewer (TUI OpenBlockViewer / Ctrl-F / Enter).
  *
@@ -9,7 +10,6 @@
  */
 
 import { useEffect, useRef } from 'react'
-import { useChatStore } from '../../store/chat'
 import { hasOpenLightbox } from '../../lib/lightboxState'
 import { mergeLiveText } from '../../scrollback/liveText'
 import { useStickToBottom } from '../../hooks/useStickToBottom'
@@ -23,6 +23,7 @@ import { ViewerBody, ViewerCloseButton } from './BlockViewerBody'
 const BG_TASK_POLL_MS = 1500
 
 export function BlockViewer() {
+  const { surface, useChatStore } = usePane()
   const viewerId = useChatStore((s) => s.viewerEntryId)
   const taskView = useChatStore((s) => s.viewerTask)
   const entries = useChatStore((s) => s.entries)
@@ -59,10 +60,11 @@ export function BlockViewer() {
   useEffect(() => {
     if (!viewerId && !taskView) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         if (e.target instanceof Element && e.target.closest('[aria-modal="true"]') && !panelRef.current?.contains(e.target)) return
         // 图片放大预览叠在本弹窗上：这一下 Esc 只关预览。
-        if (hasOpenLightbox() || document.querySelector('dialog[open]')) return
+        if (hasOpenLightbox(surface.portal) || surface.query('dialog[open]')) return
         e.preventDefault()
         e.stopPropagation()
         closeViewer()
@@ -72,7 +74,7 @@ export function BlockViewer() {
     window.addEventListener('keydown', onKey, true)
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [viewerId, taskView, closeViewer])
+  }, [surface, viewerId, taskView, closeViewer])
 
   // Lock body scroll while open
   useEffect(() => {

@@ -1,10 +1,9 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCodexTheme } from '../../../store/theme'
 import { feature } from '../../../store/chat/extensions'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Check, Circle, Play, X } from 'lucide-react'
-import { useChatStore } from '../../../store/chat'
-import { useUiStore } from '../../../store/ui'
 import type { WorkflowRun } from '../../../store/chat'
 import { fmtElapsedCompact, fmtTok } from '../../../format'
 import { ProgressBar } from '../../ui/ProgressBar'
@@ -71,6 +70,7 @@ function canStop(status: string): boolean {
 }
 
 export function WorkflowPanel() {
+  const { surface, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const open = useUiStore((s) => s.overlay?.kind === 'workflow-panel')
   const close = useUiStore((s) => s.closeOverlay)
@@ -110,6 +110,7 @@ export function WorkflowPanel() {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       const prevent = () => {
         e.preventDefault()
         e.stopPropagation()
@@ -145,6 +146,7 @@ export function WorkflowPanel() {
     panelRef.current?.focus()
     return () => window.removeEventListener('keydown', onKey, true)
   }, [
+    surface,
     open,
     detailRun,
     list,
@@ -210,7 +212,7 @@ export function WorkflowPanel() {
           </button>
         </header>
 
-        <div className="max-h-[55vh] overflow-y-auto">
+        <div className="max-h-[55cqh] overflow-y-auto">
           {list.length === 0 ? (
             <div className="px-4 py-8 text-center text-[12px] text-gn-muted">
               暂无工作流运行记录
@@ -318,6 +320,7 @@ function RunRow({
   selected: boolean
   onOpen: () => void
 }) {
+  const { useChatStore } = usePane()
   const workflowControl = useChatStore((s) => s.workflowControl)
   const saveWorkflowScript = useChatStore((s) => s.saveWorkflowScript)
   const manage = useChatStore(s => !!feature(s, 'manageWorkflows') && commandAccess(s).prompt)
@@ -443,6 +446,7 @@ function RunRow({
  * renders only when the event carried the data.
  */
 function RunDetail({ run }: { run: WorkflowRun }) {
+  const { useChatStore } = usePane()
   const workflowControl = useChatStore((s) => s.workflowControl)
   const saveWorkflowScript = useChatStore((s) => s.saveWorkflowScript)
   const manage = useChatStore(s => !!feature(s, 'manageWorkflows') && commandAccess(s).prompt)

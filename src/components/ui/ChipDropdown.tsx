@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
@@ -25,6 +26,7 @@ export function ChipDropdown({
   widthClass?: string
   anchorRef: RefObject<HTMLElement | null>
 }) {
+  const { surface } = usePane()
   // Viewport-pinned placement (same measure-and-clamp pattern as the
   // composer model picker): a pure `absolute right-0` anchor assumes the
   // trigger chip sits flush right, but on mobile the chip cluster wraps —
@@ -41,11 +43,11 @@ export function ChipDropdown({
     const place = () => {
       const el = anchorRef.current
       if (!el) return
-      const r = el.getBoundingClientRect()
+      const r = surface.rect(el)
       const pad = 8
       const gap = 4 // mt-1
-      const vw = window.innerWidth
-      // Match the panel's width classes: w-96 capped by max-w-[92vw]
+      const vw = surface.bounds.width
+      // Match the panel's width classes: w-96 capped by max-w-[92cqw]
       // (w-80 / w-64 fallbacks keep the same viewport math).
       const width = Math.min(
         widthClass === 'w-96' ? 384 : widthClass === 'w-80' ? 320 : widthClass === 'w-64' ? 256 : 384,
@@ -64,7 +66,7 @@ export function ChipDropdown({
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
     }
-  }, [open, anchorRef, widthClass])
+  }, [surface, open, anchorRef, widthClass])
 
   // 面板渲染后按实测高度校正一次：调用方不只有顶栏 chip，还有 scrollback
   // 里的任务行——行落在视口下半部时，向下开会整块掉出屏幕。放不下就改贴
@@ -72,15 +74,15 @@ export function ChipDropdown({
   useLayoutEffect(() => {
     if (!open || !pos) return
     const h = panelRef.current?.offsetHeight ?? 0
-    const vh = window.innerHeight
+    const vh = surface.bounds.height
     const pad = 8
     const gap = 4
     if (pos.top + h <= vh - pad) return
-    const anchorTop = anchorRef.current?.getBoundingClientRect().top
+    const anchorTop = anchorRef.current && surface.rect(anchorRef.current).top
     if (anchorTop == null) return
     const next = Math.max(pad, anchorTop - gap - h)
     if (Math.abs(next - pos.top) > 1) setPos({ ...pos, top: next })
-  }, [open, pos, anchorRef, children, footer])
+  }, [surface, open, pos, anchorRef, children, footer])
 
   if (!open) return null
   return (
@@ -94,12 +96,12 @@ export function ChipDropdown({
       {pos ? (
         <div
           ref={panelRef}
-          className={`fixed z-40 max-w-[92vw] gn-menu ${widthClass ?? 'w-80'}`}
+          className={`fixed z-40 max-w-[92cqw] gn-menu ${widthClass ?? 'w-80'}`}
           style={{ left: pos.left, top: pos.top, width: pos.width }}
         >
           {/* 高度上限落在滚动区上，不落在整个面板上：footer 常驻底部，
               不会被长列表挤出可视区（列表满了以后滚的是这里）。 */}
-          <div className="max-h-[55vh] overflow-y-auto py-0.5">
+          <div className="max-h-[55cqh] overflow-y-auto py-0.5">
             {label ? (
               <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">
                 {label}

@@ -1,6 +1,5 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useState } from 'react'
-import { useChatStore } from '../../store/chat'
-import { useUiStore } from '../../store/ui'
 import { Glyphs } from '../../theme/glyphs'
 import { IconGlyph } from '../ui/IconGlyph'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
@@ -41,6 +40,7 @@ const CANCEL_OPTIONS = [
 ] as const
 
 export function CancelPanel() {
+  const { surface, useChatStore, useUiStore } = usePane()
   const open = useUiStore((s) => s.cancelPanelOpen)
   const setCancelPanelOpen = useUiStore((s) => s.setCancelPanelOpen)
   const closeCancelPanel = useCallback(
@@ -77,6 +77,7 @@ export function CancelPanel() {
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.isComposing) return
       const st = useChatStore.getState()
       // Fullscreen block viewer owns keys while open.
@@ -126,7 +127,7 @@ export function CancelPanel() {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [open, sel, pick, closeCancelPanel, cancelTurn])
+  }, [surface, useChatStore, open, sel, pick, closeCancelPanel, cancelTurn])
 
   if (!open) return null
 

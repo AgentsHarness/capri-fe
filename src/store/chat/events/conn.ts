@@ -1,4 +1,4 @@
-import { reconcileQueue } from '../../promptQueue'
+import { queueFor } from '../../promptQueue'
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { feature } from '../extensions'
@@ -9,16 +9,7 @@ import { resetSessionState } from '../reset'
 import {
   pendingSnapshot,
 } from '../pending'
-import {
-  alreadyReseeded,
-  consumeAgentInstance,
-  currentAgentStamp,
-  maybeReseedPermissionMode,
-  permissionModeFromSnapshot,
-  resolveDisplayModeFlags,
-  restorePlanMode,
-  savePlanMode,
-} from '../modePersist'
+import { modesFor, permissionModeFromSnapshot, resolveDisplayModeFlags } from '../modePersist'
 import { sessionModesPatch } from '../modeApply'
 import { busyPlausibleForView } from '../turnStatus'
 import { tailAlreadyTurnEnded } from '../turnLifecycle'
@@ -71,6 +62,11 @@ export function handleConnEvent(
   get: () => ChatState,
   ev: AcpEvent,
 ): boolean {
+  const { reconcileQueue } = queueFor(get)
+  const {
+    alreadyReseeded, consumeAgentInstance, currentAgentStamp, maybeReseedPermissionMode,
+    restorePlanMode, savePlanMode,
+  } = modesFor(get)
   switch (ev.type) {
       case 'hello': {
         // Hub-level hello (capri-hub): registry info, no session state —

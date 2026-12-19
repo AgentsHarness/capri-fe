@@ -37,12 +37,15 @@ const h = vi.hoisted(() => {
   }
 })
 
-vi.mock('../../../store/chat', () => ({
-  useChatStore: Object.assign(
-    (sel: (s: unknown) => unknown) => sel(h.chatState),
-    { getState: () => h.chatState, setState: h.setStateSpy },
-  ),
-}))
+vi.mock('../../../store/chat/store', () => {
+  const service = {
+    useChatStore: Object.assign(
+      (sel: (s: unknown) => unknown) => sel(h.chatState),
+      { getState: () => h.chatState, setState: h.setStateSpy },
+    ),
+  }
+  return { ...service, chatFor: () => service }
+})
 
 vi.mock('../../../api/client', () => ({
   transport: h.transport,

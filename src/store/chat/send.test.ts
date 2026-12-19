@@ -34,10 +34,13 @@ vi.mock('../../api/client', async () => {
   }
 })
 
-vi.mock('../toast', () => ({
-  pushToast: vi.fn(),
-  dismissToast: vi.fn(),
-}))
+vi.mock('../toast', () => {
+  const service = {
+    pushToast: vi.fn(),
+    dismissToast: vi.fn(),
+  }
+  return { ...service, toastFor: () => service }
+})
 
 describe('sendPrompt 切换会话守卫', () => {
   beforeEach(() => {

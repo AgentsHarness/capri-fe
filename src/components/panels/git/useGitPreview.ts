@@ -1,5 +1,5 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
-import { transport } from '../../../api/client'
 import { parseUnifiedDiffBlocks, type DiffState, type StatusRow } from '../../../lib/gitPanel'
 
 export function useGitPreview(
@@ -9,6 +9,7 @@ export function useGitPreview(
   sessionId: string | undefined,
   statusSeq: number,
 ) {
+  const { transport } = usePane()
   const [diff, setDiff] = useState<DiffState>()
   useEffect(() => {
     if (!open || !row || !cwd) {
@@ -31,6 +32,6 @@ export function useGitPreview(
     return () => {
       alive = false
     }
-  }, [open, row, statusSeq, cwd, sessionId])
+  }, [transport, open, row, statusSeq, cwd, sessionId])
   return diff
 }

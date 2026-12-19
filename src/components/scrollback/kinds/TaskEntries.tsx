@@ -1,5 +1,5 @@
+import { usePane } from '../../../hooks/usePane'
 import { activityAccess } from '../../../store/chat/activity'
-import { useChatStore } from '../../../store/chat'
 import { useState } from 'react'
 import { Bot, CircleStop, Layers } from 'lucide-react'
 import { useCodexTheme } from '../../../store/theme'
@@ -53,6 +53,7 @@ export function SubagentEntry({
   e: Extract<ScrollEntry, { kind: 'subagent' }>
   chrome: EntryChrome
 }) {
+  const { useChatStore } = usePane()
   const { shell, bullet, openViewer, cancelSubagent, readonly = false } = chrome
   /**
    * 取消请求在飞：`[cancel]` 转圈并禁用。成功时行由 agent 的
@@ -114,6 +115,7 @@ export function BgTaskEntry({
   e: Extract<ScrollEntry, { kind: 'bg_task' }>
   chrome: EntryChrome
 }) {
+  const { useChatStore } = usePane()
   const canKill = useChatStore(s => activityAccess(s).kill)
   const { shell, bullet, openViewer, killTask, readonly = false } = chrome
   // 整行单击直接弹全文查看器（与 Agent 行同一形态，不需要先选中再点查看）。

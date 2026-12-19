@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { useUiStore } from '../../store/ui'
-import { queueRowLocked, usePromptQueue } from '../../store/promptQueue'
+import { usePane } from '../../hooks/usePane'
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { queueRowLocked } from '../../store/promptQueue'
 
 export type QueueDragState = {
   from: number
@@ -79,6 +79,7 @@ function computeSlotAndTo(
  * 滚动区）。
  */
 export function useQueueNav(opts: { readonly?: boolean } = {}) {
+  const { surface, usePromptQueue, useUiStore } = usePane()
   const readonly = opts.readonly === true
   const queue = usePromptQueue((s) => s.queue)
   // queuePanelOpen = composer 内联队列是否展开（不再是弹窗）。顶部 +N
@@ -127,6 +128,7 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
     if (readonly) return
     if (!queueFocus || queueEditIndex != null || queue.length === 0) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.isComposing) return
       const t = e.target as HTMLElement | null
       if (
@@ -177,15 +179,15 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [queueFocus, queueEditIndex, queueSel, queue.length, readonly])
+  }, [surface, usePromptQueue, queueFocus, queueEditIndex, queueSel, queue.length, readonly])
 
-  const setQueueDragBoth = (
+  const setQueueDragBoth = useCallback((
     v: QueueDragState | null,
   ) => {
     queueDragRef.current = v
     setQueueDrag(v)
     applyDragChrome(v != null)
-  }
+  }, [])
 
   // 整行抓起：桌面端鼠标整行可抓；移动端支持抓手滑动拖拽与整行长按（~250ms）触发拖拽，
   // 正常触控快速滑动仍走原生列表滚动，互不干扰。
@@ -292,7 +294,7 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
     handleDragMove(e.clientY)
   }
 
-  const handleDragMove = (clientY: number) => {
+  const handleDragMove = useCallback((clientY: number) => {
     const currentDrag = queueDragRef.current
     if (!currentDrag) return
     const list = queuePanelRef.current
@@ -314,9 +316,9 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
     if (currentDrag.slot !== slot || currentDrag.to !== to) {
       setQueueDragBoth({ from: currentDrag.from, to, slot, over: to })
     }
-  }
+  }, [setQueueDragBoth])
 
-  const onQueueGripPointerUp = () => {
+  const onQueueGripPointerUp = useCallback(() => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current)
       longPressTimerRef.current = null
@@ -330,7 +332,7 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
     }
     draggedQueue.current = null
     setQueueDragBoth(null)
-  }
+  }, [setQueueDragBoth, usePromptQueue])
 
   const isDragging = queueDrag != null
 
@@ -371,7 +373,7 @@ export function useQueueNav(opts: { readonly?: boolean } = {}) {
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('mouseup', onMouseUp)
     }
-  }, [isDragging])
+  }, [isDragging, handleDragMove, onQueueGripPointerUp])
 
   // 拖动中途组件卸载时清理定时器与 body 样式
   useEffect(() => {

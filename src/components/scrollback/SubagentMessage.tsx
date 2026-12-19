@@ -1,17 +1,16 @@
+import { usePane } from '../../hooks/usePane'
 import { useState } from 'react'
-import { transport } from '../../api/client'
 import type { ContentBlock } from '../../api/types/core'
 import { imageBlock } from '../../lib/promptAttachments'
-import { useChatStore } from '../../store/chat'
 import { activityAccess, activityScope } from '../../store/chat/activity'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { viewRuntime } from '../../store/chat/runtimes'
-import { pushToast } from '../../store/toast'
 import { fileToDataUrl } from '../composer/pasteChips'
 import { ModalShell } from '../panels/host/HostActions'
 import { InlineAction } from '../ui/InlineAction'
 
 export function SubagentMessage({ id, title, canMessage }: { id: string; title: string; canMessage?: boolean }) {
+  const { useChatStore } = usePane()
   const allowed = useChatStore(s => activityAccess(s).message && (canMessage ?? viewRuntime(s) !== 'grok'))
   const current = useChatStore(activityScope)
   const [scope, setScope] = useState<string>()
@@ -29,6 +28,7 @@ export function SubagentMessage({ id, title, canMessage }: { id: string; title: 
 }
 
 function MessageForm({ id, title, scope, close }: { id: string; title: string; scope: string; close: () => void }) {
+  const { pushToast, transport, useChatStore } = usePane()
   const [draft, setDraft] = useState('')
   const [queue, setQueue] = useState(false)
   const [images, setImages] = useState<File[]>([])

@@ -10,13 +10,16 @@ const ui = vi.hoisted(() => ({ pageFlip: true, lastSent: 'u2' as string | undefi
 vi.mock('../../store/historyPins', () => ({
   usePins: { getState: () => ({ fePrefs: { pageFlipOnSend: ui.pageFlip } }) },
 }))
-vi.mock('../../store/chat', () => ({
-  useChatStore: Object.assign(
-    (sel: (s: { lastSentPromptId?: string }) => unknown) =>
-      sel({ lastSentPromptId: ui.lastSent }),
-    { subscribe: () => () => {} },
-  ),
-}))
+vi.mock('../../store/chat/store', () => {
+  const service = {
+    useChatStore: Object.assign(
+      (sel: (s: { lastSentPromptId?: string }) => unknown) =>
+        sel({ lastSentPromptId: ui.lastSent }),
+      { subscribe: () => () => {} },
+    ),
+  }
+  return { ...service, chatFor: () => service }
+})
 
 type Props = {
   entries: ScrollEntry[]

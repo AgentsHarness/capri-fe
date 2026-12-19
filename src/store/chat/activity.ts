@@ -1,6 +1,6 @@
 import type { Capability } from '../../api/types/session.generated'
 import type { ChatState } from './types'
-import { runtime } from './globals'
+import { globalsFor } from './globals'
 import { currentRuntime, viewRuntime } from './runtimes'
 
 export function activityAccess(s: ChatState) {
@@ -21,6 +21,7 @@ export function activityAccess(s: ChatState) {
 }
 
 export function activityScope(s: ChatState): string {
+  const { runtime } = globalsFor(s)
   return JSON.stringify([s.selectedHostId, s.hostId, s.runtimeHost, s.workspaceEpoch,
     runtime.sessionSwitchGen, viewRuntime(s), s.sessionId, s.cwd, s.guestIdentity?.guest?.id])
 }

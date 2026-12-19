@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Folder, FolderOpen, FolderPlus, GitFork, Laptop } from 'lucide-react'
 import { baseCwd } from '../../format'
-import { useChatStore } from '../../store/chat'
 import { chooseRuntime, hostDisconnected, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
 import { canChooseAgentPreset } from '../../store/chat/runtimeModes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
@@ -16,6 +16,7 @@ import { useWorktreeGate } from './useWorktreeGate'
 
 /** 两个入口共用一份草稿。切换 Agent 只更新草稿，发送时才创建会话。 */
 export function DraftHeading() {
+  const { useChatStore } = usePane()
   const scope = useChatStore(workspaceScope)
   const { runtimeId, runtimes } = useHostDisplay({
     runtimeId: useChatStore(newRuntime), runtimes: useChatStore(hostRuntimes),
@@ -55,6 +56,7 @@ export function DraftHeading() {
 
 /** 输入框上沿的 Host 和工作目录。 */
 export function EmptyStatePicker() {
+  const { useChatStore } = usePane()
   const host = useChatStore(s => s.hostName || s.hostId || s.selectedHostId || 'Host')
   const scope = useChatStore(workspaceScope)
   const worktree = useHostDisplay(useChatStore(s => !!s.emptyCwd?.trim() && workspaceCan(s, 'worktree')))
@@ -74,6 +76,7 @@ export function EmptyStatePicker() {
 
 /** 标题中的目录名与输入框上的文件夹都能打开最近目录或浏览 Host。 */
 function DirectoryMenu({ heading = false }: { heading?: boolean }) {
+  const { useChatStore } = usePane()
   const currentDir = useChatStore(s => s.emptyCwd?.trim() ? s.emptyCwd : undefined)
   const setEmptyCwd = useChatStore(s => s.setEmptyCwd)
   const locked = useChatStore(s => hostDisconnected(s) || s.emptyWorktreeBusy || s.newSessionPending)
@@ -178,6 +181,7 @@ function DirectoryMenu({ heading = false }: { heading?: boolean }) {
 }
 
 function DraftWorktree() {
+  const { useChatStore } = usePane()
   const cwd = useChatStore(s => s.emptyCwd)
   const enabled = useChatStore(s => s.emptyWorktree === true)
   const setEnabled = useChatStore(s => s.setEmptyWorktree)

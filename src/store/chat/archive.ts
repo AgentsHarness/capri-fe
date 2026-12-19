@@ -1,7 +1,8 @@
-import { transport } from '../../api/client'
+import { paneOf } from '../paneScope'
+import { paneService } from '../paneScope'
 import type { ArchiveChange } from '../../api/types/session.payloads.generated'
-import { useChatStore } from '../chat'
-import { pushToast } from '../toast'
+import { chatFor } from './store'
+import { toastFor } from '../toast'
 import { hostRuntimes } from './runtimes'
 import type { ChatState } from './types'
 
@@ -13,20 +14,30 @@ export function archiveRuntime(state: ChatState, runtimeId?: string) {
 
 const success = { archive: '会话已归档', restore: '会话已恢复', delete: '会话已永久删除' }
 
-export async function changeArchive(hostId: string, change: ArchiveChange) {
-  const current = useChatStore.getState()
-  const runtime = archiveRuntime(current, change.runtimeId)
-  if (current.hostId !== hostId || !runtime || (change.action === 'delete' && !runtime.capabilities.nativeDelete)) return false
-  try {
-    await transport.changeArchive(change)
-  } catch (err) {
-    if (useChatStore.getState().hostId === hostId) pushToast(err instanceof Error ? err.message : String(err))
-    return false
+export const archiveFor = paneService((pane) => {
+  const { transport } = paneOf(pane)
+  const { pushToast } = toastFor(pane)
+  const { useChatStore } = chatFor(pane)
+
+  async function changeArchive(hostId: string, change: ArchiveChange) {
+    const current = useChatStore.getState()
+    const runtime = archiveRuntime(current, change.runtimeId)
+    if (current.hostId !== hostId || !runtime || (change.action === 'delete' && !runtime.capabilities.nativeDelete)) return false
+    try {
+      await transport.changeArchive(change)
+    } catch (err) {
+      if (useChatStore.getState().hostId === hostId) pushToast(err instanceof Error ? err.message : String(err))
+      return false
+    }
+    const state = useChatStore.getState()
+    if (state.hostId !== hostId || !archiveRuntime(state, change.runtimeId)) return false
+    if (change.action === 'archive' && state.sessionId === change.sessionId) state.resetToEmpty()
+    pushToast(success[change.action], { type: 'success' })
+    void state.refreshSessionLists(1, { immediate: true })
+    return true
   }
-  const state = useChatStore.getState()
-  if (state.hostId !== hostId || !archiveRuntime(state, change.runtimeId)) return false
-  if (change.action === 'archive' && state.sessionId === change.sessionId) state.resetToEmpty()
-  pushToast(success[change.action], { type: 'success' })
-  void state.refreshSessionLists(1, { immediate: true })
-  return true
-}
+
+  return { changeArchive }
+})
+
+export const { changeArchive } = archiveFor()

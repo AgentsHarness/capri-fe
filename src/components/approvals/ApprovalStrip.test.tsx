@@ -9,12 +9,15 @@ const h = vi.hoisted(() => {
   return { chatState }
 })
 
-vi.mock('../../store/chat', () => ({
-  useChatStore: Object.assign(
-    (sel: (s: unknown) => unknown) => sel(h.chatState),
-    { getState: () => h.chatState },
-  ),
-}))
+vi.mock('../../store/chat/store', () => {
+  const service = {
+    useChatStore: Object.assign(
+      (sel: (s: unknown) => unknown) => sel(h.chatState),
+      { getState: () => h.chatState },
+    ),
+  }
+  return { ...service, chatFor: () => service }
+})
 
 import { ApprovalStrip } from './ApprovalStrip'
 import { applyUiSettings } from '../../store/settings'

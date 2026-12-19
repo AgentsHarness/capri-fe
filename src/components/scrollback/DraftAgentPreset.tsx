@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useRef, useState } from 'react'
 import { Check, ChevronDown, Layers } from 'lucide-react'
 import type { AgentPresetOption } from '../../api/types/session.payloads.generated'
-import { useChatStore } from '../../store/chat'
 import { draftMode, selectAgentPreset } from '../../store/chat/runtimeModes'
 import { workspaceScope } from '../../store/chat/workspace'
 import { useRuntimeModes } from '../composer/useRuntimeModes'
@@ -20,6 +20,7 @@ function presetName(row: AgentPresetOption) {
 }
 
 export function DraftAgentPreset({ disabled }: { disabled: boolean }) {
+  const { useChatStore } = usePane()
   const [open, setOpen] = useState(false)
   const anchor = useRef<HTMLButtonElement>(null)
   const scope = useChatStore(workspaceScope)

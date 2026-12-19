@@ -1,10 +1,11 @@
 import { supportsHost } from '../../api/hostProtocol'
 import type { HostStatus } from '../../api/types/events'
 import { resetSessionState } from './reset'
-import { clearStreamBuf } from './stream'
+import { streamFor } from './stream'
 import type { ChatState, SetState } from './types'
 
 export function requireHostUpgrade(set: SetState, state: ChatState) {
+  const { clearStreamBuf } = streamFor(set)
   if (state.hostUpgradeRequired) return
   state.stopTopTaskPolling?.()
   clearStreamBuf()

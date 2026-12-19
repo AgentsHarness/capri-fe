@@ -1,6 +1,6 @@
-import { transport } from '../../api/client'
+import { paneOf } from '../paneScope'
 import type { ChatState, SetState } from './types'
-import { flushLiveStream, flushStreamBuf, sealThought } from './stream'
+import { streamFor, flushLiveStream, sealThought } from './stream'
 import { settleTurnEntries } from './turnLifecycle'
 import { spliceBtwEntries } from './btwReplay'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
@@ -80,6 +80,8 @@ export async function loadMoreHistory(
   anchorId?: string,
   chainedPages?: number
 ): Promise<void> {
+  const { transport } = paneOf(get)
+  const { flushStreamBuf } = streamFor(get)
     const s = get()
     if (
       s.historyLoading ||

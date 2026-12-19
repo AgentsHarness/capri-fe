@@ -1,4 +1,4 @@
-import { transport } from '../../../api/client'
+import { paneOf } from '../../paneScope'
 import type { ActivityTask, TaskLog } from '../../../api/types/session.payloads.generated'
 import type { ChatState, SetState } from '../types'
 import { activityAccess, activityScope } from '../activity'
@@ -16,6 +16,7 @@ function logFields(snap: TaskLog, current: Pick<TaskLog, 'output' | 'command' | 
 }
 
 export function liveTaskActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
   return {
     refreshTaskOutput: async (taskId, sessionId, cwd) => {
       const current = get()

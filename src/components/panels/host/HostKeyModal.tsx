@@ -1,9 +1,7 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { KeyRound } from 'lucide-react'
 import { Spinner } from '../../ui/Spinner'
-import { transport } from '../../../api/client'
-import { useChatStore } from '../../../store/chat'
-import { pushToast } from '../../../store/toast'
 import { ModalShell } from './HostActions'
 
 /**
@@ -21,6 +19,7 @@ import { ModalShell } from './HostActions'
  * - 取消 / 关闭 → 这台改走 Hub 中继；**hub 登录不动**，其他 host 也不受影响。
  */
 export function HostKeyModal() {
+  const { pushToast, transport, useChatStore } = usePane()
   const hosts = useChatStore((s) => s.hosts)
   const [queue, setQueue] = useState<string[]>([])
 
@@ -29,7 +28,7 @@ export function HostKeyModal() {
       transport.onHostKeyRequired((hostId) => {
         setQueue((q) => (q.includes(hostId) ? q : [...q, hostId]))
       }),
-    [],
+    [transport],
   )
 
   const hostId = queue[0]
@@ -67,6 +66,7 @@ function HostKeyForm({
   onSuccess: () => void
   onDecline: () => void
 }) {
+  const { transport } = usePane()
   const [value, setValue] = useState('')
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)

@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { feature } from '../../store/chat/extensions'
 import { activityAccess } from '../../store/chat/activity'
 import { useEffect, useRef, useState } from 'react'
@@ -10,11 +11,8 @@ import {
   liteFillSummary,
 } from '../../store/chat/historyFill'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
-import { useChatStore } from '../../store/chat'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
-import { useUiStore } from '../../store/ui'
 import { isMcpConnected } from '../../lib/mcpPanel'
-import { usePromptQueue } from '../../store/promptQueue'
 import type { ScrollEntry, TopTask } from '../../api/types'
 import { useSessionSpinner } from '../../hooks/sessionState'
 import { TodoMark, CheckMarkIcon } from './todoMark'
@@ -31,6 +29,7 @@ export { ContextChip } from './ContextChip'
 
 /** Capri 会话费用优先，旧版回退到 session_status。低于半美分时隐藏。 */
 export function SessionCostChip() {
+  const { useChatStore } = usePane()
   const status = useChatStore((s) => s.sessionStatus)
   const statsCost = useChatStore((s) => s.sessionStats?.costUsd)
   const estimated = useChatStore((s) => s.sessionStats?.costEstimated)
@@ -273,6 +272,7 @@ function goalTodoItems(
  * 整条「加载轮次 → lite→full 补全」链路在一个状态位呈现。
  */
 export function LiteFillChip() {
+  const { useChatStore } = usePane()
   const summary = useChatStore(liteFillSummary)
   const busy = useChatStore((s) => s.liteFillBusy ?? 0)
   const jump = useChatStore((s) => s.historyJumpProgress)
@@ -305,7 +305,7 @@ export function LiteFillChip() {
     <button
       type="button"
       onClick={() => {
-        void fillAllLiteTurns()
+        void fillAllLiteTurns(useChatStore.setState, useChatStore.getState)
       }}
       className={`inline-flex shrink-0 items-center cursor-pointer whitespace-nowrap rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums hover:bg-gn-bg-highlight ${ failed > 0 ? 'text-gn-warning' : 'text-gn-gray-dim' }`}
       title={
@@ -344,6 +344,7 @@ export function GoalChip({
   /** 访客（只读）：只显示状态，不打开 goal 面板（面板里的暂停/恢复/清除是写操作）。 */
   readonly?: boolean
 }) {
+  const { useChatStore, useUiStore } = usePane()
   // Panel visibility lives in the ui store so the GoalChip can toggle the
   // goal detail panel.
   const open = useUiStore((s) => s.overlay?.kind === 'goal-panel')
@@ -414,7 +415,7 @@ export function GoalChip({
             <SessionSpinner />
           </span>
         )}
-        <span className="truncate max-w-[min(58vw,26rem)] lg:max-w-none">
+        <span className="truncate max-w-[min(58cqw,26rem)] lg:max-w-none">
           {caption} {tokensDisplay} {fmtElapsedCompact(elapsed)}
         </span>
       </span>
@@ -439,7 +440,7 @@ export function GoalChip({
         {/* Long goal lines (label + tokens + elapsed) truncate on mobile
             instead of wrapping inside the chip; the full text is one tap
             away in the goal panel / title tooltip. */}
-        <span className="truncate max-w-[min(58vw,26rem)] lg:max-w-none">
+        <span className="truncate max-w-[min(58cqw,26rem)] lg:max-w-none">
           {caption} {tokensDisplay} {fmtElapsedCompact(elapsed)}
         </span>
       </button>
@@ -479,7 +480,7 @@ export function GoalChip({
             <div className="text-[10px] uppercase tracking-wider text-gn-gutter">
               todos · {goalTodos.length}
             </div>
-            <div className="mt-0.5 max-h-[26vh] overflow-y-auto">
+            <div className="mt-0.5 max-h-[26cqh] overflow-y-auto">
               {goalTodos.slice(0, 15).map((t, i) => (
                 <div
                   key={i}
@@ -658,6 +659,7 @@ export function RunningChip({
  * from disk), so nothing is hidden — only the false affordance is.
  */
 export function DetachedChip({ readonly = false }: { readonly?: boolean }) {
+  const { useChatStore } = usePane()
   const tasks = useChatStore((s) => s.detachedTasks)
   const dismiss = useChatStore((s) => s.dismissDetachedHint)
   const openTaskViewer = useChatStore((s) => s.openTaskViewer)
@@ -782,6 +784,7 @@ export function RunningTasksBar({
   /** 访客只读。 */
   readonly?: boolean
 }) {
+  const { useChatStore } = usePane()
   const running = filterRunningEntries(entries)
   const count = running.length + topTasks.length
   const scheduledTasks = useChatStore((s) => s.scheduledTasks)
@@ -805,7 +808,7 @@ export function RunningTasksBar({
     >
       {/* Content column matches scrollback/composer (mx-auto max-w-[960px]) */}
       <div
-        className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS} flex max-h-[min(28vh,12rem)] flex-col overflow-y-auto py-0`}
+        className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS} flex max-h-[min(28cqh,12rem)] flex-col overflow-y-auto py-0`}
       >
         {/* 运行中区块：直接列出任务，无标题行。 */}
         {count > 0 && (
@@ -829,7 +832,7 @@ export function RunningTasksBar({
                 </span>
                 {t.command && t.command !== t.title && (
                   <span
-                    className="hidden max-w-[28vw] truncate font-mono text-[10px] text-gn-muted sm:inline"
+                    className="hidden max-w-[28cqw] truncate font-mono text-[10px] text-gn-muted sm:inline"
                     title={t.command}
                   >
                     {t.command}
@@ -862,7 +865,7 @@ export function RunningTasksBar({
                 )}
                 {e.detail && (
                   <span
-                    className="hidden max-w-[28vw] truncate font-mono text-[10px] text-gn-muted sm:inline"
+                    className="hidden max-w-[28cqw] truncate font-mono text-[10px] text-gn-muted sm:inline"
                     title={e.detail}
                   >
                     {e.detail}
@@ -911,6 +914,7 @@ export function RunningTasksBar({
  * click opens the MCP panel.
  */
 export function McpChip({ onOpen, readonly = false, disabled = false }: { onOpen: () => void; readonly?: boolean; disabled?: boolean }) {
+  const { useChatStore } = usePane()
   const mcpServers = useHostDisplay(useChatStore((s) => s.mcpServers))
   const total = mcpServers.length
   if (total === 0) return null
@@ -936,32 +940,6 @@ export function McpChip({ onOpen, readonly = false, disabled = false }: { onOpen
     >
       <span className="hidden sm:inline">MCP</span>
       <span>({connected}/{total})</span>
-    </button>
-  )
-}
-
-/**
- * `+N` queue badge — TUI queue item (accent_user, after the context
- * chip): mid-turn queued prompt count. Hidden at 0; click expands /
- * collapses the composer's inline queue strip (no popup).
- *
- * 展开/收起只是本页的显示开关：访客同样能点（队列条在只读态里不挂
- * 发送 / 编辑 / 删除 / 拖拽）。
- */
-export function QueueBadge() {
-  const queue = usePromptQueue((s) => s.queue)
-  const open = useUiStore((s) => s.queuePanelOpen)
-  const setQueuePanelOpen = useUiStore((s) => s.setQueuePanelOpen)
-  if (queue.length === 0) return null
-  return (
-    <button
-      type="button"
-      onClick={() => setQueuePanelOpen(!open)}
-      aria-expanded={open}
-      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1 py-0.5 font-mono text-[12px] leading-none tabular-nums text-gn-fg2 hover:bg-gn-bg-highlight ${ open ? 'bg-gn-bg-highlight' : '' }`}
-      title={open ? '收起排队消息' : `展开排队消息 · ${queue.length} 条`}
-    >
-      +{queue.length}
     </button>
   )
 }

@@ -1,6 +1,6 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCodexTheme } from '../../../store/theme'
 import { GitCommit } from 'lucide-react'
-import { transport } from '../../../api/client'
 import { Spinner } from '../../ui/Spinner'
 
 type GitCommitFooterProps = {
@@ -39,6 +39,7 @@ export function GitCommitFooter({
   onStashClick,
   runOp,
 }: GitCommitFooterProps) {
+  const { transport } = usePane()
   const codex = useCodexTheme()
   return (
           <footer

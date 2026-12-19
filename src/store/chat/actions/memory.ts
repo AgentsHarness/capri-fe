@@ -2,7 +2,7 @@ import { currentFeature, feature } from '../extensions'
 import { commandAccess } from '../commandAccess'
 import type { ChatState, SetState } from '../types'
 import type { MemoryListing } from '../../../lib/memory'
-import { useUiStore } from '../../ui'
+import { uiFor } from '../../ui'
 import { formatTurnDuration } from '../format'
 import { appendEntry } from '../entries'
 
@@ -16,6 +16,7 @@ const DREAM_STATUS = 'Consolidating memory…'
  * reopened modal paints immediately.
  */
 export function memoryActions(set: SetState, get: () => ChatState) {
+  const { useUiStore } = uiFor(get)
   const applyListing = (listing: MemoryListing) => {
     set({ memoryListing: listing, memoryStatus: 'ready', memoryError: undefined })
   }

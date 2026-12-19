@@ -1,12 +1,15 @@
+import { paneOf } from '../../paneScope'
 import { workspaceScope } from '../workspace'
-import { transport } from '../../../api/client'
-import { usePromptQueue } from '../../promptQueue'
-import { useUiStore } from '../../ui'
+import { queueFor } from '../../promptQueue'
+import { uiFor } from '../../ui'
 import type { ChatState, SetState } from '../types'
 import { appendEntry } from '../entries'
 import { blockGuestWrite } from '../guestMode'
 
 export function cancelActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
+  const { useUiStore } = uiFor(get)
+  const { usePromptQueue } = queueFor(get)
   return {
   cancel: async () => {
     const { sessionId } = get()

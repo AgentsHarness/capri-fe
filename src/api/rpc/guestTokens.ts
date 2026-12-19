@@ -5,6 +5,7 @@ import type {
   AccessRole,
   GuestSessionItem,
   GuestTokenRecord,
+  SessionInfo,
   SubscriberRow,
 } from '../types'
 
@@ -255,26 +256,29 @@ export const guestTokensRpc = {
   async listHostSessions(
     this: TransportCore,
     hostId: string,
-  ): Promise<Array<{ sessionId: string; cwd?: string; title?: string }>> {
+    signal?: AbortSignal,
+  ): Promise<SessionInfo[]> {
     const url = this.urlForHost(hostId, SESSION_PATH.List)
     if (!url) throw new Error('仅 Hub 模式支持跨 Host 读取会话')
     const res = await this.fetch(
       url,
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' },
-      { forceRelay: true },
+      { forceRelay: true, signal },
     )
     const data = (await res.json().catch(() => ({}))) as {
-      sessions?: Array<{ sessionId?: string; cwd?: string; title?: string }>
+      sessions?: SessionInfo[]
       error?: string
     }
     if (!res.ok) throw new Error(data.error || `sessions failed (${res.status})`)
     const rows = Array.isArray(data.sessions) ? data.sessions : []
     return rows
-      .filter((s): s is { sessionId: string; cwd?: string; title?: string } => !!s?.sessionId)
+      .filter(s => typeof s?.sessionId === 'string' && !!s.sessionId)
       .map((s) => ({
         sessionId: s.sessionId,
         ...(s.cwd ? { cwd: s.cwd } : {}),
         ...(s.title ? { title: s.title } : {}),
+        ...(s.status ? { status: s.status } : {}),
+        ...(s.bgRunning ? { bgRunning: s.bgRunning } : {}),
       }))
   },
 }

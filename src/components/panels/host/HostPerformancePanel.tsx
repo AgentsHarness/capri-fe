@@ -1,6 +1,6 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { Cpu, MemoryStick, Server } from 'lucide-react'
-import { transport } from '../../../api/client'
 import type { HostPerformance } from '../../../api/rpc/hosts'
 import type { HostInfo } from '../../../api/types'
 import { fmtBytes } from '../../../format'
@@ -77,6 +77,7 @@ function PerformanceReadings({ data }: { data: HostPerformance }) {
 }
 
 function LivePerformance({ hostId }: { hostId: string }) {
+  const { transport } = usePane()
   const [data, setData] = useState<HostPerformance>()
   const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)
@@ -114,7 +115,7 @@ function LivePerformance({ hostId }: { hostId: string }) {
       document.removeEventListener('visibilitychange', onVisibility)
       stop()
     }
-  }, [hostId, attempt])
+  }, [transport, hostId, attempt])
 
   if (error) {
     return (
@@ -145,8 +146,10 @@ function LivePerformance({ hostId }: { hostId: string }) {
 }
 
 export function HostPerformancePanel({ host, onClose }: { host: HostInfo; onClose: () => void }) {
+  const { surface } = usePane()
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
@@ -154,11 +157,11 @@ export function HostPerformancePanel({ host, onClose }: { host: HostInfo; onClos
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [surface, onClose])
 
   return (
     <ModalShell title="性能面板" onClose={onClose}>
-      <div className="max-h-[calc(100dvh-7rem)] overflow-y-auto text-[12px] tabular-nums text-gn-fg">
+      <div className="max-h-[calc(100cqh-7rem)] overflow-y-auto text-[12px] tabular-nums text-gn-fg">
         <div className="flex items-center gap-2 px-4 py-3">
           <span className="truncate font-semibold" title={host.hostId}>{host.hostName || host.hostId}</span>
           {host.hostName && <span className="truncate font-mono text-[11px] text-gn-muted">{host.hostId}</span>}

@@ -1,9 +1,9 @@
+import { usePane } from '../../hooks/usePane'
 import { feature } from '../../store/chat/extensions'
 import { useCallback, useEffect, useState } from 'react'
 import { Repeat } from 'lucide-react'
 import type { ScheduledTask } from '../../api/types'
 import { formatScheduleInterval, formatScheduledFire } from '../../format'
-import { useChatStore } from '../../store/chat'
 import { InlineAction } from '../ui/InlineAction'
 import { ScheduledTaskDetailModal } from './ScheduledTaskDetailModal'
 
@@ -58,7 +58,7 @@ export function ScheduledTasksView({
                 <span className="ml-1 inline-flex shrink-0 items-center gap-1 font-mono text-[10px] leading-none text-gn-muted">
                   {interval && (
                     <span
-                      className="max-w-[18vw] truncate"
+                      className="max-w-[18cqw] truncate"
                       title={`排期 ${t.interval}`}
                     >
                       {interval}
@@ -99,6 +99,7 @@ export function ScheduledTasksSection({
 }: {
   readonly?: boolean
 }) {
+  const { useChatStore } = usePane()
   const tasks = useChatStore((s) => s.scheduledTasks)
   const manage = useChatStore(s => !!feature(s, 'scheduler'))
   const deleteScheduledTask = useChatStore((s) => s.deleteScheduledTask)

@@ -1,6 +1,5 @@
-import { useChatStore } from '../../store/chat'
+import { usePane } from '../../hooks/usePane'
 import { extensionScope, feature } from '../../store/chat/extensions'
-import { useUiStore } from '../../store/ui'
 import { MemoryModal } from './settings/MemoryModal'
 import { AgentsModal } from './settings/AgentsModal'
 import { McpPanel } from './tools/McpPanel'
@@ -10,6 +9,7 @@ import { WorkflowPanel } from './tools/WorkflowPanel'
 import { TeamPanel } from './tools/TeamPanel'
 
 export function RuntimePanels({ mcpOpen, closeMcp }: { mcpOpen: boolean; closeMcp: () => void }) {
+  const { useChatStore, useUiStore } = usePane()
   const agents = useChatStore(s => !!(feature(s, 'agents') || feature(s, 'personas')))
   const memory = useChatStore(s => !!feature(s, 'memory'))
   const plan = useChatStore(s => !!feature(s, 'plan'))

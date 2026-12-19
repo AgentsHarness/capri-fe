@@ -1,9 +1,9 @@
-import { transport } from '../../../api/client'
+import { paneOf } from '../../paneScope'
 import { activityAccess, activityScope } from '../activity'
 import { viewRuntime } from '../runtimes'
 import type { ActivitySource, ActivitySubagent } from '../../../api/types/session.payloads.generated'
 import type { ChatState, SetState } from '../types'
-import { applyDetachedProbe, clearTopTaskTimer, hasLiveRunningWork, setTopTaskTimer, TOP_TASK_POLL_MS, topTaskTimer } from '../topTasks'
+import { applyDetachedProbe, hasLiveRunningWork, taskPollFor, TOP_TASK_POLL_MS } from '../topTasks'
 
 type Read = { agents: ActivitySubagent[]; retry?: boolean; forbidden?: boolean }
 type SourceKey = 'tasks' | 'subagents' | 'probe'
@@ -13,6 +13,8 @@ function shouldRetry(source: ActivitySource<unknown> | undefined): boolean {
 }
 
 export function livePollActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
+  const poll = taskPollFor(get)
   let pending: { scope: string; result: Promise<Read>; apply: boolean } | undefined
   let generation = 0
   let failures = 0
@@ -92,7 +94,7 @@ export function livePollActions(set: SetState, get: () => ChatState) {
     const result = read(sessionId, cwd, key).then(value => {
       if (scope() !== key) return { agents: [] }
       if (value.forbidden) {
-        clearTopTaskTimer()
+        poll.clearTopTaskTimer()
         return value
       }
       const apply = pending?.apply && !get().historyLoading
@@ -100,7 +102,7 @@ export function livePollActions(set: SetState, get: () => ChatState) {
       failures = value.retry ? failures + 1 : 0
       const retry = value.retry && failures <= 2
       const active = hasLiveRunningWork(get())
-      if ((apply && active || retry) && topTaskTimer == null) get().startTopTaskPolling(sessionId, cwd)
+      if ((apply && active || retry) && poll.timer == null) get().startTopTaskPolling(sessionId, cwd)
       if (apply && !retry && !wasActive && !active) get().stopTopTaskPolling()
       return value
     }).finally(() => {
@@ -117,23 +119,23 @@ export function livePollActions(set: SetState, get: () => ChatState) {
     },
     startTopTaskPolling: (sessionId, cwd) => {
       if (sessionId !== get().sessionId || cwd !== get().cwd) return
-      clearTopTaskTimer()
+      poll.clearTopTaskTimer()
       const key = scope()
       if (key === denied || !activityAccess(get()).available || typeof window === 'undefined') return
-      setTopTaskTimer(window.setInterval(() => {
-        if (scope() !== key) { clearTopTaskTimer(); return }
+      poll.setTopTaskTimer(window.setInterval(() => {
+        if (scope() !== key) { poll.clearTopTaskTimer(); return }
         if (!get().historyLoading) void get().refreshRunningTasks(sessionId, cwd)
       }, TOP_TASK_POLL_MS))
     },
     ensureTopTaskPolling: () => {
       const s = get()
-      if (topTaskTimer == null && s.sessionId && s.cwd && hasLiveRunningWork(s)) s.startTopTaskPolling(s.sessionId, s.cwd)
+      if (poll.timer == null && s.sessionId && s.cwd && hasLiveRunningWork(s)) s.startTopTaskPolling(s.sessionId, s.cwd)
     },
     stopTopTaskPolling: () => {
       generation++
       failures = 0
       pending = undefined
-      clearTopTaskTimer()
+      poll.clearTopTaskTimer()
     },
     dismissDetachedHint: () => set({ detachedTasks: [] }),
   } satisfies Partial<ChatState>

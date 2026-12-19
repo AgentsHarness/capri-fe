@@ -2,17 +2,21 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runtimeInfo } from '../../test/runtime'
 
-vi.mock('../../store/chat', () => ({
-  useChatStore: Object.assign(vi.fn((sel?: (s: unknown) => unknown) => sel?.(fakeChat)), {
-    getState: vi.fn(() => fakeChat),
-    setState: vi.fn((patch: Record<string, unknown>) => {
-      Object.assign(fakeChat, patch)
+vi.mock('../../store/chat/store', () => {
+  const service = {
+    useChatStore: Object.assign(vi.fn((sel?: (s: unknown) => unknown) => sel?.(fakeChat)), {
+      getState: vi.fn(() => fakeChat),
+      setState: vi.fn((patch: Record<string, unknown>) => {
+        Object.assign(fakeChat, patch)
+      }),
+      subscribe: vi.fn(() => () => {}),
     }),
-    subscribe: vi.fn(() => () => {}),
-  }),
-}))
+  }
+  return { ...service, chatFor: () => service }
+})
 vi.mock('../../api/client', () => ({
   transport: {
+    onEvent: vi.fn(),
     workspaceSearch: vi.fn(),
   },
 }))

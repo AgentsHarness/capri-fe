@@ -72,13 +72,14 @@ export function initUiNotifications(): void {
   // 会话列表全量刷新 / 轮询）都会换一个新数组，这里统一判定"跑完了"。
   // 数据层记录由 noteSessionCompleted 负责（当前会话不记录）。
   useChatStore.subscribe((s, prev) => {
-    if (s.sessions === prev.sessions) return
+    if (s.sessions === prev.sessions || s.hostId !== prev.hostId) return
     const ids = completedSessionIds(prev.sessions, s.sessions)
     if (ids.length === 0) return
     // 通知会写 completedNotices（同一次 set 的后续状态），不能在 store
     // 派发过程中同步重入——推到微任务里执行。
     queueMicrotask(() => {
       const st = useChatStore.getState()
+      if (st.hostId !== s.hostId) return
       for (const id of ids) st.noteSessionCompleted(id)
     })
   })

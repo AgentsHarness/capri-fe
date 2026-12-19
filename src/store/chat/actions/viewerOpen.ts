@@ -1,6 +1,6 @@
+import { paneOf } from '../../paneScope'
 import { activityScope } from '../activity'
 import type { ScrollEntry, ToolCall } from '../../../api/types'
-import { transport } from '../../../api/client'
 import type { ChatState, SetState } from '../types'
 import { envelopeMsgSeq, envelopeToEvents } from '../envelopeParse'
 import { fillEntryRange, historyDetailParam } from '../historyFill'
@@ -26,6 +26,7 @@ function oldestEnvelopeMsgSeq(envs: readonly unknown[]): number | undefined {
 }
 
 export function viewerOpenActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
   return {
   openViewer: (id) => {
     const s = get()

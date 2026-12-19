@@ -1,5 +1,5 @@
+import { usePane } from '../../../hooks/usePane'
 import type { WorkflowInfo } from '../../../api/types/extensions'
-import { useChatStore } from '../../../store/chat'
 import { feature } from '../../../store/chat/extensions'
 
 /** 一条 workflow 目录行 — TUI workflows_picker_rows：name（+source 徽标）、
@@ -52,6 +52,7 @@ export function WorkflowsTab({
   workflows?: WorkflowInfo[]
   onRetry: () => void
 }) {
+  const { useChatStore } = usePane()
   const history = useChatStore(state => feature(state, 'workflows')?.key === 'dsh.workflows')
   if (loading && workflows === undefined) {
     return (

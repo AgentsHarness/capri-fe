@@ -1,3 +1,4 @@
+import { usePane } from './usePane'
 import { useEffect, useState, type RefObject } from 'react'
 
 export type AnchoredMenuPos = {
@@ -42,6 +43,7 @@ export function useAnchoredMenu({
   gap,
   pad,
 }: Options): AnchoredMenuPos | null {
+  const { surface } = usePane()
   const [pos, setPos] = useState<AnchoredMenuPos | null>(null)
 
   useEffect(() => {
@@ -52,9 +54,9 @@ export function useAnchoredMenu({
     const place = () => {
       const btn = anchorRef.current
       if (!btn) return
-      const r = btn.getBoundingClientRect()
-      const vw = window.innerWidth
-      const vh = window.innerHeight
+      const r = surface.rect(btn)
+      const vw = surface.bounds.width
+      const vh = surface.bounds.height
       const bottom = Math.max(pad, vh - r.top + gap)
       const maxH = Math.max(minHeight, Math.min(maxHeight, r.top - pad))
       const width = Math.min(maxWidth, vw - pad * 2)
@@ -70,6 +72,7 @@ export function useAnchoredMenu({
       }
     }
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape' || e.isComposing) return
       // /model leaves focus in the composer, which owns its own Esc ladder.
       e.preventDefault()
@@ -92,7 +95,7 @@ export function useAnchoredMenu({
       window.removeEventListener('mousedown', onDown)
       window.removeEventListener('keydown', onKey, true)
     }
-  }, [open, anchorRef, menuRef, setOpen, minHeight, maxHeight, maxWidth, gap, pad])
+  }, [surface, open, anchorRef, menuRef, setOpen, minHeight, maxHeight, maxWidth, gap, pad])
 
   return pos
 }

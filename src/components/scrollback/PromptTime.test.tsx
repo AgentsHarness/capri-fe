@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 
 // PromptTime 只读 ui store 的 showTimestamps；mock 掉真实 store。
-vi.mock('../../store/ui', () => ({
-  useUiStore: (selector: (s: { showTimestamps: boolean }) => unknown) =>
-    selector({ showTimestamps: true }),
-}))
+vi.mock('../../store/ui', () => {
+  const service = {
+    useUiStore: (selector: (s: { showTimestamps: boolean }) => unknown) =>
+      selector({ showTimestamps: true }),
+  }
+  return { ...service, uiFor: () => service }
+})
 
 import { PromptTime, UserSteerTime } from './PromptTime'
 

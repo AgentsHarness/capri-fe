@@ -1,13 +1,13 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { KeyRound, RefreshCw } from 'lucide-react'
-import { transport } from '../../../api/client'
 import type { UserTokenIssue } from '../../../api/types'
-import { pushToast } from '../../../store/toast'
 import { CopyButton } from '../host/ShareGuestModal'
 import { Spinner } from '../../ui/Spinner'
 
 /** 设置 → 账号：普通用户查看自己的身份并更换 token。 */
 export function AccountPanel() {
+  const { pushToast, transport } = usePane()
   const [label, setLabel] = useState('')
   const [id, setId] = useState('')
   const [value, setValue] = useState('')
@@ -30,7 +30,7 @@ export function AccountPanel() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [transport])
 
   const change = async () => {
     setBusy(true)

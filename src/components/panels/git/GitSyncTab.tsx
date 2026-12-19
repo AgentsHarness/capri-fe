@@ -1,3 +1,4 @@
+import { usePane } from '../../../hooks/usePane'
 import {
   ArrowDown,
   Check,
@@ -12,7 +13,6 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react'
-import { transport } from '../../../api/client'
 import type { GitBranch, GitStatusData, GitStashItem } from '../../../api/types'
 import { Spinner } from '../../ui/Spinner'
 import { CONFIRM_WINDOW_MS, formatGitDate } from '../../../lib/gitPanel'
@@ -71,6 +71,7 @@ export function GitSyncTab({
   runOp,
   spin,
 }: GitSyncTabProps) {
+  const { transport } = usePane()
   return (
               <div className="gn-no-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 sm:p-4">
                 {canSync && <div className="flex shrink-0 flex-col gap-2.5 rounded-lg border border-gn-prompt-border bg-gn-bg-base/60 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-3.5">

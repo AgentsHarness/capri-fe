@@ -1,5 +1,5 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState } from 'react'
-import { useChatStore } from '../../store/chat'
 import { statsScope } from '../../store/chat/metrics'
 import { turnIsLive } from '../../store/chat/turnStatus'
 
@@ -8,6 +8,7 @@ import { turnIsLive } from '../../store/chat/turnStatus'
 const STALE_MS = 15_000
 
 export function useStatsRefresh() {
+  const { useChatStore } = usePane()
   const scope = useChatStore(statsScope)
   const loading = useChatStore(s => s.historyLoading)
   const live = useChatStore(turnIsLive)

@@ -12,6 +12,7 @@ import {
 
 const { transportMock } = vi.hoisted(() => ({
   transportMock: {
+    onEvent: vi.fn(),
     pageHostId: vi.fn(() => 'mba' as string | null),
     getHost: vi.fn(() => null as string | null),
     setHost: vi.fn(),

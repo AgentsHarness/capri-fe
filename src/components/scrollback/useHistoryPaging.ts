@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import {
   useCallback,
   useEffect,
@@ -7,7 +8,6 @@ import {
   type RefObject,
 } from 'react'
 import type { ScrollEntry } from '../../api/types'
-import { useChatStore } from '../../store/chat'
 import type { TurnSettleMode } from './useScrollRestore'
 import {
   PULL_DWELL_MS,
@@ -50,6 +50,7 @@ export function useHistoryPaging(
   ensureScrollPositionCaptured: () => void,
   cancelScrollSettle: () => void,
 ) {
+  const { useChatStore } = usePane()
   const cooldownUntilRef = useRef(0)
   // 边界上累计的上推像素（同一连续手势内叠加）。
   const pullAccumRef = useRef(0)
@@ -88,7 +89,7 @@ export function useHistoryPaging(
       if (useChatStore.getState().historyJumpSeq != null) return
       ensureScrollPositionCaptured()
     }
-  }, [ensureScrollPositionCaptured, historyLoadingMore, historyPrependedAt])
+  }, [useChatStore, ensureScrollPositionCaptured, historyLoadingMore, historyPrependedAt])
 
   /** fetch 结束：成功落地 → 挂冷却不许连锁翻页；失败 / no-op → 立刻可重试。
    *  这一条 transition 只有本 effect 处理（旧实现另有一个 layout 阶段的
@@ -136,6 +137,7 @@ export function useHistoryPaging(
       }
     },
     [
+      useChatStore,
       boxRef,
       captureScrollPosition,
       entries,

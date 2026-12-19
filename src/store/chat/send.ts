@@ -1,21 +1,17 @@
+import { paneOf } from '../paneScope'
 import { questionTimeout } from '../historyPins'
 import { canUseImages, modelAccess, readModels } from './modelCatalog'
 import { markSessionInUse, sessionInUse, workspaceCan, workspaceScope } from './workspace'
 import type { ContentBlock } from '../../api/types'
-import { transport, AgentTurnError } from '../../api/client'
-import { qid, isBashBlocks, promptAttachments, userRowText, usePromptQueue, reconcileQueue } from '../promptQueue'
+import { AgentTurnError } from '../../api/client'
+import { queueFor, qid, isBashBlocks, promptAttachments, userRowText } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 import { createEmptyStateWorktree } from './emptyWorktree'
 import { nid } from './ids'
-import {
-  clearStreamBuf,
-  flushStreamBuf,
-  sealAssistantStream,
-  sealThought,
-} from './stream'
-import { armTurnBlipWatchdog } from './turnLifecycle'
+import { streamFor, sealAssistantStream, sealThought } from './stream'
+import { turnTimersFor } from './turnLifecycle'
 import { turnIsLive } from './turnStatus'
-import { dismissToast, pushToast } from '../toast'
+import { toastFor } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
 import { hostDisconnected, newRuntime } from './runtimes'
@@ -35,6 +31,7 @@ export function needsWorkingDirectory(state: ChatState): boolean {
 }
 
 export function blockSessionSend(state: ChatState): boolean {
+  const { dismissToast, pushToast } = toastFor(state)
   if (state.hostUpgradeRequired || sessionInUse(state) || hostDisconnected(state)) return true
   if (state.emptyWorktreeBusy) { pushToast('正在创建 worktree，请稍候'); return true }
   if (state.newSessionPending) return true
@@ -84,6 +81,11 @@ export async function sendPrompt(
   blocks?: ContentBlock[],
   opts?: SendOptions
 ): Promise<void> {
+  const { pushToast } = toastFor(get)
+  const { reconcileQueue, usePromptQueue } = queueFor(get)
+  const { clearStreamBuf, flushStreamBuf } = streamFor(get)
+  const { transport } = paneOf(get)
+  const { armTurnBlipWatchdog } = turnTimersFor(get)
     if (get().hostUpgradeRequired || blockGuestWrite(get())) return
     // 回合身份在建会话之前 mint：无会话时 send() 会先 POST /api/session，
     // newSession 用 `promptId + ":session"` 作幂等键，prompt 用 promptId
@@ -129,7 +131,7 @@ export async function sendPrompt(
             ...(initial.emptyWorktreeLabel?.trim()
               ? { label: initial.emptyWorktreeLabel.trim() }
               : {}),
-          })
+          }, get)
           createdWorktree = startCwd
         } catch (e) {
           if (workspaceScope(get()) !== scope) return

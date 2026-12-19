@@ -1,7 +1,6 @@
+import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, RefreshCw, Trash2, Plus } from 'lucide-react'
-import { transport } from '../../../api/client'
-import { useChatStore } from '../../../store/chat'
 import type { GuestSessionItem, GuestTokenRecord, HostInfo } from '../../../api/types'
 import {
   GUEST_EXPIRY_OPTIONS,
@@ -9,7 +8,6 @@ import {
   guestExpiryFromNow,
   guestShareLink,
 } from '../../../api/rpc/guestTokens'
-import { pushToast } from '../../../store/toast'
 import { CopyButton } from './ShareGuestModal'
 import { Spinner } from '../../ui/Spinner'
 
@@ -20,6 +18,7 @@ import { Spinner } from '../../ui/Spinner'
  * 吊销、删除、增删会话、刷新标题）。两处共用 hub 的同一份 guests.json。
  */
 export function GuestTokensPanel() {
+  const { pushToast, transport } = usePane()
   const mode = transport.getConnectionMode()
   const [tokens, setTokens] = useState<GuestTokenRecord[] | null>(null)
   const [error, setError] = useState<string>()
@@ -41,7 +40,7 @@ export function GuestTokensPanel() {
       setTokens([])
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [mode])
+  }, [transport, mode])
 
   useEffect(() => {
     void load()
@@ -336,6 +335,7 @@ function TokenSessions({
   onChange: (next: GuestTokenRecord) => void
   run: (key: string, fn: () => Promise<void>) => Promise<void>
 }) {
+  const { pushToast, transport, useChatStore } = usePane()
   const hosts = useChatStore((s) => s.hosts)
   const refreshHosts = useChatStore((s) => s.refreshHosts)
   const [adding, setAdding] = useState(false)
@@ -379,7 +379,7 @@ function TokenSessions({
     return () => {
       cancelled = true
     }
-  }, [adding, hostId, hosts])
+  }, [transport, adding, hostId, hosts])
 
   const hostName = useMemo(() => {
     const hit = hosts.find((h) => h.hostId === (hostId || hosts[0]?.hostId))

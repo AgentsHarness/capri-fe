@@ -1,8 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useChatStore } from '../../store/chat'
-import { useUiStore } from '../../store/ui'
 import type { SessionInfoExt } from '../../api/types'
 import { fmtTok, fmtTokBig } from '../../format'
 import { contextUrgencyColor } from '../../theme/contextColor'
@@ -24,6 +23,7 @@ import { InfoModalFrame, InfoModalState } from './InfoModalShell'
  * the context chip and /session-info.
  */
 export function ContextModal() {
+  const { surface, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const scope = useMetricScope('contextUsage')
   const requested = useUiStore((s) => s.overlay?.kind === 'context')
@@ -109,7 +109,7 @@ export function ContextModal() {
     } finally {
       if (seq === reqSeq.current) setLoading(false)
     }
-  }, [sessionDetails])
+  }, [useChatStore, sessionDetails])
 
   useEffect(() => {
     if (!open) return
@@ -118,6 +118,7 @@ export function ContextModal() {
     setLoading(false)
     void fetchInfo()
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
@@ -133,7 +134,7 @@ export function ContextModal() {
       invalidate()
       window.removeEventListener('keydown', onKey, true)
     }
-  }, [open, scope, fetchInfo, close])
+  }, [surface, open, scope, fetchInfo, close])
 
   if (!open) return null
 

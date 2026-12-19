@@ -1,10 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { cancelBeforeSend, queueAccess, rowActions } from '../../store/chat/queueAccess'
 import { workspaceScope } from '../../store/chat/workspace'
 import type { ContentBlock } from '../../api/types'
-import { useChatStore } from '../../store/chat'
-import { mutateQueue, usePromptQueue } from '../../store/promptQueue'
-import { pushToast } from '../../store/toast'
-import { transport } from '../../api/client'
 import { escapeSlash } from '../../commands/registry'
 
 type SendQueuedOptions = {
@@ -26,6 +23,7 @@ export function useSendQueuedItem({
   pushHistory,
   setInterjectTarget,
 }: SendQueuedOptions) {
+  const { mutateQueue, pushToast, transport, useChatStore, usePromptQueue } = usePane()
   const sendQueuedItem = (id?: string, skipConfirm = false): Promise<void> | null => {
     const st = useChatStore.getState()
     if (st.sessionId && st.historyLoading) {

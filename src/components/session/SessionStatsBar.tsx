@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Database, Timer } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { formatTurnDuration } from '../../store/chat'
 import { statsScope } from '../../store/chat/metrics'
@@ -123,12 +123,14 @@ export function SessionStatsSpacer() {
  * 读取带序号的调用增量，并在终态或数据过期时校正。
  */
 export function SessionStatsBar() {
+  const { useChatStore } = usePane()
   const occupied = useChatStore(sessionInUse)
   if (occupied) return null
   return <SessionStatsBarBody />
 }
 
 function SessionStatsBarBody() {
+  const { useChatStore } = usePane()
   const stats = useHostDisplay(useChatStore(s => s.statsScopeKey && s.statsScopeKey !== statsScope(s) ? undefined : s.sessionStats))
   useStatsRefresh()
   /** 移动端当前展开的明细面板（同一时刻只开一个）。 */

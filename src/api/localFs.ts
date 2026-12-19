@@ -60,6 +60,7 @@ function entriesFrom(data: LocalFsPayload): LocalDirEntry[] {
 }
 
 async function postLocalFs(
+  client: typeof transport,
   path: string,
   body: Record<string, unknown>,
   idempotencyKey?: string,
@@ -71,8 +72,8 @@ async function postLocalFs(
   }
   // 只读 POST 保持两参调用（不发幂等头，也不改变既有 wire 形状）。
   const res = idempotencyKey
-    ? await transport.apiFetch(path, init, { idempotencyKey })
-    : await transport.apiFetch(path, init)
+    ? await client.apiFetch(path, init, { idempotencyKey })
+    : await client.apiFetch(path, init)
   const data = (await res.json().catch(() => ({}))) as LocalFsPayload
   return { res, data }
 }
@@ -81,9 +82,9 @@ async function postLocalFs(
  * 列出一个宿主本地路径的直接子目录。`path` 省略 / 空串 → 宿主主目录。
  * 从不抛：失败以 `{ok:false, error}` 返回，弹窗直接展示这句话。
  */
-export async function listLocalDirs(path?: string): Promise<ListLocalDirsResult> {
+export async function listLocalDirs(path?: string, client = transport): Promise<ListLocalDirsResult> {
   try {
-    const { res, data } = await postLocalFs(SESSION_PATH.LocalDirs, { path: path ?? '' })
+    const { res, data } = await postLocalFs(client, SESSION_PATH.LocalDirs, { path: path ?? '' })
     if (!res.ok || data.ok === false) {
       return {
         ok: false,
@@ -112,9 +113,10 @@ export async function createLocalDir(
   parent: string,
   name: string,
   idempotencyKey: string = newIdempotencyKey(),
+  client = transport,
 ): Promise<CreateLocalDirResult> {
   try {
-    const { res, data } = await postLocalFs(SESSION_PATH.LocalMkdir, { parent, name }, idempotencyKey)
+    const { res, data } = await postLocalFs(client, SESSION_PATH.LocalMkdir, { parent, name }, idempotencyKey)
     if (!res.ok || data.ok === false) {
       return {
         ok: false,

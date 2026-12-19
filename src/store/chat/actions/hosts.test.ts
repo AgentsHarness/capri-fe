@@ -34,10 +34,16 @@ vi.mock('../../../api/client', () => ({
   },
 }))
 
-vi.mock('../../toast', () => ({ pushToast: vi.fn() }))
-vi.mock('../modePersist', () => ({
-  restorePlanMode: vi.fn(() => ({})),
-}))
+vi.mock('../../toast', () => {
+  const service = { pushToast: vi.fn() }
+  return { ...service, toastFor: () => service }
+})
+vi.mock('../modePersist', () => {
+  const service = {
+    restorePlanMode: vi.fn(() => ({})),
+  }
+  return { ...service, modesFor: () => service }
+})
 
 import { transport } from '../../../api/client'
 import { pushToast } from '../../toast'
@@ -567,6 +573,7 @@ describe('switchHost 请求发起时机', () => {
       hosts: [host('a'), host('b')],
       selectedHostId: 'a',
       sessionId: 'sess-a',
+      completedNotices: { shared: 42 },
       cwd: '/repo-a',
       emptyCwd: '/repo-a-empty',
       emptyCwdByHost: { a: '/repo-a-empty', b: '/repo-b-empty' },
@@ -592,6 +599,7 @@ describe('switchHost 请求发起时机', () => {
 
     expect(state.selectedHostId).toBe('b')
     expect(state.sessionId).toBeUndefined()
+    expect(state.completedNotices).toEqual({})
     expect(state.usage).toBeUndefined()
     expect(state.sessionStatus).toBeUndefined()
     expect(state.todos).toBeUndefined()

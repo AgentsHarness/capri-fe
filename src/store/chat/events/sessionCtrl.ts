@@ -1,7 +1,7 @@
 import type { AcpEvent } from '../../../api/types'
 import { validIdentity, sameInteraction } from '../../../api/interaction'
 import type { ChatState, SetState } from '../types'
-import { runtime } from '../globals'
+import { globalsFor } from '../globals'
 import {
   notifyExpired, partitionPendingRequests, resolvedPatch,
   syncPendingForSession,
@@ -9,13 +9,15 @@ import {
 import { appendEntry } from '../entries'
 import { taskTerminalPatch } from '../tasks'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
-import { markPlanExitApproved } from '../modePersist'
+import { modesFor } from '../modePersist'
 import { isPlanPermissionSignal } from '../modeView'
 export function handleSessionCtrlEvent(
   set: SetState,
   get: () => ChatState,
   ev: AcpEvent,
 ): boolean {
+  const { runtime } = globalsFor(get)
+  const { markPlanExitApproved } = modesFor(get)
   switch (ev.type) {
       case 'task_lifecycle': {
         // 多会话广播（host withSid 约定）：非当前会话的任务回放行忽略
@@ -81,7 +83,7 @@ export function handleSessionCtrlEvent(
         if (!validIdentity(ev)) break
         const s = get()
         const card = [...s.xaiRequests, ...s.pending].find(p => sameInteraction(p, ev))
-        if (ev.timedOut && card) notifyExpired(card)
+        if (ev.timedOut && card) notifyExpired(card, get)
         const outcome =
           ev.outcome ||
           (ev.result && typeof ev.result.outcome === 'string' ? ev.result.outcome : undefined)

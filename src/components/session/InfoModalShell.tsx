@@ -1,5 +1,5 @@
+import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
-import { useUiStore } from '../../store/ui'
 import { X } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { UsageInfoTabs, type UsageInfoTabId } from './UsageInfoTabs'
@@ -28,6 +28,7 @@ export function InfoModalFrame({
   onClose: () => void
   children: ReactNode
 }) {
+  const { useUiStore } = usePane()
   const codex = useCodexTheme()
   const quiet = useUiStore((s) => s.overlayQuiet)
   if (!open) return null
@@ -44,7 +45,7 @@ export function InfoModalFrame({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="mt-8 flex max-h-[calc(100dvh-4rem)] w-full flex-col gn-modal-panel"
+        className="mt-8 flex max-h-[calc(100cqh-4rem)] w-full flex-col gn-modal-panel"
         style={{ maxWidth: codex ? 540 : maxWidth }}
       >
         <header className="gn-modal-header">

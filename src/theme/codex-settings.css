@@ -1,7 +1,7 @@
 .gn-settings-overlay, .gn-host-settings {
-  --settings-rail-width: clamp(215px, 21.5vw, 288px);
+  --settings-rail-width: clamp(215px, 21.5cqw, 288px);
   --settings-width: 860px;
-  --settings-pad: clamp(28px, 6.6vw, 104px);
+  --settings-pad: clamp(28px, 6.6cqw, 104px);
 }
 
 .gn-settings-overlay.gn-modal-dim {
@@ -98,7 +98,7 @@
 
   .gn-settings-layout > [role='tabpanel'] {
     min-width: 0;
-    padding: clamp(46px, 9vh, 100px) var(--settings-pad) 60px;
+    padding: clamp(46px, 9cqh, 100px) var(--settings-pad) 60px;
     background: var(--color-gn-bg-base);
     border: 1px solid var(--color-gn-prompt-border);
     border-right: 0;
@@ -235,7 +235,7 @@
 
   .gn-settings-layout > .gn-capri-pane { padding: 0; }
 
-  @media (width < 40rem) {
+  @container capri (width < 40rem) {
     .gn-settings-sidebar {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr);
@@ -326,7 +326,7 @@
   font: 14px/1.5 var(--font-prose);
   color: var(--color-gn-fg);
   background: var(--color-gn-bg-base);
-  height: 100dvh;
+  height: 100cqh;
   overflow-wrap: anywhere;
 }
 
@@ -381,7 +381,7 @@
   > main {
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding-block: clamp(46px, 9vh, 100px) 48px;
+    padding-block: clamp(46px, 9cqh, 100px) 48px;
     border-top-left-radius: 16px;
     scroll-padding-top: 28px;
     container-type: inline-size;
@@ -470,7 +470,7 @@
   > footer { border-top: 1px solid var(--color-gn-prompt-border); padding-bottom: 12px; }
 }
 
-@media (width < 52rem) {
+@container capri (width < 52rem) {
   .gn-host-settings {
     grid-template-columns: minmax(0, 1fr);
     --settings-pad: 20px;

@@ -1,12 +1,10 @@
+import { usePane } from '../../../hooks/usePane'
 import { useModelAccess } from './useModelAccess'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, Filter, Plus, Search, X, Zap } from 'lucide-react'
-import { transport } from '../../../api/client'
 import type { CustomModelConfig, CustomModelFilters } from '../../../api/types/extensions'
 import { compareCustomModels } from '../../../lib/quickAddModels'
-import { pushToast } from '../../../store/toast'
 import { Spinner } from '../../ui/Spinner'
-import { useChatStore } from '../../../store/chat'
 import { Glyphs } from '../../../theme/glyphs'
 import { IconGlyph } from '../../ui/IconGlyph'
 import { QuickAddModelsModal } from './QuickAddModelsModal'
@@ -39,6 +37,7 @@ const isSet = (v: unknown): boolean => {
 }
 
 export function CustomModelsPanel() {
+  const { pushToast, transport, useChatStore } = usePane()
   const { read, write, defaults, invalidate } = useModelAccess()
   const writable = !!write()
 

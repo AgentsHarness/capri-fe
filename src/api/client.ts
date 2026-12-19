@@ -8,7 +8,19 @@ import type { TransportApi } from './local/ctx'
 export type Transport = TransportApi
 
 // Mixin 方法经 Object.assign 挂到原型，LocalTransport 类型已把它们交叉进来。
-export const transport: Transport = new LocalTransport() as Transport
+const primary = new LocalTransport()
+export const transport: Transport = primary
+
+export function createPaneTransport(hostId?: string): Transport {
+  const client = new LocalTransport(primary.base, primary.hubToken)
+  client.mode = primary.mode
+  client.hubUrl = primary.hubUrl
+  client.lastHubUrl = primary.lastHubUrl
+  client.selectedHostId = primary.mode === 'hub' ? hostId ?? null : null
+  client.knownPorts = new Map(primary.knownPorts)
+  for (const [id, route] of primary.localRoutes) client.localRoutes.set(id, { ...route })
+  return client
+}
 
 export type {
   TransportCore,

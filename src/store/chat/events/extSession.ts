@@ -1,6 +1,6 @@
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, McpServerInfo, SetState } from '../types'
-import { runtime } from '../globals'
+import { globalsFor } from '../globals'
 import { commandAccess } from '../commandAccess'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
 import { hasPendingInteraction } from '../pending'
@@ -27,6 +27,7 @@ export function applyGitHeadChanged(
   params: Record<string, unknown> | undefined,
   envelopeSessionId?: string,
 ): void {
+  const { runtime } = globalsFor(get)
   const p = params ?? {}
   const sid =
     strField(p.sessionId) || strField(p.session_id) || envelopeSessionId || undefined

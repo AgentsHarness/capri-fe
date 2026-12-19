@@ -1,8 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useState } from 'react'
 import { ChevronDown, Gauge, LogOut, Plus, ShieldQuestion } from 'lucide-react'
 import { HostPerformancePanel } from '../panels/host/HostPerformancePanel'
-import { useChatStore } from '../../store/chat'
-import { transport } from '../../api/client'
 import {
   hostSignal,
   hostSignalLabel,
@@ -35,10 +34,10 @@ function hostRouteLabel(state: 'direct' | 'pending' | 'relay'): '直连' | '待�
 }
 
 /** 菜单打开位置边缘夹取：菜单宽 208px（w-52）、高 ~200px，贴着视口边缘。 */
-function clampMenuPos(x: number, y: number): { x: number; y: number } {
+function clampMenuPos(bounds: DOMRect, x: number, y: number): { x: number; y: number } {
   return {
-    x: Math.max(4, Math.min(x, window.innerWidth - 212)),
-    y: Math.max(4, Math.min(y, window.innerHeight - 136)),
+    x: Math.max(4, Math.min(x - bounds.left, bounds.width - 212)),
+    y: Math.max(4, Math.min(y - bounds.top, bounds.height - 136)),
   }
 }
 
@@ -81,6 +80,7 @@ export function TopBarHostSwitcher({
   onEnterGuest?: () => void
   onLogout?: () => void
 }) {
+  const { surface, transport, useChatStore } = usePane()
   const hostName = useChatStore((s) => s.hostName)
   const hostId = useChatStore((s) => s.hostId)
   const hosts = useChatStore((s) => s.hosts)
@@ -153,7 +153,7 @@ export function TopBarHostSwitcher({
           {mode === 'local' ? (
             // 本地模式：锁定本机 —— 静态 Localhost 标签，不可点击、无下拉。
             <div
-              className="flex min-h-8 max-w-[40vw] items-center gap-1.5 truncate rounded px-2 py-0.5 sm:max-w-xs"
+              className="flex min-h-8 max-w-[40cqw] items-center gap-1.5 truncate rounded px-2 py-0.5 sm:max-w-xs"
               title="本地模式（仅本机 capri-host，无 host 切换）"
             >
               <span className="min-w-0 truncate text-gn-fg">Localhost</span>
@@ -166,12 +166,12 @@ export function TopBarHostSwitcher({
                 // 网页端：右键当前 host 直接弹操作菜单（修改 / 删除）。
                 e.preventDefault()
                 if (currentHost) {
-                  setMenuHost({ host: currentHost, pos: clampMenuPos(e.clientX, e.clientY) })
+                  setMenuHost({ host: currentHost, pos: clampMenuPos(surface.bounds, e.clientX, e.clientY) })
                 } else {
                   setOpenHosts(true)
                 }
               }}
-              className={`flex max-w-[40vw] sm:max-w-xs items-center gap-1.5 truncate rounded px-2 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-fg min-h-8 ${hostLabelColor}`}
+              className={`flex max-w-[40cqw] sm:max-w-xs items-center gap-1.5 truncate rounded px-2 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-fg min-h-8 ${hostLabelColor}`}
               title={
                 conn === 'connecting' || conn === 'error' || conn === 'offline'
                   ? `连接状态: ${conn}${hostName ? ` · ${hostName}` : ''} · ${hostSignalsTitle}`
@@ -210,7 +210,7 @@ export function TopBarHostSwitcher({
                   setMenuHost(null)
                 }}
               />
-              <div className="absolute left-0 top-full z-40 mt-1 w-64 max-w-[90vw] gn-menu">
+              <div className="absolute left-0 top-full z-40 mt-1 w-64 max-w-[90cqw] gn-menu">
                 <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">
                   hosts
                 </div>
@@ -244,7 +244,7 @@ export function TopBarHostSwitcher({
                       onContextMenu={(e) => {
                         // 网页端：右键任意 host 行弹操作菜单。
                         e.preventDefault()
-                        setMenuHost({ host: h, pos: clampMenuPos(e.clientX, e.clientY) })
+                        setMenuHost({ host: h, pos: clampMenuPos(surface.bounds, e.clientX, e.clientY) })
                       }}
                     >
                       <button
@@ -321,7 +321,7 @@ export function TopBarHostSwitcher({
                           setMenuHost(
                             menuHost?.host.hostId === h.hostId
                               ? null
-                              : { host: h, pos: clampMenuPos(r.right - 208, r.bottom + 2) },
+                              : { host: h, pos: clampMenuPos(surface.bounds, r.right - 208, r.bottom + 2) },
                           )
                         }}
                         aria-label={`${h.hostName} 操作`}

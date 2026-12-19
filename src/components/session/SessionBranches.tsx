@@ -1,18 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { usePane } from '../../hooks/usePane'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronRight, CopyPlus, GitFork, GitBranch, Minimize2, X } from 'lucide-react'
 import { branchAccess } from '../../store/chat/commandAccess'
 import { workspaceScope } from '../../store/chat/workspace'
 import { branchRows } from '../../store/chat/actions/branches'
 import type { BranchMessage, BranchNode } from '../../api/rpc/runtimes'
-import { useChatStore } from '../../store/chat'
 import { sessionCapability } from '../../store/chat/runtimes'
-import { useUiStore } from '../../store/ui'
-import { openBranches } from '../../commands/runtime'
+import { commandRuntimeFor } from '../../commands/runtime'
 import { InfoModalState } from './InfoModalShell'
 
 const actionClass = 'inline-flex min-h-7 items-center gap-1.5 rounded px-2 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-cyan disabled:opacity-50'
 
 export function SessionActions({ sessionId }: { sessionId?: string }) {
+  const { paneScope, useChatStore, useUiStore } = usePane()
+  const { openBranches } = commandRuntimeFor(paneScope)
   const active = useChatStore((s) => !!sessionId && s.sessionId === sessionId && !s.guestIdentity)
   const fork = useChatStore((s) => branchAccess(s).fork)
   const tree = useChatStore((s) => branchAccess(s).tree)
@@ -43,6 +44,8 @@ export function SessionActions({ sessionId }: { sessionId?: string }) {
 const roleNames: Record<string, string> = { user: '提问', assistant: '回复', compaction: '压缩', bashExecution: '命令', toolResult: '工具' }
 
 export function SessionBranches() {
+  const { paneScope, surface, useChatStore, useUiStore } = usePane()
+  const { openBranches } = commandRuntimeFor(paneScope)
   const overlay = useUiStore((s) => s.overlay)
   const sessionId = useChatStore((s) => s.sessionId)
   const scope = useChatStore(workspaceScope)
@@ -56,7 +59,7 @@ export function SessionBranches() {
   const [loading, setLoading] = useState(false)
   const [retry, setRetry] = useState(0)
   const panel = useRef<HTMLDivElement>(null)
-  const close = () => useUiStore.getState().closeOverlay('branches')
+  const close = useCallback(() => useUiStore.getState().closeOverlay('branches'), [useUiStore])
   useEffect(() => {
     if (!tab || !sessionId) {
       if (useUiStore.getState().overlay?.kind === 'branches') close()
@@ -64,6 +67,7 @@ export function SessionBranches() {
     }
     let active = true
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
@@ -88,12 +92,12 @@ export function SessionBranches() {
       active = false
       window.removeEventListener('keydown', onKey, true)
     }
-  }, [tab, sessionId, scope, retry])
+  }, [surface, useChatStore, useUiStore, close, tab, sessionId, scope, retry])
   if (!tab) return null
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4" role="dialog" aria-label="会话分支" aria-modal="true"
       onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
-      <div ref={panel} tabIndex={-1} className="gn-modal-panel mt-8 flex max-h-[80dvh] w-full max-w-[520px] flex-col">
+      <div ref={panel} tabIndex={-1} className="gn-modal-panel mt-8 flex max-h-[80cqh] w-full max-w-[520px] flex-col">
         <header className="gn-modal-header">
           <GitBranch size={15} className="text-gn-cyan" />
           <span className="text-[13px] font-bold text-gn-fg">会话分支</span>

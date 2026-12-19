@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useMemo, useRef } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
-import { useChatStore } from '../../store/chat'
 import { currentRuntime, hostDisconnected, viewRuntime } from '../../store/chat/runtimes'
 import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS, COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
 import { canCycleMode } from '../../store/chat/commandAccess'
@@ -16,6 +16,7 @@ import { ModeMenu } from './ModeMenu'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 
 export function SessionInUseNotice({ mode }: { mode?: string }) {
+  const { useChatStore } = usePane()
   const runtime = useChatStore(currentRuntime)
   return (
     <div role="status" className={`safe-pb pt-2 ${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
@@ -61,6 +62,7 @@ export function ComposerFooter({
   currentModeShortLabel: shortLabel,
   inPlan: plan,
 }: ComposerFooterProps) {
+  const { useChatStore } = usePane()
   const codex = useCodexTheme()
   const conn = useChatStore((s) => s.conn)
   const runtimeId = useChatStore(viewRuntime)

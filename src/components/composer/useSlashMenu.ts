@@ -1,35 +1,28 @@
+import { usePane } from '../../hooks/usePane'
 import { canUseImages, modelBusy, readModels } from '../../store/chat/modelCatalog'
 import { buildComposerBlocks } from '../../lib/composerBlocks'
 import type { PasteChip } from './pasteChips'
 import { workspaceScope } from '../../store/chat/workspace'
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { catalog, catalogKey, invalidateCatalogs, readCatalog } from '../../store/chat/commandCatalog'
 import { commandAccess } from '../../store/chat/commandAccess'
-import { useChatStore } from '../../store/chat'
-import { pushToast } from '../../store/toast'
-import {
-  filterSlashArgs,
-  filterSlashCommands,
-  isSlashInvocationComplete,
-  isSlashLiteral,
-  isReservedSlash,
-  matchSlash,
-  parseSlashLine,
-  slashCommandInsertText,
-  type SlashCommand,
-} from '../../commands/registry'
+import { commandsFor, isSlashLiteral, slashCommandInsertText, type SlashCommand } from '../../commands/registry'
 import { bumpSlashRecency } from '../../commands/recency'
 
-const read = (kind: 'commands' | 'workflows', refresh = false) =>
-  readCatalog(useChatStore.getState, useChatStore.setState, kind, refresh)
+function useCatalogReader() {
+  const { useChatStore } = usePane()
+  return useCallback((kind: 'commands' | 'workflows', refresh = false) =>
+    readCatalog(useChatStore.getState, useChatStore.setState, kind, refresh), [useChatStore])
+}
 
 function useCatalogOnOpen(kind: 'commands' | 'workflows', target: string | undefined, missing: boolean) {
+  const read = useCatalogReader()
   const opened = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (target && (missing || opened.current !== target)) void read(kind)
     opened.current = target
-  }, [kind, target, missing])
+  }, [read, kind, target, missing])
 }
 
 type SlashMenuOpts = {
@@ -65,6 +58,9 @@ export type SlashPhase = 'command' | 'args'
  * 发送；首词不匹配任何命令的 `/…` 行同样放行（TUI 在这里追加错误行）。
  */
 export function useSlashMenu(opts: SlashMenuOpts) {
+  const { paneScope, pushToast, useChatStore } = usePane()
+  const { filterSlashArgs, filterSlashCommands, isReservedSlash, isSlashInvocationComplete, matchSlash, parseSlashLine } = commandsFor(paneScope)
+  const read = useCatalogReader()
   const {
     text,
     setText,
@@ -104,7 +100,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const modelArgs = eligible && /^\/(model|effort)(?:\s|$)/i.test(text) && !!matchSlash(text)
   useEffect(() => {
     if (modelArgs) void readModels(useChatStore.getState, useChatStore.setState).catch(() => undefined)
-  }, [modelArgs, workspace])
+  }, [useChatStore, modelArgs, workspace])
   useCatalogOnOpen('commands', eligible && !loadingHistory ? commandKey : undefined, !entry)
 
   const hasSeparator = /\s/.test(text)

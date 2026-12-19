@@ -40,9 +40,12 @@ vi.mock('../../../api/client', () => ({
   },
 }))
 
-vi.mock('../../toast', () => ({
-  pushToast: vi.fn(),
-}))
+vi.mock('../../toast', () => {
+  const service = {
+    pushToast: vi.fn(),
+  }
+  return { ...service, toastFor: () => service }
+})
 
 import { transport } from '../../../api/client'
 import { usePins } from '../../historyPins'

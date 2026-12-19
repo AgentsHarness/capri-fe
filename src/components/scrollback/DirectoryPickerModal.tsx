@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
@@ -43,6 +44,7 @@ export function DirectoryPickerModal({
   onClose,
   onPick,
 }: DirectoryPickerModalProps) {
+  const { surface, transport } = usePane()
   /** host 确认过的当前目录（归一化后的宿主原生路径）；'' = 还没有可用的目录。 */
   const [dir, setDir] = useState('')
   const [draft, setDraft] = useState('')
@@ -77,7 +79,7 @@ export function DirectoryPickerModal({
       resetCreate()
       setLoading(true)
       setError(undefined)
-      const res = await listLocalDirs(target)
+      const res = await listLocalDirs(target, transport)
       if (id !== req.current) return undefined
       setLoading(false)
       if (!res.ok) {
@@ -93,7 +95,7 @@ export function DirectoryPickerModal({
       setDirs(res.dirs)
       return res.path
     },
-    [resetCreate],
+    [transport, resetCreate],
   )
 
   // 打开时初始化：优先 emptyCwd，空则让宿主给主目录。
@@ -122,6 +124,7 @@ export function DirectoryPickerModal({
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e)) return
       if (e.key !== 'Escape') return
       if (creating) {
         resetCreate()
@@ -131,7 +134,7 @@ export function DirectoryPickerModal({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose, creating, resetCreate])
+  }, [surface, open, onClose, creating, resetCreate])
 
   if (!open) return null
 
@@ -186,7 +189,7 @@ export function DirectoryPickerModal({
     setNewBusy(true)
     setNewError(undefined)
     const id = ++req.current
-    const res = await createLocalDir(dir, name)
+    const res = await createLocalDir(dir, name, undefined, transport)
     if (id !== req.current) return
     setNewBusy(false)
     if (!res.ok) {

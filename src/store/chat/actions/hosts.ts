@@ -1,25 +1,22 @@
+import { paneOf, type PaneOwner } from '../../paneScope'
 import { hostHello } from '../../../api/hostProtocol'
 import { currentExtension, feature } from '../extensions'
-import { reconcileQueue, usePromptQueue } from '../../promptQueue'
+import { queueFor } from '../../promptQueue'
 import { queueAccess } from '../queueAccess'
 import { sessionInUse } from '../workspace'
 import { loadStr, removeKey, saveStr } from '../../../lib/storage'
-import { transport } from '../../../api/client'
 import type { HostInfo } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
-import { clearStreamBuf } from '../stream'
-import {
-  clearContinueSessionTimer,
-  clearPeerSessionLoad,
-  runtime,
-} from '../globals'
-import { clearSuppressedTools } from '../tools'
+import { streamFor } from '../stream'
+import { globalsFor } from '../globals'
+import { toolsFor } from '../tools'
 import { resetToolFillCache } from '../historyFill'
 import { resetSessionState } from '../reset'
 import { selectRuntimeModel } from '../runtimeModel'
-import { pushToast } from '../../toast'
-import { useUiStore } from '../../ui'
+import { toastFor } from '../../toast'
+import { uiFor } from '../../ui'
 import { KEY } from '../../../lib/keys'
+import { initialPaneView } from '../../../lib/splitPane'
 import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
 import { markPromptDelivery } from '../send'
@@ -69,8 +66,9 @@ export type HostSilenceVerdict = 'alive' | 'silent' | 'unknown'
  * 心跳处理。
  */
 export async function probeHostHeartbeat(
-  selectedHostId: string | undefined,
+  selectedHostId: string | undefined, owner?: PaneOwner,
 ): Promise<HostSilenceVerdict> {
+  const { transport } = paneOf(owner)
   if (!selectedHostId) return 'unknown'
   let hosts: HostInfo[]
   try {
@@ -93,6 +91,8 @@ function handleHostOfflineTurn(
   get: () => ChatState,
   hostName: string,
 ) {
+  const { transport } = paneOf(get)
+  const { clearStreamBuf } = streamFor(get)
   const s = get()
   const started = s.turnStartedAt
   const accepted = s.promptAcceptedAt
@@ -141,6 +141,8 @@ export function resendUndeliveredPrompt(
   get: () => ChatState,
   userId?: string,
 ): boolean {
+  const { reconcileQueue } = queueFor(get)
+  const { pushToast } = toastFor(get)
   const s = get()
   if (sessionInUse(s) || hostDisconnected(s)) return false
   const promptId = s.currentPromptId
@@ -171,6 +173,13 @@ export function resendUndeliveredPrompt(
 }
 
 export function hostActions(set: SetState, get: () => ChatState) {
+  const { clearContinueSessionTimer, clearPeerSessionLoad, runtime } = globalsFor(get)
+  const { usePromptQueue } = queueFor(get)
+  const { clearSuppressedTools } = toolsFor(get)
+  const { clearStreamBuf } = streamFor(get)
+  const { useUiStore } = uiFor(get)
+  const { pushToast } = toastFor(get)
+  const { target, transport } = paneOf(get)
   // 注册表应用（含首次自动选 host）：set 列表 + 离线/删除提示 + 挑选
   // 默认 host。数据来源由调用方决定——refreshHosts 拉 GET /api/hosts；
   // hub 的 WS hello 已携带同一份快照（含 defaultHostId）时直接复用，
@@ -283,7 +292,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       // 当前 host 已被外部删除（另一标签页 unpair / hub 侧清理）：它不在
       // 列表里，上面的离线提示分支根本不会触发，不清掉选择就会一直顶着
       // 一个不存在的 host、要手动刷页才能恢复。落回下方重新挑选。
-      removeKey(KEY.host)
+      if (!target) removeKey(KEY.host)
       set({ selectedHostId: undefined })
       // 一台都不剩时没有可连的 host（下面也挑不出 pick），整份落到空状态；
       // 还有别的 host 时交给 switchHost 自己做全套视图复位。
@@ -306,7 +315,8 @@ export function hostActions(set: SetState, get: () => ChatState) {
     }
     const localId = transport.getLocalHostId()
     const local = localId ? hosts.find((h) => h.hostId === localId) : undefined
-    const saved = loadStr(KEY.host)
+    const paneHost = target?.hostId
+    const saved = paneHost ?? loadStr(KEY.host)
     const remembered = saved ? hosts.find((h) => h.hostId === saved) : undefined
     const first = transport.getLocalBase()
       ? remembered?.online
@@ -314,6 +324,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
         : local
       : local
     const pick =
+      (paneHost ? remembered : undefined) ??
       first ??
       remembered ??
       hosts.find((h) => h.hostId === defaultHostId) ??
@@ -351,11 +362,11 @@ export function hostActions(set: SetState, get: () => ChatState) {
     clearPeerSessionLoad()
     get().stopTopTaskPolling?.()
     const routeReady = transport.setHost(hostId)
-    saveStr(KEY.host, hostId)
+    if (!target) saveStr(KEY.host, hostId)
     const host = get().hosts.find((h) => h.hostId === hostId)
     const emptyCwdByHost = get().emptyCwdByHost ?? {}
     clearSuppressedTools()
-    resetToolFillCache()
+    resetToolFillCache(get)
     clearStreamBuf()
     // 换 host 先经统一会话复位清空全部会话态（含 usage / sessionStatus /
     // todos / goalState / mcpServers 等状态栏芯片数据源——目标 host 处于
@@ -381,11 +392,13 @@ export function hostActions(set: SetState, get: () => ChatState) {
       // host 的路径。
       emptyCwd: emptyCwdByHost[hostId] ?? undefined,
       emptyCwdByHost,
+      ...(!get().selectedHostId ? initialPaneView(target, hostId) : {}),
       // 模型 id 只对产生它的那台 host 有意义：空状态下选的模型（等新会话
       // 下发）不能带到另一台 host 的目录里。
       pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
       homeDir: undefined,
       sessions: [],
+      completedNotices: {},
       workspaces: [],
       workspaceLoading: false,
       modes: undefined,
@@ -458,7 +471,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       // 删掉的是当前选中 host：清掉选择，让 refreshHosts 重新挑选
       // （持久化选择一并清除，避免下次进页面选中一个已删除的 host）。
       if (get().selectedHostId === hostId) {
-        removeKey(KEY.host)
+        if (!target) removeKey(KEY.host)
         set({ selectedHostId: undefined })
       }
       // refreshHosts 直接以新注册表为准（不依赖 hosts_changed 广播）。

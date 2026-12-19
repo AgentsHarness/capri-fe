@@ -1,11 +1,9 @@
+import { usePane } from '../../../hooks/usePane'
 import { feature } from '../../../store/chat/extensions'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, Network, Pencil, RefreshCw, Trash2, X, Zap } from 'lucide-react'
 import type { HostInfo } from '../../../api/types'
-import { transport } from '../../../api/client'
-import { useChatStore } from '../../../store/chat'
-import { pushToast } from '../../../store/toast'
 import { Spinner } from '../../ui/Spinner'
 
 /**
@@ -47,6 +45,7 @@ export function HostActionsMenu({
   /** 切通路；`direct` 在近路钥匙没就绪时会走一遍「先试 hub 那把，再问这台」。 */
   onRoute: (h: HostInfo, choice: 'direct' | 'relay') => void
 }) {
+  const { surface, transport, useChatStore } = usePane()
   const restartAllowed = useChatStore(s => !!feature(s, 'restart'))
   // 菜单弹出即捕获焦点，Esc 关闭（与 TUI 菜单一致）。
   const ref = useRef<HTMLDivElement>(null)
@@ -160,7 +159,7 @@ export function HostActionsMenu({
         )}
       </div>
     </>,
-    document.body,
+    surface.portal,
   )
 }
 
@@ -174,6 +173,7 @@ export function ModalShell({
   onClose: () => void
   children: ReactNode
 }) {
+  const { surface } = usePane()
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
@@ -199,7 +199,7 @@ export function ModalShell({
         {children}
       </div>
     </div>,
-    document.body,
+    surface.portal,
   )
 }
 
@@ -210,6 +210,7 @@ export function RenameHostModal({
   host: HostInfo
   onClose: () => void
 }) {
+  const { useChatStore } = usePane()
   const renameHost = useChatStore((s) => s.renameHost)
   const [value, setValue] = useState(host.hostName)
   const [submitting, setSubmitting] = useState(false)
@@ -281,6 +282,7 @@ export function DeleteHostModal({
   host: HostInfo
   onClose: () => void
 }) {
+  const { useChatStore } = usePane()
   const deleteHost = useChatStore((s) => s.deleteHost)
   const [submitting, setSubmitting] = useState(false)
 
@@ -326,6 +328,7 @@ export function DeleteHostModal({
 }
 
 export function AddHostModal({ onClose }: { onClose: () => void }) {
+  const { pushToast, transport, useChatStore } = usePane()
   const fetchPairingCode = useChatStore((s) => s.fetchPairingCode)
   const rotatePairingCode = useChatStore((s) => s.rotatePairingCode)
 
@@ -465,6 +468,7 @@ export function RestartAgentModal({
   host: HostInfo
   onClose: () => void
 }) {
+  const { useChatStore } = usePane()
   const restartAllowed = useChatStore(s => !!feature(s, 'restart'))
   const restartAgent = useChatStore((s) => s.restartAgent)
   const [submitting, setSubmitting] = useState(false)

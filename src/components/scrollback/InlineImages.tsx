@@ -61,7 +61,7 @@ export function InlineImages({
             // 比例走，宽图与竖图并排时大小不一），裁切掉的边角看 lightbox。
             className={
               size === 'assistant'
-                ? 'max-h-[60vh] max-w-[65%] cursor-zoom-in rounded border border-gn-prompt-border object-contain'
+                ? 'max-h-[60cqh] max-w-[65%] cursor-zoom-in rounded border border-gn-prompt-border object-contain'
                 : 'h-24 w-24 cursor-zoom-in rounded border border-gn-prompt-border object-cover'
             }
           />

@@ -1,7 +1,7 @@
+import { usePane } from '../../../hooks/usePane'
 import { useMemo, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import type { RuntimeInfo } from '../../../api/rpc/runtimes'
-import { useChatStore } from '../../../store/chat'
 import { extensionScope, feature, settingsView } from '../../../store/chat/extensions'
 import { currentRuntime } from '../../../store/chat/runtimes'
 import { CustomModelsPanel } from '../models/CustomModelsPanel'
@@ -15,6 +15,7 @@ export function AgentSettings({ agents, selectedId, onSelect }: {
   selectedId?: string
   onSelect: (id: string) => void
 }) {
+  const { useChatStore } = usePane()
   const active = useChatStore(currentRuntime)
   const agent = agents.find(item => item.id === selectedId) ?? active ?? agents[0]
   const scope = useChatStore(s => extensionScope(settingsView(s, agent.id)))
@@ -41,6 +42,7 @@ export function AgentSettings({ agents, selectedId, onSelect }: {
 type Target = { scope: string; runtimeId: string }
 
 function AgentPreferences({ scope, runtimeId }: Target) {
+  const { useChatStore } = usePane()
   const view = settingsView(useChatStore.getState(), runtimeId)
   const customModels = !!feature(view, 'models')
   const native = !!feature(view, 'settings')

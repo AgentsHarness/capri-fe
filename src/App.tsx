@@ -10,6 +10,8 @@ import { useFePrefs } from './store/historyPins'
 import { transport } from './api/client'
 import { AccessTokenGate } from './components/shell/AccessTokenGate'
 import { TopBar } from './components/shell/TopBar'
+import { SplitWorkspace } from './components/shell/SplitWorkspace'
+import { usePane } from './hooks/usePane'
 import { HistorySidebar } from './components/session/HistorySidebar'
 import { MessageFilesProvider } from './components/scrollback/MessageFiles'
 import { Scrollback } from './components/scrollback/Scrollback'
@@ -490,17 +492,28 @@ function UpgradeNotice() {
   return <p role="alert" className="px-4 py-5 text-center text-sm text-gn-fg">{upgradeMessage}</p>
 }
 
-function AppShell({
-  role,
-  onLogout,
-  onEnterGuest,
-}: {
+type ShellProps = {
   role: Exclude<AccessRole, 'guest'>
   onLogout: () => void
   /** 左上角 host 列表里「切换到访客模式」。 */
   onEnterGuest: () => void
-}) {
+}
+
+function AppShell(props: ShellProps) {
   const init = useChatStore((s) => s.init)
+  useEffect(() => init(), [init])
+  useEffect(() => {
+    initUiNotifications()
+  }, [])
+  return (
+    <SplitWorkspace onLogout={props.onLogout}>
+      {onSplit => <ChatView {...props} onSplit={onSplit} />}
+    </SplitWorkspace>
+  )
+}
+
+function ChatView({ role, onLogout, onEnterGuest, onSplit }: ShellProps & { onSplit?: () => void }) {
+  const { useChatStore } = usePane()
   const upgrade = useChatStore(s => s.hostUpgradeRequired)
   const interactive = useChatStore(canRespond)
   const readOnlyDiff = useChatStore(s => !s.xaiRequests.some(r => r.interactionKind === 'diff_review'))
@@ -510,27 +523,22 @@ function AppShell({
   const [hostSlot, setHostSlot] = useState<HTMLDivElement | null>(null)
   useScrollbackKeys()
 
-  useEffect(() => init(), [init])
-  // [ui.notifications] rails: approval_required / task_complete events +
-  // document.title composition (title.*, progress_bar).
-  useEffect(() => {
-    initUiNotifications()
-  }, [])
-
   return (
-    <div className="gn-app flex h-full h-[100dvh] min-h-0 flex-col overflow-hidden overscroll-none bg-gn-bg-base text-gn-fg font-ui transition-colors duration-150">
+    <div className={`${onSplit ? 'gn-app h-[100dvh]' : 'gn-pane flex-1'} flex min-h-0 flex-col overflow-hidden overscroll-none bg-gn-bg-base text-gn-fg font-ui transition-colors duration-150`}>
       <TopBar
         hostSlot={hostSlot}
         onOpenMcp={mcpOpen ? closeMcp : openMcp}
         onOpenGit={() => setGitOpen((v) => !v)}
         mcpOpen={mcpOpen}
         gitOpen={gitOpen}
+        onSplit={onSplit}
+        compact={!onSplit}
         onLogout={onLogout}
-        onEnterGuest={onEnterGuest}
+        onEnterGuest={onSplit ? onEnterGuest : undefined}
       />
       <div className="gn-workspace flex min-h-0 flex-1">
         {/* Persistent desktop history sidebar; mobile history lives in the TopBar dropdown. */}
-        <HistorySidebar hostRef={setHostSlot} />
+        {onSplit && <HistorySidebar hostRef={setHostSlot} />}
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           {/* Workspace + git — sticky scrollback header (TUI status-bar left). */}
           <MessageFilesProvider>

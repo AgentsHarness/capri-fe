@@ -130,7 +130,7 @@
   }
 
   .gn-card-rise {
-    max-height: 70dvh;
+    max-height: 70cqh;
     overflow-y: auto;
     overscroll-behavior: contain;
     box-shadow: var(--panel-shadow);
@@ -240,8 +240,8 @@
   }
 
   dialog.gn-confirm {
-    width: min(384px, 100vw - 32px);
-    max-height: calc(100dvh - 32px);
+    width: min(384px, 100cqw - 32px);
+    max-height: calc(100cqh - 32px);
     overflow-y: auto;
     &::backdrop { background: var(--dialog-veil); }
   }
@@ -298,7 +298,7 @@
       opacity: 1;
     }
 
-    @media (width < 30rem) {
+    @container capri (width < 30rem) {
       &:has(button + button) {
         flex-wrap: wrap;
         row-gap: 4px;
@@ -338,7 +338,7 @@
       gap: 10px;
       padding: 9px 10px;
       font-size: 14px;
-      @media (width < 40rem) { min-height: 42px; }
+      @container capri (width < 40rem) { min-height: 42px; }
       &[aria-pressed='true'] {
         background: var(--color-gn-bg-highlight);
         font-weight: 500;
@@ -347,7 +347,7 @@
   }
   .gn-history-menu {
     container-type: inline-size;
-    max-height: 76dvh;
+    max-height: 76cqh;
     padding: 0;
     border-radius: 16px;
     --history-inset: 12px;
@@ -418,7 +418,7 @@
     > button.w-full { padding-right: 74px; }
     > button.absolute:has(+ button.absolute) { right: 38px; }
   }
-  .gn-theme-menu { width: min(208px, 90vw); }
+  .gn-theme-menu { width: min(208px, 90cqw); }
   .gn-more > button.w-full { min-height: 42px; }
   .gn-menu-sel { background: var(--color-gn-bg-highlight); }
 
@@ -427,7 +427,7 @@
     > div:first-child { padding: 10px 16px 5px; border: 0; }
     > .gn-no-scrollbar {
       padding: 4px 6px 6px;
-      max-height: min(304px, 44dvh);
+      max-height: min(304px, 44cqh);
       scroll-padding-block: 5px;
     }
     button[data-sel] {
@@ -499,7 +499,7 @@
     label { cursor: pointer; color: var(--color-gn-fg2); }
   }
 
-  @media (width < 40rem) {
+  @container capri (width < 40rem) {
     --dialog-pad: 14px;
     .gn-modal-dim:not(.gn-settings-overlay, .items-stretch, .p-0) { padding: 10px; }
     .gn-modal-dim.items-stretch > .gn-modal-panel:not(.gn-settings-panel) {

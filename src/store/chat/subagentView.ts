@@ -1,3 +1,4 @@
+import { paneService } from '../paneScope'
 import type {
   AcpEvent,
   ScrollEntry,
@@ -63,7 +64,7 @@ export function applySubagentViewEvent(
     // 防御：spawn 尚未处理（索引已建但视图缺失）时惰性初始化。
     const items = subagentViewAppend(
       prev?.items ?? [],
-      withLocalElapsed(childSid, ev),
+      withLocalElapsed(anchorsFor(set), childSid, ev),
       { live: true },
     )
     const view: SubagentViewState = { ...(prev ?? { items: [], fetchState: 'idle' }), items }
@@ -86,9 +87,9 @@ export function applySubagentViewEvent(
  * 时事件原样放行。时长只在锚存在且非负时注入，陈旧锚最多多算、不产生
  * 负值。
  */
-const subagentTurnAnchors = new Map<string, number>()
+const anchorsFor = paneService(() => new Map<string, number>())
 
-function withLocalElapsed(sid: string, ev: AcpEvent): AcpEvent {
+function withLocalElapsed(subagentTurnAnchors: Map<string, number>, sid: string, ev: AcpEvent): AcpEvent {
   if (ev.type === 'user_message' || ev.type === 'user_chunk') {
     if (!subagentTurnAnchors.has(sid)) subagentTurnAnchors.set(sid, Date.now())
     return ev

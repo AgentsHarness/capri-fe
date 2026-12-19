@@ -1,14 +1,14 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.generated'
-import { useChatStore } from '../../store/chat'
 import { useAgentDefaults } from '../../store/agentDefaults'
 import { changeRuntimeMode, draftMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
 import { markSessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { viewRuntime } from '../../store/chat/runtimes'
-import { pushToast } from '../../store/toast'
 
 export function useRuntimeModes(open: boolean) {
+  const { pushToast, useChatStore } = usePane()
   const runtimeId = useChatStore(viewRuntime)
   const deferred = !open && (runtimeId === 'codex' || runtimeId === 'dsh')
   const scope = useChatStore(workspaceScope)
@@ -36,7 +36,7 @@ export function useRuntimeModes(open: boolean) {
       setSnapshot({ scope, revision, error: error instanceof Error ? error.message : '读取权限失败' })
     })
     return () => { active = false }
-  }, [scope, read, deferred, writing, live, revision, retry])
+  }, [useChatStore, scope, read, deferred, writing, live, revision, retry])
 
   const apply = async (patch: ModePatch) => {
     try {

@@ -1,8 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { useState } from 'react'
 import { fmtTok } from '../../format'
 import { contextUrgencyColor } from '../../theme/contextColor'
 import { useCodexTheme } from '../../store/theme'
-import { useUiStore } from '../../store/ui'
 import { ProgressBar } from '../ui/ProgressBar'
 
 /**
@@ -34,6 +34,7 @@ export function ContextChip({
   /** agent 的自动压缩阈值（session_status.context_window.auto_compact_threshold_percent）。 */
   thresholdPct?: number
 }) {
+  const { useUiStore } = usePane()
   const [hovered, setHovered] = useState(false)
   const codex = useCodexTheme()
   const openContext = useUiStore((s) => s.openOverlay)

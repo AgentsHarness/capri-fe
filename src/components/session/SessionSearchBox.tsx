@@ -1,13 +1,12 @@
+import { usePane } from '../../hooks/usePane'
 import { native } from '../../api/rpc/native'
 import { nativeScope } from '../../store/chat/native'
 import { ThreadHits } from './ThreadHits'
 import { feature, extensionScope } from '../../store/chat/extensions'
 import { currentRuntime } from '../../store/chat/runtimes'
-import { transport } from '../../api/client'
 import { buildSessionRowIndex } from '../../store/chat/sessionRows'
 import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import type { SessionSearchHit } from '../../store/chat/runtimeFeatures'
 
 // Search the loaded roster immediately, supplement it with native full-text
@@ -33,6 +32,7 @@ export function SessionSearchBox({
   /** 打开某条命中后收起整个搜索框（按钮化后的展开容器由父级卸载）。 */
   onRequestClose?: () => void
 }) {
+  const { transport, useChatStore } = usePane()
   const [query, setQuery] = useState('')
   const [result, setResult] = useState<SearchResult>()
   const scope = useChatStore(extensionScope)
@@ -99,7 +99,7 @@ export function SessionSearchBox({
       })()
     }, DEBOUNCE_MS)
     return () => { controller.abort(); window.clearTimeout(t) }
-  }, [active, trimmed, fullText, searchRuntime, scope, currentOnly])
+  }, [useChatStore, transport, active, trimmed, fullText, searchRuntime, scope, currentOnly])
 
   /** Open a hit — reset the search so the grouped list takes back over. */
   const openHit = (h: SessionSearchHit) => {
@@ -162,7 +162,7 @@ export function SessionSearchBox({
               {remote?.bootstrapping ? '搜索索引正在建立，暂无结果 — 稍后重试' : '没有匹配的会话'}
             </div>
           ) : (
-            <div className="gn-no-scrollbar max-h-[60vh] overflow-y-auto">
+            <div className="gn-no-scrollbar max-h-[60cqh] overflow-y-auto">
               {hits.map((h) => (
                 <button
                   key={h.sessionId}

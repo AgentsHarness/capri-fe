@@ -1,8 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useState, type ReactNode, type RefObject } from 'react'
 import { copyMessage } from '../../lib/copyMessage'
 import { useCodexTheme } from '../../store/theme'
-import { pushToast } from '../../store/toast'
 import { PromptTime } from './PromptTime'
 
 export function MessageFooter({ ts, children }: { ts?: number; children: ReactNode }) {
@@ -18,6 +18,7 @@ export function MessageCopyButton({ text, markdown }: {
   text: string
   markdown?: RefObject<HTMLElement | null>
 }) {
+  const { pushToast } = usePane()
   const codex = useCodexTheme()
   const [copied, setCopied] = useState(false)
   useEffect(() => {

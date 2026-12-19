@@ -1,15 +1,14 @@
+import { showPaneDialog } from '../../lib/paneDialog'
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { ArrowUp, Check, Download, ExternalLink, Eye, FileText, FileX, Folder, Globe, LoaderCircle, X } from 'lucide-react'
-import { transport } from '../../api/client'
 import { fileAction, videoMimeType, workspaceFileKey, type TransferProgress, type WorkspaceFileInfo } from '../../lib/fileTransfer'
 import { isRootedLocalPath, workspaceFilePath } from '../../lib/localPaths'
-import { useChatStore } from '../../store/chat'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { downloadWebFile, FileChanged, resumePoint } from '../../lib/rangeTransfer'
 import { FilePreview, VideoPlayer } from './FilePreview'
-import { pushToast } from '../../store/toast'
 
 const linkClass = 'text-gn-link underline decoration-gn-link/40 underline-offset-2 hover:decoration-gn-link'
 
@@ -23,6 +22,7 @@ function webUrl(href: string) {
 }
 
 function FileHint({ href }: { href: string }) {
+  const { useChatStore } = usePane()
   const context = useChatStore(useShallow(workspaceFileContext))
   const path = context && workspaceFilePath(href, context.cwd, context.homeDir)
   const action = path && fileAction(path)
@@ -88,11 +88,6 @@ function fileName(url: URL) {
   }
 }
 
-function showDialog(dialog: HTMLDialogElement) {
-  dialog.showModal()
-  return () => dialog.close()
-}
-
 function amount(bytes: number) {
   if (bytes < 1024) return bytes + ' B'
   if (bytes < 1048576) return Math.ceil(bytes / 1024) + ' KiB'
@@ -147,6 +142,7 @@ function fileError(error: unknown) {
 }
 
 function LinkDialog({ href, url, onClose, selection, select }: Navigation & { href: string; url?: URL; onClose: () => void }) {
+  const { pushToast, surface, transport, useChatStore } = usePane()
   const [scope] = useState(() => workspaceScope(useChatStore.getState()))
   const [file, setFile] = useState<Blob>()
   const [preview, setPreview] = useState(false)
@@ -183,7 +179,7 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
       if (!signal.aborted) setInspectError(fileError(error) ?? '无法读取路径，请重试。')
     })
     return () => controller.abort()
-  }, [context, path, selection.offset, retry])
+  }, [transport, context, path, selection.offset, retry])
 
   useEffect(() => {
     if (!key) return
@@ -209,7 +205,7 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
       unsubscribe()
       pending.current?.abort()
     }
-  }, [scope, external, onClose])
+  }, [useChatStore, scope, external, onClose])
 
   async function load(operation: 'preview' | 'download') {
     if (busy || unavailable || scope !== workspaceScope(useChatStore.getState())) return
@@ -301,7 +297,7 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
   }
   return createPortal(
     <dialog
-      ref={showDialog}
+      ref={showPaneDialog}
       className="gn-modal-panel gn-link-dialog m-auto font-ui text-[14px] text-gn-fg"
       data-preview={preview}
       aria-label={title}
@@ -339,7 +335,7 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
         )}
         {info?.directory && <DirectoryList info={info} selection={selection} select={select} />}
         {preview && url && (video ? <VideoPlayer src={url.href} name={name} /> : (
-          <iframe title={url.hostname} src={url.href} sandbox="allow-scripts" referrerPolicy="no-referrer" className="h-[62dvh] w-full bg-white" onLoad={() => setFrameLoading(false)} />
+          <iframe title={url.hostname} src={url.href} sandbox="allow-scripts" referrerPolicy="no-referrer" className="h-[62cqh] w-full bg-white" onLoad={() => setFrameLoading(false)} />
         ))}
         {file && <FilePreview file={file} name={name} />}
       </div>
@@ -367,6 +363,6 @@ function LinkDialog({ href, url, onClose, selection, select }: Navigation & { hr
           {transfer === 'preview' ? <><LoaderCircle size={15} className="animate-spin" aria-hidden />加载中…</> : paused ? '继续预览' : '当前页预览'}
         </button>}
       </footer>}
-    </dialog>, document.body,
+    </dialog>, surface.portal,
   )
 }

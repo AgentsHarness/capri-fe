@@ -1,3 +1,4 @@
+import { paneService, type PaneOwner } from '../paneScope'
 import type { AgentSkill, ContentBlock } from '../../api/types'
 import type { DSHTeamChange, DSHTeamState, Target } from '../../api/types/session.payloads.generated'
 import type {
@@ -116,13 +117,13 @@ export type RuntimeFeatures = {
   }
 }
 
-const providers = new Map<string, RuntimeFeatures>([
-  ['codex', codexCatalogs],
-  ['dsh', dshFeatures],
-  ['grok', grokFeatures],
-  ['pi', piFeatures],
-])
+const providersFor = paneService(({ transport }) => new Map<string, RuntimeFeatures>([
+  ['codex', codexCatalogs(transport)],
+  ['dsh', dshFeatures(transport)],
+  ['grok', grokFeatures(transport)],
+  ['pi', piFeatures(transport)],
+]))
 
-export function runtimeFeatures(id?: string) {
-  return id ? providers.get(id) : undefined
+export function runtimeFeatures(id?: string, owner?: PaneOwner) {
+  return id ? providersFor(owner).get(id) : undefined
 }

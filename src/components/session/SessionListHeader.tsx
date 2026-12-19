@@ -1,9 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { type Ref, useEffect, useRef, useState } from 'react'
 import { Archive, Check, FolderTree, ListChecks, RefreshCw, Search } from 'lucide-react'
 import { hostDisconnected, hostRuntimes } from '../../store/chat/runtimes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
-import { useUiStore } from '../../store/ui'
-import { useChatStore } from '../../store/chat'
 import { SPINNER_FRAMES } from '../../theme/glyphs'
 import { useSessionSpinner } from '../../hooks/sessionState'
 import { useHistoryView, type HistoryListMode } from '../../store/historyView'
@@ -38,6 +37,7 @@ export function SessionListHeader({
   /** 提供时在刷新按钮右侧渲染搜索开关（桌面侧边栏与移动端下拉都传）。 */
   onToggleSearch?: () => void
 }) {
+  const { useChatStore, useUiStore } = usePane()
   const refreshSessionLists = useChatStore((s) => s.refreshSessionLists)
   const workspaceLoading = useChatStore((s) => s.workspaceLoading)
   const disconnected = useChatStore(hostDisconnected)

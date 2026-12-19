@@ -1,9 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { type Ref, useEffect, useState } from 'react'
 import { Plus, SquarePen } from 'lucide-react'
 import type { WorkspaceSummary } from '../../api/types'
 import { useCodexTheme } from '../../store/theme'
-import { useChatStore } from '../../store/chat'
-import { useUiStore } from '../../store/ui'
 import { SessionHistoryList } from './SessionHistoryList'
 import { SessionListHeader } from './SessionListHeader'
 import { SessionSearchBox } from './SessionSearchBox'
@@ -34,6 +33,7 @@ import {
  * below lg — so the mount refresh also serves the mobile dropdown.
  */
 export function HistorySidebar({ hostRef }: { hostRef?: Ref<HTMLDivElement> }) {
+  const { useChatStore, useUiStore } = usePane()
   // A direct connection learns its host ID from hello. A mount request
   // started before hello is discarded by the host-scoped response guard.
   const codex = useCodexTheme()
@@ -67,7 +67,7 @@ export function HistorySidebar({ hostRef }: { hostRef?: Ref<HTMLDivElement> }) {
     const runtimeId = state.sessions.find(row => row.sessionId === sessionId)?.runtimeId
     setSearchOpen(false)
     setCreatedSession({ sessionId, cwd, runtimeId, updatedAt: new Date().toISOString() })
-  }), [])
+  }), [useChatStore])
 
   useEffect(() => {
     void refreshSessionLists()

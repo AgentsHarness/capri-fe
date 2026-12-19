@@ -1,12 +1,11 @@
+import { usePane } from '../../hooks/usePane'
 import { useCallback, useState, type ReactNode } from 'react'
 import { CirclePlay, LoaderCircle, RotateCw } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
-import { transport } from '../../api/client'
 import { usePreviewFile } from '../../hooks/usePreviewFile'
 import { usePreviewUrl } from '../../hooks/usePreviewUrl'
 import { videoBlob, videoMimeType } from '../../lib/fileTransfer'
 import { workspaceFilePath } from '../../lib/localPaths'
-import { useChatStore } from '../../store/chat'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { historyViaHubRelay } from '../../store/historyPins'
 import { AssistantLink } from './AssistantLink'
@@ -18,6 +17,7 @@ export function AssistantFileLink({ href, children }: { href?: string; children?
 }
 
 export function AssistantVideo({ href, children }: { href: string; children?: ReactNode }) {
+  const { useChatStore } = usePane()
   const relay = useChatStore(historyViaHubRelay)
   const scope = useChatStore(workspaceScope)
   const name = href.split(/[?#]/, 1)[0].split('/').pop() || '视频'
@@ -30,6 +30,7 @@ export function AssistantVideo({ href, children }: { href: string; children?: Re
 }
 
 function VideoPreview({ href, name, relay }: { href: string; name: string; relay: boolean }) {
+  const { useChatStore } = usePane()
   const [confirmed, setConfirmed] = useState(false)
   const context = useChatStore(useShallow(workspaceFileContext))
   const external = /^(?:https?:)?\/\//i.test(href)
@@ -54,6 +55,7 @@ function VideoPreview({ href, name, relay }: { href: string; name: string; relay
 type VideoContext = NonNullable<ReturnType<typeof workspaceFileContext>>
 
 function WorkspaceVideo({ context, path, confirmed }: { context: VideoContext; path: string; confirmed: boolean }) {
+  const { transport, useChatStore } = usePane()
   const [percent, setPercent] = useState<number>()
   const read = useCallback(async (signal: AbortSignal) => {
     if (context.scope !== workspaceScope(useChatStore.getState()) || (!confirmed && historyViaHubRelay())) return
@@ -64,7 +66,7 @@ function WorkspaceVideo({ context, path, confirmed }: { context: VideoContext; p
     const blob = videoBlob(file, path)
     if (!blob) throw new Error('视频格式错误')
     return { blob, name: path.split('/').pop() || '视频' }
-  }, [context, path, confirmed])
+  }, [useChatStore, transport, context, path, confirmed])
   const { placeholder, file, failed, retry } = usePreviewFile(read, confirmed)
   const url = usePreviewUrl(file?.blob)
   if (file && url) return <VideoPlayer src={url} name={file.name} />

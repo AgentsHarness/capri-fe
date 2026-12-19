@@ -1,3 +1,5 @@
+import { showPaneDialog } from '../../lib/paneDialog'
+import { usePane } from '../../hooks/usePane'
 import { useId, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { canShowCodexDialog } from '../../store/theme'
@@ -7,11 +9,6 @@ type Confirmation = {
   message: string
   onConfirm: () => void
   disabled?: boolean
-}
-
-function showConfirmation(dialog: HTMLDialogElement) {
-  dialog.showModal()
-  return () => dialog.close()
 }
 
 /** Keep keyboard focus inside the dialog and restore it to the trigger on close. */
@@ -28,10 +25,11 @@ export function ConfirmDialog({
   destructive?: boolean
   children?: ReactNode
 }) {
+  const { surface } = usePane()
   const description = useId()
   return createPortal(
     <dialog
-      ref={showConfirmation}
+      ref={showPaneDialog}
       className="gn-modal-panel gn-confirm m-auto w-full max-w-sm"
       aria-label={action}
       aria-describedby={description}
@@ -58,7 +56,7 @@ export function ConfirmDialog({
         </button>
       </footer>
     </dialog>,
-    document.body,
+    surface.portal,
   )
 }
 

@@ -1,8 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { X } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
 import { deadlineOf } from '../../store/chat/pending'
-import { pushToast } from '../../store/toast'
 import { InteractionCountdown } from './InteractionCountdown'
 import type { PendingReq } from '../../api/types'
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
@@ -17,7 +16,7 @@ import {
   type ElicitDraft,
   type ElicitField,
 } from '../../lib/mcpElicit'
-import { beginUrlWait, clearUrlWait, subscribeUrlWait, urlWaitSnapshot, type UrlWait } from '../../lib/mcpElicitWait'
+import { elicitationFor, type UrlWait } from '../../store/mcpElicitWait'
 
 /**
  * The card an MCP server uses to ask for a form or a
@@ -26,6 +25,8 @@ import { beginUrlWait, clearUrlWait, subscribeUrlWait, urlWaitSnapshot, type Url
  * request and opens the link. Grok also sends elicit_complete.
  */
 export function McpElicitCard() {
+  const { paneScope, useChatStore } = usePane()
+  const { subscribeUrlWait, urlWaitSnapshot } = elicitationFor(paneScope)
   const req = useChatStore((s) => s.xaiRequests.find((r) => r.interactionKind === 'mcp_elicit'))
   const wait = useSyncExternalStore(subscribeUrlWait, urlWaitSnapshot)
   const hostId = useChatStore(s => s.hostId)
@@ -37,6 +38,8 @@ export function McpElicitCard() {
 }
 
 function LiveCard({ req }: { req: PendingReq }) {
+  const { paneScope, pushToast, useChatStore } = usePane()
+  const { beginUrlWait, clearUrlWait, urlWaitSnapshot } = elicitationFor(paneScope)
   const params = req.params ?? {}
   const mode = params.mode === 'url' ? 'url' : 'form'
   const waitForCompletion = params.waitForCompletion !== false
@@ -120,6 +123,8 @@ function LiveCard({ req }: { req: PendingReq }) {
 }
 
 function WaitingCard({ wait }: { wait: UrlWait }) {
+  const { paneScope } = usePane()
+  const { clearUrlWait } = elicitationFor(paneScope)
   return (
     <CardFrame
       deadline={wait.deadlineAt}

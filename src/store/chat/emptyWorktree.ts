@@ -1,4 +1,4 @@
-import { transport } from '../../api/client'
+import { paneOf, type PaneOwner } from '../paneScope'
 
 /** 从 CreateWorktreeResponse（creating / exists）里取 worktree 路径。 */
 export function worktreePathFromCreate(raw: unknown): string | undefined {
@@ -16,7 +16,8 @@ export async function createEmptyStateWorktree(opts: {
   sourcePath: string
   label?: string
   idempotencyKey: string
-}): Promise<string> {
+}, owner?: PaneOwner): Promise<string> {
+  const { transport } = paneOf(owner)
   const { sourcePath, label, idempotencyKey } = opts
   const raw = await transport.workspaceWorktreeCreate({ cwd: sourcePath, label, idempotencyKey })
   const path = worktreePathFromCreate(raw)

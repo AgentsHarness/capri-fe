@@ -2,13 +2,7 @@ import type { AcpEvent, ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { nid } from '../ids'
 import { formatTurnDuration, toolVerb } from '../format'
-import {
-  clearStreamBuf,
-  flushLiveStream,
-  flushStreamBuf,
-  sealAssistantStream,
-  sealThought,
-} from '../stream'
+import { streamFor, flushLiveStream, sealAssistantStream, sealThought } from '../stream'
 import {
   adoptLiveTurnStart,
   cancellationContextText,
@@ -29,8 +23,8 @@ import {
 } from '../turnLifecycle'
 import { appendEntry } from '../entries'
 import { appendTurnMarker } from './notifHooks'
-import { historyReplayActive } from '../globals'
-import { pushToast } from '../../toast'
+import { globalsFor } from '../globals'
+import { toastFor } from '../../toast'
 import { viewRuntime } from '../runtimes'
 import { rejectOccupiedPrompt } from '../send'
 export function handleTurnEndEvent(
@@ -38,6 +32,9 @@ export function handleTurnEndEvent(
   get: () => ChatState,
   ev: AcpEvent,
 ): boolean {
+  const { historyReplayActive } = globalsFor(get)
+  const { clearStreamBuf, flushStreamBuf } = streamFor(get)
+  const { pushToast } = toastFor(get)
   switch (ev.type) {
       case 'done': {
         // Live done events carry the owning sessionId. A turn finished in
@@ -187,7 +184,7 @@ export function handleTurnEndEvent(
         // 只处理思考；不 flush 的话文本滞留 liveStream，切会话即丢）。
         const flushed = flushLiveStream(get())
         const sealed = sealThought(flushed)
-        const settled = settleTurnEntries(sealed.entries)
+        const settled = settleTurnEntries(sealed.entries, {}, get)
         const lastCompletedTurn = completedTurnStamp(
           get().lastCompletedTurn,
           ev.turnStartedAt,

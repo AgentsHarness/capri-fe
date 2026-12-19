@@ -1,6 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { Fragment, useEffect, useRef } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { isReservedSlash, type SlashArgMatch, type SlashCommand, type SlashMatch } from '../../commands/registry'
+import { commandsFor, type SlashArgMatch, type SlashCommand, type SlashMatch } from '../../commands/registry'
 import type { SlashPhase } from './useSlashMenu'
 import { menuActionClass, menuRowClass } from '../ui/menuRow'
 
@@ -60,6 +61,8 @@ export function SlashMenu({
   error?: string
   loading?: boolean
 }) {
+  const { paneScope } = usePane()
+  const { isReservedSlash } = commandsFor(paneScope)
   const listRef = useRef<HTMLDivElement>(null)
   const args = phase === 'args'
   const rows = rowCount ?? (args ? argMatches.length : matches.length)

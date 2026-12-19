@@ -1,8 +1,8 @@
+import { paneService } from '../paneScope'
 import type { ActivityProcess } from '../../api/types/session.payloads.generated'
 import type { ChatState } from './types'
 
 export const TOP_TASK_POLL_MS = 10_000
-export let topTaskTimer: ReturnType<typeof window.setInterval> | null = null
 
 /** 游离进程集合签名：只有集合变化才重新提示一次。 */
 export function detachedSignature(tasks: ActivityProcess[]): string {
@@ -47,17 +47,6 @@ function sameIdSet(a: string[], b: string[]): boolean {
   return a.every((id) => setB.has(id))
 }
 
-export function clearTopTaskTimer(): void {
-  if (topTaskTimer != null) {
-    window.clearInterval(topTaskTimer)
-    topTaskTimer = null
-  }
-}
-
-export function setTopTaskTimer(id: ReturnType<typeof window.setInterval>): void {
-  topTaskTimer = id
-}
-
 /**
  * 是否还有值得继续轮询的活：本会话在跑的后台任务、游离进程提示，或
  * 回放/注册表补出来的在跑子代理。
@@ -70,3 +59,22 @@ export function hasLiveRunningWork(
     (e) => (e.kind === 'subagent' || e.kind === 'bg_task') && e.running === true,
   )
 }
+
+export const taskPollFor = paneService(() => {
+  let topTaskTimer: ReturnType<typeof window.setInterval> | null = null
+
+  function clearTopTaskTimer(): void {
+    if (topTaskTimer != null) {
+      window.clearInterval(topTaskTimer)
+      topTaskTimer = null
+    }
+  }
+
+  function setTopTaskTimer(id: ReturnType<typeof window.setInterval>): void {
+    topTaskTimer = id
+  }
+
+  return { clearTopTaskTimer, setTopTaskTimer, get timer() { return topTaskTimer } }
+})
+
+export const { clearTopTaskTimer, setTopTaskTimer } = taskPollFor()

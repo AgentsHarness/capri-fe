@@ -1,7 +1,7 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCodexTheme } from '../../store/theme'
-import { useChatStore } from '../../store/chat'
 import { buildSessionRowIndex, type SessionRow } from '../../store/chat/sessionRows'
 import {
   activityMs,
@@ -17,7 +17,6 @@ import {
 } from '../../store/historyGroups'
 import { sortSessionsWithPins, sortWorkspacesWithPins, useFePrefs, usePins } from '../../store/historyPins'
 import { useHistoryView } from '../../store/historyView'
-import { transport } from '../../api/client'
 import type { WorkspaceSummary } from '../../api/types'
 import { byAnchoredDesc, findGroupEl } from '../../lib/sessionList'
 import { scrollAncestor, useScrollAnchor } from '../../hooks/useScrollAnchor'
@@ -39,6 +38,7 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
   filterSlot?: HTMLSpanElement | null
   createdSession?: WorkspaceSummary
 }) {
+  const { transport, useChatStore } = usePane()
   const codex = useCodexTheme()
   const sessions = useChatStore((s) => s.sessions)
   const workspaceSummaries = useChatStore((s) => s.workspaces)

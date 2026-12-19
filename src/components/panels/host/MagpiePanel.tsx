@@ -1,9 +1,8 @@
+import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { transport } from '../../../api/client'
 import { MagpiePeriodValues, type MagpiePeriod, type MagpieQuota, type MagpieSnapshot, type MagpieUsage, type MagpieWindow } from '../../../api/types/session.magpie.generated'
 import { formatAmount, magpieTime, quotaWindow } from '../../../lib/magpie'
-import { useUiStore } from '../../../store/ui'
 import { ModalShell } from './HostActions'
 
 const periods = { today: '今天', '7d': '近 7 天', '30d': '近 30 天' }
@@ -132,6 +131,7 @@ function Usage({ usage }: { usage: MagpieUsage }) {
 }
 
 export function MagpiePanel({ hostId }: { hostId?: string }) {
+  const { surface, transport, useUiStore } = usePane()
   const close = useUiStore(s => s.closeOverlay)
   const [period, setPeriod] = useState<MagpiePeriod>('today')
   const [attempt, setAttempt] = useState(0)
@@ -140,6 +140,7 @@ export function MagpiePanel({ hostId }: { hostId?: string }) {
   const [loading, setLoading] = useState(false)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (!surface.ownsKeys(event)) return
       if (event.key !== 'Escape' || event.isComposing) return
       event.stopPropagation()
       event.preventDefault()
@@ -147,7 +148,7 @@ export function MagpiePanel({ hostId }: { hostId?: string }) {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [close])
+  }, [surface, close])
   useEffect(() => {
     if (!hostId) return
     const controller = new AbortController()
@@ -162,10 +163,10 @@ export function MagpiePanel({ hostId }: { hostId?: string }) {
       if (!signal.aborted) setLoading(false)
     })
     return () => controller.abort()
-  }, [hostId, period, attempt])
+  }, [transport, hostId, period, attempt])
   return (
     <ModalShell title="Magpie 额度与用量" onClose={() => close('magpie')}>
-      <div className="max-h-[min(76dvh,calc(100dvh-120px))] overflow-y-auto overscroll-contain px-4 pb-2 text-[12px] text-gn-fg" aria-busy={loading}>
+      <div className="max-h-[min(76cqh,calc(100cqh-120px))] overflow-y-auto overscroll-contain px-4 pb-2 text-[12px] text-gn-fg" aria-busy={loading}>
         <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-gn-bg-base py-2">
           {MagpiePeriodValues.map(p => (
             <button type="button" key={p} aria-pressed={p === period} onClick={() => setPeriod(p)}

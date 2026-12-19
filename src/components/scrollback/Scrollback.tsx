@@ -1,8 +1,8 @@
+import { usePane } from '../../hooks/usePane'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp } from 'lucide-react'
 import type { ScrollEntry } from '../../api/types'
 import { useCodexTheme } from '../../store/theme'
-import { useChatStore } from '../../store/chat'
 import { sessionInUse } from '../../store/chat/workspace'
 import { useFePrefs } from '../../store/historyPins'
 import {
@@ -56,6 +56,7 @@ export function Scrollback({
   /** 访客只读壳：空状态不挂目录选择器，改为一句话说明。 */
   guest?: boolean
 }) {
+  const { useChatStore } = usePane()
   const entries = useChatStore((s) => s.entries)
   const occupied = useChatStore(sessionInUse)
   // No active session (deleted the current one / fresh boot): show the

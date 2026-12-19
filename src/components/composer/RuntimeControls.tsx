@@ -1,6 +1,6 @@
+import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState } from 'react'
-import { registerModelMenuOpener } from '../../commands/registry'
-import { useChatStore } from '../../store/chat'
+import { commandsFor } from '../../commands/registry'
 import { modelAccess, modelBusy, modelRows, readModels, restoreModelName } from '../../store/chat/modelCatalog'
 import { currentRuntime, hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
@@ -8,8 +8,6 @@ import { workspaceScope } from '../../store/chat/workspace'
 import { usePins } from '../../store/historyPins'
 import { useAgentDefaults } from '../../store/agentDefaults'
 import { modelKey } from '../../store/prefsEntries'
-import { useUiStore } from '../../store/ui'
-import { pushToast } from '../../store/toast'
 import { AgentIcon } from '../ui/AgentIcon'
 import { ModelMenu } from './ModelMenu'
 import { useModelMenu } from './useModelMenu'
@@ -22,6 +20,8 @@ type Props = {
 }
 
 export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) {
+  const { paneScope, pushToast, useChatStore, useUiStore } = usePane()
+  const { registerModelMenuOpener } = commandsFor(paneScope)
   const menu = useModelMenu()
   const { modelOpen, setModelOpen, modelMenuPos } = menu
   const scope = useChatStore(workspaceScope)
@@ -52,7 +52,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     if (canRead && deferPreview && sessionId && missingName && !loaded && !loadingSession && !writing) {
       void restoreModelName(useChatStore.getState, useChatStore.setState).catch(() => {})
     }
-  }, [canRead, deferPreview, sessionId, missingName, loaded, loadingSession, writing, scope])
+  }, [useChatStore, canRead, deferPreview, sessionId, missingName, loaded, loadingSession, writing, scope])
   useEffect(() => {
     if (!canRead || deferPreview || loadingSession || writing) {
       setLoading(false)
@@ -68,14 +68,14 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
       if (active) pushToast(error instanceof Error ? error.message : '读取模型失败')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [canRead, deferPreview, scope, revision, retry, loadingSession, writing, saved])
+  }, [useChatStore, pushToast, canRead, deferPreview, scope, revision, retry, loadingSession, writing, saved])
 
   useEffect(() => {
     registerModelMenuOpener(() => {
       if (canRead && !modelBusy(useChatStore.getState())) setModelOpen(true)
     })
     return () => registerModelMenuOpener(null)
-  }, [canRead, setModelOpen])
+  }, [registerModelMenuOpener, useChatStore, canRead, setModelOpen])
 
   // A restored session can already identify its model while its catalog
   // is loading. Never borrow that label for another host or an empty draft.

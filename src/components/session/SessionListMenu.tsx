@@ -1,3 +1,4 @@
+import { usePane } from '../../hooks/usePane'
 import type { RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -13,12 +14,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useChatStore } from '../../store/chat'
-import { archiveRuntime, changeArchive } from '../../store/chat/archive'
+import { archiveFor, archiveRuntime } from '../../store/chat/archive'
 import { useCodexTheme } from '../../store/theme'
 import { sessionGroupKey } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
-import { openShareGuest } from '../../lib/shareGuestTarget'
 import { Spinner } from '../ui/Spinner'
 import { sessionMenuWidth } from './sessionListShared'
 import type { MenuState } from './useSessionListMenu'
@@ -54,6 +53,8 @@ export function SessionListMenu({
   deleting,
   confirmDelete,
 }: SessionListMenuProps) {
+  const { paneScope, surface, useChatStore, useUiStore } = usePane()
+  const { changeArchive } = archiveFor(paneScope)
   const codex = useCodexTheme()
   const sessionId = useChatStore((s) => s.sessionId)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
@@ -80,7 +81,7 @@ export function SessionListMenu({
           >
             <div
               ref={menuRef}
-              className="absolute max-w-[calc(100vw-16px)] overflow-hidden gn-menu"
+              className="absolute max-w-[calc(100cqw-16px)] overflow-hidden gn-menu"
               style={{ left: menuPos?.x ?? menu.x, top: menuPos?.y ?? menu.y, width: sessionMenuWidth(codex) }}
               onMouseDown={(e) => e.stopPropagation()}
               role="menu"
@@ -121,7 +122,7 @@ export function SessionListMenu({
                       const host = useChatStore
                         .getState()
                         .hosts.find((h) => h.hostId === selectedHostId)
-                      openShareGuest({
+                      useUiStore.getState().setShareTarget({
                         hostId: selectedHostId ?? '',
                         hostName: host?.hostName || hostName || 'Host',
                         sessionId: menu.row.sessionId,
@@ -279,7 +280,7 @@ export function SessionListMenu({
               )}
             </div>
           </div>,
-          document.body,
+          surface.portal,
         )}
 
       {/* ── delete confirmation dialog ─────────────────────────────── */}
@@ -329,7 +330,7 @@ export function SessionListMenu({
               </footer>
             </div>
           </div>,
-          document.body,
+          surface.portal,
         )}
     </>
   )

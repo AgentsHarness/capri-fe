@@ -1,9 +1,10 @@
+import { paneService } from '../paneScope'
 import { feature } from './extensions'
 import { queueCapabilities } from './runtimes'
 import { turnIsLive } from './turnStatus'
 import { sessionInUse, workspaceScope } from './workspace'
 import { usePins } from '../historyPins'
-import { pushToast } from '../toast'
+import { toastFor } from '../toast'
 import type { ChatState } from './types'
 import type { QueuedPrompt } from '../promptQueue'
 
@@ -25,11 +26,6 @@ export function queueAccess(s: ChatState, steerAvailable = true, preferSteer = u
 
 export type QueueAccess = ReturnType<typeof queueAccess>
 
-// Registered by the chat store to avoid importing it from its own queue.
-let view: () => ChatState = () => ({} as ChatState)
-export function registerQueueView(get: () => ChatState) { view = get }
-export function queueView() { return view() }
-
 export function rowActions(row: QueuedPrompt, access: QueueAccess, snapshotReady: boolean) {
   const local = row.degraded === true
   const writable = access.writable && !row.optimistic && !row.uncertain && !row.pending &&
@@ -48,8 +44,10 @@ export function rowActions(row: QueuedPrompt, access: QueueAccess, snapshotReady
 
 // A cancellation receipt only confirms the request. Do not enqueue the new
 // input by accident if the terminal event is late or a different turn won.
-const cancelling = new Set<string>()
+const cancellingFor = paneService(() => new Set<string>())
 export async function cancelBeforeSend(get: () => ChatState) {
+  const { pushToast } = toastFor(get)
+  const cancelling = cancellingFor(get)
   const state = get()
   if (!turnIsLive(state)) return true
   const scope = workspaceScope(state)
@@ -72,3 +70,14 @@ export async function cancelBeforeSend(get: () => ChatState) {
   }
   return false
 }
+
+export const queueViewFor = paneService(() => {
+  // Registered by the chat store to avoid importing it from its own queue.
+  let view: () => ChatState = () => ({} as ChatState)
+  function registerQueueView(get: () => ChatState) { view = get }
+  function queueView() { return view() }
+
+  return { registerQueueView, queueView }
+})
+
+export const { registerQueueView, queueView } = queueViewFor()

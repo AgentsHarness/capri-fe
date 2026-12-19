@@ -39,12 +39,12 @@ export interface RuntimeStatus {
   runtimes: RuntimeInfo[]
 }
 
-export async function hostSettings(patch?: HostConfig): Promise<HostSettings> {
+export async function hostSettings(patch?: HostConfig, client = transport): Promise<HostSettings> {
   const response = patch
-    ? await transport.apiFetch(SESSION_PATH.HostConfig, {
+    ? await client.apiFetch(SESSION_PATH.HostConfig, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
       }, { idempotencyKey: newIdempotencyKey() })
-    : await transport.apiFetch(SESSION_PATH.HostConfig)
+    : await client.apiFetch(SESSION_PATH.HostConfig)
   const data = await response.json()
   if (!response.ok || !data.ok || !data.config) throw new Error(data.error || 'Host 配置读写失败')
   if (!supportsHost(data)) throw new Error(upgradeMessage)
@@ -59,9 +59,9 @@ export async function hostSettings(patch?: HostConfig): Promise<HostSettings> {
   return data
 }
 
-export async function detectRuntime(target: DetectTarget): Promise<string> {
-  if (target !== 'pi_approval_extension') return detectBinary(target)
-  const response = await transport.apiFetch(SESSION_PATH.DetectRuntime, {
+export async function detectRuntime(target: DetectTarget, client = transport): Promise<string> {
+  if (target !== 'pi_approval_extension') return detectBinary(target, undefined, client)
+  const response = await client.apiFetch(SESSION_PATH.DetectRuntime, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ target }),
   })
@@ -72,9 +72,9 @@ export async function detectRuntime(target: DetectTarget): Promise<string> {
   return data.path
 }
 
-export async function runtimeStatus(signal: AbortSignal, refresh = false): Promise<RuntimeStatus> {
+export async function runtimeStatus(signal: AbortSignal, refresh = false, client = transport): Promise<RuntimeStatus> {
   const path = SESSION_PATH.Runtimes + (refresh ? '?refresh=1' : '')
-  const response = await transport.apiFetch(path, { cache: 'no-store' }, { signal })
+  const response = await client.apiFetch(path, { cache: 'no-store' }, { signal })
   const data = await response.json()
   if (!response.ok || !Array.isArray(data.runtimes)) throw new Error(data.error || '运行时目录不可用')
   if (!supportsHost(data)) throw new Error(upgradeMessage)

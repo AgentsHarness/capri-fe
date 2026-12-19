@@ -3,6 +3,12 @@
 @import "./theme/codex-overlays.css";
 @import "./theme/codex-settings.css";
 
+@custom-variant sm { @container capri (width >= 40rem) { @slot; } }
+@custom-variant md { @container capri (width >= 48rem) { @slot; } }
+@custom-variant lg { @container capri (width >= 64rem) { @slot; } }
+@custom-variant max-sm { @container capri (width < 40rem) { @slot; } }
+@custom-variant max-md { @container capri (width < 48rem) { @slot; } }
+
 /*
  * Semantic color tokens (defaults = GrokNight).
  * Runtime theme switch overwrites these on :root via applyTokens().
@@ -185,6 +191,41 @@ body {
 *::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--color-gn-gray-dim) 90%, transparent);
 }
+body, .gn-pane-surface {
+  container: capri / size;
+}
+
+.gn-pane-surface {
+  position: relative;
+  contain: strict;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.gn-pane-surface > dialog[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  max-width: calc(100cqw - 24px);
+  max-height: calc(100cqh - 32px);
+  box-shadow: 0 0 0 200vmax var(--dialog-veil, rgb(0 0 0 / 45%));
+}
+
+.gn-split-grid {
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(min(319px, 100vw), 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overscroll-behavior: contain;
+}
+
+@media (min-width: 640px) and (max-width: 1279px) and (min-height: 900px) {
+  .gn-split-grid[data-count='4'] {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Legacy marker class kept for existing usage; rules are global now. */
 .gn-scroll {
   scrollbar-width: thin;
@@ -275,7 +316,7 @@ dialog.gn-link-dialog {
     &::-webkit-progress-value { background: var(--color-gn-link); border-radius: inherit; }
     &::-moz-progress-bar { background: var(--color-gn-link); border-radius: inherit; }
   }
-  @media (max-width: 420px) {
+  @container capri (width <= 420px) {
     footer { padding-inline: 10px; gap: 6px; font-size: 13px; }
     footer > button { padding-inline: 10px; }
   }
@@ -635,7 +676,7 @@ dialog.gn-link-dialog {
 }
 
 /* 移动端触屏隐藏键盘按键提示 */
-@media (max-width: 639px) {
+@container capri (width < 640px) {
   .gn-kbd {
     display: none !important;
   }
@@ -681,7 +722,7 @@ dialog.gn-link-dialog {
   will-change: transform, opacity;
 }
 
-@media (min-width: 640px) {
+@container capri (width >= 640px) {
   .gn-toast-card {
     animation-name: gn-toast-in-desktop;
   }

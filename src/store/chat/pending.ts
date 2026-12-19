@@ -1,9 +1,10 @@
+import { paneOf } from '../paneScope'
+import type { PaneOwner } from '../paneScope'
 import type { HostStatus, PendingReq } from '../../api/types'
 import { questionCard, validIdentity } from '../../api/interaction'
-import { transport } from '../../api/client'
-import { pushToast } from '../toast'
+import { toastFor } from '../toast'
 import type { ChatState, SetState } from './types'
-import { captureAsyncScope, isAsyncScopeCurrent, runtime } from './globals'
+import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { currentRuntime, viewRuntime } from './runtimes'
 import { sessionInUse } from './workspace'
 
@@ -14,7 +15,8 @@ export function deadlineOf(req: PendingReq): number | undefined {
   return typeof deadline === 'number' && Number.isFinite(deadline) && deadline > 0 ? deadline : undefined
 }
 
-export function notifyExpired(req: PendingReq) {
+export function notifyExpired(req: PendingReq, owner?: PaneOwner) {
+  const { pushToast } = toastFor(owner)
   const names: Record<string, string> = {
     permission: '操作审批', plan: '计划审批', diff_review: '改动审阅', folder_trust: '目录信任请求', mcp_elicit: 'MCP 请求',
   }
@@ -87,6 +89,7 @@ export function partitionPendingRequests(
 }
 
 export function pendingSnapshot(s: ChatState, reqs: PendingReq[] | undefined, sid = s.sessionId, hostId = s.hostId) {
+  const { pushToast } = toastFor(s)
   const { pending, xaiRequests, unsupported } = partitionPendingRequests(reqs, sid, s, hostId)
   if (unsupported.length) pushToast('收到当前版本无法显示的交互请求，请检查运行时版本')
   return { pending, xaiRequests }
@@ -118,6 +121,8 @@ export async function syncPendingForSession(
   sessionId: string, get: () => ChatState, set: SetState, myGen: number,
   onStatus?: (status: HostStatus) => void,
 ): Promise<boolean> {
+  const { transport } = paneOf(get)
+  const { runtime } = globalsFor(get)
   const current = interactionScope(get)
   const merge = beginPendingRead(get)
   try {
@@ -145,7 +150,7 @@ export function watchPending(get: () => ChatState, set: SetState, subscribe: (fn
       const requests = [...state.pending, ...state.xaiRequests]
       const now = Date.now()
       for (const req of requests) {
-        if ((deadlineOf(req) ?? Infinity) <= now) notifyExpired(req)
+        if ((deadlineOf(req) ?? Infinity) <= now) notifyExpired(req, get)
       }
       set(pendingSnapshot(state, requests))
     }, Math.min(2147483647, Math.max(0, deadline - Date.now())))
