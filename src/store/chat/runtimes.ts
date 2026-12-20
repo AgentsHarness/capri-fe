@@ -16,6 +16,7 @@ export type RuntimeSelection = {
   runtimeChoice?: string
   sessionInUseScope?: string
   modelCatalogScope?: string
+  modelDeferred?: boolean
   currentModelId?: string
   modelImages?: boolean
   pendingMode?: { scope: string; patch?: ModePatch; agentPreset?: AgentPresetOption }
@@ -66,7 +67,7 @@ export function chooseRuntime(state: RuntimeState, id: string): Partial<ChatStat
     draftActive: true, runtimeChoice: id, workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
     pendingMode: undefined, modeWriting: undefined,
     pendingModel: undefined, models: [], modelName: undefined, currentModelId: undefined, reasoningEffort: undefined,
-    modelImages: undefined, modelCatalogScope: undefined, modelWriting: undefined, emptyWorktreeBusy: false,
+    modelImages: undefined, modelCatalogScope: undefined, modelDeferred: undefined, modelWriting: undefined, emptyWorktreeBusy: false,
     ...(state.workspace?.worktree ? {} : { emptyWorktree: false, emptyWorktreeLabel: undefined }),
   }
 }
@@ -152,4 +153,14 @@ export function runtimeScope(hostId: string | undefined, runtimeId: string, sess
 
 export function activeRuntimeScope(state: RuntimeView) {
   return runtimeScope(state.hostId, viewRuntime(state), state.sessionId)
+}
+
+export function runtimeReadError(error: unknown, subject: string) {
+  if (!(error instanceof Error) && !(error instanceof DOMException)) return `读取${subject}失败`
+  if (error.name === 'AbortError') return
+  if (error.name === 'TimeoutError' || error.message === 'context deadline exceeded') {
+    return `读取${subject}超时，请重试`
+  }
+  if (error instanceof TypeError) return '连接失败，请检查网络后重试'
+  return error.message || `读取${subject}失败`
 }

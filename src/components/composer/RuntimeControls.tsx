@@ -3,7 +3,7 @@ import { Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { commandsFor } from '../../commands/registry'
 import { modelAccess, modelBusy, modelRows, readModels, restoreModelName } from '../../store/chat/modelCatalog'
-import { currentRuntime, hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
+import { currentRuntime, hostDisconnected, runtimeReadError, sessionCapability } from '../../store/chat/runtimes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceScope } from '../../store/chat/workspace'
 import { usePins } from '../../store/historyPins'
@@ -48,7 +48,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const models = modelRows(state)
   const disconnected = useChatStore(hostDisconnected)
   const canRead = !guest && !disconnected && access
-  // 浏览原生历史时，打开菜单才请求需要启动 Agent 的模型目录。
+  // 没有偏好时按需读取目录，避免重复加载。
   const deferPreview = !saved && !lastPreview.current && !pending && !modelOpen && (runtimeId === 'codex' || runtimeId === 'dsh' || (runtimeId === 'grok' && !sessionId))
   const missingName = useChatStore(s => !s.modelName || s.modelName === s.currentModelId ? s.currentModelId : undefined)
   useEffect(() => {
@@ -68,7 +68,8 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     let active = true
     setLoading(true)
     void readModels(useChatStore.getState, useChatStore.setState).catch((error: unknown) => {
-      if (active) pushToast(error instanceof Error ? error.message : '读取模型失败')
+      const message = runtimeReadError(error, '模型')
+      if (active && message) pushToast(message)
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [useChatStore, pushToast, canRead, deferPreview, scope, revision, retry, loadingSession, writing, saved])
@@ -88,7 +89,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     : deferPreview && !loaded ? '选择模型'
     : loading || loadingSession || writing ? '读取模型…'
     : !loaded ? '读取模型失败 · 重试'
-    : models.length ? '默认模型' : '未找到可用模型 · 重试'
+    : models.length ? '默认模型' : '使用 Agent 默认模型'
   const { caption, effort, fast, name, showPicker, showInfo } = useHostDisplay({
     fast: runtimeId === 'codex' && models.some(model => model.modelId === menu.activeId && model.fast),
     caption: inline?.caption || (showSelection && menu.modelName) || placeholder,
@@ -116,7 +117,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
         {fast && <Zap size={13} className="shrink-0" aria-label="Fast" />}
       </button>
       {canRead && !busy && modelOpen && modelMenuPos && (
-        <ModelMenu models={models} menu={menu} pos={modelMenuPos} readOnly={!write} codex={runtimeId === 'codex'} writing={writing}
+        <ModelMenu loaded={loaded} models={models} menu={menu} pos={modelMenuPos} readOnly={!write} codex={runtimeId === 'codex'} writing={writing}
           onRetry={() => setRetry((n) => n + 1)} loading={loading} />
       )}
     </span>

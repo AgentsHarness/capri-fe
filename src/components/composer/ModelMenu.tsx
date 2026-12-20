@@ -21,6 +21,7 @@ type ModelMenuProps = {
   readOnly?: boolean
   writing?: boolean
   loading?: boolean
+  loaded?: boolean
   onRetry?: () => void
 }
 
@@ -93,7 +94,7 @@ function EffortSlider({ levels, selected, disabled, preview, commit, codexTheme 
   )
 }
 
-export function ModelMenu({ models, pos, menu, codex, readOnly, writing, loading, onRetry }: ModelMenuProps) {
+export function ModelMenu({ models, pos, menu, codex, readOnly, writing, loading, loaded, onRetry }: ModelMenuProps) {
   const codexTheme = useCodexTheme()
   const active = models.find(model => model.modelId === menu.activeId)
   const activeButton = useRef<HTMLButtonElement>(null)
@@ -145,7 +146,7 @@ export function ModelMenu({ models, pos, menu, codex, readOnly, writing, loading
       style={{ bottom: pos.bottom, right: pos.right, maxHeight: pos.maxH, width: pos.width }}>
       <div className="min-h-0 flex-1 overflow-y-auto touch-pan-y overscroll-contain">
         {!models.length && <button type="button" className="px-3 py-2" disabled={loading} onClick={onRetry}>
-          {loading ? '读取模型…' : '未找到可用模型 · 重试'}
+          {loading ? '读取模型…' : loaded ? '使用 Agent 默认模型 · 刷新' : '读取模型失败 · 重试'}
         </button>}
         {models.map(model => {
           const detail = modelRowDetail(models, model)

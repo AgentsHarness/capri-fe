@@ -101,7 +101,7 @@ export async function continueSession(
       emptyWorktreeBusy: false,
       runtimeModeSnapshot: undefined,
       compaction: undefined,
-      modelCatalogScope: undefined, modelWriting: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
+      modelCatalogScope: undefined, modelDeferred: undefined, modelWriting: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
       currentModelId: saved?.currentModelId, modelName: saved?.currentModelId,
       reasoningEffort: saved?.currentModelId ? saved.reasoningEffort : undefined, models: [],
       statusText: '',
@@ -197,7 +197,7 @@ export async function continueSession(
         flags.permissionMode = loaded.seededPermission
       }
       if (get().permissionMode !== state.permissionMode) delete flags.permissionMode
-      set({ sessionId, cwd, ...flags })
+      set({ sessionId, cwd, modelDeferred: loaded.deferred, ...flags })
       if (epoch === get().workspaceEpoch && get().runtimeModeRevision === state.runtimeModeRevision) {
         restoreRuntimeMode(get, set, loaded.modes)
       }

@@ -81,7 +81,7 @@ export function useModeMenu() {
   const modeBtnRef = useRef<HTMLButtonElement>(null)
 
   const grokDraft = useChatStore(s => !!draftPermissionControl(s))
-  const mode = { planMode, permissionMode: grokDraft ? runtime.draftPermission ?? permissionMode : permissionMode }
+  const mode = { planMode: runtime.selection?.plan ?? planMode, permissionMode: runtime.draftPermission ?? permissionMode }
   const planOn = inPlan(mode)
   const currentPermId = permissionModeId(permissionOf(mode))
 
@@ -138,7 +138,7 @@ export function useModeMenu() {
     retry: () => { setModeOpen(true); runtime.retry() },
     disabled: runtime.writing || (runtime.enabled && (!!runtime.reason || (modeOpen && !runtime.state))),
     notice: runtime.enabled ? runtime.reason ?? (!runtime.state ? '读取权限…' : undefined)
-      : runtime.runtimeId === 'grok' ? '切换权限会影响同一 Grok 进程中的所有对话。' : undefined,
+      : grokDraft ? '所选权限将在发送时应用。' : runtime.runtimeId === 'grok' ? '切换权限会影响同一 Grok 进程中的所有对话。' : undefined,
     hasPlan: !grokDraft && (!runtime.enabled || runtime.state?.plan !== undefined),
     planDisabled: runtime.enabled && runtime.live,
     options: runtime.enabled ? options ?? [] : PERMISSION_OPTIONS,

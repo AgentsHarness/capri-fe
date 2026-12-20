@@ -127,11 +127,9 @@ export function preferredModel(s: ChatState, models?: ModelOption[]): Choice | u
 export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
   const { pushToast } = toastFor(set)
   const models = catalogOptions(data)
-  const requested = !s.sessionId ? catalogChoice(models, s.pendingModel) : undefined
-  const pending = requested && validChoice(models, requested) && (!requested.reasoningEffort || modelAccess(s).effort)
-    ? requested : undefined
-  if (requested && !pending) pushToast('所选模型或档位已不可用，请重新选择')
-  const choice = pending ?? preferredModel(s, models)
+  const requested = !s.sessionId || data.deferred ? catalogChoice(models, s.pendingModel) : undefined
+  if (requested && (!validChoice(models, requested) || (requested.reasoningEffort && !modelAccess(s).effort))) pushToast('所选模型或档位已不可用，请重新选择')
+  const choice = requested ?? preferredModel(s, models)
   const currentModelId = choice?.modelId ?? data.currentModelId
   const row = models.find((m) => m.modelId === currentModelId)
   if (row?.supportsFast) row.fast = choice?.fast ?? data.fast ?? false
@@ -140,7 +138,7 @@ export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
   const effort = choice ? choice.reasoningEffort : resolveEffort(row?.reasoningEfforts, data.reasoningEffort)?.value ?? data.reasoningEffort
   set({ models, currentModelId, modelName: row ? modelTitle(models, row) : currentModelId,
     reasoningEffort: row?.supportsReasoningEffort === false ? undefined : effort || undefined,
-    pendingModel: pending, modelLoadedRevision: s.runtimeModelRevision, modelCatalogScope: workspaceScope(s), modelImages: data.supportsImages,
+    pendingModel: requested, modelDeferred: data.deferred, modelLoadedRevision: s.runtimeModelRevision, modelCatalogScope: workspaceScope(s), modelImages: data.supportsImages,
     ...(s.sessionId && (size || s.currentModelId && s.currentModelId !== currentModelId)
       ? { usage: { used: s.usage?.used, size } } : {}),
   })

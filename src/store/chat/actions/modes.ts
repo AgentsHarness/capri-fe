@@ -3,7 +3,6 @@ import { setAgentDefaults } from '../../agentDefaults'
 import { viewRuntime } from '../runtimes'
 import { draftPermissionControl, modeControl } from '../commandAccess'
 import { workspaceScope } from '../workspace'
-import { toastFor } from '../../toast'
 import type { ChatState, SetState } from '../types'
 import { modesFor } from '../modePersist'
 import { turnOnAlwaysApprove } from '../modeApply'
@@ -21,7 +20,6 @@ import {
 
 export function modeActions(set: SetState, get: () => ChatState) {
   const { bumpReseedGen, currentReseedGen, persistConfirmedPermission, savePlanMode } = modesFor(get)
-  const { pushToast } = toastFor(get)
   function rememberPermission(permission: PermissionMode) {
     const state = get()
     if (permissionOf(state) !== permission) return
@@ -141,25 +139,19 @@ export function modeActions(set: SetState, get: () => ChatState) {
     if (blockGuestWrite(get())) return
     const s = get()
     const sid = s.sessionId
+    if (sid && s.modelDeferred && modeControl(s)) {
+      if (s.modeWriting || s.modelWriting) return
+      if (target === 'plan') {
+        await actions.togglePlanMode()
+        return
+      }
+      set({ pendingMode: { scope: workspaceScope(s), patch: { ...s.pendingMode?.patch, permission: target } } })
+      return
+    }
     if (!sid) {
       const modes = draftPermissionControl(s)
       if (!modes || target === 'plan' || s.modeWriting || s.emptyWorktreeBusy || s.modelWriting) return
-      const scope = workspaceScope(s)
-      const generation = bumpReseedGen()
-      set({ modeWriting: scope })
-      try {
-        await modes.set(target)
-        const current = get()
-        if (current.modeWriting !== scope || !draftPermissionControl(current)) return
-        if (generation !== currentReseedGen() && permissionModeId(permissionOf(current)) !== target) return
-        const permissionMode = target === 'normal' ? undefined : target
-        set({ permissionMode, pendingMode: { scope, patch: { permission: target } } })
-        persistConfirmedPermission({ permissionMode })
-      } catch (error) {
-        if (get().modeWriting === scope) pushToast(error instanceof Error ? error.message : '切换权限失败')
-      } finally {
-        if (get().modeWriting === scope) set({ modeWriting: undefined })
-      }
+      set({ pendingMode: { scope: workspaceScope(s), patch: { permission: target } } })
       return
     }
     const modes = modeControl(s)
@@ -253,6 +245,12 @@ export function modeActions(set: SetState, get: () => ChatState) {
     const s = get()
     const sid = s.sessionId
     const planOn = inPlan(s)
+    if (s.modelDeferred && sid) {
+      if (s.modeWriting || s.modelWriting) return
+      const plan = !(s.pendingMode?.patch?.plan ?? planOn)
+      set({ pendingMode: { scope: workspaceScope(s), patch: { ...s.pendingMode?.patch, plan } } })
+      return
+    }
     const targetPlan = !planOn
     const prev = {
       planMode: s.planMode,

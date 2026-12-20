@@ -5,7 +5,7 @@ import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.g
 import { useAgentDefaults } from '../../store/agentDefaults'
 import { changeRuntimeMode, draftMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
 import { markSessionInUse, workspaceScope } from '../../store/chat/workspace'
-import { viewRuntime } from '../../store/chat/runtimes'
+import { runtimeReadError, viewRuntime } from '../../store/chat/runtimes'
 
 export function useRuntimeModes(open: boolean) {
   const { pushToast, useChatStore } = usePane()
@@ -26,6 +26,7 @@ export function useRuntimeModes(open: boolean) {
   const { enabled, live, read, reason } = useChatStore(useShallow(s => modeAccess(s, state?.options)))
   const writing = useChatStore(s => !!s.modeWriting)
   useEffect(() => {
+    setSnapshot(previous => previous?.error ? undefined : previous)
     if (!read || deferred || writing) return
     let active = true
     const current = () => active && workspaceScope(useChatStore.getState()) === scope
@@ -33,14 +34,15 @@ export function useRuntimeModes(open: boolean) {
       if (current()) setSnapshot({ scope, revision, state })
     }, (error: unknown) => {
       if (!current() || markSessionInUse(useChatStore.getState(), useChatStore.setState, error)) return
-      setSnapshot({ scope, revision, error: error instanceof Error ? error.message : '读取权限失败' })
+      const message = runtimeReadError(error, '对话模式')
+      if (message) setSnapshot({ scope, revision, error: message })
     })
     return () => { active = false }
   }, [useChatStore, scope, read, deferred, writing, live, revision, retry])
 
   const apply = async (patch: ModePatch) => {
     try {
-      const result = await changeRuntimeMode(useChatStore.getState, useChatStore.setState, scope, patch, state?.options)
+      const result = await changeRuntimeMode(useChatStore.getState, useChatStore.setState, scope, patch, state?.options, state?.deferred)
       if (result) setSnapshot({ scope, revision, state: result })
     } catch (error) {
       const s = useChatStore.getState()

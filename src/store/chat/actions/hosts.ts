@@ -289,7 +289,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
             : recovered ? { conn: 'ready', phaseText: '就绪' } : {}),
           ...(generation === runtime.sessionSwitchGen ? merge(status.pendingRequests) : {}),
           deviceAgent: status.agentDisplay,
-          sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined,
+          sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined, modelDeferred: undefined,
           ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingMode: undefined, modeWriting: undefined, pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         if (detached) return

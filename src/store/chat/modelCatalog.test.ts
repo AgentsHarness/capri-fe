@@ -334,3 +334,18 @@ it('reconciles a lost write reply once without resending or persisting it', asyn
   expect(get().entries).toHaveLength(1)
   expect(agentDefaults('one', 'third')).toBeUndefined()
 })
+
+it('暂存休眠会话的模型，在发送时核实实际选择', async () => {
+  applyCatalog(get(), set, { ...data, deferred: true })
+  await get().setModel('q/a')
+  expect(transport.setModel).not.toHaveBeenCalled()
+  expect(get().pendingModel?.modelId).toBe('q/a')
+  vi.mocked(transport.setModel).mockResolvedValueOnce({ models: data })
+  await get().send('first')
+  expect(transport.prompt).not.toHaveBeenCalled()
+  expect(get().pendingModel?.modelId).toBe('q/a')
+  vi.mocked(transport.setModel).mockResolvedValueOnce({ models: plain })
+  await get().send('retry')
+  expect(transport.prompt).toHaveBeenCalledOnce()
+  expect(get().pendingModel).toBeUndefined()
+})

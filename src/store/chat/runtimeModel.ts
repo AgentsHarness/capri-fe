@@ -70,7 +70,7 @@ export async function selectRuntimeModel(
   const effort = requested != null ? resolveEffort(levels, requested)?.value ?? requested
     : (active || levels?.find((opt) => opt.default))?.value
   const choice: Choice = { modelId, ...(effort ? { reasoningEffort: effort } : {}), ...opts }
-  if (!state.sessionId) {
+  if (!state.sessionId || state.modelDeferred) {
     const pending = state.pendingModel
     if (row?.supportsFast) choice.fast ??= rows.find(item => item.modelId === state.currentModelId)?.fast
     if (pending?.modelId === modelId && pending.contextWindow) choice.contextWindow ??= pending.contextWindow
@@ -80,7 +80,7 @@ export async function selectRuntimeModel(
     return
   }
   const name = modelTitle(rows, row)
-  if (!state.sessionId) {
+  if (!state.sessionId || state.modelDeferred) {
     set({ pendingModel: choice, currentModelId: modelId, modelName: name, reasoningEffort: effort,
       models: state.models.map(model => model.modelId === modelId ? {
         ...model, fast: choice.fast, contextWindowSelection: choice.contextWindow ?? model.contextWindowSelection,
@@ -89,7 +89,7 @@ export async function selectRuntimeModel(
     const notice = draftNoticeFor(get)
     if (notice.id) dismissToast(notice.id)
     const label = modelLabel(name, effort) + (choice.fast ? ' · Fast' : '')
-    notice.id = pushToast(`${label} 将在新对话生效`, { type: 'info' })
+    notice.id = pushToast(`${label} 将在发送时生效`, { type: 'info' })
     return
   }
   const key = workspaceScope(state)

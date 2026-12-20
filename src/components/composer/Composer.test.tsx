@@ -186,18 +186,19 @@ describe('会话被其他客户端占用', () => {
     expect(useChatStore.getState().conn).toBe('busy')
   })
 
-  it('Grok 新对话在选择目录前可以切换进程权限，Plan 仍要求会话', async () => {
+  it('Grok 新对话在选择目录前可以暂存权限，Plan 仍要求会话', async () => {
     useChatStore.setState({ ...connectedRuntime('grok', { permissions: true, 'grok.mode': true }),
       sessionId: undefined, emptyCwd: undefined, permissionMode: 'auto', pendingMode: undefined })
     render(<Composer />)
     fireEvent.click(screen.getByRole('button', { name: '帮我审批' }))
     expect(screen.queryByText('Plan')).toBeNull()
     fireEvent.click(screen.getByText('Normal'))
-    expect(transport.providers.grok.setMode).toHaveBeenCalledWith('normal', undefined)
+    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
     await screen.findByRole('button', { name: 'normal' })
     act(() => useChatStore.getState().setEmptyCwd('/project'))
     expect(screen.getByRole('button', { name: 'normal' })).toBeEnabled()
-    expect(useChatStore.getState().permissionMode).toBeUndefined()
+    expect(useChatStore.getState().permissionMode).toBe('auto')
+    expect(useChatStore.getState().pendingMode?.patch?.permission).toBe('normal')
     expect(transport.runtimeModes).not.toHaveBeenCalled()
     expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })

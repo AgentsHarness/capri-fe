@@ -463,6 +463,7 @@ export const sessionsRpc = {
     idempotencyKey?: string
   }): Promise<{
     runtimeId?: string
+    deferred?: boolean
     models?: unknown
     modes?: unknown
     configOptions?: unknown
@@ -478,6 +479,7 @@ export const sessionsRpc = {
       models: res?.models,
       modes: res?.modes,
       configOptions: res?.configOptions,
+      ...(res?.deferred === true ? { deferred: true } : {}),
       busy: res?.busy === true,
       ...(res?.compacting === true ? { compacting: true } : {}),
     }

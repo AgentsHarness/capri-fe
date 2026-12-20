@@ -1,7 +1,7 @@
 import { paneOf } from '../../paneScope'
 import { feature } from '../extensions'
 import { statsReader } from '../metrics'
-import { applyCatalog, preferredModel, modelAccess, readModels } from '../modelCatalog'
+import { applyCatalog, preferredModel, modelAccess, readModels, validChoice } from '../modelCatalog'
 import { agentDefaults, setAgentDefaults } from '../../agentDefaults'
 import { confirmSelection } from '../runtimeModel'
 import { canChooseAgentPreset, draftMode, runtimeModeSnapshot } from '../runtimeModes'
@@ -494,7 +494,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       pushToast('当前设备或运行时尚未确认所选模型')
       return
     }
-    const draft = draftMode(cur)
+    const draft = cur.sessionId ? undefined : draftMode(cur)
     const agentPreset = draft?.agentPreset?.id
     if (agentPreset && !canChooseAgentPreset(cur)) {
       pushToast('当前运行时无法确认所选对话模式')
@@ -539,7 +539,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         if (workspaceScope(get()) !== creationScope || preview === undefined) return
         if (pending) {
           runtimeModel = get().pendingModel
-          if (runtimeModel?.modelId !== pending.modelId) return
+          if (runtimeModel?.modelId !== pending.modelId || !validChoice(get().models, runtimeModel)) return
         } else {
           runtimeModel = preview ? preferredModel(get(), get().models) : undefined
           if (!runtimeModel) pushToast('所选模型或思考强度在当前设备上不可用，将使用 Agent 默认模型', { type: 'info' })

@@ -393,6 +393,7 @@ export type ModePatch = {
 }
 
 export type ModelCatalog = {
+  deferred?: boolean
   supportsImages?: boolean
   currentModelId: string
   reasoningEffort: string
@@ -551,6 +552,7 @@ export type RuntimeModelsRequest = {
 }
 
 export type RuntimeModes = {
+  deferred?: boolean
   permission: string
   options: ModeOption[]
   plan?: boolean

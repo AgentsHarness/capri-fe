@@ -1,6 +1,6 @@
-import { paneOf } from '../paneScope'
+import { paneOf, paneService } from '../paneScope'
 import { setAgentDefaults } from '../agentDefaults'
-import type { AgentPresetOption, ModeOption, ModePatch } from '../../api/types/session.payloads.generated'
+import type { AgentPresetOption, ModeOption, ModePatch, RuntimeModes } from '../../api/types/session.payloads.generated'
 import { commandAccess } from './commandAccess'
 import { currentRuntime, viewRuntime } from './runtimes'
 import { rosterSessionBusy, turnIsLive } from './turnStatus'
@@ -57,13 +57,23 @@ export function modeAccess(state: ChatState, options?: ModeOption[], patch?: Mod
   return { enabled, read, write, reason, live }
 }
 
+const readsFor = paneService(() => new Map<string, Promise<RuntimeModes>>())
+
 export function readRuntimeModes(state: ChatState) {
   const { transport } = paneOf(state)
-  return transport.runtimeModes(viewRuntime(state), state.sessionId)
+  const reads = readsFor(state)
+  const key = JSON.stringify([workspaceScope(state), state.runtimeModeRevision, modeAccess(state).live])
+  const pending = reads.get(key)
+  if (pending) return pending
+  const read = transport.runtimeModes(viewRuntime(state), state.sessionId).finally(() => {
+    if (reads.get(key) === read) reads.delete(key)
+  })
+  reads.set(key, read)
+  return read
 }
 
 export function draftMode(state: ChatState) {
-  if (!state.sessionId && state.pendingMode?.scope === workspaceScope(state)) return state.pendingMode
+  if (state.pendingMode?.scope === workspaceScope(state)) return state.pendingMode
 }
 
 export function canChooseAgentPreset(state: ChatState) {
@@ -83,16 +93,18 @@ export function selectAgentPreset(state: ChatState, scope: string, agentPreset: 
 
 // A draft selection belongs to one empty workspace. A live selection only
 // becomes visible after the owning session has confirmed it.
-export async function changeRuntimeMode(get: () => ChatState, set: SetState, scope: string, patch: ModePatch, options?: ModeOption[]) {
+export async function changeRuntimeMode(get: () => ChatState, set: SetState, scope: string, patch: ModePatch, options?: ModeOption[], deferred = false) {
   const { transport } = paneOf(get)
   const state = get()
   if (workspaceScope(state) !== scope || !modeAccess(state, options, patch).write) return
-  if (!state.sessionId) {
+  if (!state.sessionId || deferred || draftMode(state)) {
     const prior = draftMode(state)
     if (patch.plan !== undefined && prior?.agentPreset?.supportsPlan === false) return
     set({ pendingMode: { ...prior, scope, patch: { ...prior?.patch, ...patch } } })
     return
   }
+  // A refresh after the write must not join a read started before it.
+  readsFor(state).clear()
   set({ modeWriting: scope })
   try {
     const result = await transport.setRuntimeMode(viewRuntime(state), state.sessionId, patch)

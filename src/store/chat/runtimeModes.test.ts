@@ -176,17 +176,14 @@ it.each([
   ['normal', { yoloMode: false, autoMode: false }],
   ['auto', { yoloMode: false, autoMode: true }],
   ['always-approve', { yoloMode: true, autoMode: false }],
-] as const)('switches Grok to %s before creation and inherits the shared mode', async (permission, meta) => {
+] as const)('stages Grok %s until sending without changing the shared mode', async (permission, meta) => {
   set({ runtimeChoice: 'grok', permissionMode: 'always-approve', runtimes: [
     { ...runtimes[0], id: 'grok', capabilities: { permissions: true, 'grok.mode': true } },
   ] })
-  vi.mocked(transport.providers.grok.setMode).mockImplementationOnce(async () => {
-    get().handleEvent({ type: 'yolo_mode_changed', runtimeId: 'grok', params: { permission_mode: permission } })
-    return { ok: true }
-  })
   await get().selectMode(permission)
-  expect(transport.providers.grok.setMode).toHaveBeenCalledWith(permission, undefined)
-  expect(get().permissionMode).toBe(permission === 'normal' ? undefined : permission)
+  expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+  expect(get().permissionMode).toBe('always-approve')
+  expect(get().pendingMode?.patch?.permission).toBe(permission)
   get().handleEvent({ type: 'yolo_mode_changed', runtimeId: 'grok', params: { permission_mode: 'ask' } })
   expect(agentDefaults('test', 'grok')).toBeUndefined()
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'grok', cwd: '/project' })
@@ -198,16 +195,19 @@ it.each([
   expect(transport.prompt).toHaveBeenCalledOnce()
 })
 
-it('keeps the previous Grok permission after a rejected draft change and blocks sending during the write', async () => {
-  set({ runtimeChoice: 'grok', permissionMode: 'auto', runtimes: [
-    { ...runtimes[0], id: 'grok', capabilities: { permissions: true, 'grok.mode': true } },
-  ] })
-  vi.mocked(transport.providers.grok.setMode).mockRejectedValueOnce(new Error('rejected'))
-  const change = get().selectMode('always-approve')
+it('applies a sleeping session permission only when sending and blocks on rejection', async () => {
+  set({ sessionId: 's' })
+  const scope = workspaceScope(get())
+  await changeRuntimeMode(get, set, scope, { permission: 'read-only' }, modes.options, true)
+  expect(transport.setRuntimeMode).not.toHaveBeenCalled()
+  vi.mocked(transport.setRuntimeMode).mockRejectedValueOnce(new Error('rejected'))
   await get().send('wait')
-  await change
-  expect(transport.newSession).not.toHaveBeenCalled()
-  expect(get()).toMatchObject({ permissionMode: 'auto', modeWriting: undefined })
+  expect(transport.prompt).not.toHaveBeenCalled()
+  expect(get().pendingMode?.patch?.permission).toBe('read-only')
+  vi.mocked(transport.setRuntimeMode).mockResolvedValueOnce(modes)
+  await get().send('retry')
+  expect(transport.prompt).toHaveBeenCalledOnce()
+  expect(get().pendingMode).toBeUndefined()
 })
 
 it('requires explicit live support even for roster-only busy sessions and keeps other write locks', async () => {

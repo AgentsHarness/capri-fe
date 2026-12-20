@@ -14,9 +14,73 @@ import { turnIsLive } from './turnStatus'
 import { toastFor } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
-import { hostDisconnected, newRuntime } from './runtimes'
+import { confirmSelection } from './runtimeModel'
+import { modeControl } from './commandAccess'
+import { draftMode, runtimeModeSnapshot } from './runtimeModes'
+import { setAgentDefaults } from '../agentDefaults'
+import { hostDisconnected, newRuntime, viewRuntime } from './runtimes'
 import { queueAccess } from './queueAccess'
 import { promptTarget, trackPrompt, updateDelivery } from './localPrompts'
+
+async function applyPendingControls(get: () => ChatState, set: SetState, sessionId: string) {
+  const state = get()
+  const patch = draftMode(state)?.patch
+  const choice = state.pendingModel
+  const scope = workspaceScope(state)
+  const current = () => workspaceScope(get()) === scope
+  const { transport } = paneOf(get)
+  const runtime = viewRuntime(state)
+  set({ modeWriting: scope, modelWriting: scope })
+  try {
+    const control = modeControl(state)
+    if (patch && control) {
+      const permission = patch.permission
+      if (permission) {
+        if (permission !== 'normal' && permission !== 'always-approve' && permission !== 'auto') {
+          throw new Error('当前运行时无法确认所选权限')
+        }
+        await control.set(permission, sessionId)
+        if (!current()) return false
+        set({ permissionMode: permission === 'normal' ? undefined : permission })
+        setAgentDefaults(state.hostId, runtime, { permission })
+      }
+      if (patch.plan != null) {
+        await control.set(patch.plan ? 'plan' : 'default', sessionId)
+        if (!current()) return false
+        set({ planMode: patch.plan })
+      }
+      set({ pendingMode: undefined })
+    } else if (patch) {
+      const modes = await transport.setRuntimeMode(runtime, sessionId, patch)
+      if (!current()) return false
+      if ((patch.permission && modes.permission !== patch.permission) ||
+        (patch.plan != null && modes.plan !== patch.plan)) throw new Error('运行时未确认权限或计划模式')
+      set({ pendingMode: undefined, runtimeModeSnapshot: runtimeModeSnapshot(get(), modes) })
+      if (patch.permission) setAgentDefaults(state.hostId, runtime, { permission: patch.permission })
+    }
+    if (choice) {
+      const options = choice.fast == null ? choice.contextWindow : { fast: choice.fast, contextWindow: choice.contextWindow }
+      const result = await transport.setModel(choice.modelId, choice.reasoningEffort, sessionId, options)
+      if (!current()) return false
+      if (!await confirmSelection(get, set, choice, result ?? {})) {
+        if (current()) set({ pendingModel: choice, modelDeferred: true })
+        return false
+      }
+      if (!current()) return false
+      set({ pendingModel: undefined, modelDeferred: false })
+      if (modelAccess(state).preference) setAgentDefaults(state.hostId, runtime, choice)
+    }
+    return true
+  } catch (error) {
+    if (current()) {
+      if (choice) set({ pendingModel: choice, modelDeferred: true })
+      toastFor(get).pushToast(error instanceof Error ? error.message : '未确认会话设置，消息未发送')
+    }
+    return false
+  } finally {
+    if (get().modeWriting === scope) set({ modeWriting: undefined, modelWriting: undefined })
+  }
+}
 
 export const DIRECTORY_TOAST = 'working-directory-required'
 
@@ -111,6 +175,9 @@ export async function sendPrompt(
     const initial = get()
     if (blockSessionSend(initial)) return
     if (hasImages && !canUseImages(initial)) { pushToast('当前模型不支持图片输入'); return }
+    if (initial.sessionId && (initial.pendingModel || draftMode(initial)?.patch)) {
+      if (!await applyPendingControls(get, set, initial.sessionId) || workspaceScope(get()) !== workspaceScope(initial)) return
+    }
     if (!initial.sessionId) {
       const emptyCwd = initial.emptyCwd
       if (!emptyCwd || !newRuntime(initial)) return
