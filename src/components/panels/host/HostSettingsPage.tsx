@@ -155,6 +155,7 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
     [initialConfig, config],
   )
 
+  const checkHours = config.update_check_hours ?? 24
   const formDirty = configFingerprint(config) !== configFingerprint(initialConfig)
   const reuseReady =
     credentialMatchesField(config.hub_url ?? '', hubState?.storedUrl) && !rePairExpanded
@@ -682,6 +683,37 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
                 checked={config.keep_awake ?? false}
                 onChange={(e) => setConfig({ ...config, keep_awake: e.target.checked })}
                 className="h-4 w-4 rounded accent-gn-cyan cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-3 border-t border-gn-prompt-border pt-3.5">
+              <div className="space-y-0.5">
+                <span className="text-gn-fg">检查更新频率</span>
+                <p className="text-gn-muted">托盘从 GitHub Releases 检查 Capri 正式版。</p>
+              </div>
+              <select
+                className="shrink-0 rounded border border-gn-prompt-border bg-gn-bg-base px-2 py-1 text-gn-fg"
+                value={checkHours}
+                onChange={(e) => setConfig({ ...config, update_check_hours: Number(e.target.value) })}
+              >
+                <option value={0}>仅手动</option>
+                {[...new Set([1, 6, 12, 24, 168, checkHours])].filter(Boolean).sort((a, b) => a - b).map(hours =>
+                  <option key={hours} value={hours}>每 {hours} 小时</option>
+                )}
+              </select>
+            </label>
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <div className="space-y-0.5">
+                <span className="text-gn-fg">空闲时自动重启更新</span>
+                <p className="text-gn-muted">
+                  {checkHours === 0 ? '仅手动检查时，请从托盘安装更新。' : '发现新版本后自动下载，等所有会话空闲再重启 Capri。'}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                disabled={checkHours === 0}
+                checked={checkHours > 0 && !!config.auto_update_when_idle}
+                onChange={(e) => setConfig({ ...config, auto_update_when_idle: e.target.checked })}
+                className="h-4 w-4 shrink-0 rounded accent-gn-cyan cursor-pointer disabled:opacity-50"
               />
             </label>
           </div>

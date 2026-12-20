@@ -23,6 +23,8 @@ export interface HostConfig extends RuntimeConfig {
   start_host_on_launch?: boolean
   start_at_login?: boolean
   keep_awake?: boolean
+  update_check_hours?: number
+  auto_update_when_idle?: boolean
 }
 
 interface HostSettings {

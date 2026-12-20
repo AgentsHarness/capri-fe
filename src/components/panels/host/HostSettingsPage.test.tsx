@@ -98,7 +98,7 @@ describe('设置页固定目标 Host', () => {
     fireEvent.click(await view.findByRole('button', { name: '探测 dsh' }))
     await waitFor(() => expect(view.getByLabelText(/dsh_bin/)).toHaveValue('/opt/dsh'))
     expect(patch).toBeUndefined()
-    fireEvent.change(view.getByRole('combobox'), { target: { value: 'dsh' } })
+    fireEvent.change(view.getByRole('combobox', { name: /默认运行时/ }), { target: { value: 'dsh' } })
     fireEvent.click(view.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(patch).toEqual({ dsh_bin: '/opt/dsh', default_runtime: 'dsh' }))
   })
@@ -114,6 +114,14 @@ describe('设置页固定目标 Host', () => {
 })
 
 describe('Host 设置保存', () => {
+  it('更新偏好可即时保存，缺省每天检查、手动安装', () => {
+    expect(configFingerprint({})).toBe(configFingerprint({ update_check_hours: 24, auto_update_when_idle: false }))
+    for (const change of [{ update_check_hours: 0 }, { auto_update_when_idle: true }]) {
+      expect(configFingerprint(change)).not.toBe(configFingerprint({}))
+      expect(saveNeedsRestart({}, change)).toBe(false)
+    }
+  })
+
   it('显示名改动不要求重启', () => {
     expect(saveNeedsRestart({ host_name: 'a' }, { host_name: 'b' })).toBe(false)
   })
@@ -200,7 +208,7 @@ describe('Host 运行时设置', () => {
     fireEvent.click(view.getByRole('button', { name: '填入随包扩展' }))
     await waitFor(() => expect(approval).toHaveValue('/app/pi-approval.ts'))
     expect(patch).toBeUndefined()
-    fireEvent.change(view.getByRole('combobox'), { target: { value: 'pi' } })
+    fireEvent.change(view.getByRole('combobox', { name: /默认运行时/ }), { target: { value: 'pi' } })
     fireEvent.change(view.getByLabelText(/codex_bin/), { target: { value: '' } })
     fireEvent.click(view.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(patch).toEqual({ pi_approval_extension: '/app/pi-approval.ts', default_runtime: 'pi', codex_bin: '' }))

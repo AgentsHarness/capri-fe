@@ -48,6 +48,8 @@ export function configFingerprint(c: HostConfig): string {
     c.start_host_on_launch ?? true,
     c.start_at_login ?? false,
     c.keep_awake ?? false,
+    c.update_check_hours ?? 24,
+    c.auto_update_when_idle ?? false,
   ])
 }
 
