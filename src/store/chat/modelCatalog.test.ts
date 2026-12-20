@@ -2,8 +2,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { matchSlash, filterSlashArgs } from '../../commands/registry'
 import { usePins } from '../historyPins'
-import { setAgentDefaults } from '../agentDefaults'
-import { rememberedModel } from '../prefsEntries'
+import { agentDefaults, setAgentDefaults } from '../agentDefaults'
+import { modelKey, rememberedModel, reuseLastSelectionKey, type ModelChoice } from '../prefsEntries'
 import { useChatStore } from '../chat'
 import { applyCatalog, canUseImages, modelAccess, readModels } from './modelCatalog'
 import { chooseRuntime, sessionCapability } from './runtimes'
@@ -25,6 +25,12 @@ const data = { currentModelId: 'p/a', reasoningEffort: 'high', availableModels: 
 ] }
 const plain = { ...data, currentModelId: 'q/a' }
 const sid = 'opaque/session'
+
+function legacyModel(runtimeId: string, choice: ModelChoice) {
+  usePins.getState().absorb({ entries: {
+    [modelKey(runtimeId)]: { v: JSON.stringify(choice), at: 1, site: 'legacy' },
+  } })
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -87,7 +93,7 @@ it('resolves restored effort aliases to the exact wire value for slash commands 
   await matchSlash('/effort')!.cmd.run('DEEP')
   expect(transport.setModel).toHaveBeenCalledWith('p/a', 'x-high', sid)
   set({ sessionId: undefined, cwd: undefined, emptyCwd: '/project' })
-  usePins.getState().rememberModel('third', { modelId: 'p/a', reasoningEffort: 'X_HIGH' })
+  legacyModel('third', { modelId: 'p/a', reasoningEffort: 'X_HIGH' })
   vi.mocked(transport.runtimeModels).mockResolvedValue(catalog)
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', cwd: '/project', models: catalog })
   await get().send('first')
@@ -108,8 +114,8 @@ it('coalesces reads and discards results after leaving and returning to the same
   finish(plain)
   await Promise.all([old, concurrent])
   expect(get().currentModelId).toBe('p/a')
-  usePins.getState().rememberModel('third', { modelId: 'removed' })
-  usePins.getState().rememberModel('other', { modelId: 'q/a' })
+  legacyModel('third', { modelId: 'removed' })
+  legacyModel('other', { modelId: 'q/a' })
   applyCatalog(get(), set, { availableModels: [] })
   expect(get().models).toEqual([])
   expect(get().currentModelId).toBeUndefined()
@@ -131,7 +137,7 @@ it('纯本机模式不会应用之前 Hub 的模型和权限', async () => {
 it('applies the Hub default before model memory and behind draft choices', async () => {
   setAgentDefaults('one', 'third', { modelId: 'q/a' })
   try {
-    usePins.getState().rememberModel('third', { modelId: 'p/a' })
+    legacyModel('third', { modelId: 'p/a' })
     applyCatalog(get(), set, data)
     expect(get().currentModelId).toBe('p/a')
     set({ sessionId: undefined, emptyCwd: '/work' })
@@ -144,6 +150,10 @@ it('applies the Hub default before model memory and behind draft choices', async
     vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'second', runtimeId: 'third', models: data })
     await get().newSession('/work')
     expect(vi.mocked(transport.newSession).mock.calls[1][0]?.runtimeModel).toBe('p/a')
+    expect(agentDefaults('one', 'third')?.modelId).toBe('p/a')
+    set({ sessionId: undefined, pendingModel: undefined })
+    applyCatalog(get(), set, plain)
+    expect(get().currentModelId).toBe('p/a')
   } finally {
     setAgentDefaults('one', 'third', { modelId: undefined })
   }
@@ -166,8 +176,20 @@ it('默认模型和强度成对回显与创建，手动选择的模型不会继�
   expect(transport.newSession).toHaveBeenLastCalledWith({ cwd: '/work', runtimeId: 'third', runtimeModel: 'q/a' })
 })
 
-it.each(['retired', undefined])('默认档位 %s 不可用时不单独下发支持档位的模型', async reasoningEffort => {
-  setAgentDefaults('one', 'third', { modelId: 'p/a', reasoningEffort })
+it('关闭沿用后忽略旧版模型记忆，手动切换也不会写入 Hub', async () => {
+  legacyModel('third', { modelId: 'q/a' })
+  usePins.getState().absorb({ entries: { [reuseLastSelectionKey]: { v: 'false', at: 2, site: 'other' } } })
+  vi.mocked(transport.setModel).mockResolvedValue({ models: plain })
+  await get().setModel('q/a')
+  expect(get().currentModelId).toBe('q/a')
+  expect(Object.keys(usePins.getState().entries)).toHaveLength(2)
+  set({ sessionId: undefined })
+  applyCatalog(get(), set, data)
+  expect(get().currentModelId).toBe('p/a')
+})
+
+it('默认档位不可用时不单独下发支持档位的模型', async () => {
+  setAgentDefaults('one', 'third', { modelId: 'p/a', reasoningEffort: 'retired' })
   set({ sessionId: undefined, emptyCwd: '/work' })
   vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: 'new', runtimeId: 'third' })
   await get().newSession('/work')
@@ -188,7 +210,7 @@ it('右键新建等待启动时的 Hub 同步，按所选 Agent 取模型', asyn
 
 it('新建会话按目标 Agent 复用 Hub 的模型，忽略本机不支持的档位，不覆盖其他端的选择', async () => {
   const saved = { modelId: 'q/a', reasoningEffort: 'retired', contextWindow: 8192 }
-  usePins.getState().rememberModel('third', saved)
+  legacyModel('third', saved)
   set({ sessionId: undefined })
   applyCatalog(get(), set, data)
   expect(get().currentModelId).toBe('q/a')
@@ -201,7 +223,7 @@ it('新建会话按目标 Agent 复用 Hub 的模型，忽略本机不支持的�
 
 it.each(['已下线', '目录读取失败'])('右键新建时模型%s会继续使用 Agent 默认模型', async reason => {
   if (reason === '目录读取失败') vi.mocked(transport.runtimeModels).mockRejectedValueOnce(new Error('preview offline'))
-  usePins.getState().rememberModel('third', { modelId: 'removed' })
+  legacyModel('third', { modelId: 'removed' })
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', models: data })
   await get().newSession('/work')
   expect(transport.newSession).toHaveBeenCalledWith({ cwd: '/work', runtimeId: 'third' })
@@ -223,7 +245,7 @@ it('blocks foreign, guest, compacting and busy selections and stale replies acro
   })
   await get().setModel('q/a')
   expect(get().currentModelId).toBe('p/a')
-  expect(rememberedModel(usePins.getState().entries, 'third')).toBeUndefined()
+  expect(agentDefaults('one', 'third')).toBeUndefined()
   expect(get().entries).toHaveLength(0)
 })
 
@@ -238,14 +260,14 @@ it('serializes rapid choices and reconciles an intervening model event before pe
   await Promise.all([first, last])
   expect(transport.setModel).toHaveBeenCalledTimes(2)
   expect(get().entries).toHaveLength(2)
-  expect(rememberedModel(usePins.getState().entries, 'third')?.modelId).toBe('p/a')
+  expect(agentDefaults('one', 'third')?.modelId).toBe('p/a')
   vi.mocked(transport.setModel).mockImplementationOnce(async () => {
     handleExtMiscEvent(set, get, { type: 'models_update', sessionId: sid, params: data })
     return { models: plain }
   })
   await get().setModel('q/a')
   expect(get().currentModelId).toBe('p/a')
-  expect(rememberedModel(usePins.getState().entries, 'third')?.modelId).toBe('p/a')
+  expect(agentDefaults('one', 'third')?.modelId).toBe('p/a')
 })
 
 it('stops before the first prompt on partial success, retains actual state and records one warning', async () => {
@@ -258,7 +280,7 @@ it('stops before the first prompt on partial success, retains actual state and r
   expect(transport.prompt).not.toHaveBeenCalled()
   expect(get()).toMatchObject({ sessionId: 'created', currentModelId: 'p/a', reasoningEffort: 'high' })
   expect(get().entries).toMatchObject([{ kind: 'session_event', text: 'low refused' }])
-  expect(rememberedModel(usePins.getState().entries, 'third')).toBeUndefined()
+  expect(agentDefaults('one', 'third')).toBeUndefined()
   expect(get().modelCatalogScope).toBe(workspaceScope(get()))
 })
 
@@ -266,7 +288,7 @@ it('waits for the live directory before sending and stores only confirmed prefer
   set({ sessionId: undefined, cwd: undefined, emptyCwd: '/project' })
   await readModels(get, set)
   await get().setModel('p/a', 'low')
-  expect(rememberedModel(usePins.getState().entries, 'third')).toBeUndefined()
+  expect(agentDefaults('one', 'third')).toBeUndefined()
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'created', runtimeId: 'third', cwd: '/project' })
   vi.mocked(transport.runtimeModels).mockImplementation(async (_runtime, sessionId) => {
     expect(transport.prompt).not.toHaveBeenCalled()
@@ -275,7 +297,7 @@ it('waits for the live directory before sending and stores only confirmed prefer
   await get().send('first')
   expect(transport.runtimeModels).toHaveBeenLastCalledWith('third', 'created')
   expect(transport.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'first' }], expect.objectContaining({ sessionId: 'created' }))
-  expect(rememberedModel(usePins.getState().entries, 'third')).toMatchObject({ modelId: 'p/a', reasoningEffort: 'low' })
+  expect(agentDefaults('one', 'third')).toMatchObject({ modelId: 'p/a', reasoningEffort: 'low' })
   expect(transport.providers.grok.setDefaultModel).not.toHaveBeenCalled()
 })
 
@@ -287,5 +309,5 @@ it('reconciles a lost write reply once without resending or persisting it', asyn
   expect(transport.runtimeModels).toHaveBeenCalledTimes(1)
   expect(get().currentModelId).toBe('q/a')
   expect(get().entries).toHaveLength(1)
-  expect(rememberedModel(usePins.getState().entries, 'third')).toBeUndefined()
+  expect(agentDefaults('one', 'third')).toBeUndefined()
 })

@@ -8,7 +8,7 @@ import { blockGuestWrite } from './guestMode'
 import { activeContextWindow, formatContextWindow, modelLabel, modelTitle } from './model'
 import { applyCatalog, modelAccess, modelBusy, modelRows, readModels, validChoice } from './modelCatalog'
 import { modelEchoFor } from './modelSwitchEcho'
-import { usePins } from '../historyPins'
+import { setAgentDefaults } from '../agentDefaults'
 import { viewRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
 import { markSessionInUse, workspaceScope } from './workspace'
@@ -101,7 +101,7 @@ export async function selectRuntimeModel(
       if (!current()) return
       if (applied) {
         confirmed = true
-        if (modelAccess(get()).preference) usePins.getState().rememberModel(viewRuntime(get()), choice)
+        if (access.preference) setAgentDefaults(state.hostId, viewRuntime(state), choice)
         const from = prevName && prevName !== name ? `从 ${prev} ` : ''
         const suffix = window ? ` · 上下文 ${formatContextWindow(window)}` : ''
         appendEntry(set, { kind: 'session_event', text: `模型已${from}切换到 ${modelLabel(name, get().reasoningEffort)}${suffix}`, warning: true })

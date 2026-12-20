@@ -1,7 +1,6 @@
 import { KEY } from '../../lib/keys'
 import { paneOf } from '../paneScope'
 import { queueFor } from '../promptQueue'
-import { toastFor } from '../toast'
 import { hostDisconnected } from './runtimes'
 import {
   currentTargetKey, deliveryEntries, localItems, pendingPrompt, targetKey, updateDelivery,
@@ -11,7 +10,7 @@ import type { ChatState, SetState } from './types'
 
 export const deliveryLabel: Record<Delivery, string> = {
   sending: '发送中', accepted: 'Host 已受理', queued: '已排队', running: '执行中',
-  finished: '已结束', not_delivered: '未送达', unknown: '送达待确认',
+  finished: '已结束', not_delivered: '未送达', unknown: '送达状态确认中',
 }
 
 export function savedPrompts(state: ChatState) {
@@ -20,13 +19,13 @@ export function savedPrompts(state: ChatState) {
     .sort((left, right) => left.at - right.at)
 }
 
-export async function checkDeliveries(get: () => ChatState, set: SetState, only?: string) {
+export async function checkDeliveries(get: () => ChatState, set: SetState) {
   const state = get()
   const key = currentTargetKey(state)
   const { transport } = paneOf(get)
   if (!key || !state.sessionId || hostDisconnected(state) || state.historyLoading) return
   const items = savedPrompts(state).filter(row => targetKey(row) === key &&
-    row.delivery !== 'not_delivered' && row.delivery !== 'finished' && (!only || row.promptId === only))
+    row.delivery !== 'not_delivered' && row.delivery !== 'finished')
   if (!items.length) return
   const { reconcileQueue, usePromptQueue } = queueFor(get)
   await reconcileQueue()
@@ -47,8 +46,7 @@ export async function checkDeliveries(get: () => ChatState, set: SetState, only?
     const delivery = receipt !== 'unknown' ? receipt
       : inHistory && (saved.delivery === 'sending' || saved.delivery === 'unknown') ? 'accepted'
       : saved.delivery === 'sending' ? 'unknown' : saved.delivery
-    updateDelivery(item, promptId, delivery, !entry)
-    if (only) toastFor(get).pushToast(receipt === 'unknown' && !inHistory ? '暂无可核对的回执，请查看原会话' : deliveryLabel[delivery])
+    updateDelivery(item, promptId, delivery)
     if (queued && usePromptQueue.getState().queue.includes(queued) && (delivery === 'accepted' || delivery === 'running' || delivery === 'finished')) {
       usePromptQueue.setState(queue => ({
         queue: delivery === 'accepted'
@@ -67,9 +65,7 @@ export async function checkDeliveries(get: () => ChatState, set: SetState, only?
           ? { conn: 'busy', phaseText: 'Agent 执行中', turnStartedAt: latest.turnStartedAt ?? item.at } : {}),
         ...(delivery === 'finished' && latest.currentPromptId === promptId && latest.lastSentPromptId === entry.id
           ? { currentPromptId: undefined, pendingOptimisticUserId: undefined, turnStartedAt: undefined,
-            conn: 'ready', phaseText: '回合已结束', promptAcceptedAt: undefined } : {}),
-        ...(confirmed && latest.lastSentPromptId === entry.id && latest.statusText.startsWith('消息送达状态未知')
-          ? { statusText: '' } : {}),
+            conn: 'ready', phaseText: '', promptAcceptedAt: undefined } : {}),
       })
     }
   }

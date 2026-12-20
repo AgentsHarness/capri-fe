@@ -74,8 +74,6 @@ export function watchRecovery(get: () => ChatState, set: SetState, api: StoreApi
   let generation = 0
   let failures = 0
   let suspended = false
-  let confirmed: number | undefined
-  let progress: string | undefined
   function cancel() {
     generation++
     failures = 0
@@ -96,12 +94,11 @@ export function watchRecovery(get: () => ChatState, set: SetState, api: StoreApi
         if (await recoverSession(get, set, () => ticket === generation)) {
           if (ticket !== generation) return
           failures = 0
-          confirmed = Date.now()
           set({ recovery: undefined })
           return
         }
       } catch {
-        if (ticket === generation && !get().recovery) set({ recovery: { at: confirmed, progress } })
+        if (ticket === generation && !get().recovery) set({ recovery: {} })
       }
       if (ticket === generation) schedule(Math.min(8000, 1000 * 2 ** failures++))
     }, delay)
@@ -109,24 +106,14 @@ export function watchRecovery(get: () => ChatState, set: SetState, api: StoreApi
   const unsubscribe = api.subscribe((state, previous) => {
     if (state.hostId !== previous.hostId || state.sessionId !== previous.sessionId || state.guestIdentity !== previous.guestIdentity) {
       cancel()
-      confirmed = undefined
-      progress = undefined
       if (state.recovery) set({ recovery: undefined })
     }
     if (!state.hostId || state.guestIdentity || state.hostUpgradeRequired) return
     if (state.runtimeHost === state.hostId && !state.historyLoading) {
-      if (previous.historyLoading || previous.runtimeHost !== state.runtimeHost || state.entries !== previous.entries ||
-          state.pending !== previous.pending || state.xaiRequests !== previous.xaiRequests || state.conn !== previous.conn) {
-        confirmed = Date.now()
-        progress = state.pending.length || state.xaiRequests.length ? '等待处理'
-          : state.conn === 'busy' || state.turnStartedAt ? state.phaseText || '执行中' : '就绪'
-      }
       if (!previous.runtimeHost && state.recovery) schedule(100)
     } else if (!state.runtimeHost && (previous.runtimeHost || state.conn === 'error' || state.layerErrors.hub)) {
       if (!state.recovery) {
-        const last = previous.runtimeHost === state.hostId ? transport.lastLiveEventAt() : null
-        set({ recovery: { at: confirmed ?? last ?? undefined, progress: progress ?? previous.phaseText,
-          runtimeId: previous.sessionId ? viewRuntime(previous) : undefined } })
+        set({ recovery: { runtimeId: previous.sessionId ? viewRuntime(previous) : undefined } })
         schedule(1000)
       }
     }

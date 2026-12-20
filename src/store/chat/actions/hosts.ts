@@ -23,7 +23,6 @@ import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
 import { markPromptDelivery } from '../send'
 import { sealThought } from '../stream'
-import { nid } from '../ids'
 import { hostDisconnected, runtimeCatalog, viewRuntime } from '../runtimes'
 import { restoreRuntimeMode } from '../runtimeModes'
 import { acceptHost, requireHostUpgrade } from '../hostProtocol'
@@ -92,7 +91,6 @@ export async function probeHostHeartbeat(
 function handleHostOfflineTurn(
   set: SetState,
   get: () => ChatState,
-  hostName: string,
 ) {
   const { transport } = paneOf(get)
   const { clearStreamBuf } = streamFor(get)
@@ -120,21 +118,17 @@ function handleHostOfflineTurn(
     set({ phaseText: 'Host 已离线，等待消息回执…', statusText: '' })
     return
   }
-  const msg = `消息送达状态未知，Host「${hostName}」已断开。请先核对会话记录。`
   const after = sealThought(s)
   clearStreamBuf()
-  const marked = markPromptDelivery(after.entries, s.lastSentPromptId, 'unknown')
   set({
     ...after,
     conn: 'error',
     statusText: '',
+    phaseText: '',
     pendingOptimisticUserId: undefined,
     awaitingNext: false,
     turnStartedAt: undefined,
-    entries: [
-      ...marked,
-      { id: nid(), kind: 'error', text: msg },
-    ],
+    entries: markPromptDelivery(after.entries, s.lastSentPromptId, 'unknown'),
   })
 }
 
@@ -144,23 +138,16 @@ export function resendUndeliveredPrompt(
   get: () => ChatState,
   userId?: string,
 ): boolean {
-  const { reconcileQueue } = queueFor(get)
-  const { pushToast } = toastFor(get)
   const s = get()
   if (sessionInUse(s) || hostDisconnected(s)) return false
   const row = s.entries.find((e) => e.id === (userId ?? s.lastSentPromptId))
-  if (!row || row.kind !== 'user') return false
+  if (!row || row.kind !== 'user' || row.delivery !== 'not_delivered') return false
   const promptId = row.promptId ?? (row.id === s.lastSentPromptId ? s.currentPromptId : undefined)
   if (!promptId) return false
   const target = promptTarget(s)
   const record = target && pendingPrompt(target, promptId)
   if (record && record.delivery !== 'not_delivered') return false
-  if (row.delivery === 'unknown') {
-    void reconcileQueue()
-    pushToast('送达状态待确认，请核对会话记录')
-    return false
-  }
-  if (row.delivery !== 'not_delivered' || (turnIsLive(s) && !queueAccess(s).followUp)) return false
+  if (turnIsLive(s) && !queueAccess(s).followUp) return false
   if (s.historyLoading) return false
   const blocks = row.retryBlocks ?? (row.images?.length ? [
     ...(row.text ? [{ type: 'text' as const, text: row.text }] : []),
@@ -264,7 +251,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
         get().stopTopTaskPolling?.()
         set({ runtimeHost: undefined, pending: [], xaiRequests: [], workspace: undefined, emptyWorktreeBusy: false,
           workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
-        handleHostOfflineTurn(set, get, sel.hostName)
+        handleHostOfflineTurn(set, get)
         if (get().layerErrors.hub?.id !== 'hub-ws') {
           get().setLayerError('hub', {
             id: 'host-offline',

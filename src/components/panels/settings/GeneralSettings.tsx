@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import type { RuntimeInfo } from '../../../api/rpc/runtimes'
-import { AgentDefaults } from './AgentDefaults'
+import { usePane } from '../../../hooks/usePane'
 import { TOOL_CALL_DENSITY_CHOICES } from '../../../api/transport'
-import { DEFAULT_QUESTION_TIMEOUT, useFePrefs } from '../../../store/historyPins'
+import { DEFAULT_QUESTION_TIMEOUT, useFePrefs, usePins, writeHubPreferences } from '../../../store/historyPins'
+import { reuseLastSelection, reuseLastSelectionKey } from '../../../store/prefsEntries'
 import { densityForRank, toolCallDensityRank } from '../../../store/settings'
 import { ChoiceTabs, SettingRow, SettingsGroup, ToggleTabs } from './SettingsRows'
 
@@ -11,7 +11,11 @@ const followUpChoices = [
   { id: 'steer', label: '引导' },
 ] as const
 
-export function GeneralSettings({ agents = [] }: { agents?: RuntimeInfo[] }) {
+export function GeneralSettings() {
+  const { useChatStore } = usePane()
+  const hub = useChatStore(state => state.mode === 'hub' && !state.guestIdentity)
+  const reuse = usePins(state => reuseLastSelection(state.entries))
+  const sync = usePins(state => state.defaultsSync)
   const prefs = useFePrefs(s => s.fePrefs)
   const setFePrefs = useFePrefs(s => s.setFePrefs)
   const density = densityForRank(prefs.toolDensityRank)
@@ -55,8 +59,14 @@ export function GeneralSettings({ agents = [] }: { agents?: RuntimeInfo[] }) {
             onClick={() => setFePrefs({ autoTodoNewSession: !prefs.autoTodoNewSession })}
           />
         </SettingRow>
+        {hub && (
+          <SettingRow label="新对话沿用上次选择"
+            hint={sync === 'retry' ? '尚未保存到 Hub，正在重试' : 'Hub 按 Host 和 Agent 记住上次选择的权限、模型和思考强度。'}>
+            <ToggleTabs on={reuse} title="新对话沿用上次选择"
+              onClick={() => writeHubPreferences({ [reuseLastSelectionKey]: String(!reuse) })} />
+          </SettingRow>
+        )}
       </SettingsGroup>
-      {agents.length > 0 && <AgentDefaults agents={agents} />}
       <SettingsGroup title="滚动区">
         <SettingRow label="工具调用密度" hint={TOOL_CALL_DENSITY_CHOICES[toolCallDensityRank(density)].desc} stackOnMobile>
           <ChoiceTabs

@@ -256,6 +256,10 @@
     justify-content: flex-end;
     padding-right: 4px;
     time { order: -1; }
+    &:has(.gn-delivery-issue) {
+      opacity: 1;
+      pointer-events: auto;
+    }
   }
 
   .gn-reply .gn-message-footer { margin-left: -4px; }

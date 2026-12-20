@@ -66,8 +66,8 @@ describe('host 离线时发出的消息可重试', () => {
     const state = useChatStore.getState()
     const userRow = state.entries.find((e) => e.kind === 'user')
     expect(userRow).toMatchObject({ delivery: 'not_delivered' })
-    const errRow = state.entries.find((e) => e.kind === 'error')
-    expect(errRow).toMatchObject({ action: 'resend' })
+    expect(state.entries).toHaveLength(1)
+    expect(state.idleStatusLine()).toBe('')
     // 身份留着：重发要用同一个 promptId，host 侧同号去重。
     expect(state.currentPromptId).toBeTruthy()
     expect(state.lastSentPromptId).toBe(userRow?.id)
@@ -84,9 +84,7 @@ describe('host 离线时发出的消息可重试', () => {
     const state = useChatStore.getState()
     const userRow = state.entries.find((e) => e.kind === 'user')
     expect(userRow).toMatchObject({ delivery: 'not_delivered' })
-    const errRow = state.entries.find((e) => e.kind === 'error')
-    expect(errRow).toMatchObject({ action: 'resend' })
-    expect(errRow && 'text' in errRow ? errRow.text : '').toContain('消息未送达')
+    expect(state.entries).toHaveLength(1)
     const promptId = state.currentPromptId
     expect(promptId).toBeTruthy()
 
@@ -113,7 +111,8 @@ describe('host 离线时发出的消息可重试', () => {
     const state = useChatStore.getState()
     const row = state.entries.find((e) => e.kind === 'user')
     expect(row).toMatchObject({ delivery: 'unknown' })
-    expect(state.statusText).toContain('送达状态未知')
+    expect(state.entries).toHaveLength(1)
+    expect(state.idleStatusLine()).toBe('')
     expect(state.resendUndeliveredPrompt('older')).toBe(false)
     expect(state.resendUndeliveredPrompt(row?.id)).toBe(false)
     expect(row?.retryBlocks).toEqual(blocks)

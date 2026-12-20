@@ -90,20 +90,12 @@ const deliveryOrder: Record<Delivery, number> = {
   sending: 0, unknown: 1, not_delivered: 2, accepted: 3, queued: 4, running: 5, finished: 6,
 }
 
-export function dismissReceipt(item: LocalPrompt) {
-  if (item.account !== account || pendingPrompt(item, item.promptId)?.delivery !== 'finished') return
-  removeKey(promptKey(item, item.promptId))
-  notifyDelivery()
-}
-
-export function updateDelivery(target: PromptTarget | undefined, promptId: string, delivery: Delivery, retainReceipt = false) {
+export function updateDelivery(target: PromptTarget | undefined, promptId: string, delivery: Delivery) {
   if (!target || target.account !== account) return
   const record = pendingPrompt(target, promptId)
   if (!record || deliveryOrder[record.delivery] >= deliveryOrder[delivery]) return
   const key = promptKey(target, promptId)
-  if (delivery === 'finished' && retainReceipt) {
-    trySaveJSON(key, { ...record, delivery, text: record.text.slice(0, 100), blocks: undefined })
-  } else if (delivery === 'finished') removeKey(key)
+  if (delivery === 'finished') removeKey(key)
   else trySaveJSON(key, { ...record, delivery })
   notifyDelivery()
 }

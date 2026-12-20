@@ -15,7 +15,7 @@ export function useRuntimeModes(open: boolean) {
   const restored = useChatStore(s => s.runtimeModeSnapshot?.scope === scope ? s.runtimeModeSnapshot : undefined)
   const draft = useChatStore(draftMode)
   const defaults = useAgentDefaults(useChatStore(s => s.sessionId ? undefined : s.hostId), runtimeId)
-  const permission = draft?.grokOverride ? undefined : defaults?.permission
+  const permission = draft?.patch?.permission ?? defaults?.permission
   const pending = permission ? { permission, ...draft?.patch } : draft?.patch
   const revision = useChatStore(s => s.runtimeModeRevision)
   const [retry, setRetry] = useState(0)

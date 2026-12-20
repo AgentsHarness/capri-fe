@@ -1,4 +1,5 @@
 import { usePane } from '../../../hooks/usePane'
+import { useDeliveryIssue } from '../../../hooks/useDeliveryIssue'
 import { Pencil, RotateCw } from 'lucide-react'
 import { useState } from 'react'
 import type { ScrollEntry } from '../../../api/types'
@@ -24,7 +25,7 @@ import { FileReferences } from '../../ui/FileReferences'
 import { hostDisconnected } from '../../../store/chat/runtimes'
 import { workspaceScope } from '../../../store/chat/workspace'
 import type { EntryChrome } from '../chrome'
-import { checkDeliveries, deliveryLabel } from '../../../store/chat/checkDeliveries'
+import { deliveryLabel } from '../../../store/chat/checkDeliveries'
 
 export function UserEntry({
   e,
@@ -44,9 +45,7 @@ export function UserEntry({
       branchDraft: { scope: workspaceScope(state), ...draft },
     })
   }
-  // 未送达重试：错误行在时间线末尾，而用户回头找的是自己那条 prompt，
-  // 所以按钮也挂在这里。沿用原 promptId，host 侧同号去重，重发不会跑
-  // 出第二个回合。
+  const issue = useDeliveryIssue(readonly ? undefined : e.delivery, e.ts)
   const resend = useChatStore((s) => s.resendUndeliveredPrompt)
   const disconnected = useChatStore(hostDisconnected)
   const [resending, setResending] = useState(false)
@@ -59,6 +58,21 @@ export function UserEntry({
       setResending(false)
     }
   }
+  const deliveryIssue = issue && (
+    <span className="gn-delivery-issue inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-gn-orange">
+      {issue === 'not_delivered' && (
+        <InlineAction
+          label="重试"
+          busyLabel="重试"
+          busy={resending}
+          disabled={disconnected}
+          title="消息未送达，使用原消息 ID 重试"
+          onRun={onResend}
+        />
+      )}
+      <span role="status">{deliveryLabel[issue]}</span>
+    </span>
+  )
   // UserPromptBlock: full-width bg_light band, accent_user ❯ prefix
   // (RotateCw 图标 for is_cron scheduled /loop fires), continuation indent,
   // optional collapse to 3 visual lines + " …".
@@ -137,32 +151,8 @@ export function UserEntry({
           <UserSteerTime ts={codex ? undefined : e.ts} steer={isInterjection} className="top-[14.5px]" />
         )}
       </button>
-      {/* 重试按钮必须是外层 <button> 的兄弟：嵌在按钮里是非法嵌套，浏览器
-          会重排 DOM 把两者拆开。放在行下方左对齐正文列——右上角是时间戳，
-          右下角是 ViewButton，两个角落都已占用。 */}
-      {e.delivery && !readonly && (
-        <div className="flex items-center gap-2 pl-[22px] pb-1 text-[11px] text-gn-muted">
-          <span className={e.delivery === 'unknown' || e.delivery === 'not_delivered' ? 'text-gn-orange' : ''}>
-            {disconnected && e.delivery === 'running' ? '上次确认 · ' : ''}{deliveryLabel[e.delivery]}
-          </span>
-          {e.delivery === 'unknown' && <button type="button" disabled={disconnected} className="min-h-7 text-gn-cyan disabled:opacity-50"
-            onClick={() => void checkDeliveries(useChatStore.getState, useChatStore.setState, e.promptId)}>核对送达</button>}
-        </div>
-      )}
-      {e.delivery === 'not_delivered' && !readonly && (
-        <div className="pb-1.5 pl-[22px]">
-          <InlineAction
-            label="重试"
-            busyLabel="重试"
-            busy={resending}
-            disabled={disconnected}
-            title="消息未送达，使用原消息 ID 重试"
-            onRun={onResend}
-          />
-        </div>
-      )}
       <ViewButton
-        visible={!codex && showView}
+        visible={!codex && showView && !deliveryIssue}
         compact
         onOpen={() => openViewer(e.id)}
         className="gn-user-view absolute right-1 bottom-2 z-[1]"
@@ -180,7 +170,7 @@ export function UserEntry({
         </div>
       ) : null}
       {!inMini && <MessageFiles id={e.id} />}
-      {codex && (
+      {codex ? (
         <MessageFooter ts={e.ts}>
           <ViewButton visible={showView} iconOnly onOpen={() => openViewer(e.id)} />
           {!e.imageOnly && e.text && <MessageCopyButton text={e.text} />}
@@ -190,7 +180,13 @@ export function UserEntry({
               <Pencil size={14} strokeWidth={1.8} aria-hidden />
             </button>
           )}
+          {deliveryIssue}
         </MessageFooter>
+      ) : deliveryIssue && (
+        <div className="flex items-center justify-end gap-1 pr-1 pb-1" onClick={event => event.stopPropagation()}>
+          <ViewButton visible={showView} compact onOpen={() => openViewer(e.id)} />
+          {deliveryIssue}
+        </div>
       )}
     </EntryShell>
   )

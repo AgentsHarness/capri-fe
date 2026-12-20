@@ -1,6 +1,7 @@
 import { usePane } from '../../hooks/usePane'
+import { useDeliveryIssue } from '../../hooks/useDeliveryIssue'
 import { rowActions, type QueueAccess } from '../../store/chat/queueAccess'
-import { checkDeliveries } from '../../store/chat/checkDeliveries'
+import { deliveryLabel } from '../../store/chat/checkDeliveries'
 import { useState } from 'react'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { GripVertical } from 'lucide-react'
@@ -13,6 +14,11 @@ import { Spinner } from '../ui/Spinner'
 import { useCodexTheme } from '../../store/theme'
 import type { QueuedPrompt } from '../../store/promptQueue'
 import type { useQueueNav } from './useQueueNav'
+
+function QueueDeliveryWarning({ sentAt }: { sentAt: number }) {
+  const issue = useDeliveryIssue('unknown', sentAt)
+  return issue && <span role="status" className="shrink-0 px-1.5 text-xs text-gn-orange">{deliveryLabel[issue]}</span>
+}
 
 type QueueStripProps = {
   access: QueueAccess
@@ -57,7 +63,7 @@ export function QueueStrip({
   readonly = false,
   disabled = false,
 }: QueueStripProps) {
-  const { usePromptQueue, useChatStore } = usePane()
+  const { usePromptQueue } = usePane()
   const codex = useCodexTheme()
   // 行内 `[image N]` 标记点开的全屏预览（null = 关闭）。
   const [preview, setPreview] = useState<{ images: InlineImage[]; index: number } | null>(
@@ -179,9 +185,6 @@ export function QueueStrip({
               >
                 <GripVertical size={17} className="h-[17px] w-[17px] sm:h-[13px] sm:w-[13px]" strokeWidth={2.25} />
               </span>
-              {!q.uncertain && !q.optimistic && !q.degraded && ready && (
-                <span className="mr-1 shrink-0 text-[11px] tabular-nums text-gn-muted">已排队 · {i + 1}</span>
-              )}
               <div
                 className="gn-queue-message flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-gn-gray"
                 title={q.degraded ? `发送失败：${q.errorText ?? ''}` : rowText}
@@ -227,7 +230,7 @@ export function QueueStrip({
                   </span>
                 ) : null}
               </div>
-              {onToggleMode && !access.hosted && !readonly && i === 0 && !q.degraded ? (
+              {onToggleMode && !access.hosted && !readonly && i === 0 && !q.degraded && !q.uncertain ? (
                 <button
                   type="button"
                   disabled={disabled || togglingMode}
@@ -251,13 +254,7 @@ export function QueueStrip({
               ) : null}
               {/* 访客只读：队首模式 / 立即发送 / 编辑 / 删除都是写操作，
                   只保留正文与附图预览。 */}
-              {!readonly && !q.degraded && locked ? (
-                <span className="shrink-0 px-1.5 text-xs text-gn-muted">
-                  {q.uncertain ? <button type="button" className="min-h-7 text-gn-orange" disabled={disabled}
-                    onClick={() => void checkDeliveries(useChatStore.getState, useChatStore.setState, q.id)}>送达待确认 · 核对</button>
-                    : q.optimistic ? q.accepted ? '已受理' : '发送中' : q.pending ? '等待确认' : '等待引导'}
-                </span>
-              ) : null}
+              {!readonly && !q.degraded && q.uncertain && <QueueDeliveryWarning sentAt={q.ts} />}
               {locked ? null : (
                 <>
                   {actions.promote && <button

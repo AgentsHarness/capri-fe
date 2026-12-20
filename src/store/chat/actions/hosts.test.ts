@@ -636,7 +636,7 @@ describe('refreshHosts 选中 host 掉线时的在途回合', () => {
     return state
   }
 
-  it('本回合零 live 事件 → 送达未知，只提示核对', async () => {
+  it('本回合零 live 事件时仅标记原消息，不追加错误行', async () => {
     ;(transport.listHosts as ReturnType<typeof vi.fn>).mockResolvedValue({
       hosts: [host('a', { online: false })],
     })
@@ -646,9 +646,7 @@ describe('refreshHosts 选中 host 掉线时的在途回合', () => {
     expect(state.conn).toBe('error')
     expect(state.turnStartedAt).toBeUndefined()
     expect(state.statusText).toBe('')
-    const err = state.entries.find((e) => e.kind === 'error')
-    expect(err?.action).toBeUndefined()
-    expect(err && 'text' in err ? err.text : '').toContain('消息送达状态未知')
+    expect(state.entries).toMatchObject([{ id: 'u-1', kind: 'user', delivery: 'unknown' }])
   })
 
   it('POST 还在等回执，离线通知不能抢先判定失败', async () => {
@@ -764,7 +762,7 @@ describe('host 掉线时按「是否已受理」区分', () => {
     await bind(state).refreshHosts()
 
     expect(state.conn).toBe('error')
-    expect(state.entries.some((e) => e.kind === 'error')).toBe(true)
+    expect(state.entries).toMatchObject([{ id: 'u-1', delivery: 'unknown' }])
   })
 
   it('离线收口后再收到 ready → 不会把已判死的回合顶回 busy', async () => {
@@ -841,7 +839,7 @@ describe('未送达重试挂在用户行上', () => {
     ])
   })
 
-  it('host 恢复 ready 后交付未知仍须核对', async () => {
+  it('host 恢复 ready 后仍不能重发状态未知的消息', async () => {
     const state = await offlineState()
     // 重连成功：conn 回到 ready，layerErrors 清空。
     state.conn = 'ready'
@@ -851,13 +849,12 @@ describe('未送达重试挂在用户行上', () => {
     expect(state.send).not.toHaveBeenCalled()
   })
 
-  it('重发收走用户行与未送达错误行，避免时间线出现两遍', async () => {
+  it('等重发产生本地回显后再移除原用户行，不影响相邻消息', async () => {
     const state = await offlineState()
     state.conn = 'ready'
     state.send = vi.fn().mockResolvedValue(undefined)
     state.entries = state.entries.map(e => {
       if (e.kind === 'user' && e.id === 'u-1') return { ...e, delivery: 'not_delivered' }
-      if (e.kind === 'error') return { ...e, action: 'resend', retryUserId: 'u-1' }
       return e
     })
     const before = state.entries.length
@@ -876,9 +873,7 @@ describe('未送达重试挂在用户行上', () => {
     )
     expect(state.entries.length).toBe(before)
     echo?.()
-    expect(state.entries.length).toBe(before - 2)
-    expect(state.entries.some((e) => e.kind === 'error')).toBe(false)
-    expect(state.entries.some((e) => e.id === 'u-0')).toBe(true)
+    expect(state.entries).toMatchObject([{ id: 'u-0', kind: 'user' }])
   })
 
   it('没有标记的回合不能重发（已送达 / 已收口）', async () => {

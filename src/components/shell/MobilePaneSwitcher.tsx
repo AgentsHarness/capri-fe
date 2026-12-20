@@ -92,8 +92,11 @@ function FloatingButton({ pane, number, waiting, onOpen }: {
           onClick={event => {
             if (!event.detail || !moved.current) onOpen()
           }}>
-          <span className="grid size-[21px] place-items-center rounded-md border-2 border-current text-xs font-semibold leading-none tabular-nums shadow-[3px_-3px_0_-1px_var(--color-gn-bg-base),4px_-4px_0_0_currentColor]">
-            {number}
+          <span className="relative size-6 bg-inherit">
+            <span className="absolute right-0 top-0 size-5 rounded-md border-2 border-current" />
+            <span className="absolute bottom-0 left-0 grid size-5 place-items-center rounded-md border-2 border-current bg-inherit text-xs font-semibold leading-none tabular-nums">
+              {number}
+            </span>
           </span>
           {waiting && <span className="absolute right-0 top-0 size-3 rounded-full border-2 border-gn-bg-base bg-gn-orange" />}
         </button>

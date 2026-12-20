@@ -99,14 +99,10 @@ export function handleChatEvent(
     if (promptId && (!('sessionId' in ev) || !ev.sessionId || ev.sessionId === state.sessionId)) {
       const delivery = ev.type === 'user_chunk' ? 'running' : 'finished'
       const entries = deliveryEntries(state.entries, promptId, delivery)
-      updateDelivery(promptTarget(state), promptId, delivery, delivery === 'finished' &&
-        !entries.some(row => row.kind === 'user' && row.promptId === promptId))
+      updateDelivery(promptTarget(state), promptId, delivery)
       if (entries !== state.entries) {
         const source = entries.find(row => row.kind === 'user' && row.promptId === promptId)
-        set({
-          entries: source ? entries.filter(row => row.kind !== 'error' || row.retryUserId !== source.id) : entries,
-          ...(state.currentPromptId === promptId && state.statusText.startsWith('消息送达状态未知') ? { statusText: '' } : {}),
-        })
+        set({ entries: source ? entries.filter(row => row.kind !== 'error' || row.retryUserId !== source.id) : entries })
       }
     }
   }

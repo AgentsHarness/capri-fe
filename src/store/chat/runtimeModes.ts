@@ -1,4 +1,5 @@
 import { paneOf } from '../paneScope'
+import { setAgentDefaults } from '../agentDefaults'
 import type { AgentPresetOption, ModeOption, ModePatch } from '../../api/types/session.payloads.generated'
 import { commandAccess } from './commandAccess'
 import { currentRuntime, viewRuntime } from './runtimes'
@@ -95,7 +96,11 @@ export async function changeRuntimeMode(get: () => ChatState, set: SetState, sco
   set({ modeWriting: scope })
   try {
     const result = await transport.setRuntimeMode(viewRuntime(state), state.sessionId, patch)
-    if (workspaceScope(get()) === scope && modeAccess(get()).read) return result
+    if (workspaceScope(get()) !== scope || !modeAccess(get()).read) return
+    if (patch.permission && result?.permission === patch.permission) {
+      setAgentDefaults(state.hostId, viewRuntime(state), { permission: result.permission })
+    }
+    return result
   } finally {
     if (get().modeWriting === scope) set({ modeWriting: undefined })
   }

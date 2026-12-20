@@ -346,26 +346,21 @@ export async function sendPrompt(
       }
       const after = sealThought(s)
       if (networkFailure) clearStreamBuf()
-      const text = delivery === 'not_delivered'
-        ? `消息未送达：${msg}`
-        : delivery === 'unknown' ? `消息送达状态未知，请先核对会话记录。${msg}` : msg
       const entries = markPromptDelivery(after.entries, userId, delivery, delivery ? sentBlocks : undefined)
       const last = entries[entries.length - 1]
-      const duplicate = last?.kind === 'error' && last.text === text
+      const duplicate = last?.kind === 'error' && last.text === msg
       set({
         ...after,
         pendingOptimisticUserId: undefined,
         conn: networkFailure && hostDisconnected(s) ? 'error' : s.conn === 'busy' ? 'ready' : s.conn,
-        statusText: networkFailure ? '' : text,
+        statusText: delivery ? '' : msg,
+        phaseText: '',
         layerErrors: delivery ? get().layerErrors : {},
         awaitingNext: false,
         turnStartedAt: undefined,
         currentPromptId: delivery ? promptId : undefined,
         promptAcceptedAt: undefined,
-        entries: duplicate ? entries : [...entries, {
-          id: nid(), kind: 'error', text, retryUserId: userId,
-          ...(delivery === 'not_delivered' ? { action: 'resend' as const, retryUserId: userId } : {}),
-        }],
+        entries: delivery || duplicate ? entries : [...entries, { id: nid(), kind: 'error', text: msg, retryUserId: userId }],
       })
       if (delivery === 'unknown') void reconcileQueue()
     }

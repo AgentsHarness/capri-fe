@@ -7,7 +7,7 @@ import { useThemeStore } from '../../../store/theme'
 import { CAPABILITY_VERSION } from '../../../api/types/session.generated'
 import type { HubPrefsDoc } from '../../../api/types'
 import { usePins } from '../../../store/historyPins'
-import { agentDefaultKey } from '../../../store/prefsEntries'
+import { reuseLastSelectionKey } from '../../../store/prefsEntries'
 import { useToastStore } from '../../../store/toast'
 import { loadDefaultSelectedPermission } from '../../../lib/defaultSelectedPermission'
 import { permissionOf } from '../../../store/chat/modeView'
@@ -537,36 +537,20 @@ const grok = runtimeInfo('grok', {
 })
 
 describe('Agent settings scope', () => {
-  it('只提供各模型自身支持的档位，切换和清除时向 Hub 整对提交', async () => {
+  it('通用设置可在 Hub 开关上次选择，无需加载各 Agent 的目录', async () => {
     vi.mocked(transport.prefsOrigin).mockReturnValue('https://hub.test')
-    vi.mocked(transport.runtimeModels).mockResolvedValue({ availableModels: [
-      { modelId: 'first', name: 'A', reasoningEfforts: ['x-high', 'low'] },
-      { modelId: 'second', name: 'B', reasoningEfforts: ['medium'] },
-      { modelId: 'other', name: 'Lite', supportsReasoning: false, reasoningEfforts: ['high'] },
-      { modelId: 'offline', name: 'Unavailable', available: false },
-    ] })
     useChatStore.setState({ mode: 'hub', ...connectedRuntime('pi', modelCaps) })
     await openAt('通用设置')
-    fireEvent.click(screen.getByRole('button', { name: 'pi' }))
-    const select = screen.getByRole('combobox', { name: '默认模型与思考强度' })
-    const options = within(select)
-    const high = await options.findByRole<HTMLOptionElement>('option', { name: 'A · xhigh' })
-    expect(options.getAllByRole('option')).toHaveLength(5)
-    const key = agentDefaultKey('h', 'pi', 'model')
-    const choose = async (value: string) => {
+    const toggle = screen.getByRole('switch', { name: '新对话沿用上次选择' })
+    expect(toggle).toBeChecked()
+    for (const enabled of [false, true]) {
       settingsMock.putPrefs.mockClear()
-      await act(async () => { fireEvent.change(select, { target: { value } }) })
-      expect(select).toHaveValue(value)
+      await act(async () => { fireEvent.click(toggle) })
+      expect(toggle).toHaveAttribute('aria-checked', String(enabled))
       const entries = settingsMock.putPrefs.mock.calls[0][0].entries!
-      expect(Object.keys(entries)).toEqual([key])
-      return entries[key]
+      expect(entries[reuseLastSelectionKey].v).toBe(String(enabled))
     }
-    expect(JSON.parse((await choose(high.value)).v)).toEqual({ modelId: 'first', reasoningEffort: 'x-high' })
-    const medium = options.getByRole<HTMLOptionElement>('option', { name: 'B · medium' })
-    expect(JSON.parse((await choose(medium.value)).v)).toEqual({ modelId: 'second', reasoningEffort: 'medium' })
-    const lite = options.getByRole<HTMLOptionElement>('option', { name: 'Lite' })
-    expect(JSON.parse((await choose(lite.value)).v)).toEqual({ modelId: 'other' })
-    expect((await choose('')).d).toBe(true)
+    expect(transport.runtimeModels).not.toHaveBeenCalled()
   })
 
   it('从 Pi 查看 Grok 并修改原生权限和自定义模型，保留 Pi 的缓存和会话', async () => {

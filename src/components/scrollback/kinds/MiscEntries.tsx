@@ -8,7 +8,6 @@ import {
 } from 'lucide-react'
 import type { ScrollEntry } from '../../../api/types'
 import { planTodos } from '../../../store/chat'
-import { hostDisconnected } from '../../../store/chat/runtimes'
 import { useFePrefs } from '../../../store/historyPins'
 import { entryExpanded } from '../../../scrollback/entryState'
 import { splitHookAnnotation } from '../../../scrollback/hookRuns'
@@ -75,11 +74,7 @@ export function ErrorEntry({
   const showView = shell.selected
   const restartAllowed = useChatStore(s => !!feature(s, 'restart'))
   const restartAgent = useChatStore((s) => s.restartAgent)
-  const resend = useChatStore((s) => s.resendUndeliveredPrompt)
-  const disconnected = useChatStore(hostDisconnected)
   const [restarting, setRestarting] = useState(false)
-  /** 重发在飞：行内 `[重发]` 自己转圈（沿用原 promptId，不会重复执行）。 */
-  const [resending, setResending] = useState(false)
   const onRestart = async () => {
     if (restarting) return
     setRestarting(true)
@@ -87,15 +82,6 @@ export function ErrorEntry({
       await restartAgent()
     } finally {
       setRestarting(false)
-    }
-  }
-  const onResend = async () => {
-    if (resending) return
-    setResending(true)
-    try {
-      await resend(e.retryUserId)
-    } finally {
-      setResending(false)
     }
   }
   return (
@@ -115,18 +101,6 @@ export function ErrorEntry({
             title="杀掉当前 agent 进程并重新启动（恢复上次会话）"
             disabled={restarting}
             onRun={() => void onRestart()}
-          />
-        )}
-        {e.action === 'resend' && !readonly && (
-          // 上行链路断开、消息停在 hub 中继表里：原样重发，沿用同一
-          // promptId（host 侧去重，已受理也不会跑第二遍）。
-          <InlineAction
-            label="重发"
-            busyLabel="重发"
-            busy={resending}
-            disabled={disconnected}
-            title="使用原消息 ID 重试"
-            onRun={() => void onResend()}
           />
         )}
       </div>

@@ -48,6 +48,13 @@ export const todoKey = (sessionId: string): string => `${PREFS_KEY.todo}${sessio
 export const feKey = (field: string): string => `${PREFS_KEY.fe}${field}`
 
 export const modelKey = (runtimeId: string) => PREFS_KEY.model + runtimeId
+export const reuseLastSelectionKey = PREFS_KEY.agentDefault + 'reuseLastSelection'
+
+export function reuseLastSelection(entries: PrefsEntries) {
+  const entry = entries[reuseLastSelectionKey]
+  return !entry || entry.d || entry.v !== 'false'
+}
+
 export const agentDefaultKey = (hostId: string, runtimeId: string, field: 'model' | 'permission') =>
   PREFS_KEY.agentDefault + JSON.stringify([hostId, runtimeId, field])
 
@@ -58,7 +65,7 @@ export function hubOnlyKey(key: string) {
 export type ModelChoice = { modelId: string; reasoningEffort?: string; contextWindow?: number }
 
 export function rememberedModel(entries: PrefsEntries, runtimeId: string): ModelChoice | undefined {
-  return modelChoice(entries[modelKey(runtimeId)])
+  if (reuseLastSelection(entries)) return modelChoice(entries[modelKey(runtimeId)])
 }
 
 export function modelChoice(entry: PrefsEntry | undefined): ModelChoice | undefined {

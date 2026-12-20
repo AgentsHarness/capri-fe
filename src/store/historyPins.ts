@@ -15,9 +15,6 @@ import {
   hubOnlyKey,
   maxAt,
   mergeEntries,
-  modelKey,
-  PREFS_KEY,
-  type ModelChoice,
   projectEntries,
   pruneTombstones,
   putEntry,
@@ -289,7 +286,6 @@ export type HubPrefsState = PrefsView & {
   removeSessionPrefs: (sessionId: string) => void
   /** 更新 FE 前端偏好（与置顶/待办同一 hub prefs 文档同步）。 */
   setFePrefs: (patch: Partial<FePrefs>) => void
-  rememberModel: (runtimeId: string, choice: ModelChoice) => void
   defaultsSync?: 'saving' | 'retry'
   /** 把一份 hub 文档按条目并进本地（广播 / GET / PUT 响应共用）。 */
   absorb: (doc: HubPrefsDoc | undefined) => boolean
@@ -353,9 +349,6 @@ export const usePins = create<HubPrefsState>((set, get) => {
         return next
       }),
 
-    rememberModel: (runtimeId, choice) => {
-      if (runtimeId) writeHubPreferences({ [modelKey(runtimeId)]: JSON.stringify(choice) })
-    },
     absorb: mergeDoc,
 
     syncPrefsFromHub: async () => {
@@ -407,15 +400,12 @@ export function writeHubPreferences(changes: Record<string, string | null>) {
   const state = usePins.getState()
   const stamp = { site: state.site, at: Math.max(Date.now(), maxAt(state.entries) + 1) }
   let entries = state.entries
-  let defaultsSync = state.defaultsSync
   for (const [key, value] of Object.entries(changes)) {
     if (!hubOnlyKey(key)) continue
     entries = putEntry(entries, key, value, stamp)
-    if (key.startsWith(PREFS_KEY.agentDefault)) defaultsSync = 'saving'
   }
   if (entries === state.entries) return
-  usePins.setState({ entries, defaultsSync })
-  if (!defaultsSync) setPending(true)
+  usePins.setState({ entries, defaultsSync: 'saving' })
   void pushToHub()
 }
 

@@ -1,6 +1,5 @@
 import { usePane } from '../../hooks/usePane'
 import { PendingDeliveries } from './PendingDeliveries'
-import { ConnectionNotice } from './ConnectionNotice'
 import { useLocalDraft } from './useLocalDraft'
 import { useShallow } from 'zustand/react/shallow'
 import type { ContentBlock } from '../../api/types'
@@ -584,9 +583,8 @@ export function Composer({ guest = false }: { guest?: boolean }) {
       style={gutterPx ? { paddingRight: `${gutterPx}px` } : undefined}
     >
       <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
-        {!guest && <ConnectionNotice />}
         {!guest && <PendingDeliveries />}
-        {savedDraft.notice}
+        {savedDraft.warning}
         <fieldset disabled={disconnected} className="contents">
         <ModeSwitchBanner />
         {pendingBranch && <div className="flex items-center gap-2 break-all px-2 py-1 text-xs text-gn-fg2" role="status">

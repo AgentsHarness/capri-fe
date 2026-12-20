@@ -167,8 +167,7 @@ export type ScrollEntry =
       id: string
       kind: 'error'
       text: string
-      /** 可执行的恢复动作（传输级错误 → 重启 agent / 未送达 → 重发）。 */
-      action?: 'restart-agent' | 'resend'
+      action?: 'restart-agent'
       retryUserId?: string
       msgSeq?: number
     }

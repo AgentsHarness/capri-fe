@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
-import { setAgentDefaults } from '../agentDefaults'
+import { agentDefaults, setAgentDefaults } from '../agentDefaults'
 import { usePins } from '../historyPins'
 import { agentDefaultKey } from '../prefsEntries'
 import { handleExtMiscEvent } from './events/extMisc'
@@ -96,6 +96,7 @@ it('applies both draft controls on creation before the first prompt, without cha
   await changeRuntimeMode(get, set, scope, { permission: 'read-only' })
   await changeRuntimeMode(get, set, scope, { plan: true })
   expect(transport.setRuntimeMode).not.toHaveBeenCalled()
+  expect(agentDefaults('test', 'a')).toBeUndefined()
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'a', cwd: '/project' })
   await get().send('hello')
   expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({
@@ -103,6 +104,24 @@ it('applies both draft controls on creation before the first prompt, without cha
   }))
   expect(transport.prompt).toHaveBeenCalledOnce()
   expect(get()).toMatchObject({ pendingMode: undefined, permissionMode: 'normal', planMode: false })
+  expect(agentDefaults('test', 'a')).toEqual({ permission: 'read-only' })
+  vi.mocked(transport.runtimeModes).mockResolvedValue(modes)
+  await get().newSession('/next')
+  expect(vi.mocked(transport.newSession).mock.calls[1][0]?.runtimeMode).toEqual({ permission: 'read-only' })
+})
+
+it('已有会话只记住确认的权限选择，切换计划和失败的切换不覆盖它', async () => {
+  set({ sessionId: 's' })
+  const scope = workspaceScope(get())
+  vi.mocked(transport.setRuntimeMode).mockResolvedValueOnce(modes)
+    .mockResolvedValueOnce({ ...modes, permission: 'auto', plan: true })
+    .mockRejectedValueOnce(new Error('rejected'))
+  await changeRuntimeMode(get, set, scope, { permission: 'read-only' })
+  await changeRuntimeMode(get, set, scope, { plan: true })
+  await expect(changeRuntimeMode(get, set, scope, { permission: 'full' })).rejects.toThrow('rejected')
+  expect(agentDefaults('test', 'a')).toEqual({ permission: 'read-only' })
+  expect(agentDefaults('test', 'b')).toBeUndefined()
+  expect(agentDefaults('other', 'a')).toBeUndefined()
 })
 
 it('invalidates draft permissions and negotiated images when switching agents and scopes', async () => {
@@ -154,20 +173,27 @@ it('retries with the chosen DSH preset after creation fails and omits an empty p
 })
 
 it.each([
-  ['normal', undefined],
+  ['normal', { yoloMode: false, autoMode: false }],
   ['auto', { yoloMode: false, autoMode: true }],
   ['always-approve', { yoloMode: true, autoMode: false }],
 ] as const)('switches Grok to %s before creation and inherits the shared mode', async (permission, meta) => {
   set({ runtimeChoice: 'grok', permissionMode: 'always-approve', runtimes: [
     { ...runtimes[0], id: 'grok', capabilities: { permissions: true, 'grok.mode': true } },
   ] })
+  vi.mocked(transport.providers.grok.setMode).mockImplementationOnce(async () => {
+    get().handleEvent({ type: 'yolo_mode_changed', runtimeId: 'grok', params: { permission_mode: permission } })
+    return { ok: true }
+  })
   await get().selectMode(permission)
   expect(transport.providers.grok.setMode).toHaveBeenCalledWith(permission, undefined)
   expect(get().permissionMode).toBe(permission === 'normal' ? undefined : permission)
+  get().handleEvent({ type: 'yolo_mode_changed', runtimeId: 'grok', params: { permission_mode: 'ask' } })
+  expect(agentDefaults('test', 'grok')).toBeUndefined()
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'grok', cwd: '/project' })
   await get().send('hello')
   const config = vi.mocked(transport.newSession).mock.calls[0][0]
   expect(config?.meta).toEqual(meta)
+  expect(agentDefaults('test', 'grok')).toEqual({ permission })
   expect(config).not.toHaveProperty('runtimeMode')
   expect(transport.prompt).toHaveBeenCalledOnce()
 })
@@ -231,5 +257,6 @@ it('ignores a late live reply, locks writes and handles only owner announcements
   set({ workspaceEpoch: 3 })
   finish(modes)
   expect(await result).toBeUndefined()
+  expect(agentDefaults('test', 'a')).toBeUndefined()
   expect(get().modeWriting).toBeUndefined()
 })

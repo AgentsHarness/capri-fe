@@ -2,7 +2,7 @@ import { paneOf } from '../../paneScope'
 import { feature } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, preferredModel, modelAccess, readModels } from '../modelCatalog'
-import { agentDefaults } from '../../agentDefaults'
+import { agentDefaults, setAgentDefaults } from '../../agentDefaults'
 import { confirmSelection } from '../runtimeModel'
 import { canChooseAgentPreset, draftMode, runtimeModeSnapshot } from '../runtimeModes'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
@@ -510,21 +510,22 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       if (sync) await sync
       if (workspaceScope(get()) !== creationScope) return
       const defaults = agentDefaults(cur.hostId, runtimeId)
-      const permission = draft?.grokOverride || draft?.patch?.permission ? undefined : defaults?.permission
+      const selectedPermission = draft?.patch?.permission
+      const permission = selectedPermission ?? defaults?.permission
       const grokMode = feature(target, 'mode')
       const inheritMeta = grokMode && permission
         ? { yoloMode: permission === 'always-approve', autoMode: permission === 'auto' }
         : grokMode && feature(cur, 'mode') ? permissionSeedMeta(cur) : undefined
-      const runtimeMode = permission && !grokMode ? { ...draft?.patch, permission } : draft?.patch
+      const runtimeMode = grokMode ? undefined : permission ? { ...draft?.patch, permission } : draft?.patch
       if (runtimeMode && currentRuntime(target)?.capabilities.sessionModes !== true) {
         pushToast('当前运行时无法确认所选权限')
         return
       }
-      if (permission && runtimeMode) {
+      if (!selectedPermission && permission && runtimeMode) {
         const modes = await transport.runtimeModes(runtimeId)
         if (workspaceScope(get()) !== creationScope) return
         if (!modes.options.some(option => option.value === permission)) {
-          pushToast('默认权限已不可用，请重新选择权限')
+          pushToast('上次选择的权限已不可用，请重新选择权限')
           return
         }
       }
@@ -596,7 +597,11 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           lastCompletedTurn: undefined,
           liveStream: null,
         })
-        set({ runtimeModeSnapshot: runtimeModeSnapshot(get(), created.modes ?? runtimeMode) })
+        const snapshot = runtimeModeSnapshot(get(), created.modes ?? runtimeMode)
+        set({ runtimeModeSnapshot: snapshot })
+        if (selectedPermission && (grokMode || snapshot?.permission === selectedPermission)) {
+          setAgentDefaults(cur.hostId, runtimeId, { permission: selectedPermission })
+        }
         if (usePins.getState().fePrefs.autoTodoNewSession) {
           usePins.getState().setTodoStatus(sid, 'todo')
         }
@@ -609,7 +614,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
             return
           }
           if (workspaceScope(get()) !== anchored) return
-          if (pending && modelAccess(get()).preference) usePins.getState().rememberModel(runtimeId, runtimeModel)
+          if (pending && access.preference) setAgentDefaults(cur.hostId, runtimeId, runtimeModel)
         } else if (created.models) applyCatalog(get(), set, created.models)
         // 状态栏 git 分支不会自己回来：resetSessionState 清掉了 gitInfo，
         // 而 host 为新会话广播的 ready 在 POST 响应之前发出（先 Broadcast

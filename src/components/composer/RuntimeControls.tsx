@@ -7,7 +7,7 @@ import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceScope } from '../../store/chat/workspace'
 import { usePins } from '../../store/historyPins'
 import { useAgentDefaults } from '../../store/agentDefaults'
-import { modelKey } from '../../store/prefsEntries'
+import { rememberedModel } from '../../store/prefsEntries'
 import { AgentIcon } from '../ui/AgentIcon'
 import { ModelMenu } from './ModelMenu'
 import { useModelMenu } from './useModelMenu'
@@ -39,8 +39,9 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const { write, preference: remember } = modelAccess(state)
   const pending = useChatStore(s => s.pendingModel)
   const defaults = useAgentDefaults(state.hostId, runtimeId)
-  const remembered = usePins(s => !sessionId && remember ? s.entries[modelKey(runtimeId)]?.v : undefined)
-  const saved = !sessionId && defaults?.modelId ? JSON.stringify([defaults.modelId, defaults.reasoningEffort]) : remembered
+  const remembered = usePins(s => !sessionId && remember ? JSON.stringify(rememberedModel(s.entries, runtimeId)) : undefined)
+  const saved = !sessionId && defaults?.modelId
+    ? JSON.stringify([defaults.modelId, defaults.reasoningEffort, defaults.contextWindow]) : remembered
   const lastPreview = useRef(saved)
   const models = modelRows(state)
   const disconnected = useChatStore(hostDisconnected)

@@ -11,7 +11,7 @@ import {
   feKey,
   mergeEntries,
   projectEntries,
-  rememberedModel,
+  reuseLastSelectionKey,
   sameEntries,
   sessionKey,
   todoKey,
@@ -146,14 +146,14 @@ vi.useFakeTimers()
 it('每个 Agent 最近的选择立即写入 Hub，清空内存后可同步恢复，离线缓存不包含模型', async () => {
   wireHub()
   const model = { modelId: 'demo/pi', reasoningEffort: 'low', contextWindow: 8192 }
-  usePins.getState().rememberModel('pi', model)
-  usePins.getState().rememberModel('codex', { modelId: 'demo/codex' })
+  setAgentDefaults('laptop', 'pi', model)
+  setAgentDefaults('laptop', 'codex', { modelId: 'demo/codex' })
   await vi.advanceTimersByTimeAsync(0)
-  expect(rememberedModel(hub.entries, 'pi')).toEqual(model)
+  expect(JSON.parse(hub.entries[agentDefaultKey('laptop', 'pi', 'model')].v)).toEqual(model)
   usePins.setState({ entries: {} })
   await usePins.getState().syncPrefsFromHub()
-  expect(rememberedModel(localEntries(), 'pi')).toEqual(model)
-  expect(rememberedModel(localEntries(), 'codex')?.modelId).toBe('demo/codex')
+  expect(agentDefaults('laptop', 'pi')).toEqual(model)
+  expect(agentDefaults('laptop', 'codex')?.modelId).toBe('demo/codex')
   usePins.getState().toggleSessionPin('sample')
   expect(window.localStorage.getItem(KEY.historyPins)).not.toContain('demo/')
 })
@@ -161,6 +161,19 @@ it('每个 Agent 最近的选择立即写入 Hub，清空内存后可同步恢�
 describe('仅 Hub 持久化的新对话默认值', () => {
   const key = agentDefaultKey('laptop', 'pi', 'model')
   const pair = { modelId: 'project/test', reasoningEffort: 'x-high' }
+
+  it('跨端关闭时暂停读取和保存，重新开启后可恢复上次选择', async () => {
+    wireHub()
+    setAgentDefaults('laptop', 'pi', { ...pair, permission: 'read-only' })
+    await vi.advanceTimersByTimeAsync(0)
+    const at = Date.now() + 100
+    otherClientWrites({ [reuseLastSelectionKey]: { v: 'false', at, site: 'other' } })
+    expect(agentDefaults('laptop', 'pi')).toBeUndefined()
+    setAgentDefaults('laptop', 'pi', { modelId: 'temporary', permission: 'full' })
+    otherClientWrites({ [reuseLastSelectionKey]: { v: 'true', at: at + 1, site: 'other' } })
+    expect(agentDefaults('laptop', 'pi')).toEqual({ ...pair, permission: 'read-only' })
+    expect(localStorage.getItem(KEY.historyPins) ?? '').not.toContain(reuseLastSelectionKey)
+  })
 
   it('模型和强度只有一条记录，跨端同步、清除或迟到的旧广播都不影响独立权限', async () => {
     wireHub()

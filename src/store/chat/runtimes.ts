@@ -7,7 +7,7 @@ import { loadStr, saveStr } from '../../lib/storage'
 import type { ChatState } from './types'
 
 export type RuntimeSelection = {
-  recovery?: { at?: number; progress?: string; runtimeId?: string; reattach?: boolean }
+  recovery?: { runtimeId?: string; reattach?: boolean }
   runtimeHost?: string
   workspace?: WorkspaceCapabilities
   workspaceEpoch?: number
@@ -18,7 +18,7 @@ export type RuntimeSelection = {
   modelCatalogScope?: string
   currentModelId?: string
   modelImages?: boolean
-  pendingMode?: { scope: string; patch?: ModePatch; agentPreset?: AgentPresetOption; grokOverride?: boolean }
+  pendingMode?: { scope: string; patch?: ModePatch; agentPreset?: AgentPresetOption }
   runtimeModeSnapshot?: { scope: string; permission: string; plan?: boolean }
   modeWriting?: string
   runtimeModeRevision?: number

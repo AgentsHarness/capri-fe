@@ -47,6 +47,21 @@ function makeNav(queue: QueuedPrompt[], overrides = {}) {
 }
 
 describe('QueueStrip', () => {
+  it('排队消息长时间未确认时只提示状态，不允许手动操作', () => {
+    const pending = makePrompt('pending', '消息', { uncertain: true, ts: Date.now() - 15_000 })
+    render(
+      <QueueStrip
+        access={access}
+        nav={makeNav([pending])}
+        sendQueuedItem={vi.fn()}
+        headSteer={false}
+        onToggleMode={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('status')).toBeVisible()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('队列空或面板关闭时渲染为 null', () => {
     const { container: c1 } = render(
       <QueueStrip

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ScrollEntry } from '../../../api/types'
 import { useChatStore } from '../../../store/chat'
 import { connectedRuntime } from '../../../test/runtime'
@@ -89,6 +89,24 @@ describe('Codex 提问回填', () => {
 })
 
 describe('UserEntry', () => {
+  it('送达未知从发送时计时，超时只显示状态，收到回执后移除', () => {
+    vi.useFakeTimers()
+    try {
+      const pending = { id: 'delayed', kind: 'user', text: '消息', delivery: 'unknown', ts: Date.now() - 9000 } as const
+      const { rerender } = render(<UserEntry e={pending} chrome={makeChrome(pending)} />)
+      act(() => vi.advanceTimersByTime(999))
+      expect(screen.queryByRole('status')).toBeNull()
+      act(() => vi.advanceTimersByTime(1))
+      expect(screen.getByRole('status')).toBeVisible()
+      expect(screen.getAllByRole('button')).toHaveLength(1)
+      const accepted = { ...pending, delivery: 'accepted' } as const
+      rerender(<UserEntry e={accepted} chrome={makeChrome(accepted)} />)
+      expect(screen.queryByRole('status')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('渲染标准用户消息', () => {
     const e: Extract<ScrollEntry, { kind: 'user' }> = {
       id: 'u1',

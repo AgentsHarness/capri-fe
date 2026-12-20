@@ -1,4 +1,6 @@
 import { currentExtension, feature } from './extensions'
+import { setAgentDefaults } from '../agentDefaults'
+import { viewRuntime } from './runtimes'
 import { globalsFor } from './globals'
 import type { ChatState, SetState } from './types'
 import { modesFor } from './modePersist'
@@ -253,6 +255,7 @@ export async function turnOnAlwaysApprove(
   const current = currentExtension(get, modes.key)
   await modes.set('always-approve', state.sessionId)
   if (!current()) return false
+  setAgentDefaults(state.hostId, viewRuntime(state), { permission: 'always-approve' })
   const planning = inPlan(state)
   set({
     permissionMode: 'always-approve',

@@ -1,4 +1,6 @@
 import { currentExtension } from '../extensions'
+import { setAgentDefaults } from '../../agentDefaults'
+import { viewRuntime } from '../runtimes'
 import { draftPermissionControl, modeControl } from '../commandAccess'
 import { workspaceScope } from '../workspace'
 import { toastFor } from '../../toast'
@@ -14,11 +16,19 @@ import {
   isPlanPermissionSignal,
   permissionModeId,
   permissionOf,
+  type PermissionMode,
 } from '../modeView'
 
 export function modeActions(set: SetState, get: () => ChatState) {
   const { bumpReseedGen, currentReseedGen, persistConfirmedPermission, savePlanMode } = modesFor(get)
   const { pushToast } = toastFor(get)
+  function rememberPermission(permission: PermissionMode) {
+    const state = get()
+    if (permissionOf(state) !== permission) return
+    persistConfirmedPermission({ permissionMode: permission })
+    setAgentDefaults(state.hostId, viewRuntime(state), { permission: permissionModeId(permission) })
+  }
+
   const actions = {
   cycleMode: async () => {
     if (blockGuestWrite(get())) return
@@ -44,16 +54,12 @@ export function modeActions(set: SetState, get: () => ChatState) {
     }
     const persist = async (
       run: () => Promise<unknown>,
-      write?: 'ask' | 'auto' | 'always-approve',
+      write?: PermissionMode,
     ) => {
       try {
         await run()
         if (!live()) return
-        if (write === 'ask') persistConfirmedPermission({})
-        else if (write === 'auto') persistConfirmedPermission({ permissionMode: 'auto' })
-        else if (write === 'always-approve') {
-          persistConfirmedPermission({ permissionMode: 'always-approve' })
-        }
+        if (write) rememberPermission(write)
       } catch (e) {
         if (!live()) return
         if (cycle !== currentReseedGen()) return
@@ -143,9 +149,11 @@ export function modeActions(set: SetState, get: () => ChatState) {
       set({ modeWriting: scope })
       try {
         await modes.set(target)
-        if (get().modeWriting !== scope || generation !== currentReseedGen() || !draftPermissionControl(get())) return
+        const current = get()
+        if (current.modeWriting !== scope || !draftPermissionControl(current)) return
+        if (generation !== currentReseedGen() && permissionModeId(permissionOf(current)) !== target) return
         const permissionMode = target === 'normal' ? undefined : target
-        set({ permissionMode, pendingMode: { scope, grokOverride: true } })
+        set({ permissionMode, pendingMode: { scope, patch: { permission: target } } })
         persistConfirmedPermission({ permissionMode })
       } catch (error) {
         if (get().modeWriting === scope) pushToast(error instanceof Error ? error.message : '切换权限失败')
@@ -189,7 +197,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
         }
         await modes.set('normal', sid)
         if (!live()) return
-        persistConfirmedPermission({})
+        rememberPermission('ask')
       } catch (e) {
         if (!live()) return
         set(prev)
@@ -208,7 +216,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
       try {
         await modes.set('auto', sid)
         if (!live()) return
-        persistConfirmedPermission({ permissionMode: 'auto' })
+        rememberPermission('auto')
       } catch (e) {
         if (!live()) return
         set(prev)
@@ -301,7 +309,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
         })
         await modes.set('normal', s.sessionId)
         if (!live()) return
-        persistConfirmedPermission({})
+        rememberPermission('ask')
       } else {
         set({
           permissionMode: 'auto',
@@ -309,7 +317,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
         })
         await modes.set('auto', s.sessionId)
         if (!live()) return
-        persistConfirmedPermission({ permissionMode: 'auto' })
+        rememberPermission('auto')
       }
     } catch (e) {
       if (!live()) return
@@ -344,7 +352,7 @@ export function modeActions(set: SetState, get: () => ChatState) {
         })
         await modes.set('normal', s.sessionId)
         if (!live()) return
-        persistConfirmedPermission({})
+        rememberPermission('ask')
         return
       }
       const ok = await turnOnAlwaysApprove(set, get)

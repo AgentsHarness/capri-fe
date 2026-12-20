@@ -27,8 +27,8 @@ type Category = {
 const categoryDetails = {
   general: {
     icon: Settings,
-    description: '设置新对话的默认权限、模型与思考强度组合，以及会话行为与工具显示',
-    keywords: '会话行为 新对话自动待办 新对话默认值 默认模型 思考强度 推理强度 默认权限 提问超时 超时秒数 忙时处理 排队 引导 工具调用密度 发送后翻页 移动端 手机 实例切换 分屏 悬浮按钮 悬浮球',
+    description: '设置新对话是否沿用上次选择的权限和模型，以及会话行为与工具显示',
+    keywords: '会话行为 新对话自动待办 新对话默认值 沿用上次选择 默认模型 思考强度 推理强度 默认权限 提问超时 超时秒数 忙时处理 排队 引导 工具调用密度 发送后翻页 移动端 手机 实例切换 分屏 悬浮按钮 悬浮球',
   },
   display: {
     icon: Sun,
@@ -208,7 +208,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const pane = () => {
     switch (current.key) {
       case 'general':
-        return <GeneralSettings agents={agents} />
+        return <GeneralSettings />
       case 'display':
         return <DisplaySettings />
       case 'agent':
