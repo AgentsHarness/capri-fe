@@ -139,29 +139,34 @@ describe('RuntimeControls', () => {
     expect(document.querySelector('select')).toBeNull()
   })
 
-  it('点 caption 打开同一份 ModelMenu（模型行 + effort chips）', async () => {
+  it('点 caption 打开模型列表和当前模型的强度条', async () => {
     render(<RuntimeControls runtimeId="pi" sessionId="pi_0123456789abcdef0123456789abcdef" guest={false} />)
     fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
-    expect(await screen.findByText('切换模型')).toBeInTheDocument()
+    expect(await screen.findByRole('slider')).toHaveValue('1')
     expect(screen.getByText('Claude')).toBeInTheDocument()
   })
 
   it('按强度排列 Pi 档位，切换到另一行的 off 时提交该模型和原始档位', async () => {
-    vi.mocked(transport.runtimeModels).mockResolvedValueOnce({
+    const catalog = {
       ...CATALOG,
       availableModels: [
         CATALOG.availableModels[0],
-        { modelId: 'p/other/flash', name: 'Flash', reasoningEfforts: ['off', 'low', 'high', 'max'] },
+        { modelId: 'p/other/flash', name: 'Flash', defaultEffort: 'low', reasoningEfforts: ['max', 'low', 'high', 'off'] },
       ],
-    })
+    }
+    vi.mocked(transport.runtimeModels).mockResolvedValueOnce(catalog)
+    const switched = { ...catalog, currentModelId: 'p/other/flash', reasoningEffort: 'low' }
+    vi.mocked(transport.setModel).mockResolvedValueOnce({ models: switched })
+      .mockResolvedValueOnce({ models: { ...switched, reasoningEffort: 'off' } })
     useChatStore.setState({ sessionId: 's1' })
     render(<RuntimeControls runtimeId="pi" sessionId="s1" guest={false} />)
     fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
-    const off = await screen.findByRole('button', { name: 'off' })
-    const levels = screen.getAllByRole('button', { name: /^(off|low|high|max)$/ })
-    expect(levels.map((button) => button.textContent)).toEqual(['low', 'high', 'off', 'low', 'high', 'max'])
-    fireEvent.click(off)
+    fireEvent.click(await screen.findByRole('button', { name: 'Flash' }))
+    await waitFor(() => expect(screen.getByRole('slider')).toHaveAttribute('max', '3'))
+    expect(transport.setModel).toHaveBeenCalledWith('p/other/flash', 'low', 's1')
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '0' } })
     expect(transport.setModel).toHaveBeenCalledWith('p/other/flash', 'off', 's1')
+    await waitFor(() => expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'off'))
   })
 
   it('空白 Grok 对话打开菜单时才读模型，切换到 Pi 后自动预读', async () => {
@@ -175,7 +180,7 @@ describe('RuntimeControls', () => {
     const view = render(<RuntimeControls runtimeId="grok" guest={false} />)
     expect(transport.runtimeModels).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '选择模型' }))
-    const picker = await screen.findByRole('button', { name: /Flash.*max/ })
+    const picker = await screen.findByTitle(/Flash.*max.*点击切换模型/)
     expect(picker).toBeEnabled()
     fireEvent.click(picker)
     expect(useChatStore.getState().currentModelId).toBe('workbuddy/flash')
@@ -193,7 +198,7 @@ describe('RuntimeControls', () => {
     vi.mocked(transport.runtimeModels).mockRejectedValueOnce(new Error('读取模型失败'))
     render(<RuntimeControls runtimeId="pi" guest={false} />)
     fireEvent.click(await screen.findByRole('button', { name: /读取模型失败.*重试/ }))
-    expect(await screen.findByRole('button', { name: /GPT-5.*high/ })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: /GPT-5.*high/, pressed: true })).toBeEnabled()
     expect(transport.runtimeModels).toHaveBeenCalledTimes(2)
   })
 
@@ -222,7 +227,7 @@ describe('RuntimeControls', () => {
   it('π 菜单不出现「设为默认（写 config.toml）」', async () => {
     render(<RuntimeControls runtimeId="pi" sessionId="pi_0123456789abcdef0123456789abcdef" guest={false} />)
     fireEvent.click(await screen.findByRole('button', { name: /GPT-5\s*\(high\)/ }))
-    await screen.findByText('切换模型')
+    await screen.findByRole('dialog', { name: '切换模型' })
     expect(screen.queryByText(/设为默认/)).toBeNull()
   })
 })

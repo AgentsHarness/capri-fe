@@ -32,7 +32,7 @@ export function setAgentDefaults(hostId: string | undefined, runtimeId: string, 
   if ('permission' in patch) changes[agentDefaultKey(hostId, runtimeId, 'permission')] = patch.permission || null
   if ('modelId' in patch) {
     changes[agentDefaultKey(hostId, runtimeId, 'model')] = patch.modelId
-      ? JSON.stringify({ modelId: patch.modelId, reasoningEffort: patch.reasoningEffort, contextWindow: patch.contextWindow }) : null
+      ? JSON.stringify({ modelId: patch.modelId, reasoningEffort: patch.reasoningEffort, contextWindow: patch.contextWindow, fast: patch.fast }) : null
   }
   writeHubPreferences(changes)
 }

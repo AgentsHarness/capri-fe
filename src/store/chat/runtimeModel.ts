@@ -3,7 +3,7 @@ import { paneService } from '../paneScope'
 import type { RuntimeModels } from '../../api/rpc/runtimes'
 import { resolveEffort } from '../../lib/modelEffort'
 import { toastFor } from '../toast'
-import { appendEntry } from './entries'
+import { appendEntry, showModelSwitch } from './entries'
 import { blockGuestWrite } from './guestMode'
 import { activeContextWindow, formatContextWindow, modelLabel, modelTitle } from './model'
 import { applyCatalog, modelAccess, modelBusy, modelRows, readModels, validChoice } from './modelCatalog'
@@ -19,6 +19,7 @@ type Result = { warning?: string; models?: RuntimeModels }
 function matchesSelection(state: ChatState, choice: Choice) {
   const model = state.models.find((row) => row.modelId === choice.modelId)
   return state.currentModelId === choice.modelId && (!choice.reasoningEffort || state.reasoningEffort === choice.reasoningEffort) &&
+    (choice.fast == null || model?.fast === choice.fast) &&
     (!choice.contextWindow || activeContextWindow(model) === choice.contextWindow)
 }
 
@@ -46,12 +47,13 @@ export async function confirmSelection(get: () => ChatState, set: SetState, choi
 }
 
 const writesFor = paneService(() => new Map<string, Promise<void>>())
+const draftNoticeFor = paneService(() => ({ id: '' }))
 
 export async function selectRuntimeModel(
   get: () => ChatState, set: SetState, modelId: string, requested?: string,
-  opts?: { contextWindow?: number },
+  opts?: { contextWindow?: number; fast?: boolean },
 ) {
-  const { pushToast } = toastFor(get)
+  const { pushToast, dismissToast } = toastFor(get)
   const { beginModelSwitch, endModelSwitch } = modelEchoFor(get)
   const { transport } = paneOf(get)
   const state = get()
@@ -68,6 +70,11 @@ export async function selectRuntimeModel(
   const effort = requested != null ? resolveEffort(levels, requested)?.value ?? requested
     : (active || levels?.find((opt) => opt.default))?.value
   const choice: Choice = { modelId, ...(effort ? { reasoningEffort: effort } : {}), ...opts }
+  if (!state.sessionId) {
+    const pending = state.pendingModel
+    if (row?.supportsFast) choice.fast ??= rows.find(item => item.modelId === state.currentModelId)?.fast
+    if (pending?.modelId === modelId && pending.contextWindow) choice.contextWindow ??= pending.contextWindow
+  }
   if (!row || !validChoice(rows, choice)) {
     pushToast('模型、推理强度或窗口已不可用，请重新选择')
     return
@@ -75,9 +82,14 @@ export async function selectRuntimeModel(
   const name = modelTitle(rows, row)
   if (!state.sessionId) {
     set({ pendingModel: choice, currentModelId: modelId, modelName: name, reasoningEffort: effort,
-      ...(choice.contextWindow ? { models: state.models.map((m) => m.modelId === modelId ? { ...m, contextWindowSelection: choice.contextWindow } : m) } : {}),
+      models: state.models.map(model => model.modelId === modelId ? {
+        ...model, fast: choice.fast, contextWindowSelection: choice.contextWindow ?? model.contextWindowSelection,
+      } : model),
     })
-    pushToast(`${modelLabel(name, effort)} 将在新对话生效`, { type: 'info' })
+    const notice = draftNoticeFor(get)
+    if (notice.id) dismissToast(notice.id)
+    const label = modelLabel(name, effort) + (choice.fast ? ' · Fast' : '')
+    notice.id = pushToast(`${label} 将在新对话生效`, { type: 'info' })
     return
   }
   const key = workspaceScope(state)
@@ -94,17 +106,19 @@ export async function selectRuntimeModel(
     set({ modelWriting: key, runtimeModelRevision: (before.runtimeModelRevision ?? 0) + 1 })
     const revision = get().runtimeModelRevision
     try {
-      const result = (await (window ? transport.setModel(modelId, effort, sid, window) : transport.setModel(modelId, effort, sid))) ?? {}
+      const options = choice.fast == null ? window : { fast: choice.fast, contextWindow: window }
+      const result = (await (options ? transport.setModel(modelId, effort, sid, options) : transport.setModel(modelId, effort, sid))) ?? {}
       if (!current()) return
       const confirmation = revision !== get().runtimeModelRevision ? { warning: result.warning } : result
       const applied = await confirmSelection(get, set, choice, confirmation)
       if (!current()) return
       if (applied) {
         confirmed = true
-        if (access.preference) setAgentDefaults(state.hostId, viewRuntime(state), choice)
+        const fast = get().models.find(item => item.modelId === modelId)?.fast
+        if (access.preference) setAgentDefaults(state.hostId, viewRuntime(state), { ...choice, fast })
         const from = prevName && prevName !== name ? `从 ${prev} ` : ''
-        const suffix = window ? ` · 上下文 ${formatContextWindow(window)}` : ''
-        appendEntry(set, { kind: 'session_event', text: `模型已${from}切换到 ${modelLabel(name, get().reasoningEffort)}${suffix}`, warning: true })
+        const suffix = window ? ` · 上下文 ${formatContextWindow(window)}` : fast ? ' · Fast' : ''
+        showModelSwitch(set, `模型已${from}切换到 ${modelLabel(name, get().reasoningEffort)}${suffix}`)
       }
       void get().refreshSessionStats?.('correct')
     } catch (error) {

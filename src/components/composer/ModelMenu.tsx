@@ -1,4 +1,6 @@
-import type { ModelOption } from '../../api/types'
+import { Check, Infinity as InfinityIcon, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { ModelOption, ReasoningEffortOption } from '../../api/types/extensions'
 import { effortWeight, formatEffortLabel, resolveEffort } from '../../lib/modelEffort'
 import {
   activeContextWindow,
@@ -8,205 +10,174 @@ import {
   modelRowTitle,
 } from '../../store/chat/model'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
-
-/** 菜单与快捷操作都由 useModelMenu 提交选择。 */
-export type ModelMenuController = {
-  reasoningEffort?: string
-  switchModel: (
-    modelId: string,
-    reasoningEffort?: string,
-    windowOverride?: number,
-  ) => void
-  pickOption: (
-    modelId: string,
-    categories: number,
-    patch: { effort?: string; window?: number },
-    fallbackEffort?: string,
-  ) => void
-  draftEffort: (modelId: string) => string | undefined
-  draftWindow: (modelId: string) => number | undefined
-  modelActive: (m: { modelId: string; name?: string }) => boolean
-}
+import type { useModelMenu } from './useModelMenu'
 
 type ModelMenuProps = {
   models: ModelOption[]
-  /** 触发按钮的视口固定定位矩形（useAnchoredMenu 算出，钳制在视口内）。 */
   pos: AnchoredMenuPos
-  menu: ModelMenuController
+  menu: Pick<ReturnType<typeof useModelMenu>, 'activeId' | 'reasoningEffort' | 'switchModel' | 'setModelOpen'>
+  codex?: boolean
   readOnly?: boolean
+  writing?: boolean
   loading?: boolean
   onRetry?: () => void
 }
 
-/**
- * /model 模型菜单弹出层（composer 底部 caption 模型槽）：模型行 +
- * reasoning-effort chips + 每个模型自己声明的上下文窗口 chips。
- * 定位/开关/激活判定归 useModelMenu；effort 保留逻辑
- * （重选同一模型时若仍提供当前 effort 则沿用，否则落到默认档）在菜单行内
- * 组装。窗口 chips 只在目录给出 `_meta.contextWindows`（多于一个）时出现，
- * 且只渲染在那一行内。
- */
-export function ModelMenu({ models, pos, menu, readOnly, loading, onRetry }: ModelMenuProps) {
-  const {
-    reasoningEffort,
-    switchModel,
-    modelActive,
-  } = menu
+function EffortSlider({ levels, selected, disabled, preview, commit }: {
+  levels: ReasoningEffortOption[]
+  selected: ReasoningEffortOption
+  disabled: boolean
+  preview: (value?: string) => void
+  commit: (value: string) => void
+}) {
+  const dragging = useRef(false)
+  const index = levels.indexOf(selected)
+  const last = levels.length - 1
+  const width = `${(index / last) * 100}%`
+  return (
+    <div className="gn-effort-slider relative flex h-9 min-w-0 flex-1 items-center">
+      <div className="pointer-events-none relative mx-3 h-[18px] flex-1">
+        <div className="absolute inset-y-0 -inset-x-[9px] rounded-full bg-gn-muted/20 ring-1 ring-inset ring-gn-muted/10" />
+        <div className="gn-effort-fill absolute inset-y-0 left-0" style={{ width }}>
+          <span className="absolute inset-y-0 -left-[9px] right-0 rounded-l-full bg-[#0785ff]" />
+          <span className="gn-effort-thumb absolute right-0 top-1/2 z-10 size-6 translate-x-1/2 -translate-y-1/2 rounded-full border border-black/10 bg-white shadow-sm" />
+        </div>
+        <div className="absolute inset-y-0 -inset-x-0.5 flex items-center justify-between">
+          {levels.map((level, tick) => (
+            <span key={level.value} className={'gn-effort-tick size-1 rounded-full ' + (tick < index ? 'bg-white/45' : 'bg-gn-muted/55')} />
+          ))}
+        </div>
+      </div>
+      <input
+        type="range" min={0} max={last} step={1} value={index}
+        aria-label="思考强度" aria-valuetext={formatEffortLabel(selected)} disabled={disabled}
+        className="absolute inset-0 h-full w-full cursor-pointer touch-none opacity-0"
+        onPointerDown={event => {
+          if (event.button !== 0) return
+          dragging.current = true
+          event.currentTarget.setPointerCapture?.(event.pointerId)
+        }}
+        onChange={event => {
+          const value = levels[event.currentTarget.valueAsNumber].value
+          if (dragging.current) preview(value)
+          else commit(value)
+        }}
+        onPointerUp={event => {
+          if (!dragging.current) return
+          dragging.current = false
+          commit(levels[event.currentTarget.valueAsNumber].value)
+        }}
+        onPointerCancel={() => {
+          dragging.current = false
+          preview()
+        }}
+      />
+    </div>
+  )
+}
+
+export function ModelMenu({ models, pos, menu, codex, readOnly, writing, loading, onRetry }: ModelMenuProps) {
+  const active = models.find(model => model.modelId === menu.activeId)
+  const activeButton = useRef<HTMLButtonElement>(null)
+  const [preview, setPreview] = useState<string>()
+  const [previous, setPrevious] = useState<{ modelId: string; value: string }>()
+  const efforts = active?.reasoningEfforts ?? []
+  const persistent = codex ? resolveEffort(efforts, 'persistent') : undefined
+  const levels = efforts.filter(level => level !== persistent)
+    .sort((left, right) => effortWeight(left) - effortWeight(right))
+  const current = resolveEffort(efforts, menu.reasoningEffort) ?? efforts.find(level => level.default)
+  const savedLevel = previous?.modelId === active?.modelId ? previous?.value : undefined
+  const normal = resolveEffort(levels, current?.value) ?? resolveEffort(levels, savedLevel)
+    ?? levels.find(level => level.default) ?? levels[0]
+  const displayed = resolveEffort(efforts, preview) ?? current
+  const selected = displayed && displayed !== persistent ? displayed : normal
+  const windows = contextWindowOptions(active)
+  const fast = codex && active?.supportsFast
+  const disabled = readOnly || writing
+  const showSlider = levels.length > 1
+  const showPersistent = !!persistent && !!normal
+  const showControls = showSlider || fast || showPersistent
+
+  useEffect(() => {
+    activeButton.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [active?.modelId])
+
+  async function changeEffort(value: string) {
+    if (!active || current?.value === value) {
+      setPreview(undefined)
+      return
+    }
+    if (value === persistent?.value && normal) setPrevious({ modelId: active.modelId, value: normal.value })
+    setPreview(value)
+    try {
+      await menu.switchModel(active.modelId, value)
+    } finally {
+      setPreview(undefined)
+    }
+  }
 
   return (
-    <div
-      className="pointer-events-auto fixed z-50 flex flex-col gn-modal-panel gn-model-menu"
-      style={{
-        bottom: pos.bottom,
-        right: pos.right,
-        maxHeight: pos.maxH,
-        width: pos.width,
-      }}
-    >
-      <div className="shrink-0 border-b border-gn-prompt-border px-3 py-1.5 text-[11px] font-bold text-gn-fg2">
-        {readOnly ? '模型目录' : '切换模型'}
-      </div>
+    <div role="dialog" aria-label={readOnly ? '模型目录' : '切换模型'} aria-busy={writing || loading}
+      className="pointer-events-auto fixed z-50 flex flex-col gn-modal-panel gn-model-menu p-1.5 text-gn-fg"
+      style={{ bottom: pos.bottom, right: pos.right, maxHeight: pos.maxH, width: pos.width }}>
       <div className="min-h-0 flex-1 overflow-y-auto touch-pan-y overscroll-contain">
         {!models.length && <button type="button" className="px-3 py-2" disabled={loading} onClick={onRetry}>
           {loading ? '读取模型…' : '未找到可用模型 · 重试'}
         </button>}
-        {models.map((m) => {
-          const rawEfforts = m.reasoningEfforts ?? []
-          const defEffort = rawEfforts.find((e) => e.default)
-          const efforts = [...rawEfforts].sort(
-            (a, b) => effortWeight(a) - effortWeight(b),
-          )
-          const active = modelActive(m)
-          // 该模型自己声明的可选窗口；只在该行内渲染，避免把别的模型的
-          // 窗口带到不支持它的模型上（agent 会整次拒收）。
-          const windows = contextWindowOptions(m)
-          const activeWindow = active ? activeContextWindow(m) : undefined
-          // 该模型需要挑的类别数：有档位菜单算一类，窗口菜单（>1 个）算一类。
-          // 非选中模型要点齐这么多类才提交切换（pickOption 的判据）。
-          const categories = (efforts.length > 0 ? 1 : 0) + (windows.length > 0 ? 1 : 0)
-          // 选中模型重选档位时沿用当前档位（还在菜单里就保留），否则用默认档。
-          const currentEffort = active ? resolveEffort(efforts, reasoningEffort) : undefined
-          const keepEffort = currentEffort?.value ?? defEffort?.value
-          // 草稿态高亮：非选中模型只亮用户已点的选项，不亮目录默认值——
-          // 否则会被读成"已经选好了"。
-          const draftEffort = active ? undefined : menu.draftEffort(m.modelId)
-          const draftWindow = active ? undefined : menu.draftWindow(m.modelId)
-          const detail = modelRowDetail(models, m)
-          const title = (
-            <span className="block min-w-0">
-              <span
-                className={`block truncate text-[12px] font-medium ${
-                  active ? 'text-gn-magenta' : 'text-gn-fg'
-                }`}
-              >
-                {modelRowTitle(m)}
-              </span>
-              {detail && (
-                <span
-                  className="mt-0.5 block truncate font-mono text-[10px] leading-tight text-gn-muted"
-                  title={detail}
-                >
-                  {detail}
-                </span>
-              )}
-            </span>
-          )
+        {models.map(model => {
+          const detail = modelRowDetail(models, model)
+          const on = model === active
+          const adjustable = (model.reasoningEfforts?.length ?? 0) > 1 || contextWindowOptions(model).length > 0 || (codex && model.supportsFast)
           return (
-            <div
-              key={m.modelId}
-              data-active={active}
-              className={`border-b border-gn-prompt-border/40 px-3 py-1.5 ${
-                active ? 'bg-gn-bg-highlight/60' : ''
-              }`}
-            >
-              {categories === 0 ? (
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  // 没有档位/窗口 chip 的模型，模型名是唯一的切换入口。
-                  onClick={() => switchModel(m.modelId, keepEffort)}
-                  className="block w-full text-left hover:opacity-90"
-                >
-                  {title}
-                </button>
-              ) : (
-                <div className="block w-full text-left">{title}</div>
-              )}
-              {efforts.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {efforts.map((e) => {
-                    const on = active
-                      ? currentEffort === e
-                      : draftEffort != null &&
-                        (draftEffort === e.value || draftEffort === e.id)
-                    return (
-                      <button
-                        key={e.id || e.value}
-                        aria-pressed={on}
-                        disabled={readOnly}
-                        type="button"
-                        onClick={() =>
-                          active
-                            ? switchModel(m.modelId, e.value)
-                            : menu.pickOption(
-                                m.modelId,
-                                categories,
-                                { effort: e.value },
-                                defEffort?.value,
-                              )
-                        }
-                        title={
-                          e.label !== e.value ? `${e.label} (${e.value})` : e.value
-                        }
-                        className={`rounded border px-1.5 py-[2px] text-[10px] leading-none transition-colors ${
-                          on
-                            ? 'border-gn-magenta text-gn-magenta font-medium'
-                            : 'border-gn-prompt-border/60 text-gn-muted hover:border-gn-prompt-border-active hover:text-gn-fg'
-                        }`}
-                      >
-                        {formatEffortLabel(e)}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-              {windows.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                  {windows.map((w) => {
-                    const on = active ? activeWindow === w : draftWindow === w
-                    return (
-                      <button
-                        key={w}
-                        aria-pressed={on}
-                        disabled={readOnly}
-                        type="button"
-                        onClick={() =>
-                          active
-                            ? switchModel(m.modelId, keepEffort, w)
-                            : menu.pickOption(
-                                m.modelId,
-                                categories,
-                                { window: w },
-                                defEffort?.value,
-                              )
-                        }
-                        title={`${w.toLocaleString()} tokens`}
-                        className={`rounded border px-1.5 py-[2px] text-[10px] leading-none transition-colors ${
-                          on
-                            ? 'border-gn-cyan font-medium text-gn-cyan'
-                            : 'border-gn-prompt-border/60 text-gn-muted hover:border-gn-prompt-border-active hover:text-gn-fg'
-                        }`}
-                      >
-                        {formatContextWindow(w)}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
+            <button key={model.modelId} type="button" ref={on ? activeButton : undefined}
+              aria-pressed={on} disabled={disabled} title={model.description || modelRowTitle(model)}
+              className="flex w-full items-center gap-2 rounded-[9px] px-2.5 py-2 text-left text-[13px] leading-5 enabled:hover:bg-gn-bg-hover aria-pressed:bg-gn-bg-highlight"
+              onClick={() => {
+                if (!on) void menu.switchModel(model.modelId)
+                if (on || !adjustable) menu.setModelOpen(false)
+              }}>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{modelRowTitle(model)}</span>
+                {detail && <span className="block truncate font-mono text-[10px] leading-tight text-gn-muted" title={detail}>{detail}</span>}
+              </span>
+              {on && displayed && <span key={displayed.value} className="gn-effort-label max-w-[40%] truncate font-medium text-gn-fg2 first-letter:uppercase">
+                {formatEffortLabel(displayed)}
+              </span>}
+              {on && <Check size={16} className="shrink-0" aria-hidden />}
+            </button>
           )
         })}
       </div>
+      {active && (showControls || windows.length > 0) && (
+        <div className="shrink-0 border-t border-gn-prompt-border/60 px-2 pt-1.5 pb-0.5 mt-1">
+          {showControls && (
+            <div className="flex items-center justify-center gap-2">
+              {fast && <button type="button" aria-label="Fast" title="Fast · 加速响应，增加用量"
+                className="gn-effort-toggle" aria-pressed={!!active.fast} disabled={disabled}
+                onClick={() => void menu.switchModel(active.modelId, current?.value, { fast: !active.fast })}>
+                <Zap size={16} />
+              </button>}
+              {showSlider && <EffortSlider key={active.modelId} levels={levels} selected={selected}
+                disabled={!!disabled} preview={setPreview} commit={changeEffort} />}
+              {showPersistent && <button type="button" aria-label="Persistent" title="Persistent"
+                className="gn-effort-toggle" aria-pressed={displayed === persistent} disabled={disabled}
+                onClick={() => changeEffort(current === persistent ? normal.value : persistent.value)}>
+                <InfinityIcon size={19} />
+              </button>}
+            </div>
+          )}
+          {windows.length > 0 && <div className="flex flex-wrap items-center justify-center gap-1 py-1" role="group" aria-label="上下文窗口">
+            {windows.map(size => (
+              <button key={size} type="button" disabled={disabled} aria-pressed={activeContextWindow(active) === size}
+                onClick={() => void menu.switchModel(active.modelId, current?.value, { contextWindow: size })}
+                title={size.toLocaleString() + ' tokens'}
+                className="rounded-full border border-gn-prompt-border px-2 py-1 text-[11px] text-gn-muted aria-pressed:border-gn-cyan aria-pressed:text-gn-cyan">
+                {formatContextWindow(size)}
+              </button>
+            ))}
+          </div>}
+        </div>
+      )}
     </div>
   )
 }

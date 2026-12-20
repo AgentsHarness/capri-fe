@@ -277,7 +277,9 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetModelSwitchEcho()
-    vi.mocked(transport.setModel).mockImplementation(async (id, effort, _sid, window) => ({ models: selection(id, effort, window) }))
+    vi.mocked(transport.setModel).mockImplementation(async (id, effort, _sid, options) => ({
+      models: selection(id, effort, typeof options === 'number' ? options : options?.contextWindow),
+    }))
     vi.mocked(transport.runtimeModels).mockResolvedValue(selection('grok-4', 'high'))
   })
 

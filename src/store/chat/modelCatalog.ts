@@ -96,6 +96,7 @@ function catalogChoice(rows: ModelOption[], choice: Choice | undefined): Choice 
 export function validChoice(rows: ModelOption[], choice: Choice) {
   const row = rows.find((m) => m.modelId === choice.modelId && m.available !== false)
   return !!row && (!choice.reasoningEffort || row.reasoningEfforts?.some((opt) => opt.value === choice.reasoningEffort)) &&
+    (choice.fast == null || row.supportsFast === true) &&
     (!choice.contextWindow || contextWindowOptions(row).includes(choice.contextWindow))
 }
 
@@ -107,7 +108,7 @@ export function preferredModel(s: ChatState, models?: ModelOption[]): Choice | u
   const runtimeId = viewRuntime(s)
   const defaults = agentDefaults(s.hostId, runtimeId)
   const saved: Choice | undefined = defaults?.modelId
-    ? { modelId: defaults.modelId, reasoningEffort: defaults.reasoningEffort, contextWindow: defaults.contextWindow }
+    ? { modelId: defaults.modelId, reasoningEffort: defaults.reasoningEffort, contextWindow: defaults.contextWindow, fast: defaults.fast }
     : access.preference ? rememberedModel(usePins.getState().entries, runtimeId) : undefined
   if (!saved || !models) return saved
   const row = models.find(m => m.modelId === saved.modelId && m.available !== false)
@@ -117,6 +118,7 @@ export function preferredModel(s: ChatState, models?: ModelOption[]): Choice | u
   if (defaults?.reasoningEffort && !effort) return
   return {
     modelId: saved.modelId,
+    fast: row.supportsFast ? saved.fast : undefined,
     reasoningEffort: effort?.value,
     contextWindow: saved.contextWindow && contextWindowOptions(row).includes(saved.contextWindow) ? saved.contextWindow : undefined,
   }
@@ -132,6 +134,7 @@ export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
   const choice = pending ?? preferredModel(s, models)
   const currentModelId = choice?.modelId ?? data.currentModelId
   const row = models.find((m) => m.modelId === currentModelId)
+  if (row?.supportsFast) row.fast = choice?.fast ?? data.fast ?? false
   if (row && choice?.contextWindow) row.contextWindowSelection = choice.contextWindow
   const size = activeContextWindow(row)
   const effort = choice ? choice.reasoningEffort : resolveEffort(row?.reasoningEfforts, data.reasoningEffort)?.value ?? data.reasoningEffort

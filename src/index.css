@@ -289,6 +289,77 @@ body.gn-queue-dragging {
   overflow: hidden;
   animation: gn-modal-panel-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
+.gn-modal-panel.gn-model-menu {
+  border-radius: 16px;
+  box-shadow: 0 5px 24px rgb(0 0 0 / 12%);
+}
+.gn-effort-toggle {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-gn-prompt-border);
+  color: var(--color-gn-fg2);
+}
+.gn-effort-toggle:enabled:hover {
+  border-color: var(--color-gn-muted);
+}
+.gn-effort-toggle[aria-pressed='true'] {
+  color: white;
+  background: #0785ff;
+  border-color: transparent;
+}
+.gn-effort-slider:has(:focus-visible) {
+  border-radius: 18px;
+  outline: 2px solid #0785ff;
+}
+.gn-effort-slider input {
+  appearance: none;
+}
+.gn-effort-slider input::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+}
+.gn-effort-slider input::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border: none;
+}
+@keyframes gn-effort-label-in {
+  from { opacity: 0.55; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-gn-motion='off']) .gn-model-menu {
+    .gn-effort-fill {
+      transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .gn-effort-tick {
+      transition: background-color 130ms ease-out;
+    }
+    .gn-effort-thumb {
+      transition: scale 230ms cubic-bezier(0.22, 1.5, 0.36, 1), box-shadow 180ms ease-out;
+    }
+    .gn-effort-slider:has(input:active) {
+      .gn-effort-fill { transition-duration: 120ms; }
+      .gn-effort-thumb {
+        scale: 1.12;
+        box-shadow: 0 2px 6px rgb(0 0 0 / 16%), 0 0 0 4px rgb(7 133 255 / 12%);
+        transition-duration: 110ms;
+      }
+    }
+    .gn-effort-label {
+      animation: gn-effort-label-in 160ms ease-out;
+    }
+    .gn-effort-toggle {
+      transition: background-color 160ms, border-color 160ms, color 160ms, scale 220ms cubic-bezier(0.22, 1.5, 0.36, 1);
+      &:enabled:active { scale: 0.9; transition-duration: 90ms; }
+    }
+  }
+}
 /* usage-info 三 tab 同属一个会话详情弹窗：切 tab 只换内容，不重播遮罩和
    面板的入场动画（从外部首次打开仍走上面的 gn-modal-* 动画）。 */
 .gn-modal-dim.gn-modal-quiet,

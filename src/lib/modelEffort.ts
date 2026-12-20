@@ -1,4 +1,4 @@
-const EFFORT_TOKENS = ['xhigh', 'minimal', 'medium', 'high', 'max', 'low', 'none', 'off'] as const
+const EFFORT_TOKENS = ['xhigh', 'minimal', 'medium', 'high', 'max', 'ultra', 'persistent', 'low', 'none', 'off'] as const
 
 function normalizeToken(s: string): string {
   return s.trim().toLowerCase().replace(/[_\s-]/g, '')
@@ -57,6 +57,8 @@ const EFFORT_WEIGHTS: Record<string, number> = {
   high: 4,
   xhigh: 5,
   max: 6,
+  ultra: 7,
+  persistent: 8,
 }
 
 /** 语义强度权重（从小到大排序）。 */

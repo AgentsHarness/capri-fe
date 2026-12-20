@@ -7,7 +7,7 @@ import { formatTurnDuration } from '../format'
 import { busyPlausibleForView, wireElapsedMs } from '../turnStatus'
 import { turnFailureMarkerSuppressed } from '../turnLifecycle'
 import { modelLabel } from '../model'
-import { appendEntry } from '../entries'
+import { appendEntry, showModelSwitch } from '../entries'
 import { applyFollowUps } from '../followUps'
 import {
   parseScheduledTask,
@@ -118,11 +118,7 @@ export function handleNotifApps(
             const sid = get().sessionId
             const ownSwitch = sid ? isModelSwitchInFlight(sid, id, workspaceScope(get())) : false
             if (changed && prevName && !ownSwitch) {
-              appendEntry(set, {
-                kind: 'session_event',
-                text: `模型已从 ${modelLabel(prevName, prevEffort)} 切换到 ${modelLabel(name, wireEffort)}`,
-                warning: true,
-              })
+              showModelSwitch(set, `模型已从 ${modelLabel(prevName, prevEffort)} 切换到 ${modelLabel(name, wireEffort)}`)
             }
             break
           }

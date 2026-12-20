@@ -196,6 +196,8 @@ export type CustomModelFilters = {
 /** One entry of models.availableModels. */
 export type ModelOption = {
   modelId: string
+  supportsFast?: boolean
+  fast?: boolean
   available?: boolean
   supportsImages?: boolean
   name?: string

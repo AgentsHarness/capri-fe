@@ -26,6 +26,16 @@ export function appendEntry(set: SetState, entry: EntryWithoutId): void {
   }))
 }
 
+export function showModelSwitch(set: SetState, text: string): void {
+  set(({ entries }) => {
+    const last = entries.at(-1)
+    if (last?.kind === 'session_event' && last.modelSwitch) {
+      return { entries: [...entries.slice(0, -1), { ...last, text }] }
+    }
+    return { entries: [...entries, { id: nid(), kind: 'session_event', modelSwitch: true, warning: true, text }] }
+  })
+}
+
 /**
  * 条目的可比较时间戳（epoch ms）：user/assistant/image 用 ts，
  * thought/tool/subagent 用 startedAt。无时间字段的条目（session_event、

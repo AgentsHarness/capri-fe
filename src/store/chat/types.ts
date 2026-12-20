@@ -969,7 +969,7 @@ export interface ChatActions {
   setModel: (
     modelId: string,
     reasoningEffort?: string,
-    opts?: { contextWindow?: number },
+    opts?: { contextWindow?: number; fast?: boolean },
   ) => Promise<void>
   /** History picker: fetch session list and open the overlay. */
   openHistory: () => Promise<void>

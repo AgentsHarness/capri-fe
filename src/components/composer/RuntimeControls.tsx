@@ -1,4 +1,5 @@
 import { usePane } from '../../hooks/usePane'
+import { Zap } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { commandsFor } from '../../commands/registry'
 import { modelAccess, modelBusy, modelRows, readModels, restoreModelName } from '../../store/chat/modelCatalog'
@@ -33,6 +34,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const revision = useChatStore((s) => s.runtimeModelRevision)
   const loadingSession = useChatStore((s) => s.historyLoading || s.newSessionPending)
   const loaded = useChatStore((s) => s.modelCatalogScope === scope)
+  useChatStore(s => s.models)
   const [loading, setLoading] = useState(!loaded)
   const [retry, setRetry] = useState(0)
   const state = useChatStore.getState()
@@ -41,7 +43,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const defaults = useAgentDefaults(state.hostId, runtimeId)
   const remembered = usePins(s => !sessionId && remember ? JSON.stringify(rememberedModel(s.entries, runtimeId)) : undefined)
   const saved = !sessionId && defaults?.modelId
-    ? JSON.stringify([defaults.modelId, defaults.reasoningEffort, defaults.contextWindow]) : remembered
+    ? JSON.stringify([defaults.modelId, defaults.reasoningEffort, defaults.contextWindow, defaults.fast]) : remembered
   const lastPreview = useRef(saved)
   const models = modelRows(state)
   const disconnected = useChatStore(hostDisconnected)
@@ -87,7 +89,8 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     : loading || loadingSession || writing ? '读取模型…'
     : !loaded ? '读取模型失败 · 重试'
     : models.length ? '默认模型' : '未找到可用模型 · 重试'
-  const { caption, effort, name, showPicker, showInfo } = useHostDisplay({
+  const { caption, effort, fast, name, showPicker, showInfo } = useHostDisplay({
+    fast: runtimeId === 'codex' && models.some(model => model.modelId === menu.activeId && model.fast),
     caption: inline?.caption || (showSelection && menu.modelName) || placeholder,
     effort: showSelection && menu.modelName ? menu.reasoningEffort : undefined,
     name: runtime?.name || runtimeId || '待确认',
@@ -97,7 +100,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const picker = (
     <span ref={menu.modelRef} className="relative z-30 flex min-w-0 shrink">
       <button
-        title={`${caption}${effort ? ` (${effort})` : ''} · ${guest ? '访客只读' : '点击切换模型'}`}
+        title={`${caption}${effort ? ` (${effort})` : ''}${fast ? ' · Fast' : ''} · ${guest ? '访客只读' : '点击切换模型'}`}
         ref={menu.modelBtnRef}
         type="button"
         disabled={!canRead || busy || writing}
@@ -110,9 +113,10 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
         }}>
         <span ref={inline?.nameRef} className="min-w-0 truncate">{caption}</span>
         {effort && <span className="shrink-0 whitespace-nowrap">({effort})</span>}
+        {fast && <Zap size={13} className="shrink-0" aria-label="Fast" />}
       </button>
       {canRead && !busy && modelOpen && modelMenuPos && (
-        <ModelMenu models={models} menu={menu} pos={modelMenuPos} readOnly={!write}
+        <ModelMenu models={models} menu={menu} pos={modelMenuPos} readOnly={!write} codex={runtimeId === 'codex'} writing={writing}
           onRetry={() => setRetry((n) => n + 1)} loading={loading} />
       )}
     </span>

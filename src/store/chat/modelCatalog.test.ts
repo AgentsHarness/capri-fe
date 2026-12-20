@@ -249,6 +249,29 @@ it('blocks foreign, guest, compacting and busy selections and stale replies acro
   expect(get().entries).toHaveLength(0)
 })
 
+it('连续切换强度原地更新最后一条提示，保留中间消息和失败记录', async () => {
+  vi.mocked(transport.setModel).mockImplementation(async (modelId, reasoningEffort) => ({
+    models: { ...data, currentModelId: modelId, reasoningEffort },
+  }))
+  await get().setModel('p/a', 'low')
+  const firstId = get().entries[0].id
+  await get().setModel('p/a', 'high')
+  expect(get().entries).toMatchObject([{ id: firstId, text: expect.stringContaining('(high)') }])
+
+  get().appendLocalEntry({ kind: 'user', text: '继续' })
+  await get().setModel('p/a', 'low')
+  vi.mocked(transport.setModel).mockRejectedValueOnce(new Error('拒绝切换'))
+  await get().setModel('p/a', 'high')
+  await get().setModel('p/a', 'low')
+  expect(get().entries).toMatchObject([
+    { id: firstId, text: expect.stringContaining('(high)') },
+    { kind: 'user', text: '继续' },
+    { text: expect.stringContaining('(low)') },
+    { text: expect.stringContaining('拒绝切换') },
+    { text: expect.stringContaining('(low)') },
+  ])
+})
+
 it('serializes rapid choices and reconciles an intervening model event before persisting', async () => {
   let finish!: (v: { models: typeof data }) => void
   vi.mocked(transport.setModel).mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
@@ -259,7 +282,7 @@ it('serializes rapid choices and reconciles an intervening model event before pe
   finish({ models: plain })
   await Promise.all([first, last])
   expect(transport.setModel).toHaveBeenCalledTimes(2)
-  expect(get().entries).toHaveLength(2)
+  expect(get().entries).toMatchObject([{ kind: 'session_event', text: expect.stringContaining('p/a(high)') }])
   expect(agentDefaults('one', 'third')?.modelId).toBe('p/a')
   vi.mocked(transport.setModel).mockImplementationOnce(async () => {
     handleExtMiscEvent(set, get, { type: 'models_update', sessionId: sid, params: data })

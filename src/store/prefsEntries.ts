@@ -62,7 +62,7 @@ export function hubOnlyKey(key: string) {
   return key.startsWith(PREFS_KEY.model) || key.startsWith(PREFS_KEY.agentDefault)
 }
 
-export type ModelChoice = { modelId: string; reasoningEffort?: string; contextWindow?: number }
+export type ModelChoice = { modelId: string; reasoningEffort?: string; contextWindow?: number; fast?: boolean }
 
 export function rememberedModel(entries: PrefsEntries, runtimeId: string): ModelChoice | undefined {
   if (reuseLastSelection(entries)) return modelChoice(entries[modelKey(runtimeId)])
@@ -75,6 +75,7 @@ export function modelChoice(entry: PrefsEntry | undefined): ModelChoice | undefi
     if (typeof value?.modelId !== 'string' || !value.modelId.trim()) return
     return {
       modelId: value.modelId,
+      fast: typeof value.fast === 'boolean' ? value.fast : undefined,
       reasoningEffort: typeof value.reasoningEffort === 'string' ? value.reasoningEffort : undefined,
       contextWindow: Number.isSafeInteger(value.contextWindow) && (value.contextWindow ?? 0) > 0 ? value.contextWindow : undefined,
     }

@@ -32,13 +32,14 @@ export const toolsRpc = {
     modelId: string,
     reasoningEffort: string | undefined,
     sessionId: string,
-    contextWindow?: number,
+    options?: number | Pick<SetModelRequest, 'contextWindow' | 'fast'>,
     idempotencyKey?: string,
   ): Promise<{ warning?: string; models?: import('./runtimes').RuntimeModels }> {
+    const { contextWindow, fast } = typeof options === 'number' ? { contextWindow: options } : options ?? {}
     const res = await this.fetch(this.url(SESSION_PATH.SetModel), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...modelPatchBody(modelId, reasoningEffort, contextWindow), sessionId } satisfies SetModelRequest),
+      body: JSON.stringify({ ...modelPatchBody(modelId, reasoningEffort, contextWindow), sessionId, fast } satisfies SetModelRequest),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
     assertRpcOk(res, data, 'set model failed')

@@ -165,6 +165,7 @@ export type CatalogModel = {
   effortOptions?: EffortOption[]
   contextWindow?: number
   supportsReasoning?: boolean
+  supportsFast?: boolean
   reasoningEfforts?: string[]
 }
 
@@ -395,6 +396,7 @@ export type ModelCatalog = {
   supportsImages?: boolean
   currentModelId: string
   reasoningEffort: string
+  fast?: boolean
   availableModels: CatalogModel[]
 }
 
@@ -579,6 +581,7 @@ export type SessionConfig = {
   runtimeContextWindow?: number
   runtimeModel?: string
   runtimeEffort?: string
+  runtimeFast?: boolean
   cwd: string
   additionalDirectories: string[]
   mcpServers: Record<string, unknown>[]
@@ -625,6 +628,7 @@ export type SessionUpdatesOpts = {
 }
 
 export type SetModelRequest = {
+  fast?: boolean
   runtimeId?: string
   modelId: string
   reasoningEffort?: string

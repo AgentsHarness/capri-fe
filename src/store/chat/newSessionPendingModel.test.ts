@@ -62,6 +62,28 @@ describe('空状态选的模型随新会话下发', () => {
     useChatStore.getState().stopTopTaskPolling()
   })
 
+  it('Codex 草稿调整强度保留 Fast，显式关闭后随新会话传 false', async () => {
+    const preview = { currentModelId: 'astra', reasoningEffort: 'high', availableModels: [
+      { modelId: 'astra', name: 'Astra', supportsFast: true, reasoningEfforts: ['high', 'persistent'] },
+    ] }
+    useChatStore.setState({ ...connectedRuntime('codex', {
+      modelPreview: true, modelSwitch: true, modelCatalog: true, reasoningEffort: true,
+    }), sessionId: undefined })
+    vi.mocked(transport.runtimeModels).mockResolvedValue(preview)
+    const { getState, setState } = useChatStore
+    await readModels(getState, setState)
+    await getState().setModel('astra', 'high', { fast: true })
+    await getState().setModel('astra', 'persistent')
+    expect(getState().pendingModel).toMatchObject({ fast: true, reasoningEffort: 'persistent' })
+    await getState().setModel('astra', undefined, { fast: false })
+    vi.mocked(transport.newSession).mockResolvedValueOnce({ sessionId: NEW_SID, runtimeId: 'codex',
+      models: { ...preview, reasoningEffort: 'persistent' } })
+    await getState().newSession()
+    expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({
+      runtimeModel: 'astra', runtimeEffort: 'persistent', runtimeFast: false,
+    }))
+  })
+
   it('Pi 创建时携带模型和强度，采用 Host 返回的工作目录，不写入 Grok 默认模型', async () => {
     vi.mocked(transport.runtimeModels).mockResolvedValue({ availableModels: [{ modelId: 'local/test', name: 'Test', reasoningEfforts: ['low'] }] })
     const sessionId = `pi_${'3'.repeat(32)}`

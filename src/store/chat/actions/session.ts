@@ -552,6 +552,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         ...(runtimeModel ? {
           runtimeModel: runtimeModel.modelId,
           runtimeEffort: runtimeModel.reasoningEffort,
+          runtimeFast: runtimeModel.fast,
           runtimeContextWindow: runtimeModel.contextWindow,
         } : {}),
         cwd: startCwd,

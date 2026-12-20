@@ -472,33 +472,6 @@
     > div + div { margin-top: 4px; line-height: 1.45; }
   }
 
-  .gn-model-menu {
-    [data-active] {
-      padding: 10px;
-      border: 0;
-      border-radius: 10px;
-      &[data-active='true'] { background: var(--color-gn-bg-hover); }
-      > button > span { font-size: 14px; color: var(--color-gn-fg); }
-      > button:enabled:hover > span { text-decoration: underline; }
-    }
-    button[aria-pressed] {
-      min-height: 28px;
-      padding-inline: 9px;
-      border-color: var(--color-gn-prompt-border);
-      border-radius: 20px;
-      background: var(--color-gn-bg-base);
-      color: var(--color-gn-fg2);
-      &:enabled:hover { border-color: var(--color-gn-muted); }
-      &[aria-pressed='true'] {
-        background: var(--color-gn-fg);
-        color: var(--color-gn-bg-base);
-        border-color: transparent;
-      }
-    }
-    > .border-t { margin-top: 4px; padding: 10px; background: transparent; }
-    label { cursor: pointer; color: var(--color-gn-fg2); }
-  }
-
   @container capri (width < 40rem) {
     --dialog-pad: 14px;
     .gn-modal-dim:not(.gn-settings-overlay, .items-stretch, .p-0) { padding: 10px; }

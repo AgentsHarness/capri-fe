@@ -614,7 +614,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     }
   },
 
-  setModel: async (id: string, effort?: string, options?: { contextWindow?: number }) => {
+  setModel: async (id: string, effort?: string, options?: { contextWindow?: number; fast?: boolean }) => {
     await selectRuntimeModel(get, set, id, effort, options)
   },
   } satisfies Partial<ChatState>

@@ -263,6 +263,7 @@ export type ScrollEntry =
       id: string
       kind: 'session_event'
       text: string
+      modelSwitch?: boolean
       recap?: boolean
       warning?: boolean
       /**
