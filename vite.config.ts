@@ -68,6 +68,14 @@ export default defineConfig({
         target: process.env.VITE_PROXY_TARGET || 'http://localhost:8765',
         changeOrigin: true,
         ws: false,
+        configure(proxy) {
+          // Host 被强制结束时上游只触发 close，pipe 不会结束浏览器侧的 SSE。
+          proxy.on('proxyRes', (upstream, _req, res) => {
+            upstream.once('close', () => {
+              if (!upstream.complete) res.end()
+            })
+          })
+        },
       },
     },
   },

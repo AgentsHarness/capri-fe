@@ -34,6 +34,8 @@ class LocalTransportImpl {
   /** 当前本机 SSE 绑定的 hostId 与 base；hub 近路切换时用来判断是否要换绑。 */
   sseHostId: string | null = null
   sseBase = ''
+  /** localhost 页面启动时的 Host 进程标识，跨 SSE 重连保留。 */
+  pageInstanceId?: string
   ws: WebSocket | null = null
   handlers = new Set<TransportHandler>()
   base: string

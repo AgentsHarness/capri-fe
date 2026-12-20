@@ -30,13 +30,19 @@ export function setPromptAccount(origin: string, identity: 'local' | AccessRole 
   account = owner ? JSON.stringify([origin, owner]) : ''
 }
 
-export function promptTarget(state: ChatState): PromptTarget | undefined {
+// 新会话选目录前也能输入草稿。空目录只用于保存草稿，不能作为消息投递目标。
+export function draftTarget(state: ChatState): PromptTarget | undefined {
   const hostId = state.hostId
   const runtimeId = viewRuntime(state)
   const cwd = state.sessionId ? state.cwd : state.emptyCwd
-  if (!account || state.guestIdentity || !hostId || !runtimeId || !cwd ||
+  if (!account || state.guestIdentity || !hostId || !runtimeId || (state.sessionId && !cwd) ||
       (state.selectedHostId && state.selectedHostId !== hostId)) return
-  return { account, hostId, runtimeId, cwd, sessionId: state.sessionId ?? '' }
+  return { account, hostId, runtimeId, cwd: cwd ?? '', sessionId: state.sessionId ?? '' }
+}
+
+export function promptTarget(state: ChatState): PromptTarget | undefined {
+  const target = draftTarget(state)
+  return target?.cwd ? target : undefined
 }
 
 export function targetKey(target: PromptTarget) {

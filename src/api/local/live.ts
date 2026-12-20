@@ -36,6 +36,29 @@ export function reconnectDelayMs(attempt: number): number {
  */
 const defineMixin = <T>(mixin: T): T => mixin
 
+// localhost 配对 Hub 后仍可走同源 SSE。新进程的序号可能从头开始，
+// 在旧水位过滤和会话恢复之前重新启动页面。其他端口的近路另算。
+function reloadIfRestarted(ctx: TransportCtx, instanceId: unknown): boolean {
+  if (!ctx.pageInstanceId || typeof instanceId !== 'string' || !instanceId || instanceId === ctx.pageInstanceId) return false
+  ctx.disconnect()
+  location.reload()
+  return true
+}
+
+// 重启后更换了密钥（SSE 返回 401）或选用了中继时收不到本机 hello，
+// 用免鉴权的页面启动端点复核。探测失败等下一次连接事件再试。
+async function checkPageHost(ctx: TransportCtx) {
+  const { gen, selectedHostId } = ctx
+  try {
+    const res = await ctx.fetch(SESSION_PATH.Hosts, { cache: 'no-store' }, { auth: false, timeoutMs: 3000 })
+    if (!res.ok) return
+    const data = await res.json()
+    if (ctx.gen === gen && ctx.selectedHostId === selectedHostId) reloadIfRestarted(ctx, data?.instanceId)
+  } catch {
+    // Host 还未恢复。
+  }
+}
+
 export const liveMixin = defineMixin({
 
   /** 同步切换请求归属和订阅；返回的 promise 供首批 RPC 等待必要的近路验证。 */
@@ -166,7 +189,12 @@ export const liveMixin = defineMixin({
     // host 的 live 事件混入视图。local 模式：本机事件全放行。
     const host = (ev as { hostId?: string }).hostId
     if (this.mode === 'hub' && host && host !== this.selectedHostId) return
-    if (ev.type === 'hosts_changed') clearHostRegistryHandoff()
+    if (ev.type === 'hosts_changed') {
+      clearHostRegistryHandoff()
+      if (this.pageInstanceId && !this.isLocalDirect() && this.selectedHostId === this.pageHostId()) {
+        void checkPageHost(this)
+      }
+    }
     // 通道活着：任何事件（含被过滤的）都证明 live 连接在送达数据。
     this.lastLiveAt = Date.now()
     for (const h of this.handlers) h(ev)
@@ -607,6 +635,7 @@ export const liveMixin = defineMixin({
       try {
         const data = JSON.parse(msg.data) as AcpEvent & { hostId?: string }
         if (data && typeof data === 'object' && 'type' in data) {
+          if (!sseBase && data.type === 'hello' && reloadIfRestarted(this, data.instanceId)) return
           // 近路的端口随时可能被别人占走（那台 host 换了 PORT、另一台 host
           // 重启绑到了同一端口）。host 在 /events 的 hello/ready 里自报 hostId：
           // 与这条近路的 host 不符，说明应答者已经不是它了——立即作废近路、
@@ -640,6 +669,7 @@ export const liveMixin = defineMixin({
       // 浏览器关闭该 EventSource 且不再重试——local 模式（默认模式）的
       // live 通道就此死亡，用户只能刷新页面。这里接管重连。
       if (es.readyState !== EventSource.CLOSED) return
+      if (!sseBase && this.pageInstanceId) void checkPageHost(this)
       es.close()
       this.es = null
       this.sseHostId = null

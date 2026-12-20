@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { Composer } from './Composer'
 import { useChatStore } from '../../store/chat'
+import { setPromptAccount } from '../../store/chat/localPrompts'
 import { workspaceScope } from '../../store/chat/workspace'
 import { usePins } from '../../store/historyPins'
 import { watchNativePreferences } from '../../store/chat/nativePreferences'
@@ -58,6 +59,30 @@ afterAll(() => {
 })
 
 describe('断线时保留输入区', () => {
+  it('选目录前的草稿跨刷新恢复，选定目录后只在该目录恢复', () => {
+    const initial = useChatStore.getState()
+    setPromptAccount('', 'local')
+    useChatStore.setState({ ...connectedRuntime('codex'), conn: 'ready', sessionId: undefined, emptyCwd: undefined })
+    let view = render(<Composer />)
+    try {
+      const input = () => screen.getByRole('textbox')
+      fireEvent.change(input(), { target: { value: '重启前的草稿' } })
+      view.unmount()
+      view = render(<Composer />)
+      expect(input()).toHaveValue('重启前的草稿')
+      act(() => useChatStore.getState().setEmptyCwd('/work'))
+      expect(input()).toHaveValue('重启前的草稿')
+      act(() => useChatStore.setState({ emptyCwd: undefined }))
+      expect(input()).toHaveValue('')
+      act(() => useChatStore.getState().setEmptyCwd('/work'))
+      expect(input()).toHaveValue('重启前的草稿')
+    } finally {
+      view.unmount()
+      setPromptAccount('', null)
+      useChatStore.setState(initial, true)
+    }
+  })
+
   it.each(['Hub', 'Host'])('%s 断开后保留草稿和控件，重新握手后按新能力恢复', async source => {
     const previous = useThemeStore.getState().preference
     const initial = useChatStore.getState()

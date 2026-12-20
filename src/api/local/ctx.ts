@@ -98,6 +98,7 @@ export interface TransportCtx extends TransportApi, TransportInternals {
   es: EventSource | null
   sseHostId: string | null
   sseBase: string
+  pageInstanceId?: string
   ws: WebSocket | null
   handlers: Set<TransportHandler>
   base: string

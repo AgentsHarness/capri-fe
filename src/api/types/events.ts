@@ -21,6 +21,8 @@ export type AcpEvent = ExplicitEvent | Exclude<
 type ExplicitEvent =
   | (SnapshotFields<HostHello> & {
       type: 'hello'
+      /** 本机 /events 首帧携带的 Host 进程标识。 */
+      instanceId?: string
       /** Hub hello carries the device registry and this subscriber's identity. */
       service?: 'hub'
       hosts?: HostInfo[]

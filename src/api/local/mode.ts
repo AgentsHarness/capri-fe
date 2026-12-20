@@ -35,7 +35,7 @@ export const modeMixin = {
     try {
       res = await this.fetch(
         this.base + SESSION_PATH.Hosts,
-        {},
+        { cache: 'no-store' },
         // hubLevel：模式探测是 hub 级请求（不带 ?host=），绝不能被
         // host 切换 / setConnectionMode 的 abortInflight 风暴打断——
         // 被 abort 会走下面的 catch 误判成网络故障。
@@ -64,6 +64,7 @@ export const modeMixin = {
       mode?: string
       hubUrl?: string
       hostId?: string
+      instanceId?: string
       port?: number
     } | null
     if (!data) return { mode: null, hubUrl: '' }
@@ -85,6 +86,9 @@ export const modeMixin = {
     // capri-host answers its own registry with `mode`; the hub's does not (it
     // publishes a host list + defaultHostId instead).
     if (typeof data.mode === 'string' && hostLocalId) {
+      if (!this.base && this.pageIsLoopback() && typeof data.instanceId === 'string' && data.instanceId) {
+        this.pageInstanceId ??= data.instanceId
+      }
       if (data.mode === 'hub') {
         return {
           mode: 'hub',

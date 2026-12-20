@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { usePane } from '../../hooks/usePane'
 import { KEY } from '../../lib/keys'
 import { hasPersistentStorage, loadJSON, removeKey, trySaveJSON } from '../../lib/storage'
-import { currentTargetKey, promptTarget, targetKey, type PromptTarget } from '../../store/chat/localPrompts'
+import { draftTarget, targetKey, type PromptTarget } from '../../store/chat/localPrompts'
 import type { ComposerDraft } from './useComposerDraft'
 import type { PasteChip } from './pasteChips'
 
@@ -22,26 +22,31 @@ function validDraft(row: SavedDraft | null): row is SavedDraft {
     (!row.missing || Array.isArray(row.missing))
 }
 
+function retireDraft(key: string | undefined, version: number | undefined) {
+  if (!key || version == null) return
+  const stored = loadJSON<SavedDraft | null>(KEY.draft + key, null)
+  if (stored?.at === version) removeKey(KEY.draft + key)
+}
+
 export function useLocalDraft(draft: ComposerDraft, picked: string[], setPicked: (paths: string[]) => void) {
   const { useChatStore } = usePane()
-  const key = useChatStore(currentTargetKey)
+  const key = useChatStore(state => {
+    const target = draftTarget(state)
+    return target && targetKey(target)
+  })
   const { text, chips, shellMode, setText, setChips, setShellMode } = draft
   const [missing, setMissing] = useState<string[]>([])
   const [failed, setFailed] = useState(false)
   const active = useRef<string | undefined>(undefined)
   const lastSaved = useRef<number | undefined>(undefined)
   const hasContent = !!text || !!chips.length || !!missing.length
-  const retire = (version: number | undefined) => {
-    if (!key || version == null) return
-    const stored = loadJSON<SavedDraft | null>(KEY.draft + key, null)
-    if (stored?.at !== version) return
-    removeKey(KEY.draft + key)
-  }
+  const retire = (version: number | undefined) => retireDraft(key, version)
 
   useLayoutEffect(() => {
-    const target = promptTarget(useChatStore.getState())
+    const target = draftTarget(useChatStore.getState())
+    const prior = active.current
+    const priorVersion = lastSaved.current
     if (key !== active.current) {
-      const prior = active.current
       active.current = key
       const saved = key ? loadJSON<SavedDraft | null>(KEY.draft + key, null) : null
       lastSaved.current = undefined
@@ -55,7 +60,9 @@ export function useLocalDraft(draft: ComposerDraft, picked: string[], setPicked:
         lastSaved.current = saved.at
         return
       }
-      if (prior) {
+      // 首次选择目录时把未归档的输入带过去，保存成功后才清除原副本。
+      const choosingDirectory = target?.cwd && !target.sessionId && prior === targetKey({ ...target, cwd: '' })
+      if (prior && !choosingDirectory) {
         setText('')
         setShellMode(false)
         setChips([])
@@ -66,10 +73,7 @@ export function useLocalDraft(draft: ComposerDraft, picked: string[], setPicked:
     }
     if (!key || !target || targetKey(target) !== key) return
     if (!hasContent) {
-      if (lastSaved.current != null) {
-        const saved = loadJSON<SavedDraft | null>(KEY.draft + key, null)
-        if (saved?.at === lastSaved.current) removeKey(KEY.draft + key)
-      }
+      retireDraft(key, lastSaved.current)
       lastSaved.current = undefined
       setFailed(false)
       return
@@ -77,6 +81,7 @@ export function useLocalDraft(draft: ComposerDraft, picked: string[], setPicked:
     const saved: SavedDraft = { ...target, text, chips, picked, shellMode, at: Date.now(), missing }
     lastSaved.current = saved.at
     if (trySaveJSON(KEY.draft + key, saved)) {
+      if (prior !== key) retireDraft(prior, priorVersion)
       setFailed(!hasPersistentStorage())
       return
     }

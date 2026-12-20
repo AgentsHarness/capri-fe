@@ -567,6 +567,97 @@ describe('discoverLocalHost', () => {
     )
   }
 
+  async function openPageHost(mode: 'local' | 'hub', hostname = 'localhost') {
+    const reload = vi.fn()
+    vi.stubGlobal('location', { hostname, reload, href: 'http://' + hostname + '/' })
+    stubEventSource()
+    const t = makeTransport()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      mode, hostId: 'mba', hubUrl: 'https://hub.example', instanceId: 'first',
+    })))
+    const boot = await t.detectMode()
+    t.setConnectionMode(mode, boot.hubUrl)
+    t.setLocalHostId(boot.localHostId!)
+    if (mode === 'hub') await t.setHost('mba')
+    else t.connect()
+    return { t, reload }
+  }
+
+  function hello(instanceId?: string, hostId = 'mba') {
+    return new MessageEvent('message', { data: JSON.stringify({ type: 'hello', hostId, instanceId }) })
+  }
+
+  it.each(['local', 'hub'] as const)('%s 下 localhost 同进程重连正常收事件，新进程仅刷新一次', async mode => {
+    const { t, reload } = await openPageHost(mode)
+    const events: unknown[] = []
+    t.onEvent(ev => events.push(ev))
+    const sse = t.es!
+    sse.onmessage!(hello('first'))
+    sse.onmessage!(hello())
+    sse.onmessage!(hello('first'))
+    expect(events).toHaveLength(3)
+    expect(reload).not.toHaveBeenCalled()
+    sse.onmessage!(hello('second'))
+    sse.onmessage!(hello('second'))
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(events).toHaveLength(3)
+  })
+
+  it('重新建连保留页面启动标识，已关闭的 SSE 不能触发刷新', async () => {
+    const { t, reload } = await openPageHost('local', '[::1]')
+    const previous = t.es!
+    t.connect()
+    previous.onmessage!(hello('second'))
+    expect(reload).not.toHaveBeenCalled()
+    t.es!.onmessage!(hello('second'))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('局域网页面和切到另一端口的直连都不按页面进程标识刷新', async () => {
+    const lan = await openPageHost('local', '192.168.1.10')
+    lan.t.es!.onmessage!(hello('second'))
+    expect(lan.reload).not.toHaveBeenCalled()
+    lan.t.disconnect()
+
+    const { t, reload } = await openPageHost('hub')
+    t.localRoutes.set('mbp', { base: 'http://127.0.0.1:8766', port: 8766, probe: 'open', authRequired: false })
+    await t.setHost('mbp')
+    t.es!.onmessage!(hello('other', 'mbp'))
+    expect(reload).not.toHaveBeenCalled()
+    expect(t.isLocalDirect()).toBe(true)
+    t.disconnect()
+  })
+
+  it('重启后 SSE 永久关闭，免鉴权探测确认新进程才刷新', async () => {
+    const { t, reload } = await openPageHost('local', '127.0.0.1')
+    const probe = vi.fn(async () => Response.json({ instanceId: 'second' }))
+    vi.stubGlobal('fetch', probe)
+    const sse = t.es!
+    Object.defineProperty(sse, 'readyState', { value: EventSource.CLOSED })
+    sse.onerror!(new Event('error'))
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    expect(probe).toHaveBeenCalledWith('/api/hosts', expect.objectContaining({ cache: 'no-store' }))
+  })
+
+  it('本机走中继时按页面源复核，切走后忽略迟到的重启应答', async () => {
+    const { t, reload } = await openPageHost('hub')
+    t.setRouteChoice('mba', 'relay')
+    let respond!: (res: Response) => void
+    const pending = new Promise<Response>(resolve => { respond = resolve })
+    const probe = vi.fn().mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(Response.json({ instanceId: 'second' }))
+    vi.stubGlobal('fetch', probe)
+    t.emitLocal({ type: 'hosts_changed' })
+    await t.setHost(null)
+    respond(Response.json({ instanceId: 'second' }))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(reload).not.toHaveBeenCalled()
+    await t.setHost('mba')
+    t.emitLocal({ type: 'hosts_changed' })
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+    expect(probe).toHaveBeenCalledWith('/api/hosts', expect.anything())
+  })
+
   it('本机 SSE 上的 hello 自报了别的 hostId：近路立即作废，回落 hub 中继', async () => {
     const t = makeTransport()
     stubEventSource()
