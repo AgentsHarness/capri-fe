@@ -70,13 +70,14 @@ export function GitPanelHeader({
   const codex = useCodexTheme()
   return (
     <>
-        <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-gn-prompt-border bg-gn-bg-base px-3 py-1.5 sm:px-4">
+        <header className={codex ? 'flex min-h-11 shrink-0 items-center gap-2 border-b border-gn-prompt-border bg-gn-bg-base px-3 py-1.5 sm:px-4' : 'gn-modal-header'}>
+          {!codex && <GitBranchIcon size={16} className="text-gn-blue" aria-hidden />}
           <span className="text-[14px] font-bold text-gn-fg">{codex ? 'Git' : 'git'}</span>
 
           {readOnly && <span className="text-[11px] text-gn-muted">只读</span>}
           {!canBrowseRefs && !notRepo && branch && (
             <span className="flex min-w-0 items-center gap-1 font-mono text-[12px] text-gn-cyan" title={branch}>
-              <GitBranchIcon size={12} className="shrink-0" aria-hidden />
+              {codex && <GitBranchIcon size={12} className="shrink-0" aria-hidden />}
               <span className="truncate">{branch}</span>
             </span>
           )}
@@ -89,7 +90,7 @@ export function GitPanelHeader({
                 title={branch}
                 className="flex min-w-0 max-w-[38cqw] items-center gap-1 truncate rounded px-1 py-0.5 font-mono text-[12px] text-gn-cyan hover:bg-gn-bg-highlight sm:max-w-[220px]"
               >
-                <GitBranchIcon size={12} className="shrink-0" aria-hidden />
+                {codex && <GitBranchIcon size={12} className="shrink-0" aria-hidden />}
                 <span className="truncate">{branch === '(detached)' ? 'detached' : branch}</span>
               </button>
               {(status?.ahead ?? 0) > 0 && (
@@ -170,7 +171,7 @@ export function GitPanelHeader({
             </span>
           ) : null}
 
-          <div className="ml-auto flex items-center gap-0.5">
+          <div className="gn-modal-actions ml-auto flex items-center gap-0.5">
             {!notRepo && (
               <button
                 type="button"
@@ -181,7 +182,7 @@ export function GitPanelHeader({
                 className="rounded p-1.5 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-40"
                 title="重新拉取 git 状态"
               >
-                <span className="hidden sm:inline text-[11px] px-1">刷新</span>
+                <span className={codex ? 'hidden sm:inline text-[11px] px-1' : 'sr-only'}>刷新</span>
                 <RefreshCw size={13} className={`inline ${loading || busy ? 'animate-spin' : ''}`} />
               </button>
             )}

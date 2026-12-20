@@ -1,3 +1,4 @@
+import { ModalHeader } from '../ui/ModalHeader'
 import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { FileBackdrop } from '../ui/FileReferences'
@@ -5,7 +6,7 @@ import { imageBlock, pickedPaths } from '../../lib/promptAttachments'
 import { ImageAttachment } from '../ui/ImageAttachment'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, X } from 'lucide-react'
+import { ImagePlus, Pencil, X } from 'lucide-react'
 import {
   canEditQueuedImages,
   imageBlocksOf,
@@ -143,8 +144,7 @@ export function QueueEditModal() {
       }}
     >
       <div className="mt-16 w-full max-w-[640px] gn-modal-panel">
-        <header className="gn-modal-header">
-          <span className="text-[13px] font-bold text-gn-fg">编辑排队消息</span>
+        <ModalHeader icon={Pencil} title="编辑排队消息" onClose={() => usePromptQueue.getState().cancelEdit()}>
           <span className="font-mono text-[10.5px] text-gn-gutter">
             {editIndex != null ? editIndex + 1 : 0}/{total}
           </span>
@@ -153,16 +153,7 @@ export function QueueEditModal() {
               发送失败
             </span>
           ) : null}
-          <button
-            type="button"
-            onClick={() => usePromptQueue.getState().cancelEdit()}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
+        </ModalHeader>
 
         <div className="px-4 py-3">
           <div className={codex ? 'gn-queue-editor' : 'contents'}>

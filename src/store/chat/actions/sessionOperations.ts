@@ -6,6 +6,7 @@ import { activityAccess, activityScope } from '../activity'
 import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
 import { nid } from '../ids'
 import { modesFor } from '../modePersist'
+import { canDeleteSessionDirectly, runtimeOf } from '../runtimes'
 import { settleUntrackedTask, TASK_KILL_STATUS_TEXT } from '../tasks'
 import type { ChatState, SetState } from '../types'
 
@@ -94,15 +95,24 @@ export function sessionOperations(set: SetState, get: () => ChatState) {
     },
 
     deleteSession: async (sessionId, cwd) => {
+      const state = get()
+      if (!canDeleteSessionDirectly(state, sessionId)) return
+      const runtimeId = runtimeOf(sessionId, state)
       // Capture the verdict BEFORE the delete request: sessionDelete can
       // take a while (worktree cleanup etc.), and the user may switch to
       // that session mid-request — the auto-fallback decision must reflect
       // the session's identity when the delete was issued, not after the
       // await (otherwise a historical delete could spuriously end the
       // newly-focused session and create a fresh one).
-      const isCurrent = sessionId === get().sessionId
+      const isCurrent = sessionId === state.sessionId
       try {
-        await transport.sessionDelete(sessionId, cwd)
+        if (runtimeId === 'grok') {
+          await transport.sessionDelete(sessionId, cwd)
+        } else {
+          if (!cwd) return
+          await transport.changeArchive({ action: 'deleteDirect', runtimeId, sessionId, cwd })
+        }
+        if (get().hostId !== state.hostId) return
         usePins.getState().removeSessionPrefs(sessionId)
         get().clearCompletedNotice?.(sessionId)
         clearPlanMode(sessionId)
@@ -117,10 +127,15 @@ export function sessionOperations(set: SetState, get: () => ChatState) {
         // and a bump after dispatch makes isAsyncScopeCurrent drop the
         // fresh lists (the sidebar kept showing the deleted session until
         // an unrelated refresh).
-        if (isCurrent) get().resetToEmpty()
+        if (isCurrent && get().sessionId === sessionId) get().resetToEmpty()
         void get().refreshSessionLists()
       } catch (e) {
+        if (get().hostId !== state.hostId) return
         const msg = e instanceof Error ? e.message : String(e)
+        if (runtimeId !== 'grok') {
+          pushToast(`永久删除失败：${msg}`, { type: 'error' })
+          return
+        }
         set({
           entries: [...get().entries, { id: nid(), kind: 'error', text: `删除会话失败: ${msg}` }],
         })

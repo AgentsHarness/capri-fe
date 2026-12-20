@@ -414,10 +414,6 @@
   }
   .gn-history .gn-history-search { padding-block: 5px 8px; }
 
-  .gn-host .gn-menu > .relative:has(> button.absolute + button.absolute) {
-    > button.w-full { padding-right: 74px; }
-    > button.absolute:has(+ button.absolute) { right: 38px; }
-  }
   .gn-theme-menu { width: min(208px, 90cqw); }
   .gn-more > button.w-full { min-height: 42px; }
   .gn-menu-sel { background: var(--color-gn-bg-highlight); }
@@ -460,6 +456,26 @@
     }
     > .overflow-y-auto { scroll-padding-block: 4px; }
     .font-mono { font-family: var(--font-ui); }
+  }
+
+  .gn-model-menu {
+    .gn-model-row { border-radius: 9px; }
+    .gn-model-controls { margin-top: 4px; padding: 6px 8px 2px; }
+    .gn-model-windows button { border-radius: 999px; }
+    .gn-effort-toggle {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      &[aria-pressed='true'] {
+        color: white;
+        background: #0785ff;
+        border-color: transparent;
+      }
+    }
+    .gn-effort-slider:has(:focus-visible) {
+      border-radius: 18px;
+      outline-color: #0785ff;
+    }
   }
 
   .gn-mode-menu button[aria-pressed] {

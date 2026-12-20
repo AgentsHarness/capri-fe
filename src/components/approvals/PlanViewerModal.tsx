@@ -1,7 +1,8 @@
+import { ModalHeader } from '../ui/ModalHeader'
 import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { ListChecks } from 'lucide-react'
 import { feature } from '../../store/chat/extensions'
 import { planDocFromEntries, planDocFromRequests } from '../../scrollback/planDoc'
 import { Markdown } from '../ui/Markdown'
@@ -113,26 +114,10 @@ export function PlanViewerModal() {
         tabIndex={-1}
         className="mt-8 flex max-h-[min(80cqh,36rem)] w-full max-w-[640px] flex-col gn-modal-panel"
       >
-        <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '当前计划' : '/view-plan'}</span>
-          {hasPlan && (
-            <span className="font-mono text-[11px] text-gn-muted">plan.md</span>
-          )}
-          {hasTodos && (
-            <span className="font-mono text-[11px] tabular-nums text-gn-muted">
-              {completed}/{total} 完成
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => close()}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
+        <ModalHeader icon={ListChecks} title={codex ? '当前计划' : '/view-plan'} onClose={() => close()}>
+          {hasPlan && <span className="text-[12px] text-gn-fg2">plan.md</span>}
+          {hasTodos && <span className="text-[12px] tabular-nums text-gn-fg2">{completed}/{total} 完成</span>}
+        </ModalHeader>
 
         {hasPlan ? (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">

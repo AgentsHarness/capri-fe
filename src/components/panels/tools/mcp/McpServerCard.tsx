@@ -48,10 +48,12 @@ export function McpServerCard({ row, query, locked, isPending, onToggle, onToggl
           <span className="ml-2 font-normal text-gn-muted">{row.displayName}</span>
         )}
       </span>
-      <span className="shrink-0" title={status}>{serverLabel(row)}</span>
-      {count != null && enabled && <span className="shrink-0">
-        {count < tools.length ? '工具 ' + count + '/' + tools.length : count + ' 个工具'}
-      </span>}
+      <span className="gn-mcp-meta contents">
+        <span className="shrink-0" title={status}>{serverLabel(row)}</span>
+        {count != null && enabled && <span className="shrink-0">
+          {count < tools.length ? '工具 ' + count + '/' + tools.length : count + ' 个工具'}
+        </span>}
+      </span>
       {expandable && !matched && <ChevronRight size={14} aria-hidden className={expanded ? 'rotate-90' : ''} />}
     </>
   )
@@ -60,10 +62,10 @@ export function McpServerCard({ row, query, locked, isPending, onToggle, onToggl
       <div className="flex items-center gap-3">
         {expandable && !matched ? (
           <button type="button" aria-expanded={expanded} onClick={() => setCollapsed(!collapsed)}
-            className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded py-1 text-left hover:bg-gn-bg-hover">
+            className="gn-mcp-summary flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded py-1 text-left hover:bg-gn-bg-hover">
             {header}
           </button>
-        ) : <div className="flex min-h-9 min-w-0 flex-1 items-center gap-2 py-1">{header}</div>}
+        ) : <div className="gn-mcp-summary flex min-h-9 min-w-0 flex-1 items-center gap-2 py-1">{header}</div>}
         {onToggle && <ToggleTabs title={'服务器 ' + row.name} on={enabled} busy={isPending()}
           disabled={locked} onClick={() => onToggle(!enabled)} />}
       </div>
@@ -76,7 +78,7 @@ export function McpServerCard({ row, query, locked, isPending, onToggle, onToggl
       {row.toolsError && <p className="break-all py-1 text-gn-warning">{row.toolsError}</p>}
       {row.resourceError && <p className="break-all py-1 text-gn-warning">{row.resourceError}</p>}
       {expanded && <>
-        {visibleTools.length > 0 && <ul className="flex flex-wrap gap-1.5 py-1.5">
+        {visibleTools.length > 0 && <ul className="gn-mcp-tools flex flex-wrap gap-1.5 py-1.5">
           {visibleTools.map(tool => {
             const disabled = tool.enabled === false || !enabled
             const label = <>{tool.name}{disabled && <span className="ml-1.5 text-gn-muted">已禁用</span>}</>
@@ -92,7 +94,7 @@ export function McpServerCard({ row, query, locked, isPending, onToggle, onToggl
             )
           })}
         </ul>}
-        {detail && <div className="mb-1 space-y-1.5 break-words rounded bg-gn-bg-dark/50 p-3 text-gn-fg2">
+        {detail && <div className="gn-mcp-detail mb-1 space-y-1.5 break-words rounded bg-gn-bg-dark/50 p-3 text-gn-fg2">
           <div className="flex min-h-8 items-center justify-between gap-2">
             <strong className="break-all">{detail.displayName || detail.name}</strong>
             {enabled && onToggleTool && <ToggleTabs title={'工具 ' + detail.name} on={detail.enabled !== false}

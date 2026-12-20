@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from 'react'
 import type { ScrollEntry } from '../../api/types'
+import { wheelDeltaPx } from '../../lib/wheelDeltaPx'
 import type { TurnSettleMode } from './useScrollRestore'
 import {
   PULL_DWELL_MS,
@@ -17,14 +18,6 @@ import {
   TOP_PAGE_COOLDOWN_MS,
   TOUCH_UP_SWIPE_PX,
 } from './constants'
-
-/** wheel deltaY → 像素（Firefox 按行、按页上报时换算）。 */
-function wheelDeltaPx(e: WheelEvent, box: HTMLDivElement) {
-  const d = e.deltaY
-  if (e.deltaMode === 1) return d * 16
-  if (e.deltaMode === 2) return d * (box.clientHeight || 400)
-  return d
-}
 
 /**
  * 「加载上一轮」触发纪律。

@@ -1,4 +1,5 @@
 import { usePane } from '../../../hooks/usePane'
+import { useCodexTheme } from '../../../store/theme'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check,
@@ -58,6 +59,7 @@ interface HostSettingsProps {
 
 export function HostSettingsPage({ embedded }: HostSettingsProps) {
   const { pushToast, transport } = usePane()
+  const codexTheme = useCodexTheme()
   const mainRef = useRef<HTMLElement>(null)
   const [section, setSection] = useState('service')
   const [loading, setLoading] = useState(true)
@@ -499,7 +501,11 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
 
             {/* 凭证诊断与配对操作 */}
             {hubState && reuseReady ? (
-              <div className="rounded-xl bg-gn-bg-hover p-3.5 space-y-2">
+              <div className={`space-y-2 ${
+                codexTheme
+                  ? 'rounded-xl bg-gn-bg-hover p-3.5'
+                  : 'mb-2 rounded-[4px] border border-gn-prompt-border bg-gn-bg-code p-3 font-mono'
+              }`}>
                 <p className="text-[12px] text-gn-fg flex items-center gap-1.5">
                   <Check size={14} className="text-gn-green" />
                   <span>

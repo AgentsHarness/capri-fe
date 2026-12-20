@@ -61,11 +61,6 @@
       max-width: 100%;
     }
 
-    .gn-topbar .gn-host > .gn-menu {
-      left: auto;
-      right: 0;
-    }
-
     .gn-top-actions {
       gap: 2px;
     }
@@ -106,7 +101,7 @@
         font: 500 1em/1.4 var(--font-ui);
 
         &:not(.text-gn-red, .gn-subscribers) { color: var(--color-gn-fg2); }
-        &:is(:active, [aria-expanded='true'], [aria-pressed='true']) {
+        &:not(.gn-host > button):is(:active, [aria-expanded='true'], [aria-pressed='true']) {
           background-color: var(--color-gn-bg-highlight);
           color: var(--color-gn-fg);
         }
@@ -221,13 +216,14 @@
     color: var(--color-gn-fg);
 
     .gn-host > button:first-child {
+      width: 100%;
+      max-width: none;
       min-height: 36px;
       border-radius: 10px;
       padding-inline: 7px;
       gap: 9px;
 
       > span:first-child { width: 16px; justify-content: center; margin: 0; }
-      > svg { width: 14px; height: 14px; }
     }
   }
 
@@ -337,6 +333,14 @@
   }
 
   .gn-draft-workspace {
+    font-size: 13px;
+    margin-inline: 8px;
+    padding-inline: 8px;
+    @container capri (width >= 40rem) {
+      margin-inline: 12px;
+      padding-inline: 12px;
+      column-gap: 16px;
+    }
     margin-bottom: -18px;
     padding-bottom: 20px;
     border-radius: 16px 16px 0 0;

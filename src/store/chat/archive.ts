@@ -19,7 +19,7 @@ export const archiveFor = paneService((pane) => {
   const { pushToast } = toastFor(pane)
   const { useChatStore } = chatFor(pane)
 
-  async function changeArchive(hostId: string, change: ArchiveChange) {
+  async function changeArchive(hostId: string, change: ArchiveChange & { action: keyof typeof success }) {
     const current = useChatStore.getState()
     const runtime = archiveRuntime(current, change.runtimeId)
     if (current.hostId !== hostId || !runtime || (change.action === 'delete' && !runtime.capabilities.nativeDelete)) return false

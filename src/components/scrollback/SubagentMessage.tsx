@@ -1,3 +1,4 @@
+import { MessageSquare } from 'lucide-react'
 import { usePane } from '../../hooks/usePane'
 import { useState } from 'react'
 import type { ContentBlock } from '../../api/types/core'
@@ -59,7 +60,7 @@ function MessageForm({ id, title, scope, close }: { id: string; title: string; s
     }
   }
   return (
-    <ModalShell title="给子代理发消息" onClose={close}>
+    <ModalShell icon={MessageSquare} title="给子代理发消息" onClose={close}>
       <form className="space-y-3 px-4 pb-4 text-[12px] text-gn-fg"
         onKeyDown={e => {
           e.stopPropagation()

@@ -2,6 +2,7 @@ import { usePane } from '../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
+import { attachLightboxZoom } from '../../lib/lightboxZoom'
 
 export type InlineImage = { data: string; mimeType?: string; name?: string }
 
@@ -113,11 +114,13 @@ export function ImageLightbox({
       role="dialog"
       aria-modal="true"
       aria-label={`图片预览 ${i + 1}/${images.length}`}
-      className="gn-lightbox fixed inset-0 z-50 flex items-center justify-center bg-black/85 select-none"
+      className="gn-lightbox fixed inset-0 z-50 flex touch-none items-center justify-center overflow-hidden bg-black/85 select-none"
       onClick={onClose}
     >
       <img
         key={i}
+        ref={attachLightboxZoom}
+        draggable={false}
         src={images[i].data}
         alt={images[i].mimeType ? `image (${images[i].mimeType})` : 'image'}
         className="max-h-[85cqh] max-w-[92cqw] rounded object-contain"

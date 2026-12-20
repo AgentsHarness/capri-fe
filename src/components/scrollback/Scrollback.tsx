@@ -358,8 +358,6 @@ export function Scrollback({
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [selectedId, focusMode])
 
-  // User-message directory rail (TUI timeline). Active tick is computed by
-  // useStickyPin alongside the pin: same geometry, same turn.
   // 全量目录：host 的 promptStarts+promptPreviews 补齐未加载轮（序号与渲染
   // 行一致）；缺省（旧 host / 透传路径）退回只列已加载轮。
   const historyPromptStarts = useChatStore((s) => s.historyPromptStarts)

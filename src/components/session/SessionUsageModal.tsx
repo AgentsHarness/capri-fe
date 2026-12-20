@@ -1,8 +1,9 @@
+import { ModalHeader } from '../ui/ModalHeader'
 import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { useMetricScope, useMetricRead } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { Gauge } from 'lucide-react'
 import type { SessionUsageData, SessionUsageModel } from '../../api/types'
 import { formatTurnDuration } from '../../store/chat/format'
 import { UsageInfoTabs } from './UsageInfoTabs'
@@ -97,18 +98,7 @@ export function SessionUsageModal() {
         tabIndex={-1}
         className="mt-8 w-full max-w-[480px] gn-modal-panel gn-session-usage"
       >
-        <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '会话详情' : '/usage'}</span>
-          <button
-            type="button"
-            onClick={() => close()}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
+        <ModalHeader icon={Gauge} title={codex ? '会话详情' : '/usage'} onClose={() => close()} />
         <UsageInfoTabs active="session-usage" />
 
         <div className="py-1">

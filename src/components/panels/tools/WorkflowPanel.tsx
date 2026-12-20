@@ -1,9 +1,10 @@
+import { ModalHeader } from '../../ui/ModalHeader'
 import { usePane } from '../../../hooks/usePane'
 import { useCodexTheme } from '../../../store/theme'
 import { feature } from '../../../store/chat/extensions'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Check, Circle, Play, X } from 'lucide-react'
+import { ArrowLeft, Check, Circle, Play, Workflow, X } from 'lucide-react'
 import type { WorkflowRun } from '../../../store/chat'
 import { fmtElapsedCompact, fmtTok } from '../../../format'
 import { ProgressBar } from '../../ui/ProgressBar'
@@ -183,34 +184,21 @@ export function WorkflowPanel() {
         tabIndex={-1}
         className="mt-8 w-full max-w-[560px] gn-modal-panel"
       >
-        <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '工作流' : '/workflows'}</span>
-          <span className="min-w-0 truncate text-[11px] text-gn-muted">
+        <ModalHeader icon={Workflow} title={codex ? '工作流' : '/workflows'} onClose={() => close()}
+          actions={detailRun && (
+            <button type="button" aria-label="返回列表" title="返回列表"
+              onClick={() => setSelectedWorkflowRunId(undefined)}
+              className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gn-plan hover:bg-gn-bg-highlight">
+              <ArrowLeft size={16} aria-hidden />
+              {codex && '返回列表'}
+            </button>
+          )}>
+          <span className="min-w-0 truncate text-[12px] text-gn-fg2">
             {detailRun
               ? `运行详情 · ${detailRun.name}`
               : `${codex ? '运行记录' : '工作流运行面板'} · ${list.length}`}
           </span>
-          {detailRun && (
-            <button
-              type="button"
-              aria-label="返回列表"
-              onClick={() => setSelectedWorkflowRunId(undefined)}
-              className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gn-plan hover:bg-gn-bg-highlight"
-            >
-              <ArrowLeft size={12} strokeWidth={2} aria-hidden />
-              返回列表
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => close()}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
+        </ModalHeader>
 
         <div className="max-h-[55cqh] overflow-y-auto">
           {list.length === 0 ? (

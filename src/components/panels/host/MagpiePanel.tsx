@@ -1,6 +1,6 @@
 import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Gauge } from 'lucide-react'
 import { MagpiePeriodValues, type MagpiePeriod, type MagpieQuota, type MagpieSnapshot, type MagpieUsage, type MagpieWindow } from '../../../api/types/session.magpie.generated'
 import { formatAmount, magpieTime, quotaWindow } from '../../../lib/magpie'
 import { ModalShell } from './HostActions'
@@ -165,18 +165,16 @@ export function MagpiePanel({ hostId }: { hostId?: string }) {
     return () => controller.abort()
   }, [transport, hostId, period, attempt])
   return (
-    <ModalShell title="Magpie 额度与用量" onClose={() => close('magpie')}>
+    <ModalShell icon={Gauge} title="Magpie 额度与用量" onClose={() => close('magpie')}
+      refresh={{ loading, disabled: !hostId, onClick: () => setAttempt(v => v + 1) }}>
       <div className="max-h-[min(76cqh,calc(100cqh-120px))] overflow-y-auto overscroll-contain px-4 pb-2 text-[12px] text-gn-fg" aria-busy={loading}>
-        <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-gn-bg-base py-2">
+        <div className="gn-filters sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-gn-bg-base py-2">
           {MagpiePeriodValues.map(p => (
             <button type="button" key={p} aria-pressed={p === period} onClick={() => setPeriod(p)}
               className="min-h-8 rounded px-2 text-gn-muted hover:text-gn-fg aria-pressed:bg-gn-bg-highlight aria-pressed:text-gn-fg">
               {periods[p]}
             </button>
           ))}
-          <button type="button" className="ml-auto flex min-h-8 items-center gap-1 rounded px-2 text-gn-muted hover:bg-gn-bg-highlight" disabled={loading || !hostId} onClick={() => setAttempt(v => v + 1)}>
-            <RefreshCw size={13} aria-hidden className={loading ? 'animate-spin' : ''} />刷新
-          </button>
         </div>
         {!hostId && <p className="pb-3 text-gn-muted">请先连接 Host。</p>}
         {loading && data?.usage?.period !== period && <p role="status" className="pb-3 text-gn-muted">正在读取 Magpie…</p>}

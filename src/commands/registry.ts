@@ -2,6 +2,7 @@ import { paneService } from '../store/paneScope'
 /** Slash menu, exact invocation and second-level argument completion. */
 import { findModel, modelAccess, modelBusy, modelRows, readModels } from '../store/chat/modelCatalog'
 import { modelTitle } from '../store/chat/model'
+import { canDeleteSessionDirectly } from '../store/chat/runtimes'
 import { workspaceCwd, workspaceScope } from '../store/chat/workspace'
 import { commandRuntimeFor, reservedTokens } from './runtime'
 import { loadBool, saveBool } from '../lib/storage'
@@ -328,12 +329,13 @@ export const commandsFor = paneService((pane) => {
           err('删除失败: 无活动会话')
           return
         }
+        if (!canDeleteSessionDirectly(st)) return
         const title = st.sessionTitle?.trim() || st.sessionId.slice(0, 8)
         if (canShowCodexDialog()) {
           useUiStore.getState().openOverlay({ kind: 'session-action', action: 'delete', scope: workspaceScope(st), title })
           return
         }
-        if (!window.confirm(`确定删除会话「${title}」？删除后不可恢复。`)) return
+        if (!window.confirm(`确定永久删除会话「${title}」及其原生记录？删除后无法恢复。`)) return
         void st.deleteSession(st.sessionId, st.cwd)
       },
     },

@@ -1,6 +1,7 @@
+import { ModalHeader } from '../../ui/ModalHeader'
 import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Activity, MessageSquare, RefreshCw, Server, X } from 'lucide-react'
+import { Activity, Eye, MessageSquare, Server } from 'lucide-react'
 import { Spinner } from '../../ui/Spinner'
 import type { HubRelayStats, SubscriberRow } from '../../../api/types'
 import { describeUserAgent, fmtConnectedFor, shortenIP } from '../../../lib/subscriberFormat'
@@ -125,35 +126,12 @@ export function SubscribersPanel({ onClose }: { onClose: () => void }) {
         className="gn-modal-panel my-auto flex max-h-[85cqh] w-full min-w-0 max-w-3xl flex-col select-text touch-pan-y"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <header className="gn-modal-header">
-          <span className="shrink-0 text-[14px] font-bold text-gn-fg">在线订阅者</span>
-          <span className="truncate text-[12px] tabular-nums text-gn-muted">
+        <ModalHeader icon={Eye} title="在线订阅者" onClose={onClose} closeLabel="关闭订阅者面板"
+          refresh={{ title: '重新读取订阅者名单', loading, onClick: () => void load() }}>
+          <span className="text-[12px] tabular-nums text-gn-fg2">
             {rows?.length ?? feSubscribers ?? 0} 个连接
           </span>
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => void load()}
-            className="ml-auto inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded px-2 text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-50"
-            title="重新读取订阅者名单"
-          >
-            {loading ? (
-              <Spinner size={14} />
-            ) : (
-              <RefreshCw size={14} aria-hidden />
-            )}
-            <span className="max-[23rem]:sr-only">刷新</span>
-          </button>
-          <button
-            type="button"
-            className="grid size-8 shrink-0 place-items-center rounded text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-            onClick={onClose}
-            aria-label="关闭订阅者面板"
-            title="关闭 (Esc)"
-          >
-            <X size={16} aria-hidden />
-          </button>
-        </header>
+        </ModalHeader>
 
         <div className="min-h-0 overflow-y-auto overscroll-contain text-[13px] text-gn-fg">
           {error && <div role="alert" className="px-4 py-3 text-gn-red wrap-anywhere sm:px-5">{error}</div>}

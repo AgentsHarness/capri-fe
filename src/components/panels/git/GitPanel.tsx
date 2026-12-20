@@ -9,6 +9,7 @@ import type {
 } from '../../../api/types'
 import type { WorkspaceGitStatus } from '../../../api/rpc/git'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../../../store/chat/workspace'
+import { useCodexTheme } from '../../../store/theme'
 import { useGitPreview } from './useGitPreview'
 import { Spinner } from '../../ui/Spinner'
 import {
@@ -54,6 +55,7 @@ export function GitPanel(props: PanelProps) {
 
 function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: string }) {
   const { surface, transport, useChatStore } = usePane()
+  const codexTheme = useCodexTheme()
   const readOnly = !useChatStore((s) => workspaceCan(s, 'gitWrite'))
   const syncAllowed = useChatStore((s) => workspaceCan(s, 'gitSync'))
   const cwd = useChatStore(workspaceCwd)
@@ -516,7 +518,9 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
       <div
         ref={panelRef}
         tabIndex={-1}
-        className="flex h-[100cqh] w-full max-w-[1080px] flex-col overflow-hidden rounded-none border-0 border-gn-prompt-border bg-gn-bg-dark text-gn-fg shadow-2xl gn-modal-panel outline-none sm:my-auto sm:h-[min(88cqh,860px)] sm:rounded-2xl sm:border pb-[env(safe-area-inset-bottom)]"
+        className={`flex h-[100cqh] w-full max-w-[1080px] flex-col overflow-hidden rounded-none border-0 border-gn-prompt-border bg-gn-bg-dark text-gn-fg gn-modal-panel outline-none sm:my-auto sm:h-[min(88cqh,860px)] sm:border pb-[env(safe-area-inset-bottom)] ${
+          codexTheme ? 'shadow-2xl sm:rounded-2xl' : 'shadow-none sm:rounded-[5px]'
+        }`}
       >
         {/* Top bar: identity + branch + actions. Tabs live on their own strip. */}
         <GitPanelHeader

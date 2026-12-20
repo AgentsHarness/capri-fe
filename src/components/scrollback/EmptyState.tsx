@@ -7,6 +7,7 @@ import { canChooseAgentPreset } from '../../store/chat/runtimeModes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
 import { repoNameFromCwd } from '../../store/historyGroups'
+import { useCodexTheme } from '../../store/theme'
 import { recentWorkspaceDirs } from '../../store/workspaceDirs'
 import { AgentIcon } from '../ui/AgentIcon'
 import { ChipDropdown } from '../ui/ChipDropdown'
@@ -17,6 +18,7 @@ import { useWorktreeGate } from './useWorktreeGate'
 /** 两个入口共用一份草稿。切换 Agent 只更新草稿，发送时才创建会话。 */
 export function DraftHeading() {
   const { useChatStore } = usePane()
+  const codexTheme = useCodexTheme()
   const scope = useChatStore(workspaceScope)
   const { runtimeId, runtimes } = useHostDisplay({
     runtimeId: useChatStore(newRuntime), runtimes: useChatStore(hostRuntimes),
@@ -25,8 +27,12 @@ export function DraftHeading() {
   const showPresets = useHostDisplay(useChatStore(canChooseAgentPreset))
   const agents = runtimes?.filter(item => item.available)
   return (
-    <div className="flex flex-auto flex-col items-center justify-center gap-5 px-4 py-5 text-center font-ui sm:gap-6">
-      <div role="group" aria-label="选择 Agent" className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+    <div className="gn-draft-heading flex flex-auto flex-col items-center justify-center gap-5 px-4 py-5 text-center font-ui sm:gap-6">
+      <div role="group" aria-label="选择 Agent"
+        className={codexTheme
+          ? 'flex flex-wrap items-center justify-center gap-2 sm:gap-3'
+          : 'gn-draft-agents flex max-w-full flex-wrap items-center justify-center'}
+      >
         {agents?.map(agent => (
           <button
             key={agent.id}
@@ -38,9 +44,12 @@ export function DraftHeading() {
             onClick={() => {
               if (runtimeId !== agent.id) useChatStore.setState(state => chooseRuntime(state, agent.id))
             }}
-            className="inline-flex size-12 items-center justify-center rounded-2xl text-gn-fg opacity-35 transition hover:bg-gn-bg-highlight hover:opacity-80 aria-pressed:bg-gn-bg-highlight aria-pressed:opacity-100 sm:size-14 [&>span]:text-current"
+            className={codexTheme
+              ? 'inline-flex size-12 items-center justify-center rounded-2xl text-gn-fg opacity-35 transition hover:bg-gn-bg-highlight hover:opacity-80 aria-pressed:bg-gn-bg-highlight aria-pressed:opacity-100 sm:size-14 [&>span]:text-current'
+              : 'inline-flex min-h-9 min-w-0 items-center justify-center gap-1.5 border-b border-gn-prompt-border px-3 font-mono text-xs text-gn-fg2 transition-colors hover:bg-gn-bg-highlight aria-pressed:border-gn-cyan aria-pressed:text-gn-cyan disabled:opacity-50 [&>span]:text-current'}
           >
-            <AgentIcon id={agent.id} size={34} />
+            <AgentIcon id={agent.id} size={codexTheme ? 34 : 14} />
+            {!codexTheme && <span className="truncate">{agent.name || agent.id}</span>}
           </button>
         ))}
         {!agents?.length && <span className="text-sm text-gn-muted">{agents ? '暂无可用 Agent' : '正在连接 Host…'}</span>}
@@ -61,7 +70,7 @@ export function EmptyStatePicker() {
   const scope = useChatStore(workspaceScope)
   const worktree = useHostDisplay(useChatStore(s => !!s.emptyCwd?.trim() && workspaceCan(s, 'worktree')))
   return (
-    <div className="gn-draft-workspace mx-2 flex flex-wrap items-center gap-x-2 rounded-t-xl bg-gn-bg-dark px-2 py-1 font-ui text-[13px] text-gn-fg2 sm:mx-3 sm:gap-x-4 sm:px-3">
+    <div className="gn-draft-workspace flex flex-wrap items-center gap-x-2 py-1 font-ui text-gn-fg2">
       <span className="inline-flex min-h-8 min-w-0 max-w-[36%] items-center gap-1.5 pl-1" title={host}>
         <Laptop size={16} className="shrink-0" aria-hidden />
         <span className="truncate">{host}</span>

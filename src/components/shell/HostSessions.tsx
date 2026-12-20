@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Check, ChevronDown, ChevronUp, CircleAlert, LoaderCircle, MessageCircleQuestion, Pin, ShieldQuestion } from 'lucide-react'
 import type { HostInfo, HostSession } from '../../api/types/sessions'
 import { usePane } from '../../hooks/usePane'
@@ -22,11 +22,76 @@ const statuses = {
   finished: { rank: 3, label: '已结束', icon: Check, color: 'text-gn-muted' },
 }
 
+type Overviews = Map<string, { rows?: HostSession[]; stale: boolean }>
+const HostOverviews = createContext<Overviews>(new Map())
+
+/** 概览属于当前登录的 Hub 账号，所有分屏共用，切换面板开关不影响订阅。 */
+export function HostOverviewProvider({ children }: { children: ReactNode }) {
+  const { useChatStore } = usePane()
+  const hosts = useChatStore(state => state.hosts)
+  const enabled = useChatStore(state => state.mode === 'hub' && !state.guestIdentity)
+  const [overviews, setOverviews] = useState<Overviews>(() => new Map())
+  const [visible, setVisible] = useState(!document.hidden)
+
+  useEffect(() => {
+    const update = () => setVisible(!document.hidden)
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+
+  return (
+    <HostOverviews value={overviews}>
+      {enabled && hosts.map(host => host.online && !host.upgradeRequired && (
+        <WatchHostOverview key={host.hostId} host={host} visible={visible} update={setOverviews} />
+      ))}
+      {children}
+    </HostOverviews>
+  )
+}
+
+function WatchHostOverview({ host, visible, update }: {
+  host: HostInfo
+  visible: boolean
+  update: Dispatch<SetStateAction<Overviews>>
+}) {
+  const { transport } = usePane()
+  const { hostId, busy, pendingCount, ready, booting } = host
+  // 只有移出在线列表时才丢弃快照。状态变化和页面回到前台时原地刷新。
+  useEffect(() => () => {
+    update(previous => {
+      const next = new Map(previous)
+      next.delete(hostId)
+      return next
+    })
+  }, [hostId, update])
+
+  useEffect(() => {
+    if (!visible) return
+    const controller = new AbortController()
+    async function refresh() {
+      try {
+        const rows = await transport.hostOverview(hostId, controller.signal)
+        if (controller.signal.aborted) return
+        update(previous => new Map(previous).set(hostId, { rows, stale: false }))
+      } catch {
+        if (controller.signal.aborted) return
+        update(previous => new Map(previous).set(hostId, { rows: previous.get(hostId)?.rows, stale: true }))
+      }
+      timer = window.setTimeout(refresh, 5000)
+    }
+    let timer = window.setTimeout(refresh, 0)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [hostId, busy, pendingCount, ready, booting, visible, transport, update])
+  return null
+}
+
 export function HostSessions({ host, close }: { host: HostInfo; close: () => void }) {
-  const { useChatStore, transport } = usePane()
-  const { hostId, pendingCount, busy } = host
-  const [rows, setRows] = useState<HostSession[]>()
-  const [stale, setStale] = useState(false)
+  const { useChatStore } = usePane()
+  const { hostId } = host
+  const { rows, stale } = useContext(HostOverviews).get(hostId) ?? {}
   const [expanded, setExpanded] = useState(false)
   const filter = useHistoryView(state => state.agentFilters.get(hostId))
   const pins = usePins(state => state.pinnedSessions)
@@ -34,30 +99,6 @@ export function HostSessions({ host, close }: { host: HostInfo; close: () => voi
   const fullPath = useFePrefs(state => state.fePrefs.workspaceFullPath)
   const active = useChatStore(state => state.selectedHostId === hostId ? state.sessionId : undefined)
   const guest = useChatStore(state => !!state.guestIdentity)
-  useEffect(() => {
-    if (guest) return
-    const controller = new AbortController()
-    let timer: ReturnType<typeof setTimeout>
-    const refresh = async () => {
-      if (!document.hidden) {
-        try {
-          const current = await transport.hostOverview(hostId, controller.signal)
-          if (controller.signal.aborted) return
-          setRows(current)
-          setStale(false)
-        } catch {
-          if (controller.signal.aborted) return
-          setStale(true)
-        }
-      }
-      timer = setTimeout(refresh, 5000)
-    }
-    void refresh()
-    return () => {
-      controller.abort()
-      clearTimeout(timer)
-    }
-  }, [hostId, busy, pendingCount, guest, transport])
 
   if (guest) return null
   if (!rows) return <div className="px-6 py-1 text-[11px] text-gn-muted">{stale ? '会话状态待确认' : '正在读取会话…'}</div>
@@ -68,7 +109,7 @@ export function HostSessions({ host, close }: { host: HostInfo; close: () => voi
   const limit = Math.max(3, selected.filter(row => row.pending).length)
   const visible = expanded ? selected : selected.slice(0, limit)
   return (
-    <div className="ml-3 border-l border-gn-prompt-border pl-1">
+    <div className="ml-3 border-l border-gn-prompt-border pl-1 lg:mt-1 lg:ml-0 lg:border-l-0 lg:pl-0">
       {stale && <div className="px-2 py-1 text-[11px] text-gn-yellow">上次记录 · 状态待确认</div>}
       {visible.map(row => {
         const status = statuses[row.state]

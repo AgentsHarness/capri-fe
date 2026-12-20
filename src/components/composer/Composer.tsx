@@ -663,7 +663,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
                 key={`${i}-${f.label}`}
                 type="button"
                 onClick={() => sendFollowUp(f.label)}
-                className="inline-flex max-w-full min-h-6 items-center rounded-full bg-gn-bg-dark px-2.5 text-[11px] leading-none transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg sm:min-h-0"
+                className="gn-follow-up inline-flex max-w-full min-h-6 items-center rounded-full bg-gn-bg-dark px-2.5 text-[11px] leading-none transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg sm:min-h-0"
                 title="发送该建议"
               >
                 <span className="truncate text-gn-fg2">{f.label}</span>

@@ -160,7 +160,7 @@ export function HostPerformancePanel({ host, onClose }: { host: HostInfo; onClos
   }, [surface, onClose])
 
   return (
-    <ModalShell title="性能面板" onClose={onClose}>
+    <ModalShell icon={Cpu} title="性能面板" onClose={onClose}>
       <div className="max-h-[calc(100cqh-7rem)] overflow-y-auto text-[12px] tabular-nums text-gn-fg">
         <div className="flex items-center gap-2 px-4 py-3">
           <span className="truncate font-semibold" title={host.hostId}>{host.hostName || host.hostId}</span>

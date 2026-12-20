@@ -5,7 +5,6 @@
 }
 
 .gn-settings-overlay.gn-modal-dim {
-  --font-ui: var(--font-prose);
   font: 14px/1.5 var(--font-ui);
   color: var(--color-gn-fg);
   background: var(--color-gn-bg-base);
@@ -75,7 +74,7 @@
   }
 
   .gn-settings-search:focus-within, .gn-settings-panel :focus-visible:not(:where(input[type='search'])) {
-    outline: 2px solid var(--codex-accent, #087ffa);
+    outline: 2px solid var(--codex-accent, var(--color-gn-cyan));
     outline-offset: 2px;
   }
 
@@ -279,7 +278,7 @@
   }
 }
 
-.gn-setting-switch, .gn-host-settings input[type='checkbox'] {
+:root[data-codex] :is(.gn-setting-switch, .gn-host-settings input[type='checkbox']) {
   position: relative;
   appearance: none;
   flex-shrink: 0;
@@ -310,7 +309,7 @@
   }
 
   &[aria-checked='true'], &:checked {
-    background: var(--codex-accent, #087ffa);
+    background: var(--codex-accent, var(--color-gn-cyan));
 
     > span, &:is(input)::after { transform: translateX(16px); }
   }
@@ -323,7 +322,7 @@
 
 /* The tray opens /settings in a fresh browser, often without a saved chat theme. */
 .gn-host-settings, .gn-host-settings-state {
-  font: 14px/1.5 var(--font-prose);
+  font: 14px/1.5 var(--font-ui);
   color: var(--color-gn-fg);
   background: var(--color-gn-bg-base);
   height: 100cqh;
@@ -403,7 +402,7 @@
   > nav button:hover:not([aria-current]), main button.border:enabled:hover {
     background: var(--color-gn-bg-hover);
   }
-  :focus-visible { outline: 2px solid var(--codex-accent, #087ffa); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--codex-accent, var(--color-gn-cyan)); outline-offset: 2px; }
   label { gap: 14px; font-size: 14px; color: var(--color-gn-fg); }
   label + label:has(input[type='checkbox']) {
     border-top: 1px solid var(--color-gn-prompt-border);
@@ -415,7 +414,7 @@
     min-width: 0;
     max-width: 100%;
     border-radius: 9px;
-    font-family: var(--font-prose);
+    font-family: var(--font-ui);
     font-size: 14px;
     background: var(--codex-surface, var(--color-gn-bg-base));
     box-shadow: 0 1px 2px rgb(0 0 0 / 3%);

@@ -4,6 +4,7 @@ import { slashCommands } from '../../commands/registry'
 import { useChatStore } from '../../store/chat'
 import { useThemeStore } from '../../store/theme'
 import { useUiStore } from '../../store/ui'
+import { connectedRuntime } from '../../test/runtime'
 import { SessionActionDialog } from './SessionActionDialog'
 
 const run = (name: string) => slashCommands.find(cmd => cmd.name === name)!.run('')
@@ -17,7 +18,7 @@ beforeEach(() => {
     close(this: HTMLDialogElement) { this.open = false },
   })
   useThemeStore.setState({ preference: 'codex' })
-  useChatStore.setState({ hostId: 'local', sessionId: 'one', cwd: '/project', deleteSession: remove, renameSession: rename })
+  useChatStore.setState({ ...connectedRuntime('grok'), sessionId: 'one', cwd: '/project', deleteSession: remove, renameSession: rename })
 })
 
 afterEach(() => {

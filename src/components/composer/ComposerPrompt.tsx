@@ -113,16 +113,16 @@ export function ComposerPrompt({
     preview,
     previewLines,
   } = draft
-  const draftImages = useMemo(() => codex ? imageChips.map(({ image }) => ({
+  const draftImages = useMemo(() => imageChips.map(({ image }) => ({
     data: 'data:' + image.mimeType + ';base64,' + image.data,
     name: image.name,
     mimeType: image.mimeType,
-  })) : [], [codex, imageChips])
+  })), [imageChips])
   const hasDraft = !!text.trim() || imageChips.length > 0
   const submitButton = !guest && (
     <button
       type="button"
-      className={codex ? 'gn-submit' : 'grid size-6 shrink-0 place-items-center rounded-full bg-gn-fg text-gn-bg-base disabled:opacity-30'}
+      className={codex ? 'gn-submit' : 'grid size-6 shrink-0 place-items-center rounded border border-gn-cyan text-gn-cyan enabled:hover:bg-gn-cyan/10 disabled:border-transparent disabled:text-gn-gray'}
       title={needsDirectory ? '请先选择工作目录' : '发送消息'}
       aria-label="发送消息"
       disabled={disabled || !hasDraft || needsDirectory || creating}
@@ -232,27 +232,27 @@ export function ComposerPrompt({
               Stashed
             </div>
           )}
-          {draftImages.length > 0 && (
+          {codex && draftImages.length > 0 && (
             <div className="gn-draft-images">
               {draftImages.map((image, i) => (
                 <ImageAttachment key={imageChips[i].id} image={image} index={i}
                   onOpen={() => setPreviewImage(i)}
                   onRemove={() => setChips(cs => cs.filter(c => c.id !== imageChips[i].id))} />
               ))}
-              {previewImage != null && draftImages[previewImage] && (
-                <ImageLightbox images={draftImages} index={previewImage} onClose={() => setPreviewImage(null)} />
-              )}
             </div>
           )}
           {!codex && imageChips.length > 0 && (
             <div className="flex flex-wrap items-start gap-2 px-3 pt-2.5 pb-1">
-              {imageChips.map((c) => (
+              {imageChips.map((c, i) => (
                 <div key={c.id} className="group relative">
-                  <img
-                    src={`data:${c.image.mimeType};base64,${c.image.data}`}
-                    alt={c.image.name}
-                    className={IMAGE_THUMB_CLASS}
-                  />
+                  <button
+                    type="button"
+                    aria-label={`预览 ${c.image.name || '图片 ' + (i + 1)}`}
+                    className="block cursor-zoom-in"
+                    onClick={() => setPreviewImage(i)}
+                  >
+                    <img src={draftImages[i].data} alt={c.image.name} className={IMAGE_THUMB_CLASS} />
+                  </button>
                   <button
                     type="button"
                     disabled={guest}
@@ -273,6 +273,9 @@ export function ComposerPrompt({
                 </div>
               ))}
             </div>
+          )}
+          {previewImage != null && draftImages[previewImage] && (
+            <ImageLightbox images={draftImages} index={previewImage} onClose={() => setPreviewImage(null)} />
           )}
           {/* ── Body: ❯ textarea ──
               The prompt frame has a 1px border, so the body inset must be

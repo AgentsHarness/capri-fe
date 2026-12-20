@@ -4,7 +4,7 @@
 export const ActivityStateValues = ["ok","unsupported","failed"] as const
 export type ActivityState = typeof ActivityStateValues[number]
 
-export const ArchiveActionValues = ["archive","restore","delete"] as const
+export const ArchiveActionValues = ["archive","restore","delete","deleteDirect"] as const
 export type ArchiveAction = typeof ArchiveActionValues[number]
 
 export const BranchActionValues = ["list","tree","clone","fork"] as const

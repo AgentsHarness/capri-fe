@@ -164,12 +164,12 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
         <button
           type="button"
           onClick={onExit}
-          className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 hover:bg-gn-bg-highlight hover:text-gn-fg"
+          className="gn-chrome-action inline-flex min-h-8 shrink-0 items-center gap-1 rounded px-1.5 hover:bg-gn-bg-highlight hover:text-gn-fg"
           title="退出访客模式"
           aria-label="退出访客模式"
         >
           <LogOut size={13} strokeWidth={2} aria-hidden />
-          <span className="hidden sm:inline">退出</span>
+          {codex && <span className="hidden sm:inline">退出</span>}
         </button>
         {/* 重启按钮是写操作 —— allowRestart=false，访客只看到原因 + ✕。 */}
         {layerErr && (
@@ -191,6 +191,7 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
  * 弹窗——到期时间带完整年月日，铺在顶栏会把窄屏那一行挤爆。
  */
 function GuestTokenStatus() {
+  const codex = useCodexTheme()
   const { useChatStore } = usePane()
   const identity = useChatStore((s) => s.guestIdentity)
   const sessions = useChatStore((s) => s.guestSessions)
@@ -206,11 +207,13 @@ function GuestTokenStatus() {
         aria-expanded={open}
         aria-label="访客令牌状态"
         title={`访客令牌：${label} · 到期 ${formatGuestExpiry(expires)}`}
-        className="inline-flex min-h-8 min-w-0 max-w-[40vw] items-center gap-1 rounded px-1.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg sm:max-w-[14rem]"
+        className="gn-chrome-action inline-flex min-h-8 min-w-0 max-w-[40vw] items-center gap-1 rounded px-1.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg sm:max-w-[14rem]"
       >
         <ShieldQuestion size={12} strokeWidth={2} aria-hidden className="shrink-0" />
-        <span className="hidden truncate sm:inline">{label}</span>
-        <ChevronDown size={11} strokeWidth={2.5} className="shrink-0 text-gn-gutter" aria-hidden />
+        {codex && <>
+          <span className="hidden truncate sm:inline">{label}</span>
+          <ChevronDown size={11} strokeWidth={2.5} className="shrink-0 text-gn-gutter" aria-hidden />
+        </>}
       </button>
       {open && (
         <>

@@ -106,9 +106,9 @@ const HUB_ONLY = new Set([
 ])
 
 /** GET / 非 POST 端点（出现在这里只是为了归类完整）。 */
-const NON_POST = new Set(['/api/extensions/grok/agents', '/api/extensions/grok/plugins', '/api/host/performance', '/api/host/magpie/usage', '/api/hosts', '/api/runtimes', '/api/status'])
+const NON_POST = new Set(['/api/extensions/grok/agents', '/api/extensions/grok/plugins', '/api/host/performance', '/api/host/magpie/usage', '/api/hosts', '/api/runtimes', '/api/session-overview', '/api/status'])
 
-/** 写操作：POST 调用点必须带 idempotencyKey。 */
+/** 写操作和通过原请求键查询的回执：POST 调用点必须带 idempotencyKey。 */
 const MUTATIONS = new Set([
   '/api/extensions/dsh/share/manage',
   '/api/extensions/grok/terminal/manage',
@@ -175,6 +175,7 @@ const MUTATIONS = new Set([
   '/api/extensions/grok/personas',
   '/api/extensions/grok/personas/delete',
   '/api/prompt',
+  '/api/prompt/status',
   '/api/queue/clear',
   '/api/queue/edit',
   '/api/queue/hold-edit',

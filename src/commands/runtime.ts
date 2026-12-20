@@ -6,7 +6,7 @@ import { branchAccess, canCycleMode, commandAccess } from '../store/chat/command
 import { catalog } from '../store/chat/commandCatalog'
 import { activeModel, modelAccess, modelBusy } from '../store/chat/modelCatalog'
 import { runtimeFeatures } from '../store/chat/runtimeFeatures'
-import { currentRuntime, sessionCapability, sessionCommand } from '../store/chat/runtimes'
+import { canDeleteSessionDirectly, currentRuntime, sessionCapability, sessionCommand } from '../store/chat/runtimes'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../store/chat/workspace'
 import { uiFor } from '../store/ui'
 import type { SlashCommand } from './registry'
@@ -70,7 +70,7 @@ export const commandRuntimeFor = paneService((pane) => {
         case 'compact': return access.idle && sessionCapability(s, 'compact')
         case 'rewind': return history.rewind
         case 'fork': return history.fork || history.forkClones
-        case 'delete': return access.idle && !!s.cwd
+        case 'delete': return access.idle && !!s.cwd && canDeleteSessionDirectly(s)
         case 'rename': case 'copy': case 'export': return access.session
         case 'context': case 'usage': case 'session-info': return access.session && !!sessionCommand(s, `/${name}`)
         default: return false

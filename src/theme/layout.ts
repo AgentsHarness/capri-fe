@@ -99,7 +99,7 @@ export function btnClass(
 
 /** Top-bar chrome (theme / mcp / git / ext / usage / settings). */
 export function chromeBtnClass(on = false): string {
-  return btnClass({ on, tone: 'muted', size: 'chrome' })
+  return `gn-chrome-action ${btnClass({ on, tone: 'muted', size: 'chrome' })}`
 }
 
 /**

@@ -12,6 +12,7 @@ import {
 } from 'react'
 import { useTouchUi } from '../../hooks/useTouchUi'
 import { mergeLiveText } from '../../scrollback/liveText'
+import { useCodexTheme } from '../../store/theme'
 
 const MIN_TURNS = 2
 const MAX_VISIBLE_TICKS = 28
@@ -19,7 +20,8 @@ const TICK_HEIGHT = 10
 const REPLY_PREVIEW_CHARS = 240
 const SCROLL_IDLE_HIDE_MS = 2000
 const RAIL = '@container pointer-events-none absolute inset-0 z-20 flex items-center select-none'
-const PANEL = 'rounded-[14px] bg-gn-bg-base font-prose ring-[0.5px] ring-gn-fg/20 shadow-[0_2px_12px_rgb(0_0_0/0.05)]'
+const CODEX_PANEL = 'rounded-[14px] bg-gn-bg-base font-prose ring-[0.5px] ring-gn-fg/20 shadow-[0_2px_12px_rgb(0_0_0/0.05)]'
+const GROK_PANEL = 'rounded border border-gn-prompt-border bg-gn-bg-base font-mono'
 
 export type UserMessageNavItem = {
   id: string
@@ -40,7 +42,7 @@ export type UserMessageNavItem = {
 
 export type UserMessageNavProps = {
   items: UserMessageNavItem[]
-  /** User entry currently at/above the viewport top (sticky pin / active). */
+  /** Last visible turn or the explicit jump target. */
   activeId: string | null
   onJump: (item: UserMessageNavItem) => void
   /**
@@ -54,10 +56,12 @@ export type UserMessageNavProps = {
 type RailProps = UserMessageNavProps & {
   current: number
   windowed: UserMessageNavItem[]
+  codexTheme: boolean
 }
 
 export function UserMessageNav(props: UserMessageNavProps) {
   const isTouch = useTouchUi()
+  const codexTheme = useCodexTheme()
   const { items, activeId } = props
   if (items.length < MIN_TURNS) return null
 
@@ -66,7 +70,7 @@ export function UserMessageNav(props: UserMessageNavProps) {
   const start = Math.max(0, Math.min(current - MAX_VISIBLE_TICKS / 2, items.length - MAX_VISIBLE_TICKS))
   const windowed = items.slice(start, start + MAX_VISIBLE_TICKS)
   const Rail = isTouch ? TouchRail : DesktopRail
-  return <Rail {...props} current={current} windowed={windowed} />
+  return <Rail {...props} current={current} windowed={windowed} codexTheme={codexTheme} />
 }
 
 function forwardWheel(ev: ReactWheelEvent<HTMLElement>, box: HTMLElement | null | undefined) {
@@ -94,19 +98,21 @@ function jumpLabel(item: UserMessageNavItem) {
   return `跳转到消息 ${item.turnIdx + 1}：${item.preview || '(无预览)'}`
 }
 
-function Tick({ active }: { active: boolean }) {
+function Tick({ active, codexTheme }: { active: boolean; codexTheme: boolean }) {
   // 窄对话栏只用正文左内边距。侧栏收放会改变可用宽度，按对话栏宽度适配。
   return (
     <span
       aria-hidden
-      className={`ml-[3px] block h-0.5 shrink-0 rounded-full transition-[width,background-color] duration-150 @min-[1000px]:ml-[7px] ${
+      className={`ml-[3px] block h-0.5 shrink-0 transition-[width,background-color] duration-150 @min-[1000px]:ml-[7px] ${
+        codexTheme ? 'rounded-full' : ''
+      } ${
         active ? 'w-3 bg-gn-fg @min-[1000px]:w-5' : 'w-[7px] bg-gn-fg/18 @min-[1000px]:w-3'
       }`}
     />
   )
 }
 
-function PreviewContent({ item }: { item: UserMessageNavItem }) {
+function PreviewContent({ item, codexTheme }: { item: UserMessageNavItem; codexTheme: boolean }) {
   const { useChatStore } = usePane()
   const { reply } = item
   const live = useChatStore((s) =>
@@ -119,11 +125,17 @@ function PreviewContent({ item }: { item: UserMessageNavItem }) {
     : '未加载，点击加载并跳转'
   return (
     <>
-      <span className="block truncate text-[13px] leading-5 font-semibold text-gn-fg">
+      <span className={codexTheme
+        ? 'block truncate text-[13px] leading-5 font-semibold text-gn-fg'
+        : 'block truncate font-mono text-[12px] font-medium leading-5 text-gn-fg'}
+      >
         {item.preview || '(无预览)'}
       </span>
       {body && (
-        <span className="mt-1 line-clamp-3 text-[12px] leading-[18px] wrap-anywhere text-[light-dark(#aab0b9,#a2a4aa)]">
+        <span className={codexTheme
+          ? 'mt-1 line-clamp-3 text-[12px] leading-[18px] wrap-anywhere text-[light-dark(#aab0b9,#a2a4aa)]'
+          : 'mt-1 line-clamp-3 font-mono text-[11px] leading-[17px] wrap-anywhere text-gn-muted'}
+        >
           {body}
         </span>
       )}
@@ -131,7 +143,7 @@ function PreviewContent({ item }: { item: UserMessageNavItem }) {
   )
 }
 
-function TouchRail({ items, activeId, current, windowed: ticks, onJump, scrollParentRef }: RailProps) {
+function TouchRail({ items, activeId, current, windowed: ticks, onJump, scrollParentRef, codexTheme }: RailProps) {
   const [directoryOpen, setDirectoryOpen] = useState(false)
   const [scrollVisible, setScrollVisible] = useState(false)
   const hideTimerRef = useRef<number | null>(null)
@@ -230,13 +242,15 @@ function TouchRail({ items, activeId, current, windowed: ticks, onJump, scrollPa
         onWheel={(ev) => forwardWheel(ev, scrollParentRef?.current)}
       >
         {ticks.map((item) => (
-          <Tick key={item.id} active={item.id === activeId} />
+          <Tick key={item.id} active={item.id === activeId} codexTheme={codexTheme} />
         ))}
       </button>
       {directoryOpen && (
         <ul
           ref={listRef}
-          className={`${PANEL} gn-no-scrollbar pointer-events-auto relative max-h-[min(50cqh,95%)] w-[min(300px,100%-52px)] touch-pan-y overflow-y-auto overscroll-contain`}
+          className={`${codexTheme ? CODEX_PANEL : GROK_PANEL} gn-no-scrollbar pointer-events-auto relative max-h-[min(50cqh,95%)] w-[min(300px,100%-52px)] touch-pan-y overflow-y-auto overscroll-contain ${
+            codexTheme ? '' : 'p-1'
+          }`}
           aria-label="用户消息目录"
         >
           {items.map((item) => (
@@ -245,15 +259,23 @@ function TouchRail({ items, activeId, current, windowed: ticks, onJump, scrollPa
                 type="button"
                 aria-label={jumpLabel(item)}
                 aria-current={item.id === activeId || undefined}
-                className="block min-h-11 w-full px-3 py-2.5 text-left active:bg-gn-bg-hover aria-[current=true]:bg-gn-bg-highlight"
+                className={`block min-h-11 w-full text-left ${
+                  codexTheme
+                    ? 'px-3 py-2.5 active:bg-gn-bg-hover aria-[current=true]:bg-gn-bg-highlight'
+                    : 'rounded-[3px] px-2.5 py-2 hover:bg-gn-bg-code active:bg-gn-bg-highlight aria-[current=true]:bg-gn-bg-code aria-[current=true]:ring-1 aria-[current=true]:ring-inset aria-[current=true]:ring-gn-prompt-border'
+                }`}
                 onClick={() => {
                   closeDirectory()
                   onJump(item)
                 }}
               >
-                {item.loaded ? <PreviewContent item={item} /> : (
+                {item.loaded ? <PreviewContent item={item} codexTheme={codexTheme} /> : (
                   <span className="flex items-center gap-2">
-                    <span className="flex-1 truncate text-[13px] font-semibold text-gn-fg">{item.preview}</span>
+                    <span className={codexTheme
+                      ? 'flex-1 truncate text-[13px] font-semibold text-gn-fg'
+                      : 'flex-1 truncate font-mono text-[12px] text-gn-fg'}>
+                      {item.preview}
+                    </span>
                     <span className="shrink-0 text-[11px] text-gn-gray">未加载</span>
                   </span>
                 )}
@@ -266,7 +288,7 @@ function TouchRail({ items, activeId, current, windowed: ticks, onJump, scrollPa
   )
 }
 
-function DesktopRail({ items, activeId, current, windowed, onJump, scrollParentRef }: RailProps) {
+function DesktopRail({ items, activeId, current, windowed, onJump, scrollParentRef, codexTheme }: RailProps) {
   const listRef = useRef<HTMLDivElement>(null)
   const previewId = useId()
   const [preview, setPreview] = useState<{ id: string; offset: number } | null>(null)
@@ -346,7 +368,7 @@ function DesktopRail({ items, activeId, current, windowed, onJump, scrollParentR
             onKeyDown={onKeyDown}
             onClick={() => jump(item)}
           >
-            <Tick active={item.id === (shown?.id ?? activeId)} />
+            <Tick active={item.id === (shown?.id ?? activeId)} codexTheme={codexTheme} />
           </button>
         ))}
       </div>
@@ -360,8 +382,10 @@ function DesktopRail({ items, activeId, current, windowed, onJump, scrollParentR
           onWheel={(ev) => forwardWheel(ev, scrollParentRef?.current)}
           onClick={() => jump(shown)}
         >
-          <span id={previewId} className={`${PANEL} block px-3 py-2.5`}>
-            <PreviewContent item={shown} />
+          <span id={previewId}
+            className={`${codexTheme ? CODEX_PANEL : GROK_PANEL} block px-3 py-2.5`}
+          >
+            <PreviewContent item={shown} codexTheme={codexTheme} />
           </span>
         </button>
       )}

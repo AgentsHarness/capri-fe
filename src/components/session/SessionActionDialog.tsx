@@ -1,6 +1,7 @@
 import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useState } from 'react'
 import { workspaceScope } from '../../store/chat/workspace'
+import { runtimeOf } from '../../store/chat/runtimes'
 import { type Overlay } from '../../store/ui'
 import { ConfirmDialog } from '../ui/ConfirmButton'
 
@@ -16,6 +17,7 @@ function SessionAction({ request }: { request: Extract<Overlay, { kind: 'session
   const close = useCallback(() => useUiStore.getState().closeOverlay('session-action'), [useUiStore])
   const [title, setTitle] = useState(request.title)
   const deleting = request.action === 'delete'
+  const permanent = useChatStore(s => deleting && runtimeOf(s.sessionId, s) !== 'grok')
   const stale = useChatStore(s => !!s.guestIdentity || workspaceScope(s) !== request.scope)
   useEffect(() => {
     if (stale && useUiStore.getState().overlay === request) close()
@@ -36,8 +38,9 @@ function SessionAction({ request }: { request: Extract<Overlay, { kind: 'session
 
   return (
     <ConfirmDialog
-      action={deleting ? '删除会话' : '重命名会话'}
-      message={deleting ? `确定删除会话「${title}」？删除后不可恢复。` : '新的会话标题'}
+      action={permanent ? '永久删除' : deleting ? '删除会话' : '重命名会话'}
+      message={permanent ? `确定永久删除会话「${title}」及其原生记录？删除后无法恢复。` :
+        deleting ? `确定删除会话「${title}」？删除后不可恢复。` : '新的会话标题'}
       destructive={deleting}
       disabled={!deleting && !title.trim()}
       onCancel={close}

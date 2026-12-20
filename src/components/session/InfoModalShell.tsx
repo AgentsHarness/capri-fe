@@ -1,6 +1,7 @@
+import { ModalHeader } from '../ui/ModalHeader'
 import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
-import { X } from 'lucide-react'
+import { Info } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { UsageInfoTabs, type UsageInfoTabId } from './UsageInfoTabs'
 
@@ -48,18 +49,7 @@ export function InfoModalFrame({
         className="mt-8 flex max-h-[calc(100cqh-4rem)] w-full flex-col gn-modal-panel"
         style={{ maxWidth: codex ? 540 : maxWidth }}
       >
-        <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '会话详情' : title}</span>
-          <button
-            type="button"
-            onClick={() => onClose()}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
+        <ModalHeader icon={Info} title={codex ? '会话详情' : title} onClose={onClose} />
         <UsageInfoTabs active={tab} />
 
         <div className="min-h-0 overflow-y-auto overscroll-contain py-1">{children}</div>

@@ -241,7 +241,9 @@ export async function loadHistory(
       followUpsResponseId: undefined,
       // 新会话上下文：清空分层错误栈。
       layerErrors: {},
-      usage: undefined, statsScopeKey: undefined, statsFreshAt: undefined, statsReadAt: undefined,
+      // 同会话恢复时，Codex 历史只有调用消耗。保留窗口读数，等回放或统计校正。
+      usage: opts.recoverFrom != null ? get().usage : undefined,
+      statsScopeKey: undefined, statsFreshAt: undefined, statsReadAt: undefined,
       sessionStatus: undefined,
       runningHook: null,
       todoCounts: undefined,

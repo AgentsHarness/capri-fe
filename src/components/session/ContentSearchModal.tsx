@@ -1,8 +1,9 @@
+import { ModalHeader } from '../ui/ModalHeader'
 import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { Search } from 'lucide-react'
 
 /** /search returns one bounded snapshot for the selected workspace. */
 type ContentMatch = {
@@ -218,19 +219,9 @@ function WorkspaceSearch() {
       }}
     >
       <div className="mt-8 flex w-full max-w-[680px] flex-col overflow-hidden gn-modal-panel">
-        <header className="gn-modal-header">
-          <span className="font-mono text-[13px] font-bold text-gn-fg">{codex ? '搜索工作区文件内容' : '/search'}</span>
-          {!codex && <span className="text-[11px] text-gn-muted">搜索工作区文件内容</span>}
-          <button
-            type="button"
-            onClick={() => closeContentSearch()}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
+        <ModalHeader icon={Search} title={codex ? '搜索工作区文件内容' : '/search'} onClose={() => closeContentSearch()}>
+          {!codex && <span className="text-[12px] text-gn-fg2">搜索工作区文件内容</span>}
+        </ModalHeader>
 
         <div className="gn-content-search flex items-center gap-2 border-b border-gn-prompt-border px-4 py-2">
           <Search size={13} className="shrink-0 text-gn-muted" />

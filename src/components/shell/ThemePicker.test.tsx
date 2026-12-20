@@ -39,7 +39,7 @@ describe('ThemeOptions', () => {
 describe('ThemePicker', () => {
   it('切换深色模式保留菜单，选定主题后关闭菜单', () => {
     render(<ThemePicker />)
-    const trigger = screen.getByTitle('Theme')
+    const trigger = screen.getByRole('button', { name: '主题' })
     fireEvent.click(trigger)
     fireEvent.click(screen.getByRole('switch'))
     expect(trigger).toHaveAttribute('aria-expanded', 'true')

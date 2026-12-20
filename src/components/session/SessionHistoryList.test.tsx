@@ -667,7 +667,36 @@ describe('标记类操作不挪滚动位置', () => {
   })
 })
 
+it('按右键选中的会话决定归档与直接删除，已归档会话的删除权限不适用于普通列表', () => {
+  const original = useChatStore.getState()
+  const runtimes = [
+    runtimeInfo('grok'), runtimeInfo('codex', { nativeArchive: true, nativeDelete: true }),
+    runtimeInfo('dsh', { nativeArchive: true, nativeDelete: true }), runtimeInfo('pi', { nativeDirectDelete: true }),
+  ]
+  const sessions = runtimes.map(({ id }) => ({
+    sessionId: 'session-' + id, title: id, cwd: '/x', runtimeId: id, updatedAt: T_NEW,
+  }))
+  useChatStore.setState({
+    hostId: 'h', runtimeHost: 'h', selectedHostId: 'h', sessionId: 'session-grok', sessions, runtimes,
+    workspaces: [{ cwd: '/x', label: '/x', sessions }],
+  })
+  const view = render(<SessionHistoryList />)
+  try {
+    for (const { title, runtimeId } of sessions) {
+      fireEvent.contextMenu(row(title))
+      expect(!!screen.queryByRole('button', { name: '删除' })).toBe(runtimeId === 'grok')
+      expect(!!screen.queryByRole('button', { name: '永久删除' })).toBe(runtimeId === 'pi')
+      expect(!!screen.queryByRole('button', { name: '归档会话' })).toBe(runtimeId === 'codex' || runtimeId === 'dsh')
+      fireEvent.keyDown(window, { key: 'Escape' })
+    }
+  } finally {
+    view.unmount()
+    useChatStore.setState(original, true)
+  }
+})
+
 it('Esc 取消删除确认，不传给滚动区或调用删除操作', () => {
+  useChatStore.setState({ hostId: 'h', runtimeHost: 'h', selectedHostId: 'h', runtimes: [runtimeInfo('grok')] })
   render(<SessionHistoryList />)
   fireEvent.contextMenu(row('空闲会话'))
   fireEvent.click(screen.getByRole('button', { name: '删除' }))

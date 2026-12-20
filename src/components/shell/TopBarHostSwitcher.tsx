@@ -1,6 +1,8 @@
-import { usePane } from '../../hooks/usePane'
 import { useState } from 'react'
-import { ChevronDown, Gauge, LogOut, Plus, ShieldQuestion } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Gauge, LogOut, Plus, Server, ShieldQuestion, X } from 'lucide-react'
+import { usePane } from '../../hooks/usePane'
+import { showPaneDialog } from '../../lib/paneDialog'
 import { HostPerformancePanel } from '../panels/host/HostPerformancePanel'
 import { HostSessions } from './HostSessions'
 import {
@@ -31,8 +33,10 @@ import {
  * 没有近路候选（不能直连本机）的行不显示通道——只有中继一条路可走，
  * 标了也是噪声；对应 host 的操作菜单里「通路」区块也一并隐去。
  */
-function hostRouteLabel(state: 'direct' | 'pending' | 'relay'): '直连' | '待验证' | '中继' {
-  return state === 'direct' ? '直连' : state === 'pending' ? '待验证' : '中继'
+const HOST_ROUTE = {
+  direct: { label: '直连', color: 'text-gn-green' },
+  pending: { label: '待验证', color: 'text-gn-yellow' },
+  relay: { label: '中继', color: 'text-gn-gutter' },
 }
 
 /** 菜单打开位置边缘夹取：菜单宽 208px（w-52）、高 ~200px，贴着视口边缘。 */
@@ -77,9 +81,11 @@ const HOST_SIGNAL_DOT_CLASS: Record<HostSignal, string> = {
 }
 
 export function TopBarHostSwitcher({
+  desktop,
   onEnterGuest,
   onLogout,
 }: {
+  desktop: boolean
   onEnterGuest?: () => void
   onLogout?: () => void
 }) {
@@ -99,14 +105,24 @@ export function TopBarHostSwitcher({
 
   const [openHosts, setOpenHosts] = useState(false)
   const [performanceOpen, setPerformanceOpen] = useState(false)
-  // 单个 host 的操作菜单（右键 / 行内 ⋮ 打开，fixed 坐标）。
-  const [menuHost, setMenuHost] = useState<{ host: HostInfo; pos: { x: number; y: number } } | null>(null)
+  const [menuHost, setMenuHost] = useState<{ host: HostInfo; pos: { x: number; y: number }; portal: HTMLElement } | null>(null)
   // 添加 Host（配对码）模态框。
   const [addHostOpen, setAddHostOpen] = useState(false)
   // 修改名称 / 删除 / 重启确认的目标 host。
   const [renameTarget, setRenameTarget] = useState<HostInfo | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<HostInfo | null>(null)
   const [restartTarget, setRestartTarget] = useState<HostInfo | null>(null)
+
+  // 面板覆盖整页，内部菜单也必须挂到原生 dialog 内；按钮右键仍用所在窗格。
+  const openActions = (host: HostInfo, target: HTMLElement, x: number, y: number) => {
+    const dialog = target.closest('dialog')
+    const bounds = dialog ? new DOMRect(0, 0, window.innerWidth, window.innerHeight) : surface.bounds
+    setMenuHost({ host, pos: clampMenuPos(bounds, x, y), portal: dialog ?? surface.portal })
+  }
+  const closePicker = () => {
+    setMenuHost(null)
+    setOpenHosts(false)
+  }
 
   const currentHost =
     hosts.find((h) => h.hostId === selectedHostId) ??
@@ -167,17 +183,19 @@ export function TopBarHostSwitcher({
           ) : (
             <button
               type="button"
-              onClick={() => setOpenHosts((v) => !v)}
+              aria-haspopup="dialog"
+              aria-expanded={openHosts}
+              onClick={() => setOpenHosts(true)}
               onContextMenu={(e) => {
                 // 网页端：右键当前 host 直接弹操作菜单（修改 / 删除）。
                 e.preventDefault()
                 if (currentHost) {
-                  setMenuHost({ host: currentHost, pos: clampMenuPos(surface.bounds, e.clientX, e.clientY) })
+                  openActions(currentHost, e.currentTarget, e.clientX, e.clientY)
                 } else {
                   setOpenHosts(true)
                 }
               }}
-              className={`flex max-w-[40cqw] sm:max-w-xs items-center gap-1.5 truncate rounded px-2 py-0.5 hover:bg-gn-bg-highlight hover:text-gn-fg min-h-8 ${hostLabelColor}`}
+              className={`flex min-h-8 max-w-[40cqw] cursor-pointer items-center gap-1.5 truncate rounded px-2 py-0.5 hover:bg-gn-bg-highlight sm:max-w-xs ${hostLabelColor || 'text-gn-fg'}`}
               title={
                 conn === 'connecting' || conn === 'error' || conn === 'offline'
                   ? `连接状态: ${conn}${hostName ? ` · ${hostName}` : ''} · ${hostSignalsTitle}`
@@ -201,167 +219,152 @@ export function TopBarHostSwitcher({
                 <span className="shrink-0 rounded bg-gn-orange/15 px-1.5 text-[11px] font-semibold text-gn-orange"
                   aria-label={`${waiting} 项待处理`}>{waiting}</span>
               )}
-              <ChevronDown
-                size={12}
-                strokeWidth={2}
-                className="shrink-0 text-gn-gutter"
-                aria-hidden
-              />
             </button>
           )}
-          {openHosts && (
-            <>
-              <button
-                type="button"
-                className="fixed inset-0 z-30 cursor-default"
-                aria-label="close"
-                onClick={() => {
-                  setOpenHosts(false)
-                  setMenuHost(null)
-                }}
-              />
-              <div className="absolute left-0 top-full z-40 mt-1 max-h-[72cqh] w-96 max-w-[90cqw] overflow-y-auto! overscroll-contain touch-pan-y gn-menu">
-                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gn-prompt-border bg-gn-bg-base px-3 py-2 text-[11px] text-gn-muted">
-                  <span>Host · {hosts.filter(host => host.online).length}/{hosts.length} 在线</span>
+          {openHosts && createPortal(
+            <dialog
+              ref={showPaneDialog}
+              aria-label="切换 Host"
+              className="gn-host-dialog m-auto max-h-none max-w-none overflow-visible bg-transparent"
+              onCancel={closePicker}
+              onClick={event => {
+                if (event.target === event.currentTarget) closePicker()
+              }}
+            >
+              <div
+                className={`gn-menu gn-modal-panel max-h-[85cqh] overscroll-contain touch-pan-y ${desktop ? 'flex max-w-[calc(100cqw-2rem)] flex-col' : 'max-w-[90cqw] overflow-y-auto!'}`}
+                style={{ width: desktop ? Math.max(384, hosts.length * 344) : 384 }}
+              >
+                <div className="gn-host-header sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b border-gn-prompt-border bg-inherit py-1 pl-3 pr-1 text-[12px] text-gn-muted">
+                  <Server size={16} className="hidden text-gn-blue" aria-hidden />
+                  <span className="mr-auto"><strong className="font-semibold text-gn-fg">Host</strong> · {hosts.filter(host => host.online).length}/{hosts.length} 在线</span>
                   {waiting > 0 && <span className="text-gn-orange">{waiting} 项等我处理</span>}
+                  <button type="button" aria-label="关闭" title="关闭 (Esc)" onClick={closePicker}
+                    className="grid size-8 shrink-0 place-items-center rounded hover:bg-gn-bg-highlight hover:text-gn-fg">
+                    <X size={16} aria-hidden />
+                  </button>
                 </div>
-                {(hosts.length
-                  ? [...hosts].sort((left, right) => actionable(right) - actionable(left) || Number(right.online) - Number(left.online) || Number(right.busy) - Number(left.busy))
-                  : [{ hostId: hostId || 'local', hostName: hostName || 'Local Host', online: true }]
-                ).map((h) => {
-                  const current = h.hostId === selectedHostId
-                  // 空列表时的合成行只是渲染占位，没有实时数据；别把它标成「空闲」。
-                  const state = hosts.length ? hostState(h) : undefined
-                  const stateLabel = hostStateLabel(state)
-                  // 每次渲染读 transport：discoverLocalHost / refreshHosts 后
-                  // hosts 更新会带动重绘，通路标记随之刷新。近路是按 hostId 逐台
-                  // 验证的（同机可能有多台 host，也可能一台都没有）。
-                  const localRoute = transport.getLocalRoute(h.hostId)
-                  // 不能直连本机的（无近路候选）不显示通道：行内标记与悬停
-                  // 提示都省掉——反正只有 Hub 中继一条路，标了也是噪声。
-                  const hasCandidate = transport.hasLocalCandidate(h.hostId)
-                  const routeState = transport.activeRouteFor(h.hostId)
-                  const route = hostRouteLabel(routeState)
-                  const routeHint =
-                    routeState === 'direct'
-                      ? `API/SSE 直连 ${localRoute?.base || '本机'}`
-                      : routeState === 'pending'
-                        ? '已探到本机这台，等它的钥匙（现在走 Hub 中继）'
-                        : '经 Hub 中继'
-                  return (
-                    <div key={h.hostId} className="border-b border-gn-prompt-border/50 pb-1 last:border-0">
-                    <div
-                      className="group/host relative"
-                      onContextMenu={(e) => {
-                        // 网页端：右键任意 host 行弹操作菜单。
-                        e.preventDefault()
-                        setMenuHost({ host: h, pos: clampMenuPos(surface.bounds, e.clientX, e.clientY) })
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMenuHost(null)
-                          setOpenHosts(false)
-                          void switchHost(h.hostId)
-                        }}
-                        className={`flex w-full items-center gap-2 pl-3 py-2 text-left text-[12px] hover:bg-gn-bg-highlight ${current ? 'pr-16 bg-gn-bg-highlight' : 'pr-9'}`}
-                        title={
-                          h.online
-                            ? stateLabel
-                              ? `切换到 ${h.hostName}（${stateLabel}${hasCandidate ? ` · ${routeHint}` : ''}，右键可管理）`
-                              : hasCandidate
-                                ? `切换到 ${h.hostName}（${routeHint}，右键可管理）`
-                                : `切换到 ${h.hostName}（右键可管理）`
-                            : `${h.hostName}（离线${hasCandidate ? ` · ${routeHint}` : ''}）`
-                        }
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${hostDotClass(h)}`}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-gn-fg">
-                            {h.hostName}
-                            {current && <span className="ml-1.5 text-[10px] text-gn-cyan">当前</span>}
-                            {hasCandidate && (
-                              <span
-                                className={`ml-1.5 text-[10px] ${
- route === '直连'
-                                    ? 'text-gn-green'
-                                    : route === '待验证'
-                                      ? 'text-gn-yellow'
-                                      : 'text-gn-gutter'
-                                }`}
-                              >
-                                {route}
-                              </span>
-                            )}
-                          </div>
-                          <div className="truncate font-mono text-[10px] text-gn-muted">
-                            {h.hostId}
-                            {!h.online && <span className="ml-1.5">离线 · 最后确认 {hostTime(Date.parse(h.lastSeen ?? ''))}</span>}
-                            {stateLabel && (
-                              <span className={`ml-1.5 ${state ? HOST_STATE_TEXT_CLASS[state] : ''}`}>
-                                {stateLabel}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                      {current && (
-                        <button
-                          type="button"
-                          aria-label={`${h.hostName} 性能面板`}
-                          title="性能面板"
-                          aria-haspopup="dialog"
-                          onClick={() => {
-                            setMenuHost(null)
-                            setOpenHosts(false)
-                            setPerformanceOpen(true)
+                <div className={desktop ? 'gn-host-grid' : 'divide-y divide-gn-prompt-border/50'}>
+                  {(hosts.length
+                    ? [...hosts].sort((left, right) => actionable(right) - actionable(left) || Number(right.online) - Number(left.online) || Number(right.busy) - Number(left.busy))
+                    : [{ hostId: hostId || 'local', hostName: hostName || 'Local Host', online: true }]
+                  ).map((h) => {
+                    const current = h.hostId === selectedHostId
+                    // 空列表时的合成行只是渲染占位，没有实时数据；别把它标成「空闲」。
+                    const state = hosts.length ? hostState(h) : undefined
+                    const stateLabel = hostStateLabel(state)
+                    // 每次渲染读 transport：discoverLocalHost / refreshHosts 后
+                    // hosts 更新会带动重绘，通路标记随之刷新。近路是按 hostId 逐台
+                    // 验证的（同机可能有多台 host，也可能一台都没有）。
+                    const localRoute = transport.getLocalRoute(h.hostId)
+                    // 不能直连本机的（无近路候选）不显示通道：行内标记与悬停
+                    // 提示都省掉——反正只有 Hub 中继一条路，标了也是噪声。
+                    const hasCandidate = transport.hasLocalCandidate(h.hostId)
+                    const routeState = transport.activeRouteFor(h.hostId)
+                    const route = HOST_ROUTE[routeState]
+                    const routeLabel = hasCandidate && (
+                      <span className={`shrink-0 text-[10px] ${route.color}`}>{route.label}</span>
+                    )
+                    const routeHint =
+                      routeState === 'direct'
+                        ? `API/SSE 直连 ${localRoute?.base || '本机'}`
+                        : routeState === 'pending'
+                          ? '已探到本机这台，等它的钥匙（现在走 Hub 中继）'
+                          : '经 Hub 中继'
+                    return (
+                      <div key={h.hostId} className="min-w-0 pb-1">
+                        <div
+                          className="relative"
+                          onContextMenu={(e) => {
+                            // 网页端：右键任意 host 行弹操作菜单。
+                            e.preventDefault()
+                            openActions(h, e.currentTarget, e.clientX, e.clientY)
                           }}
-                          className="absolute right-8 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-gn-muted hover:text-gn-fg focus-visible:outline-2 focus-visible:outline-gn-muted"
                         >
-                          <Gauge size={15} aria-hidden />
-                        </button>
-                      )}
-                      {/* 行内 ⋮ 菜单图标：移动端（无右键）的主要入口，桌面端悬停可见。 */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          const r = e.currentTarget.getBoundingClientRect()
-                          setMenuHost(
-                            menuHost?.host.hostId === h.hostId
-                              ? null
-                              : { host: h, pos: clampMenuPos(surface.bounds, r.right - 208, r.bottom + 2) },
-                          )
-                        }}
-                        aria-label={`${h.hostName} 操作`}
-                        title="修改 / 删除"
-                        className={`absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-gn-gutter hover:bg-gn-bg-highlight hover:text-gn-fg lg:opacity-0 lg:group-hover/host:opacity-100 ${menuHost?.host.hostId === h.hostId ? 'lg:opacity-100' : ''}`}
-                      >
-                        <svg
-                          width="13"
-                          height="13"
-                          viewBox="0 0 16 16"
-                          fill="currentColor"
-                          aria-hidden
-                        >
-                          <circle cx="3.2" cy="8" r="1.4" />
-                          <circle cx="8" cy="8" r="1.4" />
-                          <circle cx="12.8" cy="8" r="1.4" />
-                        </svg>
-                      </button>
-                    </div>
-                    {h.online && !h.upgradeRequired && <HostSessions host={h} close={() => setOpenHosts(false)} />}
-                    </div>
-                  )
-                })}
-                <div className="border-t border-gn-prompt-border">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              closePicker()
+                              void switchHost(h.hostId)
+                            }}
+                            aria-current={current || undefined}
+                            className={`flex w-full items-center gap-2 pl-3 py-2 text-left text-[12px] hover:bg-gn-bg-highlight ${current ? 'pr-16 bg-gn-bg-highlight' : 'pr-9'}`}
+                            title={
+                              h.online
+                                ? stateLabel
+                                  ? `切换到 ${h.hostName}（${stateLabel}${hasCandidate ? ` · ${routeHint}` : ''}，右键可管理）`
+                                  : hasCandidate
+                                    ? `切换到 ${h.hostName}（${routeHint}，右键可管理）`
+                                    : `切换到 ${h.hostName}（右键可管理）`
+                                : `${h.hostName}（离线${hasCandidate ? ` · ${routeHint}` : ''}）`
+                            }
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${hostDotClass(h)}`}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-gn-fg">
+                                <span className="truncate lg:text-sm lg:font-semibold">{h.hostName}</span>
+                                {current && <span className="shrink-0 text-[10px] text-gn-cyan">当前</span>}
+                                {!desktop && routeLabel}
+                              </div>
+                              <div className="flex items-center gap-1.5 font-mono text-[10px] text-gn-muted">
+                                <span className="truncate" title={h.hostId}>{h.hostId}</span>
+                                {!h.online && <span className="truncate">离线 · 最后确认 {hostTime(Date.parse(h.lastSeen ?? ''))}</span>}
+                                {state && <span className={`shrink-0 ${HOST_STATE_TEXT_CLASS[state]}`}>{stateLabel}</span>}
+                                {desktop && routeLabel}
+                              </div>
+                            </div>
+                          </button>
+                          {current && (
+                            <button
+                              type="button"
+                              aria-label={`${h.hostName} 性能面板`}
+                              title="性能面板"
+                              aria-haspopup="dialog"
+                              onClick={() => {
+                                closePicker()
+                                setPerformanceOpen(true)
+                              }}
+                              className="absolute right-8 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-gn-muted hover:text-gn-fg focus-visible:outline-2 focus-visible:outline-gn-muted"
+                            >
+                              <Gauge size={15} aria-hidden />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              const r = e.currentTarget.getBoundingClientRect()
+                              openActions(h, e.currentTarget, r.right - 208, r.bottom + 2)
+                            }}
+                            aria-label={`${h.hostName} 操作`}
+                            title="修改 / 删除"
+                            className="absolute right-1 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-gn-gutter hover:bg-gn-bg-highlight hover:text-gn-fg"
+                          >
+                            <svg
+                              width="13"
+                              height="13"
+                              viewBox="0 0 16 16"
+                              fill="currentColor"
+                              aria-hidden
+                            >
+                              <circle cx="3.2" cy="8" r="1.4" />
+                              <circle cx="8" cy="8" r="1.4" />
+                              <circle cx="12.8" cy="8" r="1.4" />
+                            </svg>
+                          </button>
+                        </div>
+                        {hosts.length > 0 && h.online && !h.upgradeRequired && <HostSessions host={h} close={closePicker} />}
+                      </div>
+                    )
+                  })}
+                </div>
+                <div className={desktop ? 'gn-host-footer' : 'border-t border-gn-prompt-border'}>
                   <button
                     type="button"
                     onClick={() => {
-                      setOpenHosts(false)
+                      closePicker()
                       setAddHostOpen(true)
                     }}
                     className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
@@ -376,7 +379,7 @@ export function TopBarHostSwitcher({
                     <button
                       type="button"
                       onClick={() => {
-                        setOpenHosts(false)
+                        closePicker()
                         onEnterGuest()
                       }}
                       className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
@@ -390,7 +393,7 @@ export function TopBarHostSwitcher({
                     <button
                       type="button"
                       onClick={() => {
-                        setOpenHosts(false)
+                        closePicker()
                         onLogout()
                       }}
                       className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
@@ -402,28 +405,33 @@ export function TopBarHostSwitcher({
                   )}
                 </div>
               </div>
-            </>
+            </dialog>,
+            document.body,
           )}
           {/* 单个 host 的操作菜单：右键（网页）/ ⋮ 图标（移动端）打开。 */}
           {menuHost && (
             <HostActionsMenu
+              portal={menuHost.portal}
               host={menuHost.host}
               pos={menuHost.pos}
               onClose={() => setMenuHost(null)}
               onRename={(h) => {
-                setMenuHost(null)
+                closePicker()
                 setRenameTarget(h)
               }}
               onDelete={(h) => {
-                setMenuHost(null)
+                closePicker()
                 setDeleteTarget(h)
               }}
               onRestart={(h) => {
-                setMenuHost(null)
+                closePicker()
                 setRestartTarget(h)
               }}
               routeState={transport.activeRouteFor(menuHost.host.hostId)}
-              onRoute={(h, choice) => void setHostRoute(h.hostId, choice)}
+              onRoute={(h, choice) => {
+                closePicker()
+                void setHostRoute(h.hostId, choice)
+              }}
               // 重启作用于当前选中 host 的 agent（transport 按选中
               // host 路由）；非当前 host 行不显示重启项，避免误解。
               canRestart={menuHost.host.hostId === selectedHostId}

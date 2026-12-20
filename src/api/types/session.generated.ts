@@ -473,6 +473,7 @@ export const CAPABILITIES = [
   "modelSwitch",
   "nativeArchive",
   "nativeDelete",
+  "nativeDirectDelete",
   "nativeFollowUpPreference",
   "nativeGoalCommand",
   "nativeHistorySearch",

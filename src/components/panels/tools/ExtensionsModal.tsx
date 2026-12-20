@@ -1,8 +1,9 @@
+import { ModalHeader } from '../../ui/ModalHeader'
 import { usePane } from '../../../hooks/usePane'
 import { useCodexTheme } from '../../../store/theme'
 import { currentFeature, extensionScope, feature } from '../../../store/chat/extensions'
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { Puzzle } from 'lucide-react'
 import type { ExtensionsPayload } from '../../../api/transport'
 import type { ExtensionHook, ExtensionPlugin, ExtensionSkill } from '../../../api/types/extensions'
 import { SkillItem } from './SkillItem'
@@ -356,20 +357,8 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
         tabIndex={-1}
         className="mt-8 w-full max-w-[560px] gn-modal-panel"
       >
-        <header className="gn-modal-header">
-          <span className="text-[13px] font-bold text-gn-fg">{codex ? '扩展' : 'extensions'}</span>
-          <button type="button" disabled={loading || !!hookBusyName || !!skillBusyName} onClick={refresh}
-            className="ml-3 text-[11px] text-gn-cyan disabled:opacity-50">刷新</button>
-          <button
-            type="button"
-            onClick={() => close()}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
+        <ModalHeader icon={Puzzle} title={codex ? '扩展' : 'extensions'} onClose={() => close()}
+          refresh={{ loading, disabled: !!hookBusyName || !!skillBusyName, onClick: refresh }} />
 
         {/* Tab bar — 窄屏可横向滚动，避免 tab 溢出弹窗 */}
         <div role="group" className="gn-extension-tabs gn-no-scrollbar flex gap-1 overflow-x-auto border-b border-gn-prompt-border px-2 pt-2">
@@ -429,7 +418,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
           </div>
         )}
 
-        <div className="max-h-[52cqh] overflow-y-auto">
+        <div className="gn-extension-list max-h-[52cqh] overflow-y-auto overscroll-contain">
           {tab === 'workflows' ? (
             <WorkflowsTab loading={loading} error={error} workflows={workflows} onRetry={refresh} />
           ) : loading ? (
@@ -612,14 +601,14 @@ function HooksTab({
 
 function PluginItem({ p }: { p: ExtensionPlugin }) {
   return (
-    <div className="flex items-center gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2">
+    <div className="gn-plugin-row flex items-center gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2">
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
+        <div className="gn-plugin-summary flex items-baseline gap-2">
           <span className="truncate font-mono text-[12.5px] text-gn-fg">{p.name}</span>
           {p.enabled !== undefined && (
             <span
-              className={`shrink-0 rounded border px-1 text-[9px] leading-[14px] ${
- p.enabled
+              className={`gn-plugin-status shrink-0 rounded border px-1 text-[9px] leading-[14px] ${
+                p.enabled
                   ? 'border-gn-green/60 text-gn-green'
                   : 'border-gn-prompt-border text-gn-muted'
               }`}

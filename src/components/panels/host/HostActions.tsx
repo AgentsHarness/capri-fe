@@ -1,8 +1,9 @@
+import { ModalHeader, type ModalRefresh } from '../../ui/ModalHeader'
 import { usePane } from '../../../hooks/usePane'
 import { feature } from '../../../store/chat/extensions'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Copy, Network, Pencil, RefreshCw, Trash2, X, Zap } from 'lucide-react'
+import { Copy, Network, Pencil, RefreshCw, Trash2, Zap, type LucideIcon } from 'lucide-react'
 import type { HostInfo } from '../../../api/types'
 import { Spinner } from '../../ui/Spinner'
 
@@ -10,18 +11,19 @@ import { Spinner } from '../../ui/Spinner'
  * Hub 多 Host 管理面板（TopBar 左上角 host 选择器配套）：
  * - HostActionsMenu —— 单个 host 的操作菜单（右键点击 / 行内 ⋮ 图标打开），
  *   只含菜单项：修改名称、删除（解除配对）；本机 host（hub 所在机器）
- *   不可删除。添加 Host 的唯一入口是下拉面板底部的按钮。
+ *   不可删除。添加 Host 的唯一入口是切换面板底部的按钮。
  * - AddHostModal —— 添加新 host：展示当前配对码、轮换出新码、复制、指引用。
  * - RenameHostModal / DeleteHostModal —— 修改 / 删除的确认与输入。
  *
  * 所有端点都是 hub 管理面（不带 ?host= 中继），仅 hub 模式可用；
- * 组件本身只在 hub 模式的 host 下拉里渲染，local 模式不会触达。
+ * 组件本身只在 hub 模式的 Host 切换器里渲染，local 模式不会触达。
  */
 
 /** 菜单打开位置（fixed 视口坐标，已做边缘夹取）。 */
 export type HostMenuPos = { x: number; y: number }
 
 export function HostActionsMenu({
+  portal,
   host,
   pos,
   onClose,
@@ -32,6 +34,7 @@ export function HostActionsMenu({
   routeState,
   onRoute,
 }: {
+  portal: HTMLElement
   host: HostInfo
   pos: HostMenuPos
   onClose: () => void
@@ -45,14 +48,13 @@ export function HostActionsMenu({
   /** 切通路；`direct` 在近路钥匙没就绪时会走一遍「先试 hub 那把，再问这台」。 */
   onRoute: (h: HostInfo, choice: 'direct' | 'relay') => void
 }) {
-  const { surface, transport, useChatStore } = usePane()
+  const { transport, useChatStore } = usePane()
   const restartAllowed = useChatStore(s => !!feature(s, 'restart'))
   // 菜单弹出即捕获焦点，Esc 关闭（与 TUI 菜单一致）。
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.focus()
   }, [])
-  // Portaled to body：脱离 header 的 z-40 层叠上下文，保证盖住全页面。
   return createPortal(
     <>
       <button
@@ -72,7 +74,10 @@ export function HostActionsMenu({
         className="fixed z-[46] w-52 gn-menu outline-none"
         style={{ left: pos.x, top: pos.y }}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') onClose()
+          if (e.key !== 'Escape') return
+          e.preventDefault()
+          e.stopPropagation()
+          onClose()
         }}
       >
         {/* ── 通路：本机近路 vs Hub 中继 ─────────────────────────────
@@ -159,16 +164,20 @@ export function HostActionsMenu({
         )}
       </div>
     </>,
-    surface.portal,
+    portal,
   )
 }
 
 /** 通用模态外壳（TUI 平面边框，与 sidebar / 滚动区同款；portaled 到 body）。 */
 export function ModalShell({
+  icon,
+  refresh,
   title,
   onClose,
   children,
 }: {
+  icon: LucideIcon
+  refresh?: ModalRefresh
   title: string
   onClose: () => void
   children: ReactNode
@@ -185,17 +194,7 @@ export function ModalShell({
       }}
     >
       <div className="mt-8 w-full max-w-[480px] gn-modal-panel">
-        <header className="gn-modal-header">
-          <span className="text-[13px] font-bold text-gn-fg">{title}</span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="ml-auto rounded p-1 text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-          >
-            <X size={13} aria-hidden />
-          </button>
-        </header>
+        <ModalHeader icon={icon} title={title} refresh={refresh} onClose={onClose} />
         {children}
       </div>
     </div>,
@@ -230,7 +229,7 @@ export function RenameHostModal({
   }
 
   return (
-    <ModalShell title="修改 Host 名称" onClose={onClose}>
+    <ModalShell icon={Pencil} title="修改 Host 名称" onClose={onClose}>
       <div className="p-4">
         <p className="mb-3 text-[12px] text-gn-muted leading-snug">
           仅修改展示名（hostId 不变），不会断开连接或吊销 token。
@@ -295,7 +294,7 @@ export function DeleteHostModal({
   }
 
   return (
-    <ModalShell title="删除 Host" onClose={onClose}>
+    <ModalShell icon={Trash2} title="删除 Host" onClose={onClose}>
       <div className="p-4">
         <p className="text-[12px] text-gn-fg leading-snug">
           确定要解除配对并删除「<span className="text-gn-red">{host.hostName}</span>
@@ -390,7 +389,7 @@ export function AddHostModal({ onClose }: { onClose: () => void }) {
     : ''
 
   return (
-    <ModalShell title="添加 Host" onClose={onClose}>
+    <ModalShell icon={Network} title="添加 Host" onClose={onClose}>
       <div className="p-4">
         <p className="mb-2 text-[12px] text-gn-muted leading-snug">
           启动 capri-host 时填入以下配对码（每台机器一个）：
@@ -484,7 +483,7 @@ export function RestartAgentModal({
 
   if (!restartAllowed) return null
   return (
-    <ModalShell title="重启 Agent" onClose={onClose}>
+    <ModalShell icon={RefreshCw} title="重启 Agent" onClose={onClose}>
       <div className="p-4">
         <p className="text-[12px] text-gn-fg leading-snug">
           确定要重启「<span className="text-gn-cyan">{host.hostName}</span>

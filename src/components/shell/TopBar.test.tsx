@@ -1,15 +1,18 @@
 import { runtimeInfo } from '../../test/runtime'
 import type { MagpieSnapshot } from '../../api/types/session.magpie.generated'
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import type { HostSession } from '../../api/types/sessions'
+import { describe, expect, it, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
 import { TopBar } from './TopBar'
+import { HostOverviewProvider } from './HostSessions'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
 import { usePromptQueue } from '../../store/promptQueue'
 import { useThemeStore } from '../../store/theme'
 
 /** GET /api/subscribers（订阅者详情面板）。 */
-const { listSubscribers, magpieUsage } = vi.hoisted(() => ({
+const { listSubscribers, magpieUsage, hostOverview } = vi.hoisted(() => ({
+  hostOverview: vi.fn<(id: string, signal: AbortSignal) => Promise<HostSession[]>>(),
   listSubscribers: vi.fn(async () => [] as unknown[]),
   magpieUsage: vi.fn<(id: string, period: string, signal: AbortSignal) => Promise<MagpieSnapshot>>(),
 }))
@@ -41,6 +44,7 @@ vi.mock('../../api/client', () => ({
     getAccessToken: () => accessToken,
     providers: { grok: { sessionSearch: vi.fn(async () => ({ results: [] })) } },
     hubStats: vi.fn(async () => ({})),
+    hostOverview,
     magpieUsage,
     hostPerformance: vi.fn(async (id: string) => ({
       hostId: id, logicalCpus: 12, cpuPercent: 17.3, memoryUsed: 4 * 1024 ** 3, memoryTotal: 16 * 1024 ** 3,
@@ -94,6 +98,17 @@ function resetChat(over: Record<string, unknown> = {}) {
 }
 
 describe('TopBar', () => {
+  beforeAll(() => {
+    // jsdom 尚未实现原生 dialog 的顶层显示。
+    Object.assign(HTMLDialogElement.prototype, {
+      showModal(this: HTMLDialogElement) { this.open = true },
+      close(this: HTMLDialogElement) { this.open = false },
+    })
+  })
+  afterAll(() => {
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+    Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  })
   beforeEach(() => resetChat())
 
   it('按选中设备加载额度，切换查询和关闭时丢弃未完成的结果', async () => {
@@ -148,11 +163,71 @@ describe('TopBar', () => {
       conn: 'ready',
     })
     render(<TopBar />)
-    fireEvent.click(screen.getByTitle(/右键可管理/))
-    expect(screen.getByText('hosts')).not.toBeNull()
+    const trigger = screen.getByTitle(/右键可管理/)
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
     // 切换 host（title 带通路提示）
     fireEvent.click(screen.getByTitle(/切换到 MyHost（.*右键可管理）/))
     expect(useChatStore.getState().switchHost).toHaveBeenCalledWith('h1')
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('面板打开前同步会话，关着时持续更新，重复打开直接使用最新快照', async () => {
+    vi.useFakeTimers()
+    const host = { hostId: 'mac', hostName: 'Studio', online: true }
+    const row: HostSession = {
+      sessionId: 'first', runtimeId: 'pi', cwd: '/project', agent: 'Pi', title: '检查目录', state: 'running', at: 100,
+    }
+    const latest = { ...row, title: '更改完成', state: 'finished' as const, at: 200 }
+    hostOverview.mockReset().mockResolvedValueOnce([row]).mockResolvedValueOnce([latest])
+    resetChat({ mode: 'hub', conn: 'ready', selectedHostId: 'mac', hostName: 'Studio', hosts: [
+      host, { ...host, hostId: 'offline', online: false }, { ...host, hostId: 'old', upgradeRequired: true },
+    ] })
+    try {
+      render(<HostOverviewProvider><TopBar /></HostOverviewProvider>)
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(hostOverview).toHaveBeenCalledExactlyOnceWith('mac', expect.any(AbortSignal))
+      const trigger = screen.getByTitle(/右键可管理 Host/)
+      fireEvent.click(trigger)
+      expect(screen.getByText(row.title)).toBeVisible()
+      fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      fireEvent.click(trigger)
+      fireEvent.click(screen.getByText(latest.title))
+      expect(useChatStore.getState().switchHost).toHaveBeenCalledExactlyOnceWith('mac', latest)
+      expect(hostOverview).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('Host 状态变化会立即重读，丢弃过时请求，失败时保留上一次结果', async () => {
+    vi.useFakeTimers()
+    const host = { hostId: 'mac', hostName: 'Studio', online: true }
+    const row: HostSession = {
+      sessionId: 'second', runtimeId: 'pi', cwd: '/project', agent: 'Pi', title: '待审批的命令', state: 'approval', at: 200,
+    }
+    let late!: (rows: HostSession[]) => void
+    hostOverview.mockReset().mockImplementationOnce(() => new Promise(resolve => { late = resolve }))
+      .mockResolvedValueOnce([row]).mockRejectedValueOnce(new Error('offline'))
+    resetChat({ mode: 'hub', conn: 'ready', selectedHostId: 'mac', hostName: 'Studio', hosts: [host] })
+    try {
+      render(<HostOverviewProvider><TopBar /></HostOverviewProvider>)
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      act(() => useChatStore.setState({ hosts: [{ ...host, pendingCount: 1 }] }))
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(hostOverview.mock.calls[0][1].aborted).toBe(true)
+      await act(async () => late([]))
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      fireEvent.click(screen.getByTitle(/右键可管理 Host/))
+      expect(screen.getByText(row.title)).toBeVisible()
+      act(() => useChatStore.setState({ hosts: [{ ...host, online: false }] }))
+      await act(() => vi.advanceTimersByTimeAsync(10000))
+      expect(hostOverview).toHaveBeenCalledTimes(3)
+      expect(screen.queryByText(row.title)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('仅选中行能打开性能面板；切换后丢弃旧数据，离线时等恢复再读取', async () => {
@@ -466,7 +541,7 @@ describe('TopBar', () => {
     fireEvent.click(screen.getByTitle(/切换到访客模式/))
     expect(onEnterGuest).toHaveBeenCalledTimes(1)
     // 点完下拉收起
-    expect(screen.queryByText('hosts')).toBeNull()
+    expect(screen.queryByTitle(/切换到访客模式/)).toBeNull()
   })
 
   it('未登录 / 没传 onEnterGuest 时不提供切访客入口', () => {
@@ -542,13 +617,13 @@ describe('TopBar', () => {
     const onOpenGit = vi.fn()
     render(<TopBar onOpenGit={onOpenGit} />)
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
-    expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
+    expect(screen.queryAllByRole('button', { name: 'Git' })).toHaveLength(0)
     act(() => useChatStore.setState({ runtimes: [{ ...pi, capabilities: { gitDiff: true } }] }))
-    expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
+    expect(screen.queryAllByRole('button', { name: 'Git' })).toHaveLength(0)
     act(() => useChatStore.setState({ workspace: { version: 1, gitRead: false } }))
-    expect(screen.queryAllByRole('button', { name: 'git' })).toHaveLength(0)
+    expect(screen.queryAllByRole('button', { name: 'Git' })).toHaveLength(0)
     act(() => useChatStore.setState({ workspace: { version: 1, gitRead: true }, runtimes: [pi] }))
-    const buttons = screen.getAllByRole('button', { name: 'git' })
+    const buttons = screen.getAllByRole('button', { name: 'Git' })
     expect(buttons).toHaveLength(2)
     act(() => useChatStore.setState({ runtimeHost: undefined, workspace: undefined }))
     for (const button of buttons) {
@@ -560,7 +635,7 @@ describe('TopBar', () => {
     act(() => useChatStore.setState({ runtimeHost: 'local', workspace: { version: 1, gitRead: true } }))
     fireEvent.click(buttons[1])
     expect(onOpenGit).toHaveBeenCalledOnce()
-    expect(screen.getAllByRole('button', { name: 'git' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Git' })).toHaveLength(1)
     act(() => useChatStore.setState({ sessionId: undefined, runtimes: undefined }))
   })
 
@@ -686,7 +761,7 @@ describe('TopBar', () => {
       render(<TopBar />)
       fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
       await waitFor(() => {
-        const menu = screen.getByText('more').closest('.gn-menu') as HTMLElement
+        const menu = screen.getByRole('group', { name: '更多操作' })
         expect(menu).not.toBeNull()
         expect(menu.style.left).toBe('8px')
         expect(menu.style.top).toBe('82px')
@@ -734,17 +809,19 @@ describe('TopBar', () => {
   it('移动端 ⋮ 菜单：主题手风琴 + 操作项', async () => {
     resetChat({ conn: 'ready' })
     render(<TopBar />)
-    fireEvent.click(screen.getByTitle('更多操作：theme / mcp / git / ext / settings'))
-    const menu = screen.getByText('more').parentElement!
-    fireEvent.click(within(menu).getByTitle('展开主题选项'))
-    fireEvent.click(within(menu).getByRole('switch', { name: 'Dark Mode' }))
+    const more = screen.getByRole('button', { name: '更多操作' })
+    fireEvent.click(more)
+    const menu = within(screen.getByRole('group', { name: '更多操作' }))
+    fireEvent.click(menu.getByRole('button', { name: '主题' }))
+    fireEvent.click(menu.getByRole('switch'))
     expect(useThemeStore.getState().preference).toBe('grokday')
-    fireEvent.click(within(menu).getByRole('button', { name: 'Codex' }))
+    fireEvent.click(menu.getByRole('button', { name: 'Codex' }))
     expect(useThemeStore.getState().preference).toBe('codex')
-    // 菜单已关闭（onSelect 收起）
-    expect(screen.queryByText('more')).toBeNull()
-    fireEvent.click(screen.getByTitle('更多操作：theme / mcp / git / ext / settings'))
-    const menu2 = screen.getByText('更多').parentElement!
-    expect(within(menu2).queryByText('usage')).toBeNull()
+    expect(more).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(more)
+    const reopened = within(screen.getByRole('group', { name: '更多操作' }))
+    fireEvent.click(reopened.getByRole('button', { name: '设置' }))
+    expect(useUiStore.getState().overlay).toEqual({ kind: 'settings' })
+    expect(more).toHaveAttribute('aria-expanded', 'false')
   })
 })

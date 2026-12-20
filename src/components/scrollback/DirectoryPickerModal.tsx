@@ -1,3 +1,4 @@
+import { ModalHeader } from '../ui/ModalHeader'
 import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -211,18 +212,7 @@ export function DirectoryPickerModal({
       }}
     >
       <div tabIndex={-1} className="mt-8 w-full max-w-[480px] gn-modal-panel gn-directory">
-        <header className="gn-modal-header">
-          <span className="text-[13px] font-bold text-gn-fg">选择工作目录</span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            aria-label="关闭"
-            title="关闭 (Esc)"
-          >
-            <X size={14} aria-hidden />
-          </button>
-        </header>
+        <ModalHeader icon={FolderOpen} title="选择工作目录" onClose={onClose} />
 
         <div className="px-4 py-3">
           <div className="flex items-center gap-2">

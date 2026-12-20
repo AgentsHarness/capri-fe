@@ -11,7 +11,7 @@ export function ThemeOptions({ onSelect }: { onSelect?: () => void }) {
   const { family, polarity } = useActiveTheme()
   const setTheme = useThemeStore(s => s.setTheme)
   const toggleDarkMode = useThemeStore(s => s.toggleDarkMode)
-  const modeLabel = family.id === 'codex' ? '深色模式' : 'Dark Mode'
+  const modeLabel = '深色模式'
 
   return (
     <>
@@ -45,7 +45,6 @@ export function ThemeOptions({ onSelect }: { onSelect?: () => void }) {
 }
 
 export function ThemePicker() {
-  const { family } = useActiveTheme()
   const [open, setOpen] = useState(false)
 
   return (
@@ -57,7 +56,7 @@ export function ThemePicker() {
         aria-pressed={open}
         aria-label="主题"
         className={chromeBtnClass(open)}
-        title="Theme"
+        title="主题"
       >
         <Palette size={16} strokeWidth={1.8} aria-hidden />
       </button>
@@ -66,12 +65,12 @@ export function ThemePicker() {
           <button
             type="button"
             className="fixed inset-0 z-30 cursor-default"
-            aria-label="close theme menu"
+            aria-label="关闭主题菜单"
             onClick={() => setOpen(false)}
           />
           <div className="absolute right-0 top-full z-40 mt-1 w-48 max-w-[90cqw] max-h-[75cqh] overflow-y-auto! gn-menu gn-theme-menu">
             <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">
-              {family.id === 'codex' ? '主题' : 'theme'}
+              主题
             </div>
             <ThemeOptions onSelect={() => setOpen(false)} />
           </div>

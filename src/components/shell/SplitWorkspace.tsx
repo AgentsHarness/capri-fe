@@ -6,6 +6,7 @@ import { createPaneTransport, transport } from '../../api/client'
 import type { HostInfo, SessionInfo } from '../../api/types/sessions'
 import { chatFor } from '../../store/chat/store'
 import { desktopPane, PaneScope } from '../../store/paneScope'
+import { useCodexTheme } from '../../store/theme'
 import type { PaneTarget } from '../../lib/splitPane'
 import { useChatStore } from '../../store/chat'
 import { useFePrefs } from '../../store/historyPins'
@@ -64,6 +65,7 @@ export function SplitWorkspace({ children, onLogout }: {
   children: (onSplit?: () => void, onSwitchPane?: () => void) => ReactNode
   onLogout: () => void
 }) {
+  const codexTheme = useCodexTheme()
   const hosts = useChatStore(state => state.hosts)
   const [panes, setPanes] = useState<Pane[]>([primary])
   const split = panes.length > 1
@@ -185,19 +187,31 @@ export function SplitWorkspace({ children, onLogout }: {
     <div className={split ? 'flex h-[100dvh] min-h-0 flex-col bg-gn-bg-dark font-ui text-gn-fg' : 'contents'}>
       {outside.map(host => <WatchHost key={host.hostId} host={host} report={report} />)}
       {tiled && <div className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-gn-prompt-border px-3 text-xs">
-        <div role="group" aria-label="分屏布局" className="flex gap-0.5 justify-self-start rounded-lg border border-gn-prompt-border bg-gn-bg-base p-0.5">
+        <div role="group" aria-label="分屏布局"
+          className={codexTheme
+            ? 'flex gap-0.5 rounded-lg border border-gn-prompt-border bg-gn-bg-base p-0.5'
+            : 'flex gap-1 font-mono'}
+        >
           {[Columns2, Columns3, Columns4].map((Icon, index) => (
             <button key={index} type="button" onClick={() => resize(index + 2)} aria-pressed={panes.length === index + 2}
               title={`${index + 2} 屏`} aria-label={`${index + 2} 屏`}
-              className="flex h-7 items-center gap-1 rounded-md px-2.5 text-gn-fg2 hover:bg-gn-bg-highlight aria-pressed:bg-gn-bg-visual aria-pressed:text-gn-fg">
+              className={`flex h-7 items-center gap-1 px-2.5 ${
+                codexTheme
+                  ? 'rounded-md text-gn-fg2 hover:bg-gn-bg-highlight aria-pressed:bg-gn-bg-visual aria-pressed:text-gn-fg'
+                  : 'rounded-[3px] border border-transparent text-gn-fg2 hover:bg-gn-bg-highlight aria-pressed:border-gn-cyan/60 aria-pressed:bg-gn-bg-base aria-pressed:text-gn-cyan'
+              }`}>
               <Icon size={15} /><span className="hidden sm:inline">{index + 2}</span>
             </button>
           ))}
         </div>
         <TaskOverview tasks={tasks} failed={failed} open={open} />
         <button type="button" title="退出分屏" aria-label="退出分屏" onClick={() => close(panes.slice(1))}
-          className="flex h-8 items-center gap-1.5 justify-self-end rounded-lg px-2 text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg">
-          <PanelTopClose size={15} /><span className="hidden sm:inline">退出分屏</span>
+          className={`flex h-8 items-center gap-1.5 justify-self-end px-2 ${
+            codexTheme
+              ? 'rounded-lg text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg'
+              : 'rounded-md font-mono text-gn-muted hover:bg-gn-bg-code hover:text-gn-fg'
+          }`}>
+          <PanelTopClose size={16} aria-hidden />{codexTheme && <span className="hidden sm:inline">退出分屏</span>}
         </button>
       </div>}
       <div key="grid" className={tiled ? 'gn-split-grid grid min-h-0 flex-1 gap-px overflow-auto bg-gn-prompt-border' : 'contents'} data-count={panes.length}>

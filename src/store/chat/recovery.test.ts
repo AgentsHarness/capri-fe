@@ -32,6 +32,26 @@ afterEach(() => {
 })
 
 describe('断线核对', () => {
+  it('回到同一 Codex 会话时保留窗口读数，再用最新统计校正离线期间的变化', async () => {
+    set({ ...connectedRuntime('codex', { sessionStats: true }), usage: { used: 40, size: 100 },
+      entries: [{ kind: 'user', id: 'old', text: 'hello' }] })
+    vi.spyOn(transport, 'loadSessionHistory').mockResolvedValue({
+      totalCount: 21, updates: [{ msgSeq: 20, method: 'session/update', params: { sessionId: 'same',
+        update: { sessionUpdate: 'usage_update', usage: { totalTokens: 90 } } } }],
+    })
+    let finish!: () => void
+    const pending = new Promise<void>(resolve => { finish = resolve })
+    vi.spyOn(transport, 'sessionStats').mockImplementation(async () => {
+      await pending
+      return { turns: 2, steps: 0, llmDurationMs: 0, cacheHitRate: 0, inputTokens: 120, outputTokens: 10,
+        totalTokens: 130, cachedReadTokens: 0, modelCalls: 2, context: { used: 90, size: 100 } }
+    })
+    expect(await recoverSession(get, set)).toBe(true)
+    expect(get().usage).toEqual({ used: 40, size: 100 })
+    finish()
+    await vi.waitFor(() => expect(get().usage).toEqual({ used: 90, size: 100 }))
+  })
+
   it('过期回执只按历史操作 ID 核对，旧格式终态不影响同文的另一条任务', async () => {
     const send = vi.spyOn(transport, 'prompt').mockRejectedValue(new Error('timeout'))
     vi.spyOn(transport, 'promptStatus').mockResolvedValue('unknown')

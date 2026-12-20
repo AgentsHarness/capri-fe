@@ -88,7 +88,7 @@ function setup(rows: Array<[ScrollEntry, HTMLElement]>) {
     for (const [e, el] of rows) result.current.userEls.current.set(e.id, el)
     result.current.updatePinned()
   })
-  return { result, setScrollTop }
+  return { result, box, setScrollTop }
 }
 
 it('下一条消息的上边距进入吸顶区时保持完整，气泡进入后才上推', () => {
@@ -107,6 +107,51 @@ it('下一条消息的上边距进入吸顶区时保持完整，气泡进入后�
 })
 
 describe('useStickyPin directory active', () => {
+  it('多轮在一屏内且无需滚动时高亮最后一轮', () => {
+    const { result, box, setScrollTop } = setup([[U1, makeRow(60)], [U2, makeRow(210)]])
+    Object.defineProperty(box, 'scrollHeight', { value: box.clientHeight })
+    act(() => {
+      setScrollTop(0)
+      result.current.updatePinned()
+    })
+    expect(result.current.navActiveId).toBe('u2')
+    expect(result.current.pinned).toBeNull()
+  })
+
+  it('贴底时旧提问仍吸顶，目录高亮下方的最后一轮', () => {
+    const { result, setScrollTop } = setup([[U1, makeRow(-100)], [U2, makeRow(330)]])
+    act(() => {
+      setScrollTop(1600)
+      result.current.updatePinned()
+    })
+    expect(result.current.pinned).toBe(U1)
+    expect(result.current.navActiveId).toBe('u2')
+  })
+
+  it('回看时按视口下沿切换，下一轮完全离开屏幕后回到当前回答所属轮次', () => {
+    const next = makeRow(380)
+    const { result } = setup([[U1, makeRow(-100)], [U2, next]])
+    expect(result.current.navActiveId).toBe('u2')
+    next.getBoundingClientRect = () => new DOMRect(0, 400, 900, ROW_H)
+    act(() => result.current.updatePinned())
+    expect(result.current.navActiveId).toBe('u1')
+  })
+
+  it('手动跳转后保持目标高亮，再滚动时重新按最后可见轮次高亮', () => {
+    const first = makeRow(BAR_H)
+    first.dataset.entryId = U1.id
+    const { result, box, setScrollTop } = setup([[U1, first], [U2, makeRow(230)]])
+    box.append(first)
+    act(() => result.current.jumpToUserEntry(U1.id))
+    act(() => result.current.updatePinned())
+    expect(result.current.navActiveId).toBe('u1')
+    act(() => {
+      setScrollTop(1210)
+      result.current.updatePinned()
+    })
+    expect(result.current.navActiveId).toBe('u2')
+  })
+
   it('滚到顶后目录高亮第一轮，而不是上一轮', () => {
     // 文档坐标：u1 在 200，u2 在 1000。
     const { result, setScrollTop } = setup([

@@ -5,7 +5,7 @@ import { transport } from '../api/client'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
 import { catalogKey } from '../store/chat/commandCatalog'
-import { filterSlashArgs, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
+import { filterSlashArgs, isReservedSlash, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
 
 vi.mock('../api/client', () => ({ transport: {
   onEvent: vi.fn(), setModel: vi.fn(), compactSession: vi.fn(), sessionBranch: vi.fn(), queueClear: vi.fn(),
@@ -34,6 +34,18 @@ beforeEach(() => {
 })
 
 describe('runtime command routing', () => {
+  it('only offers /delete for direct native deletion and keeps it reserved elsewhere', () => {
+    for (const id of ['codex', 'dsh', 'pi', 'grok']) {
+      useChatStore.setState({ runtimes: [{ id, name: id, available: true, capabilities: {
+        nativeDelete: id === 'codex' || id === 'dsh', nativeDirectDelete: id === 'pi',
+      } }] })
+      expect(matchSlash('/delete') != null).toBe(id === 'grok' || id === 'pi')
+      expect(isReservedSlash('/delete')).toBe(true)
+    }
+    useChatStore.setState({ runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: {} }] })
+    expect(matchSlash('/delete')).toBeNull()
+  })
+
   it('keeps literal prompts out of the native slash dispatcher', () => {
     expect(literalSlashPayload('\\/my-tool', true)).toBe(' /my-tool')
     expect(literalSlashPayload(' /my-tool', true)).toBe(' /my-tool')

@@ -73,8 +73,6 @@ export function HistorySidebar({ hostRef }: { hostRef?: Ref<HTMLDivElement> }) {
     void refreshSessionLists()
   }, [refreshSessionLists, directHost])
 
-  const hostSlot = <div ref={hostRef} className="gn-sidebar-host min-w-0 shrink-0 empty:hidden" />
-
   return (
     <aside
       className={`gn-history relative hidden shrink-0 flex-col overflow-hidden bg-gn-bg-base lg:flex ${
@@ -109,9 +107,8 @@ export function HistorySidebar({ hostRef }: { hostRef?: Ref<HTMLDivElement> }) {
         >
           {codex ? <><SquarePen size={16} />新对话</> : <><Plus size={12} strokeWidth={2.5} />new</>}
         </button>
-        {codex && hostSlot}
+        {codex && <div ref={hostRef} className="gn-sidebar-host min-w-0 shrink-0 empty:hidden" />}
       </div>
-      {!codex && hostSlot}
       {searchOpen && (
         <SessionSearchBox
           onActive={setSearchActive}

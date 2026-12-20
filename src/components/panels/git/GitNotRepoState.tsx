@@ -24,7 +24,7 @@ export function GitNotRepoState({
 }) {
   const { transport } = usePane()
   return (
-          <div className="flex flex-1 flex-col items-center justify-center p-6 sm:p-8 text-center">
+          <div className="gn-git-empty flex flex-1 flex-col items-center justify-center p-6 sm:p-8 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gn-bg-highlight text-gn-cyan border border-gn-prompt-border/60 shadow-sm">
               <GitBranchIcon size={26} />
             </div>

@@ -28,6 +28,7 @@ vi.mock('../../../api/client', () => ({
       .fn()
       .mockResolvedValue({ sessionId: 'wt-1', worktreePath: '/wt', effectiveCwd: '/wt/x' }),
     sessionDelete: vi.fn().mockResolvedValue({}),
+    changeArchive: vi.fn().mockResolvedValue({}),
     providers: { grok: {
       mcpList: vi.fn().mockResolvedValue({ servers: [] }),
       btw: vi.fn().mockResolvedValue({ answer: '**答案**' }),
@@ -136,6 +137,31 @@ describe('branchActions.forkSession', () => {
     expect(resetToEmpty).toHaveBeenCalled()
     expect(refreshOrder(state)).toBeGreaterThan(resetToEmpty.mock.invocationCallOrder[0])
     expect(state.refreshSessionLists).toHaveBeenCalled()
+  })
+
+  it('在 Grok 会话内也不能直接删除另一条 Codex 记录', async () => {
+    const state = makeState({
+      runtimes: [runtimeInfo('grok'), runtimeInfo('codex', { nativeArchive: true, nativeDelete: true })],
+      sessions: [{ sessionId: 's1', runtimeId: 'grok' }, { sessionId: 'other', runtimeId: 'codex' }],
+    })
+    await bind(state).deleteSession('other', '/w')
+    expect(transport.sessionDelete).not.toHaveBeenCalled()
+    expect(transport.changeArchive).not.toHaveBeenCalled()
+  })
+
+  it('Pi 仅在 Host 支持时发出明确的永久删除请求', async () => {
+    const state = makeState({
+      runtimes: [runtimeInfo('grok'), runtimeInfo('pi')],
+      sessions: [{ sessionId: 's1', runtimeId: 'grok' }, { sessionId: 'other', runtimeId: 'pi' }],
+    })
+    await bind(state).deleteSession('other', '/w')
+    expect(transport.changeArchive).not.toHaveBeenCalled()
+    state.runtimes = [runtimeInfo('grok'), runtimeInfo('pi', { nativeDirectDelete: true })]
+    await bind(state).deleteSession('other', '/w')
+    expect(transport.changeArchive).toHaveBeenCalledExactlyOnceWith({
+      sessionId: 'other', runtimeId: 'pi', cwd: '/w', action: 'deleteDirect',
+    })
+    expect(transport.sessionDelete).not.toHaveBeenCalled()
   })
 
   it('删除历史会话：不 resetToEmpty，仍刷新列表', async () => {

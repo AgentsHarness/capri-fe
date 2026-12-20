@@ -1,6 +1,7 @@
+import { ModalHeader } from '../../ui/ModalHeader'
 import { usePane } from '../../../hooks/usePane'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { RefreshCw, Search, Server, X } from 'lucide-react'
+import { Search, Server } from 'lucide-react'
 import type { McpListServer } from '../../../api/transport'
 import { usePendingAction } from '../../../hooks/usePendingAction'
 import { isMcpConnected, rowMatchesQuery, serverGroup, toolCountOf, type McpRow } from '../../../lib/mcpPanel'
@@ -8,8 +9,6 @@ import { commandAccess } from '../../../store/chat/commandAccess'
 import { extensionScope, feature } from '../../../store/chat/extensions'
 import { hasPendingInteraction } from '../../../store/chat/pending'
 import { McpServerCard } from './mcp/McpServerCard'
-
-const iconButton = 'inline-flex size-8 shrink-0 items-center justify-center rounded text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-50'
 
 export function McpPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { surface, useChatStore } = usePane()
@@ -122,26 +121,16 @@ export function McpPanel({ open, onClose }: { open: boolean; onClose: () => void
       style={responding ? { display: 'none' } : undefined} role="dialog" aria-modal="true" aria-label="MCP 服务器"
       onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
       <div ref={panelRef} tabIndex={-1}
-        className="gn-modal-panel flex max-h-[min(85cqh,760px)] w-full min-w-0 max-w-[680px] flex-col shadow-2xl">
-        <header className="gn-modal-header justify-between py-2.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="flex items-center gap-2 whitespace-nowrap text-[14px] font-bold text-gn-fg">
-              <Server size={16} aria-hidden className="text-gn-blue" />MCP 服务器
-            </span>
-            {rows.length > 0 && <span className="whitespace-nowrap text-[12px] text-gn-fg2">
-              {connected.length}/{rows.length} 已连接{count > 0 && ' · ' + count + ' 个工具'}
-            </span>}
-          </div>
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => { setToggleError(undefined); setRefresh(value => value + 1) }}
-              aria-label="刷新列表" title="刷新列表" disabled={loading || pending.busy} className={iconButton}>
-              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden />
-            </button>
-            <button type="button" onClick={onClose} className={iconButton} aria-label="关闭" title="关闭 (Esc)">
-              <X size={16} aria-hidden />
-            </button>
-          </div>
-        </header>
+        className="gn-modal-panel gn-mcp-panel flex max-h-[min(85cqh,760px)] w-full min-w-0 max-w-[680px] flex-col">
+        <ModalHeader icon={Server} title="MCP 服务器" showCodexIcon onClose={onClose}
+          refresh={{
+            label: '刷新列表', loading, disabled: pending.busy,
+            onClick: () => { setToggleError(undefined); setRefresh(value => value + 1) },
+          }}>
+          {rows.length > 0 && <span className="whitespace-nowrap text-[12px] text-gn-fg2">
+            {connected.length}/{rows.length} 已连接{count > 0 && ' · ' + count + ' 个工具'}
+          </span>}
+        </ModalHeader>
         {initializing && <div role="status" className="px-3 pt-3 text-[12px] text-gn-muted sm:px-5">
           MCP 初始化中{mcpInit.total > 0 && ' · ' + mcpInit.connected + '/' + mcpInit.total + ' 已连接'}
           {mcpInit.total > 0 && <progress className="mt-1 block h-1 w-full" value={mcpInit.connected} max={mcpInit.total} />}

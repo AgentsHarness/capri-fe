@@ -88,7 +88,7 @@ function HostKeyForm({
   }
 
   return (
-    <ModalShell title={`${hostLabel} 的本机钥匙`} onClose={onDecline}>
+    <ModalShell icon={KeyRound} title={`${hostLabel} 的本机钥匙`} onClose={onDecline}>
       <div className="px-4 py-3">
         <div className="mb-3 flex items-center gap-2 text-gn-cyan">
           <KeyRound size={15} aria-hidden />

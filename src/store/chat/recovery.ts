@@ -60,6 +60,9 @@ export async function recoverSession(get: () => ChatState, set: SetState, active
   if (completePage && !outstanding) {
     await get().loadHistory(sessionId, cwd, { page, recoverFrom: historyLoadedStart ?? page.promptStarts?.at(-1) ?? 0 })
     if (!current() || get().historyLoadError) return false
+    // A prefetched page can finish replay synchronously, so React may never
+    // observe historyLoading and trigger the usual post-load stats read.
+    void get().refreshSessionStats('ensure')
   }
   if (row?.busy && !get().turnStartedAt && !get().historyLoading) {
     set({ conn: 'busy', phaseText: 'Agent 执行中', turnStartedAt: state.turnStartedAt ?? row.lastActiveAt ?? Date.now() })

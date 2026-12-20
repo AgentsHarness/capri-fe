@@ -1,12 +1,12 @@
+import { ModalHeader } from '../../ui/ModalHeader'
 import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, RefreshCw, TriangleAlert, Users, X } from 'lucide-react'
+import { Check, TriangleAlert, Users } from 'lucide-react'
 import { newIdempotencyKey } from '../../../api/idempotency'
 import type { DSHTeamChange, DSHTeamState, DSHTeamTask } from '../../../api/types/session.payloads.generated'
 import { usePendingAction } from '../../../hooks/usePendingAction'
 import { commandAccess } from '../../../store/chat/commandAccess'
 import { currentFeature, feature } from '../../../store/chat/extensions'
-import { Spinner } from '../../ui/Spinner'
 
 const button = 'inline-flex min-h-9 shrink-0 items-center justify-center gap-1 rounded px-2 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-7 sm:text-[11px]'
 const field = 'min-w-0 rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1.5 text-base text-gn-fg placeholder:text-gn-muted focus:border-gn-prompt-border-active focus:outline-none sm:text-[12px]'
@@ -100,17 +100,8 @@ export function TeamPanel({ scope }: { scope: string }) {
       onMouseDown={e => { if (e.target === e.currentTarget) close() }}
     >
       <div ref={panel} tabIndex={-1} className="gn-modal-panel mt-8 flex max-h-[80cqh] w-full max-w-[560px] flex-col">
-        <header className="gn-modal-header">
-          <Users size={15} className="text-gn-cyan" aria-hidden />
-          <span className="text-[13px] font-bold text-gn-fg">团队任务</span>
-          <button type="button" className={button} disabled={busy} onClick={refresh}>
-            {busy ? <Spinner size={12} /> : <RefreshCw size={12} aria-hidden />}
-            刷新
-          </button>
-          <button type="button" className={`${button} ml-auto`} onClick={close} aria-label="关闭" title="关闭 (Esc)">
-            <X size={15} aria-hidden />
-          </button>
-        </header>
+        <ModalHeader icon={Users} title="团队任务" showCodexIcon onClose={close}
+          refresh={{ loading: busy, onClick: refresh }} />
         {error && <div role="alert" className="max-h-24 shrink-0 overflow-y-auto break-words px-4 py-2 text-[12px] text-gn-red">{error.message}</div>}
         <div className="min-h-0 overflow-y-auto overscroll-contain text-[12px] text-gn-fg">
           {board && (

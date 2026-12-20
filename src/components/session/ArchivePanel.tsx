@@ -1,6 +1,6 @@
 import { usePane } from '../../hooks/usePane'
 import { useEffect, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { Archive } from 'lucide-react'
 import type { NativeSessionHit } from '../../api/types/session.payloads.generated'
 import { archiveFor } from '../../store/chat/archive'
 import { hostRuntimes, viewRuntime } from '../../store/chat/runtimes'
@@ -63,18 +63,15 @@ function ArchiveList({ hostId }: { hostId: string }) {
     }
   }
   return (
-    <ModalShell title="已归档会话" onClose={() => close('archive')}>
+    <ModalShell icon={Archive} title="已归档会话" onClose={() => close('archive')}
+      refresh={{ loading, disabled: busy, onClick: () => setAttempt(v => v + 1) }}>
       <div className="px-4 pb-3 text-[12px] text-gn-fg">
-        <div className="flex items-center gap-1 py-2">
+        <div className="gn-filters flex flex-wrap items-center gap-1 py-2">
           {runtimes.map(r => (
             <button type="button" key={r.id} aria-pressed={runtimeId === r.id} disabled={busy}
               className="min-h-8 rounded px-3 text-gn-muted hover:text-gn-fg aria-pressed:bg-gn-bg-highlight aria-pressed:text-gn-fg"
               onClick={() => setChoice(r.id)}>{r.name}</button>
           ))}
-          <button type="button" className="ml-auto flex min-h-8 items-center gap-1 rounded px-2 text-gn-muted hover:bg-gn-bg-highlight"
-            disabled={busy || loading} onClick={() => setAttempt(v => v + 1)}>
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />刷新
-          </button>
         </div>
         {error && <p role="alert" className="py-2 text-gn-red">{error}</p>}
         {!error && !rows.length && <p role="status" className="py-2 text-gn-muted">{loading ? '正在读取归档…' : '暂无已归档会话'}</p>}

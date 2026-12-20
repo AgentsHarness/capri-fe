@@ -11,32 +11,6 @@ import type { ScrollEntry } from '../../api/types'
 import type { StickyUserPos } from '../../scrollback/stickyPin'
 import { useStickyBand } from './useStickyBand'
 
-type PinGeometry = {
-  box: HTMLElement
-  scrollTop: number
-  /** 参考线（文档坐标）：sticky 与目录共用的同一条。 */
-  line: number
-  users: StickyUserPos[]
-}
-
-/**
- * 目录 rail 高亮哪一轮。
- *
- * 有钉选时直接取钉选那条：sticky 用「最后一个完全越过参考线的用户」，
- * 而目录若另按「最近」量，用户行恰好横跨参考线时两者会各指一轮，屏幕上
- * 就是「钉着第 3 轮的提问、目录亮第 4 轮」。无钉选（滚到顶 / 内容比视口
- * 短）时才退回「参考线上方最近的那条」。
- */
-function resolveNavActiveId(geo: PinGeometry, pinnedId: string | null): string | null {
-  const { box, line, users } = geo
-  if (pinnedId) return pinnedId
-  const dist = box.scrollHeight - box.scrollTop - box.clientHeight
-  if (dist < 4) return users[users.length - 1]?.id ?? null
-  let lastAtOrAbove: string | null = null
-  for (const u of users) if (u.top <= line) lastAtOrAbove = u.id
-  return lastAtOrAbove ?? users[0]?.id ?? null
-}
-
 /**
  * Sticky pin — overlay adaptation of TUI sticky.rs.
  *
@@ -68,16 +42,10 @@ export function useStickyPin(
   const userEls = useRef<Map<string, HTMLElement>>(new Map())
   const { pinnedId, bandRef, updateBand } = useStickyBand()
   const pinned = pinnedId === null ? null : userById.get(pinnedId) ?? null
-  // 目录 rail active tick — 独立于 sticky 阈值（可读区顶 = bar 下沿）。
   const [navActiveId, setNavActiveId] = useState<string | null>(null)
+  const navJump = useRef<{ id: string; scrollTop: number; lastVisibleId: string } | null>(null)
 
-  /**
-   * 一次量出 sticky 与目录 active 共用的几何：条目的内容坐标和参考线。
-   *
-   * 两个消费方的语义不同（sticky = 最后一个完全越过线的；目录 = 最近
-   * 的那一个），但**参考线与条目坐标必须同源**：各量各的会出现「钉住的
-   * 提示头和目录高亮指向不同轮」。
-   */
+  // 共用一次测量。吸顶看工作区栏下沿，目录看视口下沿所在的轮次。
   const measureGeometry = useCallback(() => {
     const box = boxRef.current
     const els = userEls.current
@@ -94,26 +62,49 @@ export function useStickyPin(
       const rect = el.getBoundingClientRect()
       users.push({ id, top: rect.top + offset, bottom: rect.bottom + offset })
     }
-    return { box, scrollTop, line: scrollTop + barBottom, users }
+    const bottom = scrollTop + box.clientHeight
+    const lastVisibleId = users.findLast((user) => user.top < bottom)?.id ?? users[0].id
+    return { scrollTop, line: scrollTop + barBottom, users, lastVisibleId }
   }, [boxRef, wsBarElRef, wsBarH])
 
-  const updatePinned = useCallback(() => {
+  const updatePinned = useCallback((jumpId?: string) => {
     const geo = measureGeometry()
-    if (!geo || geo.scrollTop <= 0) {
+    if (!geo) {
       updateBand([], 0)
-      setNavActiveId(geo?.users[0]?.id ?? null)
+      navJump.current = null
+      setNavActiveId(null)
       return
     }
-    // 悬浮条与目录使用同一帧的钉选结果，避免交接时高亮指向另一轮。
-    const id = updateBand(geo.users, geo.line)
-    setNavActiveId(resolveNavActiveId(geo, id))
+    const { scrollTop, line, users, lastVisibleId } = geo
+    if (scrollTop > 0) updateBand(users, line)
+    else updateBand([], 0)
+
+    // 跳转本身也会触发 scroll。等位置或末轮变化后再恢复自动高亮。
+    const jump = navJump.current
+    if (jumpId && userEls.current.has(jumpId)) {
+      navJump.current = { id: jumpId, scrollTop, lastVisibleId }
+    } else if (jump && (
+      jump.scrollTop !== scrollTop ||
+      jump.lastVisibleId !== lastVisibleId ||
+      !userEls.current.has(jump.id)
+    )) {
+      navJump.current = null
+    }
+    setNavActiveId(navJump.current?.id ?? lastVisibleId)
   }, [measureGeometry, updateBand])
 
   useEffect(() => {
     const onResize = () => updatePinned()
+    // 输入框增高也会改变可见的末轮，此时窗口尺寸和滚动位置都可能没变。
+    const box = boxRef.current
+    if (box && typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(onResize)
+      observer.observe(box)
+      return () => observer.disconnect()
+    }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [updatePinned])
+  }, [boxRef, updatePinned])
 
   // rAF-throttled pinned-header recompute: onScroll fires per frame during
   // streaming, and getBoundingClientRect per user entry forces layout.
@@ -158,7 +149,7 @@ export function useStickyPin(
       const el = box.querySelector(`[data-entry-id="${id}"]`)
       if (el instanceof HTMLElement) {
         align(el)
-        updatePinned()
+        updatePinned(id)
         return
       }
       // 全量 DOM 后仍找不到则等下一帧（刚 prepend 的极短窗口）。
@@ -181,7 +172,7 @@ export function useStickyPin(
       lastScrollTopRef.current = box.scrollTop
     }
     setScrollToEntryId(null)
-    updatePinned()
+    updatePinned(scrollToEntryId)
   }, [boxRef, lastScrollTopRef, scrollToEntryId, updatePinned, wsBarElRef, wsBarH])
 
   return {

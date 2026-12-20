@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { archiveFor, archiveRuntime } from '../../store/chat/archive'
+import { canDeleteSessionDirectly, runtimeOf } from '../../store/chat/runtimes'
 import { useCodexTheme } from '../../store/theme'
 import { sessionGroupKey } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
@@ -58,7 +59,13 @@ export function SessionListMenu({
   const codex = useCodexTheme()
   const sessionId = useChatStore((s) => s.sessionId)
   const selectedHostId = useChatStore((s) => s.selectedHostId)
-  const archiveHost = useChatStore(s => menu?.kind === 'row' && archiveRuntime(s, menu.row.runtimeId) ? s.hostId : undefined)
+  const row = menu?.kind === 'row' ? menu.row : undefined
+  const archiveHost = useChatStore(s => row?.cwd && archiveRuntime(s, row.runtimeId) ? s.hostId : undefined)
+  const canDelete = useChatStore(s => !!row && canDeleteSessionDirectly(s, row.sessionId))
+  const deleteLabel = useChatStore(s => {
+    const target = deleteTarget ?? row
+    return target && runtimeOf(target.sessionId, s) !== 'grok' ? '永久删除' : '删除'
+  })
   const hostName = useChatStore((s) => s.hostName)
   const continueSession = useChatStore((s) => s.continueSession)
   const pinnedSessions = usePins((s) => s.pinnedSessions)
@@ -227,8 +234,8 @@ export function SessionListMenu({
                       </>
                     )
                   })()}
-                  <div className="border-t border-gn-prompt-border/60" />
-                  {archiveHost && menu.row.runtimeId && menu.row.cwd && (
+                  {(archiveHost || canDelete) && <div className="border-t border-gn-prompt-border/60" />}
+                  {archiveHost && (
                     <MenuItem disabled={sessionGroupKey(menu.row) !== 'idle'} disabledTitle="运行中会话不可归档"
                       onClick={() => {
                         const { runtimeId, sessionId, cwd } = menu.row
@@ -239,23 +246,20 @@ export function SessionListMenu({
                       归档会话
                     </MenuItem>
                   )}
-                  <MenuItem
-                    danger
-                    disabled={
-                      sessionGroupKey(menu.row, sessionId) === 'active' ||
-                      (menu.row.bgRunning ?? 0) > 0
-                    }
-                    disabledTitle="运行中会话不可删除"
-                    onClick={() => {
-                      setDeleteTarget(menu.row)
-                      closeMenu()
-                    }}
-                  >
-                    <span aria-hidden className="inline-block w-4 shrink-0 text-center">
-                      <Trash2 size={14} strokeWidth={2.5} />
-                    </span>{' '}
-                    删除
-                  </MenuItem>
+                  {canDelete && (
+                    <MenuItem
+                      danger
+                      disabled={sessionGroupKey(menu.row) !== 'idle'}
+                      disabledTitle="运行中会话不可删除"
+                      onClick={() => {
+                        setDeleteTarget(menu.row)
+                        closeMenu()
+                      }}
+                    >
+                      <Trash2 size={14} strokeWidth={2.5} aria-hidden />
+                      {deleteLabel}
+                    </MenuItem>
+                  )}
                 </>
               ) : (
                 <>
@@ -296,18 +300,18 @@ export function SessionListMenu({
               className="w-full max-w-[360px] gn-modal-panel"
               role="dialog"
               aria-modal="true"
-              aria-label="删除会话"
+              aria-label={deleteLabel + '会话'}
             >
               <header className="gn-modal-header">
                 <X size={12} className="shrink-0 text-gn-red" aria-hidden />
-                <span className="text-[13px] font-bold text-gn-fg">删除会话</span>
+                <span className="text-[13px] font-bold text-gn-fg">{deleteLabel}会话</span>
               </header>
               <div className="px-4 py-3 text-[12.5px] leading-relaxed text-gn-fg2">
-                确定删除会话
+                确定{deleteLabel}会话
                 <span className="mx-1 font-semibold text-gn-fg">
                   「{deleteTarget.title || deleteTarget.sessionId.slice(0, 12)}」
                 </span>
-                ？删除后不可恢复。
+                {deleteLabel === '永久删除' ? '及其原生记录？删除后无法恢复。' : '？删除后不可恢复。'}
               </div>
               <footer className="gn-modal-footer flex justify-end gap-2">
                 <button
@@ -325,7 +329,7 @@ export function SessionListMenu({
                   className="gn-danger inline-flex min-h-8 items-center gap-1.5 rounded bg-gn-diff-del-bg px-3 py-1 text-[12px] font-semibold text-gn-red hover:bg-gn-red/15 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {deleting ? <Spinner size={11} /> : null}
-                  删除
+                  {deleteLabel}
                 </button>
               </footer>
             </div>

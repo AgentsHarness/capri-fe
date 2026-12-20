@@ -77,7 +77,10 @@ export function useSessionListMenu(
   }, [])
   // 分组目录属于打开菜单时的设备，切换设备后不能沿用。
   const hostId = useChatStore(s => s.selectedHostId ?? s.hostId)
-  useEffect(closeMenu, [hostId, closeMenu])
+  useEffect(() => {
+    closeMenu()
+    setDeleteTarget(null)
+  }, [hostId, closeMenu])
   const { menuPos, menuRef } = useSessionMenuPosition(menu, closeMenu, listRootRef)
   /**
    * 「标记」类操作统一入口（待办三态 / 置顶会话 / 置顶目录）：这些都是

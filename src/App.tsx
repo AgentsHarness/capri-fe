@@ -10,6 +10,7 @@ import { clearHubPreferences, useFePrefs } from './store/historyPins'
 import { transport } from './api/client'
 import { AccessTokenGate } from './components/shell/AccessTokenGate'
 import { TopBar } from './components/shell/TopBar'
+import { HostOverviewProvider } from './components/shell/HostSessions'
 import { SplitWorkspace } from './components/shell/SplitWorkspace'
 import { usePane } from './hooks/usePane'
 import { HistorySidebar } from './components/session/HistorySidebar'
@@ -546,9 +547,11 @@ function AppShell(props: ShellProps) {
     initUiNotifications()
   }, [])
   return (
-    <SplitWorkspace onLogout={props.onLogout}>
-      {(onSplit, onSwitchPane) => <ChatView {...props} onSplit={onSplit} onSwitchPane={onSwitchPane} />}
-    </SplitWorkspace>
+    <HostOverviewProvider>
+      <SplitWorkspace onLogout={props.onLogout}>
+        {(onSplit, onSwitchPane) => <ChatView {...props} onSplit={onSplit} onSwitchPane={onSwitchPane} />}
+      </SplitWorkspace>
+    </HostOverviewProvider>
   )
 }
 
