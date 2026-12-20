@@ -1,5 +1,6 @@
 import { usePane } from '../../hooks/usePane'
 import { rowActions, type QueueAccess } from '../../store/chat/queueAccess'
+import { checkDeliveries } from '../../store/chat/checkDeliveries'
 import { useState } from 'react'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { GripVertical } from 'lucide-react'
@@ -56,7 +57,7 @@ export function QueueStrip({
   readonly = false,
   disabled = false,
 }: QueueStripProps) {
-  const { usePromptQueue } = usePane()
+  const { usePromptQueue, useChatStore } = usePane()
   const codex = useCodexTheme()
   // 行内 `[image N]` 标记点开的全屏预览（null = 关闭）。
   const [preview, setPreview] = useState<{ images: InlineImage[]; index: number } | null>(
@@ -178,6 +179,9 @@ export function QueueStrip({
               >
                 <GripVertical size={17} className="h-[17px] w-[17px] sm:h-[13px] sm:w-[13px]" strokeWidth={2.25} />
               </span>
+              {!q.uncertain && !q.optimistic && !q.degraded && ready && (
+                <span className="mr-1 shrink-0 text-[11px] tabular-nums text-gn-muted">已排队 · {i + 1}</span>
+              )}
               <div
                 className="gn-queue-message flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-gn-gray"
                 title={q.degraded ? `发送失败：${q.errorText ?? ''}` : rowText}
@@ -189,7 +193,7 @@ export function QueueStrip({
                 }}
               >
                 {q.degraded ? (
-                  <span className="mr-0.5 shrink-0 text-gn-red">失败</span>
+                  <span className="mr-0.5 shrink-0 text-gn-red">未送达</span>
                 ) : null}
                 {/* 正文先截断，图片标记恒在行内可见（窄屏上把标记挤没就
                     等于纯图片行又变成一条空行）。 */}
@@ -249,7 +253,9 @@ export function QueueStrip({
                   只保留正文与附图预览。 */}
               {!readonly && !q.degraded && locked ? (
                 <span className="shrink-0 px-1.5 text-xs text-gn-muted">
-                  {q.uncertain ? '交付待核对' : q.optimistic || q.pending ? '等待确认' : '等待引导'}
+                  {q.uncertain ? <button type="button" className="min-h-7 text-gn-orange" disabled={disabled}
+                    onClick={() => void checkDeliveries(useChatStore.getState, useChatStore.setState, q.id)}>送达待确认 · 核对</button>
+                    : q.optimistic ? q.accepted ? '已受理' : '发送中' : q.pending ? '等待确认' : '等待引导'}
                 </span>
               ) : null}
               {locked ? null : (

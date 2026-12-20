@@ -42,6 +42,14 @@ import { HostSettingsPage } from './components/panels/host/HostSettingsPage'
 import { GuestTopBar } from './components/shell/GuestTopBar'
 import { ShareGuestHost } from './components/panels/host/ShareGuestModal'
 import { useScrollbackKeys } from './hooks/useScrollbackKeys'
+import { setPromptAccount } from './store/chat/localPrompts'
+import { usePromptQueue } from './store/promptQueue'
+
+function clearAccountView() {
+  setPromptAccount('', null)
+  useChatStore.setState(useChatStore.getInitialState(), true)
+  usePromptQueue.getState().switchSession(undefined, true)
+}
 
 type AccessPhase = 'checking' | 'gate' | 'unreachable' | 'ready'
 
@@ -49,7 +57,6 @@ type AccessPhase = 'checking' | 'gate' | 'unreachable' | 'ready'
  * 分享链接启动时的角色探测：
  * - admin   —— 管理员的 hub / 本机钥匙；
  * - guest   —— 访客令牌（只读壳 + 会话白名单）；
- * - unknown —— hub 太旧或探测失败：按 admin 处理（老行为不变）。
  */
 type AccessRole = 'admin' | 'user' | 'guest'
 
@@ -69,7 +76,6 @@ function detectModeOnce(): ReturnType<typeof transport.detectMode> {
 
 /**
  * 角色探测：hub 的 access-role。返回 admin / user / guest 完整身份；
- * null = 探测失败（按 admin 处理，老 hub 没有 access-role 时 rpc 层也回落 admin）。
  *
  * 只回答「出示的这把是谁」——不写 store，身份进场由调用方决定。
  */
@@ -186,7 +192,12 @@ export default function App() {
     if (mode === 'hub') {
       accessIdentity = await detectAccessRole()
       if (myGen !== bootGen) return
+      if (!accessIdentity) {
+        setPhase('unreachable')
+        return
+      }
     }
+    setPromptAccount(transport.prefsOrigin(), mode === 'local' ? 'local' : accessIdentity)
     if (accessIdentity?.role === 'guest') {
       setRole('guest')
       useChatStore.getState().enterGuestSession(accessIdentity)
@@ -195,7 +206,6 @@ export default function App() {
       setRole(accessIdentity?.role === 'user' ? 'user' : 'admin')
       transport.settleAdminCredential()
     }
-    // ok or network error → enter app (top-bar host notice covers offline)
     setPhase('ready')
     // 门已经过了（hub 或本机），才去找近路：默认直连本机，探不过再问一把。
     // 访客不探：白名单只在 hub 上，本机直连等于绕过它。
@@ -205,6 +215,23 @@ export default function App() {
   useEffect(() => {
     void boot()
   }, [boot])
+
+  useEffect(() => {
+    if (phase !== 'unreachable') return
+    const retry = () => {
+      if (document.hidden || !navigator.onLine) return
+      modeDetectPromise = null
+      void boot()
+    }
+    const timer = window.setTimeout(retry, 5000)
+    window.addEventListener('online', retry)
+    document.addEventListener('visibilitychange', retry)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('online', retry)
+      document.removeEventListener('visibilitychange', retry)
+    }
+  }, [boot, phase])
 
   // 门禁那把被拒（服务端换了 FE_TOKEN / 密钥被轮换 / 访客令牌被吊销）。
   // transport 已经清掉对应的槽；这里负责把人带回正确的位置：访客被拒回
@@ -224,6 +251,7 @@ export default function App() {
         }
         return
       }
+      clearAccountView()
       setGateError('Hub 密钥已变更或失效，请重新输入')
       setPhase('gate')
     })
@@ -248,6 +276,11 @@ export default function App() {
       const r = await transport.probeAccess()
       if (r === 'ok') {
         const identity = next.mode === 'hub' ? await detectAccessRole() : null
+        if (next.mode === 'hub' && !identity) {
+          setPhase('unreachable')
+          return
+        }
+        setPromptAccount(transport.prefsOrigin(), next.mode === 'local' ? 'local' : identity)
         if (identity?.role === 'guest') {
           setRole('guest')
           useChatStore.getState().enterGuestSession(identity)
@@ -328,7 +361,7 @@ export default function App() {
         <p className="text-[13px] text-gn-fg">无法连接到服务</p>
         {/* 整段一行到底：中文段落换行会在 JSX 里被折成空格，读起来像漏字。 */}
         <p className="max-w-sm text-[12px] leading-relaxed text-gn-muted">
-          页面未能确认当前应连接本机（Host）还是 Hub，已保存的访问密钥保持不变。请检查网络，或确认服务已启动后重试。
+          暂时无法确认连接或账号，已保存的访问密钥保持不变。网络恢复后会自动重试。
         </p>
         <button
           type="button"
@@ -387,6 +420,7 @@ export default function App() {
       <AppShell
         role={role}
         onLogout={() => {
+          clearAccountView()
           transport.logout()
           setGateError(undefined)
           setPhase('gate')
@@ -513,12 +547,15 @@ function AppShell(props: ShellProps) {
   }, [])
   return (
     <SplitWorkspace onLogout={props.onLogout}>
-      {onSplit => <ChatView {...props} onSplit={onSplit} />}
+      {(onSplit, onSwitchPane) => <ChatView {...props} onSplit={onSplit} onSwitchPane={onSwitchPane} />}
     </SplitWorkspace>
   )
 }
 
-function ChatView({ role, onLogout, onEnterGuest, onSplit }: ShellProps & { onSplit?: () => void }) {
+function ChatView({ role, onLogout, onEnterGuest, onSplit, onSwitchPane }: ShellProps & {
+  onSplit?: () => void
+  onSwitchPane?: () => void
+}) {
   const { useChatStore } = usePane()
   const upgrade = useChatStore(s => s.hostUpgradeRequired)
   const interactive = useChatStore(canRespond)
@@ -538,6 +575,7 @@ function ChatView({ role, onLogout, onEnterGuest, onSplit }: ShellProps & { onSp
         mcpOpen={mcpOpen}
         gitOpen={gitOpen}
         onSplit={onSplit}
+        onSwitchPane={onSwitchPane}
         compact={!onSplit}
         onLogout={onLogout}
         onEnterGuest={onSplit ? onEnterGuest : undefined}

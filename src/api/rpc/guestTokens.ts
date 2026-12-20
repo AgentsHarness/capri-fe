@@ -204,13 +204,14 @@ export const guestTokensRpc = {
       guest?: { id?: string; label?: string; expiresAt?: number }
       sessions?: GuestSessionItem[]
     }
-    if (data.role === 'user') {
+    if (data.role === 'user' && typeof data.user?.id === 'string' && data.user.id.trim()) {
       return {
         role: 'user',
-        user: { id: data.user?.id ?? '', label: data.user?.label ?? '' },
+        user: { id: data.user.id, label: data.user.label ?? '' },
       }
     }
-    if (data.role !== 'guest') return { role: 'admin' }
+    if (data.role === 'admin') return { role: 'admin' }
+    if (data.role !== 'guest') throw new Error('无法确认当前账号')
     return {
       role: 'guest',
       guest: {

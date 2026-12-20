@@ -2,8 +2,10 @@ import { usePane } from '../../hooks/usePane'
 import { useState } from 'react'
 import { ChevronDown, Gauge, LogOut, Plus, ShieldQuestion } from 'lucide-react'
 import { HostPerformancePanel } from '../panels/host/HostPerformancePanel'
+import { HostSessions } from './HostSessions'
 import {
   hostSignal,
+  hostTime,
   hostSignalLabel,
   hostState,
   hostStateLabel,
@@ -68,6 +70,7 @@ const HOST_STATE_TEXT_CLASS: Record<HostState, string> = {
 const HOST_SIGNAL_DOT_CLASS: Record<HostSignal, string> = {
   error: 'bg-gn-red',
   warning: 'bg-gn-warning',
+  pending: 'bg-gn-orange',
   busy: 'bg-gn-blue animate-pulse',
   idle: 'bg-gn-green',
   offline: 'bg-gn-muted',
@@ -90,6 +93,9 @@ export function TopBarHostSwitcher({
   const setHostRoute = useChatStore((s) => s.setHostRoute)
   const conn = useChatStore((s) => s.conn)
   const layerErrors = useChatStore((s) => s.layerErrors)
+  const guest = useChatStore((s) => !!s.guestIdentity)
+  const actionable = (host: HostInfo) => !guest && host.online && !host.upgradeRequired ? host.pendingCount ?? 0 : 0
+  const waiting = hosts.reduce((sum, host) => sum + actionable(host), 0)
 
   const [openHosts, setOpenHosts] = useState(false)
   const [performanceOpen, setPerformanceOpen] = useState(false)
@@ -191,6 +197,10 @@ export function TopBarHostSwitcher({
                 />
               </span>
               <span className="min-w-0 truncate">{hostLabel}</span>
+              {waiting > 0 && (
+                <span className="shrink-0 rounded bg-gn-orange/15 px-1.5 text-[11px] font-semibold text-gn-orange"
+                  aria-label={`${waiting} 项待处理`}>{waiting}</span>
+              )}
               <ChevronDown
                 size={12}
                 strokeWidth={2}
@@ -210,12 +220,13 @@ export function TopBarHostSwitcher({
                   setMenuHost(null)
                 }}
               />
-              <div className="absolute left-0 top-full z-40 mt-1 w-64 max-w-[90cqw] gn-menu">
-                <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">
-                  hosts
+              <div className="absolute left-0 top-full z-40 mt-1 max-h-[72cqh] w-96 max-w-[90cqw] overflow-y-auto! overscroll-contain touch-pan-y gn-menu">
+                <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gn-prompt-border bg-gn-bg-base px-3 py-2 text-[11px] text-gn-muted">
+                  <span>Host · {hosts.filter(host => host.online).length}/{hosts.length} 在线</span>
+                  {waiting > 0 && <span className="text-gn-orange">{waiting} 项等我处理</span>}
                 </div>
                 {(hosts.length
-                  ? hosts
+                  ? [...hosts].sort((left, right) => actionable(right) - actionable(left) || Number(right.online) - Number(left.online) || Number(right.busy) - Number(left.busy))
                   : [{ hostId: hostId || 'local', hostName: hostName || 'Local Host', online: true }]
                 ).map((h) => {
                   const current = h.hostId === selectedHostId
@@ -238,8 +249,8 @@ export function TopBarHostSwitcher({
                         ? '已探到本机这台，等它的钥匙（现在走 Hub 中继）'
                         : '经 Hub 中继'
                   return (
+                    <div key={h.hostId} className="border-b border-gn-prompt-border/50 pb-1 last:border-0">
                     <div
-                      key={h.hostId}
                       className="group/host relative"
                       onContextMenu={(e) => {
                         // 网页端：右键任意 host 行弹操作菜单。
@@ -288,6 +299,7 @@ export function TopBarHostSwitcher({
                           </div>
                           <div className="truncate font-mono text-[10px] text-gn-muted">
                             {h.hostId}
+                            {!h.online && <span className="ml-1.5">离线 · 最后确认 {hostTime(Date.parse(h.lastSeen ?? ''))}</span>}
                             {stateLabel && (
                               <span className={`ml-1.5 ${state ? HOST_STATE_TEXT_CLASS[state] : ''}`}>
                                 {stateLabel}
@@ -340,6 +352,8 @@ export function TopBarHostSwitcher({
                           <circle cx="12.8" cy="8" r="1.4" />
                         </svg>
                       </button>
+                    </div>
+                    {h.online && !h.upgradeRequired && <HostSessions host={h} close={() => setOpenHosts(false)} />}
                     </div>
                   )
                 })}

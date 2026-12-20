@@ -87,8 +87,7 @@ export const liveMixin = defineMixin({
   /**
    * 在活的 hub WS 上声明「本页面只关心选中 host」。hub 回一条
    * {type:'subscribed',host,seq}，由 onWsMessage 拿去对齐该 host 的 seq
-   * 水位。连接还没建起来（首次加载时 host 往往晚于 WS 选定）时不用补发：
-   * connectWS 会把选中 host 直接写进 ?host=。
+   * 水位。
    */
   sendSubscribeFrame(this: TransportCtx, sessionId?: string): void {
     if (this.mode !== 'hub') return
@@ -504,6 +503,8 @@ export const liveMixin = defineMixin({
     // 等 ticket 期间可能已经换代（connect/disconnect）或主动断开：放弃这次
     // 连接，换到的 ticket 不消费，2 分钟后由 hub 的清理协程回收。
     if (gen !== this.gen || this.intentionalClose) return
+    const openingHost = this.selectedHostId
+    const openingSession = this.guestSessionId
     let ws: WebSocket
     try {
       ws = new WebSocket(this.liveWsURL(ticket))
@@ -525,6 +526,9 @@ export const liveMixin = defineMixin({
     ws.onopen = () => {
       if (gen !== this.gen || this.ws !== ws) return
       this.reconnectAttempt = 0
+      if (openingHost !== this.selectedHostId || (this.guest && openingSession !== this.guestSessionId)) {
+        this.sendSubscribeFrame()
+      }
       // hub 恢复在线：让 store 清掉"与 hub 连接断开"提示。
       this.emitLocal({ type: 'hub_conn', online: true })
       // 新连接上订阅者面板还看不到「在看哪个会话」：补报一次（hub 的

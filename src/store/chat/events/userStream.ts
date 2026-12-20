@@ -12,7 +12,7 @@ import {
   sealThoughtVisual,
   thoughtElapsedMs,
 } from '../stream'
-import { adoptLiveTurnStart } from '../turnStatus'
+import { adoptLiveTurnStart, eventPromptId } from '../turnStatus'
 import {
   classifyUserPrompt,
   findOptimisticUserAbsorbIndex,
@@ -153,7 +153,7 @@ export function handleUserStreamEvent(
             !(
               ev.type === 'user_chunk' &&
               closedTurn &&
-              !pendingUserId
+              !pendingUserId && !eventPromptId(ev)
             )
           ) {
             set({ awaitingNext: false, lastCompletedTurn: undefined })
@@ -195,6 +195,7 @@ export function handleUserStreamEvent(
             : e,
         )
         const ts = ev.type === 'user_message' ? (ev.ts ?? Date.now()) : Date.now()
+        const promptId = eventPromptId(ev)
 
         // send() already appended a UserPromptBlock for interactive prompts;
         // the agent then echoes the same turn as user_message_chunk →
@@ -202,12 +203,12 @@ export function handleUserStreamEvent(
         // show two identical user messages. Cron/inject paths never set
         // pendingOptimisticUserId and still create a fresh row.
         if (ev.type === 'user_chunk') {
-          const absorbIdx = findOptimisticUserAbsorbIndex(
-            entries,
-            get().pendingOptimisticUserId,
-            classified.text,
-          )
+          const absorbIdx = promptId
+            ? entries.findIndex(entry => entry.kind === 'user' && entry.promptId === promptId)
+            : findOptimisticUserAbsorbIndex(entries, pendingUserId, classified.text)
           if (absorbIdx >= 0) {
+            const match = entries[absorbIdx]
+            if (match.kind === 'user' && match.delivery === 'finished') break
             // agent 盖章的发送时刻（params._meta.agentTimestampMs，host
             // 透传）：收养场景用户行 ts 是本地收养时刻（可能晚几分钟），
             // 修正为真实发送时刻，与回放路径的 envelope 时间戳对齐。
@@ -222,11 +223,12 @@ export function handleUserStreamEvent(
               ...sealed,
               openAssistantId: undefined,
               currentStreamStartMs: undefined,
-              pendingOptimisticUserId: undefined,
+              pendingOptimisticUserId: pendingUserId === match.id ? undefined : pendingUserId,
               entries: entries.map((e, i) =>
                 i === absorbIdx && e.kind === 'user'
                   ? {
                       ...e,
+                      ...(promptId ? { delivery: 'running' as const } : {}),
                       // Prefer classified body (wrappers / cron framing stripped).
                       text: classified.text,
                       isCron: classified.isCron || e.isCron || undefined,
@@ -243,7 +245,7 @@ export function handleUserStreamEvent(
           // Ignore it so gap-pull after refresh does not append a second
           // copy of the last turn. A genuinely new prompt has different
           // text (or pendingOptimisticUserId from send()).
-          if (closedTurn && !pendingUserId) {
+          if (closedTurn && !pendingUserId && !promptId) {
             let lastUserText: string | undefined
             for (let i = entries.length - 1; i >= 0; i--) {
               const e = entries[i]
@@ -275,6 +277,7 @@ export function handleUserStreamEvent(
               id: nid(),
               kind: 'user',
               text: classified.text,
+              ...(promptId ? { promptId, ...(ev.type === 'user_chunk' ? { delivery: 'running' as const } : {}) } : {}),
               isCron: classified.isCron || undefined,
               isInterjection:
                 (ev.type === 'user_message' ? ev.isInterjection : classified.isInterjection) ||

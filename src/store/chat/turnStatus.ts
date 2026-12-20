@@ -10,6 +10,9 @@ import { toolCallDensity } from '../settings'
 import type { ChatState, SetState } from './types'
 import { nid } from './ids'
 import { formatTurnDuration } from './format'
+import { isTurnEndLine } from '../../scrollback/entryState'
+
+export { isTurnEndLine }
 
 /**
  * 当前处于新块预览停留窗口的工具 id。滚动区、键盘选中、折叠手势共用
@@ -407,22 +410,6 @@ export function turnEndMarkerText(
         ? `Worked for ${formatTurnDuration(elapsedMs)}`
         : 'Turn completed.',
   }
-}
-
-/** Whether a scrollback entry is a turn-end marker or still-running cue. */
-export function isTurnEndLine(e: ScrollEntry): boolean {
-  return (
-    e.kind === 'session_event' &&
-    (e.text === 'Turn completed.' ||
-      e.text.startsWith('Turn cancelled') ||
-      e.text.startsWith('Turn failed') ||
-      // 与 isTurnTerminalMarker 同集：hook 拒绝（HookDenied）与 halt
-      // 标记（TUI session_event.rs message() 文本）也是收口行。
-      e.text.startsWith('Turn blocked by a hook') ||
-      e.text.startsWith('Agent was unable to make progress') ||
-      e.text.startsWith('Worked for ') ||
-      e.text.endsWith(' still running'))
-  )
 }
 
 // ── 流式文本合并缓冲（rAF flush）────────────────────────────

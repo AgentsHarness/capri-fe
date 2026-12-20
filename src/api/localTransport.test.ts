@@ -1221,6 +1221,24 @@ describe('hub 按 host 分流（/ws/fe ?host= + subscribe）', () => {
     expect(u.searchParams.has('host')).toBe(false)
   })
 
+  it('握手中换 Host 后先切订阅，再声明同名会话', async () => {
+    const transport = new LocalTransport('', 'hub-secret')
+    transport.setConnectionMode('hub', 'https://hub.example')
+    await transport.setHost('A')
+    transport.connect()
+    await flush()
+    const socket = instances[0]
+    socket.readyState = FakeWS.CONNECTING
+    await transport.setHost('B')
+    transport.reportViewingSession('shared')
+    socket.readyState = FakeWS.OPEN
+    socket.onopen?.()
+    expect(socket.sent.map(frame => JSON.parse(frame))).toEqual([
+      { v: 1, type: 'subscribe', host: 'B' },
+      { v: 1, type: 'viewing', host: 'B', session: 'shared' },
+    ])
+  })
+
   it('切 host 在活连接上发 subscribe 帧，不重连', async () => {
     const { t, ws } = await openHub('A')
     const before = instances.length

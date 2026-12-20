@@ -32,6 +32,17 @@ function json(data: unknown): Promise<Response> {
   )
 }
 
+it('跨设备概览强制使用授权中继，丢弃错误来源及未知状态', async () => {
+  const row = { sessionId: 'same', runtimeId: 'grok', cwd: '/tmp', title: '工作', at: 100, state: 'approval' }
+  const fetch = vi.fn(async () => json({ hostId: 'other', rows: [row, { ...row, state: 'bogus' }] }))
+  const service = { ...core('', fetch), fetch, urlForHost: (id: string, path: string) => path + '?host=' + id }
+  const signal = new AbortController().signal
+  expect(await hostsRpc.hostOverview.call(service, 'other', signal)).toEqual([row])
+  expect(fetch).toHaveBeenCalledWith('/api/session-overview?host=other', expect.anything(),
+    expect.objectContaining({ forceRelay: true, signal }))
+  await expect(hostsRpc.hostOverview.call(service, 'mine', signal)).rejects.toThrow()
+})
+
 describe('listHosts 注册表交接', () => {
   beforeEach(() => {
     clearHostRegistryHandoff()

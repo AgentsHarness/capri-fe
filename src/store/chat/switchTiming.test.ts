@@ -259,6 +259,26 @@ it('同设备普通重连不能复用握手前的列表', async () => {
   expect(get().workspaces[0]?.sessions).toEqual([row])
 })
 
+it.each([false, true])('跨 Host 定位在 503 后继续，除非用户已另建草稿 %s', async changed => {
+  const destination = { ...row, state: 'running' as const, title: '处理中', agent: 'pi', at: 123 }
+  const resume = vi.fn(async () => {})
+  useChatStore.setState({ continueSession: resume })
+  vi.mocked(transport.status).mockRejectedValueOnce(new Error('503')).mockResolvedValueOnce({
+    ...active, sessionId: 'other', cwd: '/other',
+  })
+  await get().switchHost('b', destination)
+  expect(resume).not.toHaveBeenCalled()
+  if (changed) get().resetToEmpty('/draft')
+  await get().refreshHosts({ hosts: get().hosts })
+  expect(get().runtimeHost).toBe('b')
+  if (changed) {
+    expect(resume).not.toHaveBeenCalled()
+    expect(get().emptyCwd).toBe('/draft')
+  } else {
+    expect(resume).toHaveBeenCalledExactlyOnceWith('b-session', '/w')
+  }
+})
+
 it('请求先失败，首次握手后仍补试一次', async () => {
   delayStatus(active, 1000)
   vi.mocked(transport.listSessions).mockRejectedValueOnce(new Error('502'))

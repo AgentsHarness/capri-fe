@@ -16,6 +16,7 @@ import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
 import { hostDisconnected, newRuntime } from './runtimes'
 import { queueAccess } from './queueAccess'
+import { promptTarget, trackPrompt, updateDelivery } from './localPrompts'
 
 export const DIRECTORY_TOAST = 'working-directory-required'
 
@@ -23,6 +24,7 @@ export interface SendOptions {
   fromShell?: boolean
   promptId?: string
   steer?: boolean
+  questionTimeoutSecs?: number
   onLocalEcho?: (target: 'turn' | 'queue', promptId: string) => void
 }
 
@@ -55,7 +57,8 @@ export function markPromptDelivery(
 ): ChatState['entries'] {
   if (!userId) return entries
   return entries.map((e) =>
-    e.kind === 'user' && e.id === userId ? { ...e, delivery, retryBlocks } : e,
+    e.kind === 'user' && e.id === userId && (!delivery || (e.delivery !== 'running' && e.delivery !== 'finished'))
+      ? { ...e, delivery, retryBlocks } : e,
   )
 }
 
@@ -230,7 +233,7 @@ export async function sendPrompt(
         live.sessionId,
         // 重发（resendUndeliveredPrompt 带 promptId）走忙时入队也要沿用
         // 同一身份：队列行 id = promptId = Idempotency-Key。
-        { promptId, steer },
+        { promptId, steer, questionTimeoutSecs: opts?.questionTimeoutSecs },
       )
       if (queued) opts?.onLocalEcho?.('queue', promptId)
       return
@@ -253,6 +256,7 @@ export async function sendPrompt(
     const userEntry = {
       id: userId,
       kind: 'user' as const,
+      promptId,
       delivery: 'sending' as const,
       // 正文为空但有附图（纯图片 prompt）时按每张图给一个 `[image]` 标记，
       // 用户行才不是一条空白；wire 上发的仍是真 blocks，标记不外传。
@@ -264,7 +268,7 @@ export async function sendPrompt(
     // 降级行手动重发沿用原 promptId：先移除当初忙时渲染的乐观排队行
     // （行 id = promptId），否则重发后 transcript 出现两条同文用户行。
     const baseEntries = opts?.promptId
-      ? sealed.entries.filter((e) => !(e.id === promptId && e.kind === 'user'))
+      ? sealed.entries.filter((e) => !(e.kind === 'user' && (e.id === promptId || e.promptId === promptId)))
       : sealed.entries
     set({
       ...sealed,
@@ -289,15 +293,18 @@ export async function sendPrompt(
       // 时静默复位，不发事件）。
       genRate: undefined,
     })
-    opts?.onLocalEcho?.('turn', promptId)
     const sentBlocks = blocks?.length ? blocks : [{ type: 'text', text: t }]
+    const questionTimeoutSecs = opts?.questionTimeoutSecs ?? questionTimeout()
+    const target = trackPrompt(live, { promptId, text: t, blocks: sentBlocks, questionTimeoutSecs })
+    opts?.onLocalEcho?.('turn', promptId)
     // 同一 promptId 可能有多次发送尝试。迟到的回执只能更新原来的用户行。
     const isCurrent = () => isAsyncScopeCurrent(get, sendScope) &&
       get().currentPromptId === promptId && get().lastSentPromptId === userId
     try {
       const receipt = await transport.prompt(sentBlocks, {
-        promptId, sessionId: live.sessionId, questionTimeoutSecs: questionTimeout(),
+        promptId, sessionId: live.sessionId, questionTimeoutSecs,
       })
+      updateDelivery(target, promptId, 'accepted')
       if (isCurrent() && get().turnStartedAt != null) {
         set({
           promptAcceptedAt: Date.now(),
@@ -321,23 +328,24 @@ export async function sendPrompt(
         }
       }
     } catch (e) {
+      const networkFailure = !(e instanceof AgentTurnError)
+      const delivery = networkFailure ? 'unknown' : e.delivery
+      updateDelivery(target, promptId, delivery ?? 'finished')
       if (!isCurrent()) return
       const s = get()
       if (s.turnStartedAt == null || rejectOccupiedPrompt(s, set, e)) return
+      const row = s.entries.find(entry => entry.id === userId)
+      if (row?.kind === 'user' && (row.delivery === 'running' || row.delivery === 'finished' || row.delivery === 'accepted')) return
       const msg = e instanceof Error ? e.message : String(e)
-      const networkFailure = !(e instanceof AgentTurnError)
-      const delivery = networkFailure ? 'unknown' : e.delivery
       // HTTP 与 live 独立。已有输出时，丢回执不能收掉运行中的回合。
       if (delivery === 'unknown' && (s.pendingOptimisticUserId !== userId || s.openAssistantId || s.openThoughtId)) {
+        updateDelivery(promptTarget(s), promptId, 'running')
         set({ entries: markPromptDelivery(s.entries, userId, 'accepted'), promptAcceptedAt: Date.now() })
         armTurnBlipWatchdog(set, get, msg)
         return
       }
       const after = sealThought(s)
-      if (networkFailure) {
-        clearStreamBuf()
-        get().setLayerError('host', { level: 'error', message: msg, at: Date.now() })
-      }
+      if (networkFailure) clearStreamBuf()
       const text = delivery === 'not_delivered'
         ? `消息未送达：${msg}`
         : delivery === 'unknown' ? `消息送达状态未知，请先核对会话记录。${msg}` : msg
@@ -355,7 +363,7 @@ export async function sendPrompt(
         currentPromptId: delivery ? promptId : undefined,
         promptAcceptedAt: undefined,
         entries: duplicate ? entries : [...entries, {
-          id: nid(), kind: 'error', text,
+          id: nid(), kind: 'error', text, retryUserId: userId,
           ...(delivery === 'not_delivered' ? { action: 'resend' as const, retryUserId: userId } : {}),
         }],
       })

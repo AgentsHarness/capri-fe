@@ -89,6 +89,7 @@ export function replayHistoryWindowBuffer(get: () => ChatState): void {
 }
 
 export type HistoryLoadOptions = {
+  recoverFrom?: number
   resume?: Promise<unknown>
   awaitBeforeReplay?: Promise<unknown>
   page?: import('../../api/types/history').SessionHistoryPage
@@ -109,6 +110,8 @@ export async function loadHistory(
   const { restorePlanMode } = modesFor(get)
   const { reconcileQueue } = queueFor(get)
     const loadSid = sessionId
+    const preservePosition = opts.recoverFrom != null && get().entries.length > 0
+    const previousLoad = get().historyLoadedAt
     const scope = captureAsyncScope(get, sessionId, cwd)
     const epoch = get().workspaceEpoch
     const staleLoad = () =>
@@ -317,10 +320,11 @@ export async function loadHistory(
         }
       }
       promptStarts = r.promptStarts
-      turnIdx =
-        promptStarts && promptStarts.length > 0
-          ? Math.max(0, promptStarts.length - INITIAL_TURNS)
-          : 0
+      const recoverFrom = opts.recoverFrom
+      if (promptStarts?.length) {
+        turnIdx = recoverFrom == null ? Math.max(0, promptStarts.length - INITIAL_TURNS)
+          : Math.max(0, promptStarts.findLastIndex(start => start <= recoverFrom))
+      }
       const updates = r.updates ?? []
       // 页内 msgSeq 连续性自检：页来自 turnIndex 切片，host 归一化序号
       // 会话内密集，正常必须连续（断裂说明 host 归一化/切片异常）。
@@ -473,7 +477,7 @@ export async function loadHistory(
               currentPromptId: undefined,
               phaseText: `历史已加载 (共 ${get().historyTotalCount ?? '?'} 条更新)`,
             }),
-        historyLoadedAt: Date.now(),
+        historyLoadedAt: preservePosition ? previousLoad : Date.now(),
         // 权限徽标是进程级、只信 agent 回声，历史回放不覆盖。
         // plan 是会话态，从 per-session 副本补充。
         ...restorePlanMode(sessionId),

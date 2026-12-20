@@ -73,7 +73,7 @@ export function handleConnEvent(
         // the selected host's snapshot is applied by switchHost.
         if (ev.service === 'hub') {
           if (get().guestIdentity) void get().refreshGuestStatus()
-          if (!get().hostUpgradeRequired) set({ conn: 'ready', phaseText: '就绪' })
+          if (!get().hostUpgradeRequired && !turnLiveLocally(get())) set({ conn: 'ready', phaseText: '就绪' })
           if (ev.hosts) set({ hosts: ev.hosts })
           // 在线 FE 订阅数（访客的 hello 不带该字段 → 保留旧值，不写 undefined）。
           if (typeof ev.feSubscribers === 'number') {
@@ -443,7 +443,7 @@ export function handleConnEvent(
           get().stopTopTaskPolling?.()
           set({ feSubscribers: undefined, feSubscriberId: undefined, runtimeHost: undefined, pending: [], xaiRequests: [],
             workspace: undefined, emptyWorktreeBusy: false, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
-          if (!get().layerErrors.hub) {
+          if (!get().layerErrors.hub || get().layerErrors.hub?.id === 'host-offline' || get().layerErrors.hub?.id === 'host-status') {
             get().setLayerError('hub', {
               id: 'hub-ws',
               level: 'warning',

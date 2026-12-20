@@ -11,7 +11,7 @@ export function historicalTaskEvent(
   const monitor = started ? task.monitorDescription : undefined
   return {
     kind: started ? 'started' : 'completed',
-    taskId: task.taskId,
+    taskId: task.taskId, toolCallId: task.toolCallId,
     sessionId: task.sessionId,
     title: (monitor || task.description || task.command || 'Task').slice(0, 80),
     command: task.command?.slice(0, 80),

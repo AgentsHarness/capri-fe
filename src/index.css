@@ -202,6 +202,23 @@ body, .gn-pane-surface {
   overflow: hidden;
 }
 
+.gn-pane-surface[data-stacked] {
+  position: absolute;
+  inset: 0;
+}
+
+.gn-pane-surface[data-stacked][inert] {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.gn-pane-drag-area {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: calc(3rem + max(10px, env(safe-area-inset-right)));
+  bottom: calc(3rem + max(10px, env(safe-area-inset-bottom)));
+}
+
 .gn-pane-surface > dialog[open] {
   position: fixed;
   inset: 0;

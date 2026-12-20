@@ -183,6 +183,8 @@ describe('无会话发送：建会话与 prompt 复用同一次操作身份', ()
       expect(vi.mocked(transport.prompt)).toHaveBeenCalledTimes(2)
     })
 
+    expect(transport.newSession).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(transport.prompt).mock.calls[1]).toEqual(vi.mocked(transport.prompt).mock.calls[0])
     expect(vi.mocked(transport.prompt).mock.calls[1]?.[1]).toMatchObject({ promptId })
     expect(vi.mocked(transport.newSession).mock.calls[0]?.[0]).toMatchObject({
       idempotencyKey: `${promptId}:session`,

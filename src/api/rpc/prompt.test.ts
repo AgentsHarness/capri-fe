@@ -23,6 +23,23 @@ function fetchMock(): ReturnType<typeof vi.fn> {
 }
 
 describe('promptRpc.prompt 的幂等键', () => {
+  it('只采信目标 Host、会话和操作身份均匹配的送达结果', async () => {
+    const receipt = { ok: true, hostId: 'h', sessionId: 's', promptId: 'task', state: 'running' }
+    const fetch = vi.fn(async (..._args: FetchArgs) => response(receipt))
+    const core = coreWith(fetch)
+    const query = () => promptRpc.promptStatus.call(core, 'h', 's', 'task')
+    expect(await query()).toBe('running')
+    expect(fetch.mock.calls[0][0]).toBe('/api/prompt/status')
+    expect(fetch.mock.calls[0][2]).toMatchObject({ idempotencyKey: 'task:status' })
+    for (const key of ['hostId', 'sessionId', 'promptId', 'state']) {
+      fetch.mockResolvedValueOnce(response({ ...receipt, [key]: 'other' }))
+      expect(await query()).toBe('unknown')
+    }
+    fetch.mockResolvedValueOnce(response({ ...receipt, promptId: 'wrong' }))
+    await expect(promptRpc.prompt.call(core, BLOCKS, { promptId: 'task', sessionId: 's' }))
+      .rejects.toMatchObject({ delivery: 'unknown' })
+  })
+
   it('识别经中继返回的旧回执', async () => {
     const core = coreWith(vi.fn(async () => response({ ok: true, replayed: true })))
     await expect(promptRpc.prompt.call(core, BLOCKS, { sessionId: 's' })).resolves.toBe('replayed')

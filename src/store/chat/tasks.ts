@@ -1,10 +1,11 @@
-import type { ScheduledTask, TopTask } from '../../api/types'
+import type { ScheduledTask, ScrollEntry, TopTask } from '../../api/types'
 import type { ActivityTask } from '../../api/types/session.payloads.generated'
 import type { ChatState, SetState } from './types'
 import { nid } from './ids'
 import { withCamelAliases } from './events/normalize'
 import { isJsonObject } from '../../api/rpc/core'
 import { nonBlankStr, wireTaskId } from './util'
+import { commandTaskPatch } from './commandTasks'
 
 // ── scheduled tasks (/loop) ───────────────────────────────────────
 // Both SSE carriers (session_notification tag + standalone event) route
@@ -132,6 +133,7 @@ export function taskEventFields(fields: Record<string, unknown>) {
   return {
     taskId,
     sessionId,
+    toolCallId: nonBlankStr(task.toolCallId) ?? nonBlankStr(outer.toolCallId),
     command: nonBlankStr(task.displayCommand) ?? nonBlankStr(task.command),
     description: nonBlankStr(task.description),
     monitorDescription: nonBlankStr(task.monitorDescription),
@@ -182,7 +184,8 @@ export function handleTaskBackgrounded(
     set(state => ({
       bgTaskIndex: { ...state.bgTaskIndex, [id]: replay.id },
       entries: state.entries.map(entry => entry.id === replay.id
-        ? { ...replay, running: true, finishedAt: undefined, command: command ?? replay.command, outputFile: outputFile ?? replay.outputFile }
+        ? { ...replay, running: true, finishedAt: undefined, toolCallId: task.toolCallId ?? replay.toolCallId,
+            command: command ?? replay.command, outputFile: outputFile ?? replay.outputFile }
         : entry),
     }))
     return
@@ -216,6 +219,7 @@ export function handleTaskBackgrounded(
         status: 'started',
         running: true,
         taskId: id,
+        toolCallId: task.toolCallId,
         command: command ?? undefined,
         outputFile,
         detail,
@@ -240,6 +244,11 @@ export function settleUntrackedTask(
     topTasks: s.topTasks.filter((t) => t.taskId !== taskId),
   }
   if (entryId) {
+    const entry = s.entries.find(row => row.id === entryId)
+    if (entry?.kind === 'bg_task' && entry.running && entry.toolCallId) {
+      handleTaskCompleted(get, set, { taskId, toolCallId: entry.toolCallId })
+      return
+    }
     patch.entries = s.entries.map((e) =>
       e.id === entryId && e.kind === 'bg_task' && e.running
         ? { ...e, running: false, status: 'completed' as const, finishedAt: Date.now() }
@@ -290,58 +299,36 @@ export function handleTaskCompleted(
   if (state.topTasks.some(task => task.taskId === id)) {
     terminal.topTasks = state.topTasks.filter(task => task.taskId !== id)
   }
-  let entryId = Object.hasOwn(state.bgTaskIndex, id) ? state.bgTaskIndex[id] : undefined
-  if (!entryId) {
-    entryId = state.entries.find(e => e.kind === 'bg_task' && e.taskId === id)?.id
+  const entryId = Object.hasOwn(state.bgTaskIndex, id) ? state.bgTaskIndex[id] : undefined
+  const previous = state.entries.find((entry): entry is Extract<ScrollEntry, { kind: 'bg_task' }> =>
+    entry.kind === 'bg_task' && (entryId ? entry.id === entryId : entry.taskId === id))
+  const title = previous?.title ?? (snapDesc || snapCmd || `Task ${id.slice(0, 8)}`)
+  const task: Extract<ScrollEntry, { kind: 'bg_task' }> = {
+    ...previous,
+    id: previous?.id ?? nid(),
+    kind: 'bg_task',
+    title,
+    taskId: id,
+    toolCallId: previous?.toolCallId ?? snap.toolCallId,
+    status: previous?.status === 'failed' || snap.failed ? 'failed' : 'completed',
+    running: false,
+    finishedAt: previous?.finishedAt ?? Date.now(),
+    command: snapCmd ?? previous?.command,
+    outputFile: previous?.outputFile ?? snap.outputFile,
+    isMonitor: previous?.isMonitor || !!snap.monitorDescription,
+    output: snapOut != null && snapOut.length >= (previous?.output?.length ?? 0) ? snapOut : previous?.output ?? '',
+    detail: previous ? previous.detail : snapCmd && snapCmd !== title ? snapCmd : undefined,
   }
-  const status = snap.failed ? ('failed' as const) : ('completed' as const)
-
-  // Page-boundary history: task_completed can land without the matching
-  // task_backgrounded (it was in an older, not-yet-loaded page). TUI still
-  // shows the row from the live registry / orphan scan — create one here.
-  if (!entryId) {
-    const title =
-      snapDesc || snapCmd || `Task ${id.slice(0, 8)}`
-    const eid = nid()
-    set((s) => ({
-      ...terminal, bgTaskIndex: { ...s.bgTaskIndex, [id]: eid },
-      entries: [
-        ...s.entries,
-        {
-          id: eid,
-          kind: 'bg_task' as const,
-          title,
-          status,
-          running: false,
-          taskId: id,
-          command: snapCmd,
-          output: snapOut ?? '',
-          finishedAt: Date.now(),
-          detail:
-            snapCmd && snapCmd !== title ? snapCmd : undefined,
-        },
-      ],
+  const merged = commandTaskPatch(state, task)
+  if (merged) {
+    set({ ...terminal, ...merged })
+  } else if (previous) {
+    set({ ...terminal, entries: state.entries.map(entry => entry === previous ? task : entry) })
+  } else {
+    set(current => ({
+      ...terminal, bgTaskIndex: { ...current.bgTaskIndex, [id]: task.id }, entries: [...current.entries, task],
     }))
-    return
   }
-
-  set({
-    ...terminal, entries: get().entries.map((e) =>
-      e.id === entryId && e.kind === 'bg_task'
-        ? {
-            ...e,
-            status: e.status === 'failed' ? 'failed' : status,
-            running: false,
-            finishedAt: e.finishedAt ?? Date.now(),
-            output:
-              snapOut != null && snapOut.length >= (e.output?.length ?? 0)
-                ? snapOut
-                : e.output,
-            command: snapCmd || e.command,
-          }
-        : e,
-    ),
-  })
 }
 
 /** Derive a top-strip row from a registry task, a native snapshot or a live row. */

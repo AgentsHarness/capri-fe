@@ -1,4 +1,7 @@
 import { usePane } from '../../hooks/usePane'
+import { PendingDeliveries } from './PendingDeliveries'
+import { ConnectionNotice } from './ConnectionNotice'
+import { useLocalDraft } from './useLocalDraft'
 import { useShallow } from 'zustand/react/shallow'
 import type { ContentBlock } from '../../api/types'
 import { cancelBeforeSend, queueAccess } from '../../store/chat/queueAccess'
@@ -56,6 +59,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   const taRef = useRef<HTMLTextAreaElement>(null)
   const conn = useChatStore((s) => s.conn)
   const disconnected = useChatStore(hostDisconnected)
+  const recovering = useChatStore(state => !!state.recovery)
   const disabled = guest || disconnected
   const busy = conn === 'busy'
   const drafting = useChatStore(s => !guest && !s.sessionId && !s.historyLoading)
@@ -260,8 +264,13 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   }
 
   const sendDraft = async (message: string, blocks: ContentBlock[], fromShell = false) => {
+    if (savedDraft.missing) {
+      pushToast('请先补选附件或确认已处理')
+      return
+    }
     if (preparingDraft.current) return
     preparingDraft.current = true
+    const draftVersion = savedDraft.version()
     let echoed = false
     let recordHistory = false
     const hostId = useChatStore.getState().hostId
@@ -272,6 +281,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           echoed = true
           preparingDraft.current = false
           recordHistory = target === 'turn' || fromShell
+          savedDraft.retire(draftVersion)
           if (taRef.current?.value !== text || latestChips.current !== chips) return
           if (fromShell) setShellMode(false)
           consumeDraftForSend()
@@ -427,6 +437,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     pickAtMatch,
     closeAtPicker,
   } = atState
+  const savedDraft = useLocalDraft(draft, atState.picked, setPicked)
 
   useEffect(() => {
     if (!branchDraft) return
@@ -569,10 +580,13 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   return (
     <div
       data-disconnected={disconnected || undefined}
-      className={`safe-pb min-w-0 bg-gn-bg-base pt-1 touch-pan-x overscroll-none ${disconnected ? '[&_button]:cursor-not-allowed [&_.gn-composer]:opacity-60' : ''}`}
+      className="safe-pb min-w-0 bg-gn-bg-base pt-1 touch-pan-x overscroll-none"
       style={gutterPx ? { paddingRight: `${gutterPx}px` } : undefined}
     >
       <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
+        {!guest && <ConnectionNotice />}
+        {!guest && <PendingDeliveries />}
+        {savedDraft.notice}
         <fieldset disabled={disconnected} className="contents">
         <ModeSwitchBanner />
         {pendingBranch && <div className="flex items-center gap-2 break-all px-2 py-1 text-xs text-gn-fg2" role="status">
@@ -590,7 +604,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           <button type="button" className="shrink-0" onClick={() => setDeferredPrompt(undefined)}>关闭</button>
         </div>}
         <div data-question-anchor="" id={compactPane ? undefined : 'capri-xai-question-anchor'} />
-        <TurnStatusLine guest={guest} />
+        {(!recovering || guest) && <TurnStatusLine guest={guest} />}
         {/* 内联发送队列（无弹窗）：排队消息正文 + 行内操作。访客以只读态
             挂载——正文与附图可见，发送/编辑/删除/拖拽/队首模式都收起
             （顶栏 +N 芯片照常展开/收起这一块）。 */}

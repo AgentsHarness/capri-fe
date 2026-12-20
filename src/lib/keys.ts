@@ -27,6 +27,8 @@ export const KEY = {
   hubUrl: 'capri-fe.hubUrl',
   /** 上次选中的 host。 */
   host: 'capri-fe.host',
+  draft: 'capri-fe.draft.',
+  delivery: 'capri-fe.delivery.',
 
   // ── 界面偏好 ─────────────────────────────────────────────────
   theme: 'capri-fe.theme',
@@ -50,6 +52,7 @@ export const KEY = {
   gitLogColWidths: 'capri-fe.gitLogColWidths',
   /** 桌面会话侧边栏宽度（px，拖拽右缘调整）。 */
   sidebarWidth: 'capri-fe.sidebarWidth',
+  mobilePanePosition: 'capri-fe.mobilePanePosition',
 
   // ── 会话/权限状态 ────────────────────────────────────────────
   /** 全局权限模式（permissionMode / confirmedAsk；旧记录含 yolo/auto）。 */

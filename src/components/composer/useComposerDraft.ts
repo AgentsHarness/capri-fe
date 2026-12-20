@@ -1,5 +1,7 @@
 import { usePane } from '../../hooks/usePane'
 import { workspaceScope } from '../../store/chat/workspace'
+import { hostDisconnected } from '../../store/chat/runtimes'
+import { currentTargetKey } from '../../store/chat/localPrompts'
 import { canUseImages, imageInputSupport, readModels } from '../../store/chat/modelCatalog'
 import {
   useEffect,
@@ -62,7 +64,9 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
   const insertImageChips = async (files: File[]) => {
     const state = useChatStore.getState()
     const scope = workspaceScope(state)
-    if (imageInputSupport(state) === undefined) {
+    const key = currentTargetKey(state)
+    const offline = hostDisconnected(state) && !!key
+    if (!offline && imageInputSupport(state) === undefined) {
       try {
         await readModels(useChatStore.getState, useChatStore.setState)
       } catch {
@@ -71,7 +75,7 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
       }
       if (workspaceScope(useChatStore.getState()) !== scope) return
     }
-    if (!canUseImages(useChatStore.getState())) { pushToast('当前模型不支持图片输入'); return }
+    if (!offline && !canUseImages(useChatStore.getState())) { pushToast('当前模型不支持图片输入'); return }
     const newChips: PasteChip[] = []
     for (const f of files) {
       try {
@@ -87,7 +91,9 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
         // Unreadable file — skip (rare).
       }
     }
-    if (!newChips.length || workspaceScope(useChatStore.getState()) !== scope || !canUseImages(useChatStore.getState())) return
+    const current = useChatStore.getState()
+    if (!newChips.length || current.guestIdentity || (key ? key !== currentTargetKey(current) : workspaceScope(current) !== scope)) return
+    if (!hostDisconnected(current) && !canUseImages(current)) return
     setChips((cs) => [...cs, ...newChips])
   }
 

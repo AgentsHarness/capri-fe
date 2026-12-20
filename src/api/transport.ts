@@ -39,7 +39,7 @@ export class AgentTurnError extends Error {
     if (this.code === 'not_delivered' || this.code === 'idempotency_store_unavailable') {
       return 'not_delivered'
     }
-    if (this.code === 'unknown' || this.code === 'idempotency_outcome_unknown' ||
+    if (this.code === 'unknown' || this.code === 'idempotency_outcome_unknown' || this.code === 'idempotency_key_conflict' ||
         this.code === 'idempotency_in_progress' || this.code === 'idempotency_result_unavailable' ||
         this.status === 408 || (this.status != null && this.status >= 500)) {
       return 'unknown'

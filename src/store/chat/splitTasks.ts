@@ -51,6 +51,12 @@ export function paneSnapshot(state: ChatState) {
 }
 
 export type PaneSnapshot = ReturnType<typeof paneSnapshot>
+
+export function paneLabel(view?: PaneSnapshot) {
+  if (!view) return '连接中…'
+  return view.sessionId ? view.title || view.sessionId.slice(0, 12) : '新对话'
+}
+
 export type HostSessions = {
   hostId: string
   hostName: string

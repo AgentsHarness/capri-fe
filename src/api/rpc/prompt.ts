@@ -37,6 +37,20 @@ type ClientAnswer = { result: Record<string, unknown> } | { error: string }
 
 /** 回合控制：发送 prompt、取消回合、权限/转发请求应答。 */
 export const promptRpc = {
+  async promptStatus(this: TransportCore, hostId: string, sessionId: string, promptId: string) {
+    const res = await this.fetch(this.url(SESSION_PATH.PromptStatus), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, promptId }),
+    }, { idempotencyKey: promptId + ':status', timeoutMs: 6000 })
+    const data = await readRpcJson(res) as Record<string, unknown> | undefined
+    if (res.ok && data?.ok === true && data.hostId === hostId && data.sessionId === sessionId &&
+        data.promptId === promptId && (data.state === 'accepted' || data.state === 'running' || data.state === 'finished')) {
+      return data.state
+    }
+    return 'unknown' as const
+  },
+
   /**
    * POST /api/prompt — host 受理即返回：校验通过（含显式会话存在性）
    * 立即回 200 {ok:true}，不等回合结束。回合结果（成功 / 失败 / 取消 + meta）
@@ -88,7 +102,9 @@ export const promptRpc = {
       },
     )
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
-    if (!res.ok || data?.ok !== true) {
+    const mismatch = (data?.sessionId != null && data.sessionId !== opts.sessionId) ||
+      (opts.promptId && data?.promptId != null && data.promptId !== opts.promptId)
+    if (!res.ok || data?.ok !== true || mismatch) {
       const missingReceipt = res.ok && data?.ok !== false
       throw new AgentTurnError(
         res.status === 502 ? 'unreachable' : 'rejected',

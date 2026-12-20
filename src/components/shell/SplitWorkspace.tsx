@@ -1,4 +1,5 @@
 import { surfaceFor } from '../../hooks/usePane'
+import { useMinWidth } from '../../hooks/useMinWidth'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Columns2, Columns3, Columns4, PanelTopClose } from 'lucide-react'
 import { createPaneTransport, transport } from '../../api/client'
@@ -7,11 +8,13 @@ import { chatFor } from '../../store/chat/store'
 import { desktopPane, PaneScope } from '../../store/paneScope'
 import type { PaneTarget } from '../../lib/splitPane'
 import { useChatStore } from '../../store/chat'
+import { useFePrefs } from '../../store/historyPins'
 import {
   collectTasks, desktopTasks, maxPanes, nextPane, taskPaneIndex,
   type HostSessions, type PaneSnapshot, type SplitTask,
 } from '../../store/chat/splitTasks'
 import { ChatPane, type Pane } from './SplitPane'
+import { MobilePaneSwitcher } from './MobilePaneSwitcher'
 import { TaskOverview } from './TaskOverview'
 
 type HostRead = { sessions: SessionInfo[]; failed?: boolean }
@@ -54,16 +57,22 @@ function target(pane: Pane): PaneTarget {
 }
 
 function canClose(panes: Pane[]) {
-  return !panes.some(pane => pane.view?.hasDraft) || window.confirm('分屏中有未发送的草稿，确定丢弃并关闭吗？')
+  return !panes.some(pane => pane.view?.hasDraft) || window.confirm('有未发送的草稿，确定丢弃并关闭吗？')
 }
 
 export function SplitWorkspace({ children, onLogout }: {
-  children: (onSplit?: () => void) => ReactNode
+  children: (onSplit?: () => void, onSwitchPane?: () => void) => ReactNode
   onLogout: () => void
 }) {
   const hosts = useChatStore(state => state.hosts)
   const [panes, setPanes] = useState<Pane[]>([primary])
   const split = panes.length > 1
+  const desktop = useMinWidth(1024)
+  const floating = useFePrefs(state => !!state.fePrefs.mobilePaneSwitcher) && !desktop
+  const stacked = split && !desktop
+  const tiled = split && desktop
+  const picker = useRef<HTMLDialogElement>(null)
+  const showPicker = useCallback(() => picker.current?.showModal(), [])
   const [selected, setSelected] = useState(1)
   const nextId = useRef(2)
   const [remote, setRemote] = useState(new Map<string, HostRead>())
@@ -74,7 +83,8 @@ export function SplitWorkspace({ children, onLogout }: {
     setTasks(desktopTasks(state))
     setSelected(primary.id)
   }, [])
-  const chat = useMemo(() => children(split ? undefined : enter), [children, split, enter])
+  const menuSwitch = stacked && !floating ? showPicker : undefined
+  const chat = useMemo(() => children(split ? undefined : enter, menuSwitch), [children, split, enter, menuSwitch])
   const report = useCallback((hostId: string, read?: HostRead) => {
     setRemote(previous => {
       const next = new Map(previous)
@@ -83,7 +93,7 @@ export function SplitWorkspace({ children, onLogout }: {
       return next
     })
   }, [])
-  const outside = split ? hosts.filter(host => host.online && !host.upgradeRequired &&
+  const outside = tiled ? hosts.filter(host => host.online && !host.upgradeRequired &&
     !panes.some(pane => target(pane).hostId === host.hostId)) : []
   const failed = outside.filter(host => remote.get(host.hostId)?.failed)
 
@@ -119,23 +129,30 @@ export function SplitWorkspace({ children, onLogout }: {
   }, [panes, hosts, remote, split])
 
   const updatePane = useCallback((id: number, view: PaneSnapshot) => {
-    setPanes(current => current.length === 1 ? current : current.map(pane => pane.id === id ? { ...pane, view } : pane))
+    setPanes(current => current.map(pane => pane.id === id ? { ...pane, view } : pane))
   }, [])
   const close = (removed: Pane[]) => {
     if (!canClose(removed)) return
     const kept = panes.filter(pane => !removed.includes(pane))
-    if (kept.length === 1) {
-      setPanes([primary])
-      setTasks([])
-    } else setPanes(kept)
+    setPanes(kept)
+    if (kept.length === 1) setTasks([])
     if (!kept.some(pane => pane.id === selected)) setSelected(kept[0].id)
   }
   const resize = (count: number) => {
-    if (count === panes.length) return
+    if (count === panes.length || count > maxPanes) return
     if (count < panes.length) return close(panes.slice(count))
     const next = [...panes]
     while (next.length < count) next.push(newPane(nextId.current++, nextPane(hosts, next.map(target))))
     setPanes(next)
+    if (!desktop) setSelected(next[count - 1].id)
+  }
+  const acknowledge = (task?: SplitTask) => {
+    if (task?.status !== 'completed') return
+    setTasks(previous => previous.filter(item => item.key !== task.key))
+    for (const pane of panes) {
+      const state = chatFor(pane.scope).useChatStore.getState()
+      if (state.hostId === task.hostId) state.clearCompletedNotice(task.sessionId)
+    }
   }
   const open = (task: SplitTask) => {
     const index = taskPaneIndex(task, panes.map(target))
@@ -160,19 +177,14 @@ export function SplitWorkspace({ children, onLogout }: {
       surfaceFor(current.scope).focus()
       setSelected(current.id)
     }
-    if (task.status === 'completed') {
-      setTasks(previous => previous.filter(item => item.key !== task.key))
-      for (const pane of panes) {
-        const state = chatFor(pane.scope).useChatStore.getState()
-        if (state.hostId === task.hostId) state.clearCompletedNotice(task.sessionId)
-      }
-    }
+    acknowledge(task)
     return true
   }
+  const paneTask = (pane: Pane) => tasks.find(item => item.hostId === pane.view?.hostId && item.sessionId === pane.view.sessionId)
   return (
     <div className={split ? 'flex h-[100dvh] min-h-0 flex-col bg-gn-bg-dark font-ui text-gn-fg' : 'contents'}>
       {outside.map(host => <WatchHost key={host.hostId} host={host} report={report} />)}
-      {split && <div className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-gn-prompt-border px-3 text-xs">
+      {tiled && <div className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-gn-prompt-border px-3 text-xs">
         <div role="group" aria-label="分屏布局" className="flex gap-0.5 justify-self-start rounded-lg border border-gn-prompt-border bg-gn-bg-base p-0.5">
           {[Columns2, Columns3, Columns4].map((Icon, index) => (
             <button key={index} type="button" onClick={() => resize(index + 2)} aria-pressed={panes.length === index + 2}
@@ -188,16 +200,22 @@ export function SplitWorkspace({ children, onLogout }: {
           <PanelTopClose size={15} /><span className="hidden sm:inline">退出分屏</span>
         </button>
       </div>}
-      <div key="grid" className={split ? 'gn-split-grid grid min-h-0 flex-1 gap-px overflow-auto bg-gn-prompt-border' : 'contents'} data-count={panes.length}>
+      <div key="grid" className={tiled ? 'gn-split-grid grid min-h-0 flex-1 gap-px overflow-auto bg-gn-prompt-border' : 'contents'} data-count={panes.length}>
         {panes.map(pane => (
-          <ChatPane key={pane.id} split={split} pane={pane} active={selected === pane.id}
-            task={tasks.find(item => item.hostId === pane.view?.hostId && item.sessionId === pane.view.sessionId)}
-            report={updatePane} onFocus={() => setSelected(pane.id)}
+          <ChatPane key={pane.id} split={split} stacked={stacked} pane={pane} active={selected === pane.id}
+            task={paneTask(pane)} report={split || floating ? updatePane : undefined} onFocus={() => setSelected(pane.id)}
             onClose={pane.scope === desktopPane ? undefined : () => close([pane])} onLogout={onLogout}>
             {chat}
           </ChatPane>
         ))}
       </div>
+      {(stacked || floating) && <MobilePaneSwitcher picker={picker} floating={floating}
+        panes={panes} selected={selected} paneTask={paneTask}
+        onSelect={pane => {
+          setSelected(pane.id)
+          acknowledge(paneTask(pane))
+        }}
+        onAdd={() => resize(panes.length + 1)} onClose={pane => close([pane])} />}
     </div>
   )
 }

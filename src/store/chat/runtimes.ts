@@ -7,6 +7,7 @@ import { loadStr, saveStr } from '../../lib/storage'
 import type { ChatState } from './types'
 
 export type RuntimeSelection = {
+  recovery?: { at?: number; progress?: string; runtimeId?: string; reattach?: boolean }
   runtimeHost?: string
   workspace?: WorkspaceCapabilities
   workspaceEpoch?: number
@@ -75,17 +76,17 @@ export function newRuntime(state: RuntimeView): string | undefined {
 }
 
 export function viewRuntime(state: RuntimeView): string {
-  if (state.sessionId) return runtimeOf(state.sessionId, state)
+  if (state.sessionId) return runtimeOf(state.sessionId, state) || state.recovery?.runtimeId || ''
   return state.runtimeChoice ?? soleRuntime(state.runtimes)
 }
 
 export function hostRuntimes(state: RuntimeView): RuntimeInfo[] | undefined {
-  if (!state.hostId || state.hostId !== state.runtimeHost || (state.selectedHostId && state.selectedHostId !== state.hostId)) return
+  if (state.recovery?.reattach || !state.hostId || state.hostId !== state.runtimeHost || (state.selectedHostId && state.selectedHostId !== state.hostId)) return
   return state.runtimes
 }
 
 export function hostDisconnected(state: ChatState) {
-  return (state.conn !== 'ready' && state.conn !== 'busy') || !state.hostId ||
+  return !!state.recovery?.reattach || (state.conn !== 'ready' && state.conn !== 'busy') || !state.hostId ||
     state.runtimeHost !== state.hostId || (!!state.selectedHostId && state.selectedHostId !== state.hostId)
 }
 

@@ -153,6 +153,8 @@ export function adoptTurn(
   const userEntry = {
     id: userId,
     kind: 'user' as const,
+    promptId: adopted.id,
+    delivery: 'running' as const,
     // 纯图片行的权威正文是空的（agent 的 queue text 只拼 text blocks）——
     // 用每张图的标记兜底，收养出来的用户行才不是一条空白。
     text: userRowText(adopted.text, adopted.blocks),
@@ -375,6 +377,10 @@ export function settleTurnEntries(
         verb: toolVerb(e.kindName, false),
         ...(replay ? {} : { finishedAt: Date.now() }),
       })
+      continue
+    }
+    if (!replay && e.kind === 'bg_task' && e.running && e.toolCallId && !e.crossedTurn) {
+      kept.push({ ...e, crossedTurn: true })
       continue
     }
     // Subagents are deliberately NOT settled here, same as bg_task: a

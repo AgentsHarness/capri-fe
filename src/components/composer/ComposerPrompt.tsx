@@ -1,5 +1,6 @@
 import { usePane } from '../../hooks/usePane'
 import { imageInputSupport } from '../../store/chat/modelCatalog'
+import { currentTargetKey } from '../../store/chat/localPrompts'
 import { useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, ImagePlus, Plus, X } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
@@ -88,7 +89,9 @@ export function ComposerPrompt({
   const disabled = useChatStore(hostDisconnected) || guest
   const images = useHostDisplay(useChatStore(state => imageInputSupport(state) !== false))
   const creating = useChatStore(s => s.emptyWorktreeBusy || s.newSessionPending)
-  const canPickImage = !guest && images
+  const canPickImage = !guest && (images || disabled)
+  const localTarget = useChatStore(currentTargetKey)
+  const imageDisabled = guest || (disabled && !localTarget)
   const canStop = useChatStore((s) => !s.historyLoading && !s.newSessionPending &&
     (s.conn === 'busy' || (s.conn === 'ready' && !!s.compaction)))
   const {
@@ -252,7 +255,7 @@ export function ComposerPrompt({
                   />
                   <button
                     type="button"
-                    disabled={disabled}
+                    disabled={guest}
                     onClick={() =>
                       setChips((cs) => cs.filter((x) => x.id !== c.id))
                     }
@@ -437,7 +440,7 @@ export function ComposerPrompt({
               {!codex && canPickImage && (
                 <button
                   type="button"
-                  disabled={disabled}
+                  disabled={imageDisabled}
                   onClick={() => imgPickRef.current?.click()}
                   className="mt-[1px] flex h-6 w-6 shrink-0 items-center justify-center rounded text-gn-gray transition-colors hover:bg-gn-bg-highlight hover:text-gn-cyan"
                   aria-label="选择图片"
@@ -446,7 +449,7 @@ export function ComposerPrompt({
                   <ImagePlus size={16} aria-hidden />
                 </button>
               )}
-              {!codex && drafting && submitButton}
+              {!codex && (drafting || (isTouch && hasDraft)) && submitButton}
             </div>
 
           {/* 选图入口的文件输入：同 QueueEditModal 的读文件路径
@@ -459,7 +462,7 @@ export function ComposerPrompt({
               accept="image/*"
               multiple
               className="sr-only"
-              disabled={disabled}
+              disabled={imageDisabled}
               tabIndex={-1}
               aria-hidden
               onChange={(e) => {
@@ -469,7 +472,7 @@ export function ComposerPrompt({
                   f.type.startsWith('image/'),
                 )
                 e.target.value = ''
-                if (!disabled && files.length > 0) void insertImageChips(files)
+                if (!guest && files.length > 0) void insertImageChips(files)
               }}
             />
           )}
@@ -478,7 +481,7 @@ export function ComposerPrompt({
             {codex && canPickImage && (
               <button
                 type="button"
-                disabled={disabled}
+                disabled={imageDisabled}
                 onClick={() => imgPickRef.current?.click()}
                 className="flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-gn-bg-highlight"
                 aria-label="选择图片"

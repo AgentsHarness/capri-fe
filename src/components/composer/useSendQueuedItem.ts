@@ -1,5 +1,7 @@
 import { usePane } from '../../hooks/usePane'
 import { cancelBeforeSend, queueAccess, rowActions } from '../../store/chat/queueAccess'
+import { turnIsLive } from '../../store/chat/turnStatus'
+import type { SendOptions } from '../../store/chat/send'
 import { workspaceScope } from '../../store/chat/workspace'
 import type { ContentBlock } from '../../api/types'
 import { escapeSlash } from '../../commands/registry'
@@ -8,7 +10,7 @@ type SendQueuedOptions = {
   sendLocal: (
     text: string,
     blocks: ContentBlock[],
-    opts?: { promptId?: string },
+    opts?: SendOptions,
   ) => Promise<unknown>
   pushHistory: (text: string, isShell?: boolean) => void
   setInterjectTarget: (target: { id: string; scope: string; version?: number } | null) => void
@@ -60,16 +62,28 @@ export function useSendQueuedItem({
           ))
           return
         }
-        if (!await cancelBeforeSend(useChatStore.getState) || !current()) return
+        const steer = item.retrySteer === true || item.behavior === 'steer'
+        if (steer) {
+          if (!turnIsLive(st) || !queueAccess(st, q.steerAvailable).steer) {
+            pushToast('原回合已不能接收引导，请核对后重新输入')
+            return
+          }
+        } else if (!await cancelBeforeSend(useChatStore.getState) || !current()) return
         if (!usePromptQueue.getState().queue.includes(item)) return
-        q.removeAt(item.id)
+        q.removeAt(item.id, true)
+        let submitted = false
         try {
           // The display text may differ from the wire blocks (literal slash,
           // command metadata, images). Preserve the full original payload.
-          await sendLocal(item.text, item.blocks, item.behavior === 'steer' ? {} : { promptId: item.id })
-          if (current() && useChatStore.getState().conn !== 'error') pushHistory(escapeSlash(item.text))
-        } catch {
-          if (current()) q.requeueFront(activeSession, item)
+          await sendLocal(item.text, item.blocks, {
+            promptId: item.id, questionTimeoutSecs: item.questionTimeoutSecs, steer,
+            onLocalEcho: () => { submitted = true },
+          })
+          if (submitted && current() && useChatStore.getState().conn !== 'error') pushHistory(escapeSlash(item.text))
+        } catch (error) {
+          if (current()) pushToast('重试失败：' + String(error))
+        } finally {
+          if (!submitted && current()) q.requeueFront(activeSession, item)
         }
       } finally {
         if (current()) q.setSending(false)

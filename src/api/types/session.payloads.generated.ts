@@ -86,6 +86,7 @@ export type ActivitySubagent = {
 
 export type ActivityTask = {
   taskId: string
+  toolCallId?: string
   sessionId: string
   command?: string
   description?: string
@@ -598,6 +599,10 @@ export type SessionState = {
   compacting?: boolean
   awaitingInput: boolean
   lastActiveAt?: number
+  lastTurnAt?: number
+  lastTurnFailed?: boolean
+  lastPromptId?: string
+  lastAction?: string
   createdAt?: number
   context?: ContextUsage
   currentModelId?: string

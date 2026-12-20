@@ -54,7 +54,7 @@ function activityTask(row: Record<string, unknown>, sessionId: string): Activity
       (row.command !== undefined && typeof row.command !== 'string') ||
       (row.description !== undefined && typeof row.description !== 'string')) return
   return { taskId: row.taskId, sessionId, running: row.running, failed: row.failed,
-    command: row.command, description: row.description }
+    toolCallId: text(row.toolCallId), command: row.command, description: row.description }
 }
 
 export function activitySubagent(row: Record<string, unknown>, sessionId: string): ActivitySubagent | undefined {

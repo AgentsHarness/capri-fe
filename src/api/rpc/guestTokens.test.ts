@@ -132,6 +132,14 @@ describe('guestTokensRpc 契约', () => {
     expect(err).toBeInstanceOf(AccessTokenError)
   })
 
+  it('身份响应不完整时禁止套用管理员的本机记录', async () => {
+    for (const response of [{}, { role: 'user', user: {} }, { role: 'unsupported' }]) {
+      await expect(guestTokensRpc.accessRole.call(core(async () => json(response)))).rejects.toThrow()
+    }
+    const identity = { role: 'user', user: { id: 'one', label: '用户' } }
+    expect(await guestTokensRpc.accessRole.call(core(async () => json(identity)))).toEqual(identity)
+  })
+
   it('accessRole：admin / guest', async () => {
     const admin = core(async () => json({ ok: true, role: 'admin' }))
     expect(

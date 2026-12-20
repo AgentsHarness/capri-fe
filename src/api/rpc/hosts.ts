@@ -1,6 +1,7 @@
 import type { TransportCore } from '../transport'
 import { assertHubOk, readRpcJson, requireRpcObject, responseError } from './core'
 import type { HostInfo, HubPrefsDoc, HubStats } from '../types'
+import type { HostSession } from '../types/sessions'
 import { SESSION_PATH } from '../types/session.generated'
 import type { MagpieBreakdown, MagpiePeriod, MagpieQuota, MagpieSnapshot, MagpieTotals } from '../types/session.magpie.generated'
 
@@ -94,6 +95,17 @@ function validBreakdown(rows?: MagpieBreakdown[]) {
 
 /** host/hub 管理：host 注册表、配对码、agent 重启、置顶/待办偏好文档。 */
 export const hostsRpc = {
+  async hostOverview(this: TransportCore, hostId: string, signal: AbortSignal): Promise<HostSession[]> {
+    const url = this.urlForHost(hostId, SESSION_PATH.Overview)
+    if (!url) throw new Error('请选择已连接的 Host')
+    const res = await this.fetch(url, { cache: 'no-store' }, { forceRelay: true, hubLevel: true, timeoutMs: 6000, signal })
+    const data = await readRpcJson(res) as { hostId?: string; rows?: HostSession[] } | undefined
+    if (!res.ok || data?.hostId !== hostId || !Array.isArray(data.rows)) throw new Error('无法读取会话概览')
+    return data.rows.filter(row => row?.sessionId && typeof row.runtimeId === 'string' &&
+      typeof row.cwd === 'string' && typeof row.title === 'string' && Number.isFinite(row.at) &&
+      ['approval', 'question', 'running', 'compacting', 'failed', 'finished'].includes(row.state))
+  },
+
   async magpieUsage(this: TransportCore, hostId: string, period: MagpiePeriod, signal?: AbortSignal): Promise<MagpieSnapshot> {
     const path = SESSION_PATH.MagpieUsage + '?period=' + encodeURIComponent(period)
     const res = await this.fetch(this.url(path), { cache: 'no-store' }, { signal, timeoutMs: 13_000 })

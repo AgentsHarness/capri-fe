@@ -79,6 +79,27 @@ afterEach(() => {
 })
 
 describe('loadHistoryWithTaskProbe', () => {
+  it('按完成事件所在回合合并 Codex 命令，跨回合任务保留独立结果', async () => {
+    const command = (toolCallId: string) => ({ method: 'session/update', params: { sessionId: SID,
+      update: { sessionUpdate: 'tool_call', toolCallId, runtimeId: 'codex', kind: 'execute', title: 'build', status: 'completed' },
+    } })
+    const quick = { taskId: 'p1', toolCallId: 'one', command: 'build' }
+    const long = { taskId: 'p2', toolCallId: 'two', command: 'build' }
+    const updates = [snapshot().updates[0], command('one'), command('two'),
+      taskUpdate('task_backgrounded', quick), taskUpdate('task_backgrounded', long),
+      taskUpdate('task_completed', { ...quick, output: 'short log' }),
+      snapshot().updates[0], taskUpdate('task_completed', { ...long, failed: true, output: 'long log' })]
+    vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce({ ...snapshot(), updates, totalCount: updates.length })
+    await loadHistoryWithTaskProbe(get, SID, CWD)
+    expect(get().entries).toMatchObject([
+      { kind: 'user' },
+      { kind: 'tool', toolCallId: 'one', raw: { content: [{ content: { text: 'short log' } }] } },
+      { kind: 'tool', toolCallId: 'two' },
+      { kind: 'bg_task', taskId: 'p2', status: 'failed', output: 'long log' },
+      { kind: 'user' },
+    ])
+  })
+
   it('回放同一任务只占开始位置，保留监控日志和失败状态，不合并同命令的不同任务', async () => {
     const updates = [
       snapshot().updates[0],

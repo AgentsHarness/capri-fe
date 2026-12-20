@@ -21,11 +21,13 @@ import { migrateStorageKeys } from './keys'
  * 不可用时回退到进程内 Map：语义降级为「本次会话内有效、刷新即失」，
  * 但读写路径全部照常工作，调用方无需分支。
  */
-type KVStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+type KVStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 
 function memoryStore(): KVStore {
   const mem = new Map<string, string>()
   return {
+    get length() { return mem.size },
+    key: index => Array.from(mem.keys())[index] ?? null,
     getItem: (k) => mem.get(k) ?? null,
     setItem: (k, v) => void mem.set(k, String(v)),
     removeItem: (k) => void mem.delete(k),
@@ -72,11 +74,38 @@ export function loadJSON<T>(key: string, fallback: T): T {
 
 /** 序列化写入；失败（配额/隐私模式）静默降级。 */
 export function saveJSON(key: string, value: unknown): void {
+  trySaveJSON(key, value)
+}
+
+export function trySaveJSON(key: string, value: unknown): boolean {
   try {
     getStore().setItem(key, JSON.stringify(value))
+    return true
   } catch {
-    /* 静默降级 */
+    return false
   }
+}
+
+export function hasPersistentStorage() {
+  try {
+    return getStore() === window.localStorage
+  } catch {
+    return false
+  }
+}
+
+export function storageKeys(prefix: string): string[] {
+  const keys: string[] = []
+  try {
+    const storage = getStore()
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index)
+      if (key?.startsWith(prefix)) keys.push(key)
+    }
+  } catch {
+    return []
+  }
+  return keys
 }
 
 /** 读取原始字符串；无值或不可读时返回 null。 */

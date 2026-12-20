@@ -23,9 +23,9 @@ describe('hostState', () => {
     expect(hostState({ ...base, online: false, busy: true })).toBeUndefined()
   })
 
-  it('优先级：booting > busy > pending > idle', () => {
+  it('优先级：booting > pending > busy > idle', () => {
     expect(hostState({ ...base, booting: true, busy: true, pendingCount: 1 })).toBe('booting')
-    expect(hostState({ ...base, busy: true, pendingCount: 1 })).toBe('thinking')
+    expect(hostState({ ...base, busy: true, pendingCount: 1 })).toBe('pending')
     expect(hostState({ ...base, busy: false, pendingCount: 1 })).toBe('pending')
     expect(hostState({ ...base, busy: false, pendingCount: 0 })).toBe('idle')
   })
@@ -60,6 +60,7 @@ describe('hostSignal（顶栏状态点）', () => {
     const want: Record<HostSignal, string> = {
       error: '错误',
       warning: '警告',
+      pending: '待处理',
       busy: '正忙',
       idle: '空闲',
       offline: '离线',
@@ -78,7 +79,14 @@ describe('otherHostsSignal（左侧聚合点）', () => {
     busy,
   })
 
-  it('任意其他 Host 正忙 → 正忙（优先级最高，哪怕同时有离线）', () => {
+  it('其他 Host 的待处理优先于忙碌，离线时忽略缓存计数', () => {
+    const pending = { ...h('waiting', true, true), pendingCount: 1 }
+    expect(hostSignal(pending)).toBe('pending')
+    expect(otherHostsSignal([h('busy', true, true), pending])).toBe('pending')
+    expect(otherHostsSignal([h('busy', true, true), { ...pending, online: false }])).toBe('busy')
+  })
+
+  it('其余 Host 中有忙碌时优先于离线', () => {
     expect(
       otherHostsSignal([h('a', false, true), h('b', true), h('c', true, true)], 'a'),
     ).toBe('busy')

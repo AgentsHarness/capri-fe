@@ -49,6 +49,7 @@ type ExplicitEvent =
     }
   | {
       type: 'user_chunk'
+      meta?: { promptId?: string }
       text: string
       isShell?: boolean
       /** Forwarded chunk meta (update._meta): system-injected prompts are hidden. */
@@ -86,6 +87,7 @@ type ExplicitEvent =
       /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
       msgSeq?: number
       taskId?: string
+      toolCallId?: string
       title: string
       command?: string
       isMonitor?: boolean
@@ -102,7 +104,7 @@ type ExplicitEvent =
    * `isShell` = 该轮的块 `_meta.bash_command` 在（TUI `!` 直连 shell），
    * 回放时渲染成 `$ cmd`。
    */
-  | { type: 'user_message'; text: string; ts?: number; isCron?: boolean; isInterjection?: boolean; isShell?: boolean; msgSeq?: number; sessionId?: string }
+  | { type: 'user_message'; text: string; ts?: number; isCron?: boolean; isInterjection?: boolean; isShell?: boolean; msgSeq?: number; sessionId?: string; promptId?: string }
   | {
       type: 'thought'
       text: string

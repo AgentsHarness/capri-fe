@@ -3,7 +3,7 @@ import type { ActivityTask, TaskLog } from '../../../api/types/session.payloads.
 import type { ChatState, SetState } from '../types'
 import { activityAccess, activityScope } from '../activity'
 import { viewRuntime } from '../runtimes'
-import { taskTerminalPatch, topTaskFrom } from '../tasks'
+import { handleTaskCompleted, taskTerminalPatch, topTaskFrom } from '../tasks'
 import { foldRunningSubagents } from '../subagentRegistry'
 
 // A short log snapshot must not truncate output already received from live events.
@@ -71,8 +71,14 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
     // The registry adds live rows and reports explicit terminals. Even a
     // complete empty registry cannot prove that a previously seen task exited.
     syncLiveTasks: (targetSessionId, tasks) => {
+      if (targetSessionId !== get().sessionId || !tasks.length) return
+      for (const task of tasks) {
+        if (task.toolCallId && task.sessionId === targetSessionId && (!task.running || task.failed) &&
+            !get().activityFinished?.has(task.taskId)) {
+          handleTaskCompleted(get, set, task)
+        }
+      }
       const state = get()
-      if (targetSessionId !== state.sessionId || !tasks.length) return
       const finished = new Set(state.activityFinished)
       const top = new Map(state.topTasks.map(task => [task.taskId, task]))
       const registered = new Map<string, ActivityTask>()

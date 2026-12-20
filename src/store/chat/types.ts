@@ -953,7 +953,7 @@ export interface ChatActions {
    *  快照（含 defaultHostId）时跳过 GET /api/hosts，省一次跨网往返。 */
   refreshHosts: (snap?: { hosts: HostInfo[]; defaultHostId?: string }) => Promise<void>
   /** Switch the target host (hub mode); resets per-host UI state. */
-  switchHost: (hostId: string) => Promise<void>
+  switchHost: (hostId: string, destination?: import('../../api/types/sessions').HostSession) => Promise<void>
   /** 修改已配对 host 的展示名（hub 管理端点；成功后刷新注册表）。返回是否成功。 */
   renameHost: (hostId: string, hostName: string) => Promise<boolean>
   /** 删除（解除配对）一个 host；若删的是当前选中 host 则自动切到剩余 host。返回是否成功。 */

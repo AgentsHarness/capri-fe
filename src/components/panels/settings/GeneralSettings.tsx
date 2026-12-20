@@ -41,6 +41,13 @@ export function GeneralSettings({ agents = [] }: { agents?: RuntimeInfo[] }) {
         <SettingRow label="发送后翻页" hint="发送后将新消息移到滚动区顶部。">
           <ToggleTabs on={pageFlip} title="发送后翻页" onClick={() => setFePrefs({ pageFlipOnSend: !pageFlip })} />
         </SettingRow>
+        <SettingRow label="移动端实例悬浮按钮" hint="拖动调整位置，轻点切换最多 4 个实例。各实例在后台持续接收回复。">
+          <ToggleTabs
+            on={!!prefs.mobilePaneSwitcher}
+            title="移动端实例悬浮按钮"
+            onClick={() => setFePrefs({ mobilePaneSwitcher: !prefs.mobilePaneSwitcher })}
+          />
+        </SettingRow>
         <SettingRow label="新对话自动待办" code="auto_todo_new_session" hint="自动将新建的对话加入待办列表。">
           <ToggleTabs
             on={prefs.autoTodoNewSession}

@@ -31,7 +31,7 @@
 
 import type { ScrollEntry } from '../api/types'
 import { isCreateToolKind, toolFamily } from '../theme/toolFamily'
-import { entryFailed, entryRunning } from './entryState'
+import { currentTaskCommand, entryFailed, entryRunning } from './entryState'
 import { extractToolDetail, readPathOf } from './toolDetail'
 import { generatedImage } from './toolImages'
 import { thoughtDisplayMode } from './thoughtMode'
@@ -683,8 +683,10 @@ export function projectDisplayRows(
       i = span.range.end
       continue
     }
-    if (!hidden.has(i)) {
-      rows.push({ type: 'entry', entry: entries[i], index: i })
+    const entry = entries[i]
+    const onCommand = entry.kind === 'bg_task' && entry.running && currentTaskCommand(entries, entry)
+    if (!hidden.has(i) && !onCommand) {
+      rows.push({ type: 'entry', entry, index: i })
     }
     i += 1
   }

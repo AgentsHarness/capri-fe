@@ -1,11 +1,13 @@
 import { paneOf, type PaneOwner } from '../../paneScope'
 import { hostHello } from '../../../api/hostProtocol'
+import { clearHostRegistryHandoff } from '../../../api/rpc/hosts'
 import { currentExtension, feature } from '../extensions'
 import { queueFor } from '../../promptQueue'
 import { queueAccess } from '../queueAccess'
 import { sessionInUse } from '../workspace'
 import { loadStr, removeKey, saveStr } from '../../../lib/storage'
-import type { HostInfo } from '../../../api/types'
+import type { HostInfo, HostStatus } from '../../../api/types'
+import type { HostSession } from '../../../api/types/sessions'
 import type { ChatState, SetState } from '../types'
 import { streamFor } from '../stream'
 import { globalsFor } from '../globals'
@@ -22,10 +24,11 @@ import { turnIsLive } from '../turnStatus'
 import { markPromptDelivery } from '../send'
 import { sealThought } from '../stream'
 import { nid } from '../ids'
-import { hostDisconnected, runtimeCatalog } from '../runtimes'
+import { hostDisconnected, runtimeCatalog, viewRuntime } from '../runtimes'
 import { restoreRuntimeMode } from '../runtimeModes'
 import { acceptHost, requireHostUpgrade } from '../hostProtocol'
-import { beginPendingRead } from '../pending'
+import { beginPendingRead, syncPendingForSession } from '../pending'
+import { pendingPrompt, promptTarget } from '../localPrompts'
 
 /**
  * 直播静默探针：busy 且这么久没有任何 live 事件，就去查一次 host 心跳。
@@ -145,10 +148,13 @@ export function resendUndeliveredPrompt(
   const { pushToast } = toastFor(get)
   const s = get()
   if (sessionInUse(s) || hostDisconnected(s)) return false
-  const promptId = s.currentPromptId
-  const row = s.entries.find((e) => e.id === s.lastSentPromptId)
-  if (!promptId || !row || row.kind !== 'user') return false
-  if (userId && row.id !== userId) return false
+  const row = s.entries.find((e) => e.id === (userId ?? s.lastSentPromptId))
+  if (!row || row.kind !== 'user') return false
+  const promptId = row.promptId ?? (row.id === s.lastSentPromptId ? s.currentPromptId : undefined)
+  if (!promptId) return false
+  const target = promptTarget(s)
+  const record = target && pendingPrompt(target, promptId)
+  if (record && record.delivery !== 'not_delivered') return false
   if (row.delivery === 'unknown') {
     void reconcileQueue()
     pushToast('送达状态待确认，请核对会话记录')
@@ -156,9 +162,6 @@ export function resendUndeliveredPrompt(
   }
   if (row.delivery !== 'not_delivered' || (turnIsLive(s) && !queueAccess(s).followUp)) return false
   if (s.historyLoading) return false
-  const kept = s.entries.filter((e) =>
-    e.id !== row.id && !(e.kind === 'error' && e.retryUserId === row.id),
-  )
   const blocks = row.retryBlocks ?? (row.images?.length ? [
     ...(row.text ? [{ type: 'text' as const, text: row.text }] : []),
     ...row.images.map((img) => ({
@@ -167,8 +170,14 @@ export function resendUndeliveredPrompt(
       mimeType: img.mimeType ?? 'image/png',
     })),
   ] : undefined)
-  set({ ...sealThought({ ...s, entries: kept }), layerErrors: {} })
-  void get().send(row.text, blocks, { promptId })
+  void get().send(record?.text ?? row.text, record?.blocks ?? blocks, {
+    promptId, questionTimeoutSecs: record?.questionTimeoutSecs,
+    onLocalEcho() {
+      set(state => ({
+        entries: state.entries.filter(entry => entry.id !== row.id && !(entry.kind === 'error' && entry.retryUserId === row.id)),
+      }))
+    },
+  })
   return true
 }
 
@@ -180,6 +189,19 @@ export function hostActions(set: SetState, get: () => ChatState) {
   const { useUiStore } = uiFor(get)
   const { pushToast } = toastFor(get)
   const { target, transport } = paneOf(get)
+  let pendingJump: { hostId: string; generation: number; row: HostSession } | undefined
+  const openDestination = async (status: HostStatus, destination: HostSession) => {
+    const matches = status.roster?.filter(row => row.sessionId === destination.sessionId)
+    if (matches?.length !== 1 || matches[0].runtimeId !== destination.runtimeId ||
+        (matches[0].cwd && matches[0].cwd !== destination.cwd)) {
+      pushToast('会话状态已变化，请重新选择')
+      return
+    }
+    if (!get().sessions.some(row => row.sessionId === destination.sessionId && row.runtimeId === destination.runtimeId)) {
+      set({ sessions: [...get().sessions.filter(row => row.sessionId !== destination.sessionId), destination] })
+    }
+    await get().continueSession(destination.sessionId, destination.cwd)
+  }
   // 注册表应用（含首次自动选 host）：set 列表 + 离线/删除提示 + 挑选
   // 默认 host。数据来源由调用方决定——refreshHosts 拉 GET /api/hosts；
   // hub 的 WS hello 已携带同一份快照（含 defaultHostId）时直接复用，
@@ -187,6 +209,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
   const applyHostRegistry = async (
     hosts: HostInfo[],
     defaultHostId: string | undefined,
+    request: number,
   ) => {
     // 访客：注册表只剩白名单里的 host，选中哪台由「当前会话」决定——
     // 不走 switchHost（它会清会话视图），也不探本机近路。
@@ -242,7 +265,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
         set({ runtimeHost: undefined, pending: [], xaiRequests: [], workspace: undefined, emptyWorktreeBusy: false,
           workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         handleHostOfflineTurn(set, get, sel.hostName)
-        if (!get().layerErrors.hub) {
+        if (get().layerErrors.hub?.id !== 'hub-ws') {
           get().setLayerError('hub', {
             id: 'host-offline',
             level: 'error',
@@ -250,7 +273,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
             at: Date.now(),
           })
         }
-      } else if (sel && sel.online && cur?.id === 'host-offline') {
+      } else if (sel && sel.online && (cur?.id === 'host-offline' || cur?.id === 'host-status')) {
         get().setLayerError('hub', undefined)
       }
       // A Hub registry reconnect has no device capabilities. Re-negotiate
@@ -259,18 +282,21 @@ export function hostActions(set: SetState, get: () => ChatState) {
         const generation = runtime.sessionSwitchGen
         const merge = beginPendingRead(get)
         const status = await transport.status()
-        if (get().selectedHostId !== sel.hostId || get().workspaceEpoch !== s.workspaceEpoch ||
+        if (request !== registryRequest || get().selectedHostId !== sel.hostId || get().workspaceEpoch !== s.workspaceEpoch ||
             status.hostId !== sel.hostId || !get().hosts.find((h) => h.hostId === sel.hostId)?.online) return
         const upgrading = get().hostUpgradeRequired
         if (!acceptHost(set, get(), status)) return
-        if (upgrading) {
+        if (upgrading || (status.sessionId && !get().sessionId && !get().draftActive)) {
           transport.emitLocal(hostHello(status))
           return
         }
         const catalog = runtimeCatalog(status.hostId, status.runtimes, status.defaultRuntimeId)
+        const detached = s.recovery && s.sessionId && s.cwd && status.ready && status.sessionId !== s.sessionId &&
+          !status.roster?.some(item => item.sessionId === s.sessionId) && generation === runtime.sessionSwitchGen
         const connection = get().conn
         const recovered = (connection === 'error' || connection === 'offline') && status.ready
         set({ ...catalog,
+          ...(detached ? { recovery: { ...s.recovery, reattach: true } } : {}),
           ...(status.bootError ? { conn: 'error', phaseText: '' }
             : status.ready === false && connection !== 'busy' ? { conn: 'connecting', phaseText: '启动中…' }
             : recovered ? { conn: 'ready', phaseText: '就绪' } : {}),
@@ -279,8 +305,18 @@ export function hostActions(set: SetState, get: () => ChatState) {
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined,
           ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingMode: undefined, modeWriting: undefined, pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
+        if (detached) return
         if (status.bootError) get().setLayerError('host', { level: 'error', message: status.bootError, at: Date.now() })
         else if (recovered) get().setLayerError('host', undefined)
+        if (pendingJump && status.ready && !status.bootError) {
+          const jump = pendingJump
+          pendingJump = undefined
+          if (jump.hostId === sel.hostId && jump.generation === runtime.sessionSwitchGen && get().draftActive && !get().sessionId) {
+            const opening = openDestination(status, jump.row)
+            void get().refreshSessionLists(0)
+            return opening
+          }
+        }
         if (generation === runtime.sessionSwitchGen && s.sessionId && get().sessionId === s.sessionId) {
           const row = Array.isArray(status.roster) ? status.roster.find(item => item?.sessionId === s.sessionId) : undefined
           restoreRuntimeMode(get, set, row?.runtimeMode)
@@ -313,6 +349,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
     if (transport.getConnectionMode() === 'hub') {
       await transport.discoverLocalHost(hosts)
     }
+    if (request !== registryRequest || get().selectedHostId) return
     const localId = transport.getLocalHostId()
     const local = localId ? hosts.find((h) => h.hostId === localId) : undefined
     const paneHost = target?.hostId
@@ -334,24 +371,50 @@ export function hostActions(set: SetState, get: () => ChatState) {
     if (pick) void get().switchHost(pick.hostId)
   }
 
+  let registryRequest = 0
   return {
     refreshHosts: async (snap?: { hosts: HostInfo[]; defaultHostId?: string }) => {
+      const request = ++registryRequest
       try {
+        if (get().selectedHostId) clearHostRegistryHandoff()
         const { hosts, defaultHostId } = snap ?? (await transport.listHosts())
-        await applyHostRegistry(hosts, defaultHostId)
+        if (request !== registryRequest) return
+        await applyHostRegistry(hosts, defaultHostId, request)
       } catch {
         /* ignore */
       }
     },
 
-  switchHost: async (hostId) => {
+  switchHost: async (hostId, destination?: HostSession) => {
     // 访客的 host 由白名单会话决定（switchGuestSession 换订阅），
     // 不开放整台 host 的切换。
     if (blockGuestWrite(get(), '访客模式下请切换会话')) return
     // 本地模式锁定本机：host 切换只在 hub 模式有效（也不写
     // localStorage capri-fe.host，避免残留状态）。
     if (transport.getConnectionMode() !== 'hub') return
-    if (hostId === get().selectedHostId) return
+    pendingJump = undefined
+    if (hostId === get().selectedHostId) {
+      if (destination && (get().sessions.some(row => row.sessionId === destination.sessionId && row.runtimeId && row.runtimeId !== destination.runtimeId) ||
+          (get().sessionId === destination.sessionId && viewRuntime(get()) && viewRuntime(get()) !== destination.runtimeId))) {
+        pushToast('会话所属 Agent 已变化，请刷新后重新选择')
+        return
+      }
+      if (destination && destination.sessionId === get().sessionId && destination.pending) {
+        await syncPendingForSession(destination.sessionId, get, set, runtime.sessionSwitchGen)
+        return
+      }
+      if (destination && destination.sessionId !== get().sessionId) {
+        if (get().historyLoading || get().historyLoadingMore) {
+          pushToast('正在加载会话，请稍后再试')
+          return
+        }
+        if (!get().sessions.some(row => row.sessionId === destination.sessionId)) {
+          set({ sessions: [...get().sessions, destination] })
+        }
+        await get().continueSession(destination.sessionId, destination.cwd)
+      }
+      return
+    }
     const queue = usePromptQueue.getState()
     if (queue.editLock) {
       const from = get().selectedHostId
@@ -393,6 +456,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       emptyCwd: emptyCwdByHost[hostId] ?? undefined,
       emptyCwdByHost,
       ...(!get().selectedHostId ? initialPaneView(target, hostId) : {}),
+      ...(destination ? { draftActive: true } : {}),
       // 模型 id 只对产生它的那台 host 有意义：空状态下选的模型（等新会话
       // 下发）不能带到另一台 host 的目录里。
       pendingMode: undefined, modeWriting: undefined, pendingModel: undefined,
@@ -428,15 +492,21 @@ export function hostActions(set: SetState, get: () => ChatState) {
     // model state, pending requests and busy flags hydrate consistently.
     try {
       const st = await transport.status()
-      if (!currentSwitch()) return
+      if (!currentSwitch() || (st.hostId && st.hostId !== hostId)) return
       transport.emitLocal(hostHello(st))
+      if (!destination || !currentSwitch() || get().runtimeHost !== hostId) return
+      await openDestination(st, destination)
     } catch {
       if (!currentSwitch()) return
+      if (destination && myGen === runtime.sessionSwitchGen && !get().runtimeHost) {
+        pendingJump = { hostId, generation: myGen, row: destination }
+      }
       // Host 不可达：丢弃未落库的流式缓冲并取消 rAF，避免残留 flush
       // 在错误态之后把 conn 重新顶回 busy。
       clearStreamBuf()
       set({ conn: 'error', phaseText: 'Host 不可达' })
       get().setLayerError('hub', {
+        id: 'host-status',
         level: 'error',
         message: `Host「${host?.hostName ?? hostId}」不可达`,
         at: Date.now(),

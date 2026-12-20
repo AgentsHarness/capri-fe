@@ -10,6 +10,7 @@ import { AgentTurnError } from '../api/transport'
 import { queueAccess, queueViewFor, rowActions } from './chat/queueAccess'
 import { workspaceScope } from './chat/workspace'
 import { parseQueueSnapshot, textBlockWithMeta } from './promptQueueSnapshot'
+import { promptTarget, trackPrompt, updateDelivery } from './chat/localPrompts'
 
 // Only an authoritative snapshot can confirm an enqueue or mutation.
 export type QueuedPrompt = {
@@ -40,6 +41,9 @@ export type QueuedPrompt = {
    * （已在/将在权威队列里）——FE 不得自行发送，等收养广播。
    */
   optimistic?: boolean
+  accepted?: boolean
+  retrySteer?: boolean
+  questionTimeoutSecs?: number
   /** Explicit rejection. Only these drafts may be edited and resubmitted locally. */
   degraded?: boolean
   uncertain?: boolean
@@ -176,9 +180,9 @@ type PromptQueueState = {
   editImages: ContentBlock[]
   editLock?: EditLock
   enqueue: (item: Pick<QueuedPrompt, 'text' | 'blocks'>, sessionId: string,
-    opts?: { promptId?: string; steer?: boolean }) => boolean
+    opts?: { promptId?: string; steer?: boolean; questionTimeoutSecs?: number }) => boolean
   requeueFront: (sessionId: string, item: QueuedPrompt) => void
-  removeAt: (id: string) => void
+  removeAt: (id: string, retrying?: boolean) => void
   clear: () => void
   switchSession: (next?: string, reset?: boolean) => void
   setSending: (v: boolean) => void
@@ -250,20 +254,27 @@ export const queueFor = paneService((pane) => {
       if (get().sessionId !== sessionId) get().switchSession(sessionId)
       const promptId = opts?.promptId ?? qid()
       if (get().queue.some(row => row.id === promptId)) return false
+      const questionTimeoutSecs = opts?.questionTimeoutSecs ?? questionTimeout()
       const entry: QueuedPrompt = {
-        ...item, id: promptId, ts: Date.now(), optimistic: true,
+        ...item, id: promptId, ts: Date.now(), optimistic: true, questionTimeoutSecs,
         ...(access.hosted ? { behavior: steer ? 'steer' : 'followUp' } : {}),
       }
       const deletedRows = new Map(get().deletedRows)
       deletedRows.delete(promptId)
       set(s => ({ queue: [...s.queue, entry], deletedRows }))
       const current = currentView(get())
+      const target = trackPrompt(state, { ...item, promptId, steer, questionTimeoutSecs })
       void transport.prompt(item.blocks, {
-        sessionId, promptId, questionTimeoutSecs: questionTimeout(), ...(steer ? { steer: true } : {}),
+        sessionId, promptId, questionTimeoutSecs, ...(steer ? { steer: true } : {}),
       }).then(() => {
+        updateDelivery(target, promptId, 'accepted')
         // Native writes can be acknowledged before their notification arrives.
-        if (current() && get().queue.includes(entry)) void reconcileQueue()
+        if (current() && get().queue.includes(entry)) {
+          set(s => ({ queue: s.queue.map(row => row === entry ? { ...row, accepted: true } : row) }))
+          void reconcileQueue()
+        }
       }).catch((e: unknown) => {
+        updateDelivery(target, promptId, e instanceof AgentTurnError ? e.delivery ?? 'finished' : 'unknown')
         if (!current()) return
         if (!get().queue.includes(entry)) {
           if (e instanceof AgentTurnError && e.delivery !== 'unknown' && !get().queue.some(r => r.id === promptId)) pushToast(`追加消息被拒绝：${e.message}`)
@@ -272,7 +283,7 @@ export const queueFor = paneService((pane) => {
         const unknown = !(e instanceof AgentTurnError) || e.delivery === 'unknown' || e.code === 'idempotency_key_conflict'
         const errorText = e instanceof Error ? e.message : String(e)
         set(s => ({ queue: s.queue.map(q => q === entry
-          ? { ...q, optimistic: false, degraded: !unknown, uncertain: unknown, errorText } : q) }))
+          ? { ...q, optimistic: false, degraded: !unknown, uncertain: unknown, errorText, ...(steer ? { retrySteer: true } : {}) } : q) }))
         if (unknown) void reconcileQueue()
       })
       return true
@@ -283,7 +294,7 @@ export const queueFor = paneService((pane) => {
       deletedRows.delete(item.id)
       set(s => ({ queue: [item, ...s.queue], deletedRows }))
     },
-    removeAt: (id) => {
+    removeAt: (id, retrying = false) => {
       const s = get()
       const { sessionId } = s
       if (!sessionId) return
@@ -291,6 +302,7 @@ export const queueFor = paneService((pane) => {
       if (!row || !rowActions(row, accessFor(s), s.snapshotReady).remove) return
       if (s.editIndex != null && s.queue[s.editIndex] === row) s.cancelEdit()
       if (row.degraded) {
+        if (!retrying) updateDelivery(promptTarget(queueView()), id, 'finished')
         set({ queue: s.queue.filter(q => q !== row) })
         return
       }
@@ -309,6 +321,8 @@ export const queueFor = paneService((pane) => {
         return
       }
       s.cancelEdit()
+      const source = promptTarget(queueView())
+      for (const row of s.queue) if (row.degraded) updateDelivery(source, row.id, 'finished')
       const queued = s.queue.filter(row => !row.degraded)
       set({ queue: queued, deletedRows: rememberDeleted(s.deletedRows, queued) })
       if (queued.length) void mutateQueue('清空队列', queued, () => transport.queueClear(sessionId))
@@ -360,6 +374,7 @@ export const queueFor = paneService((pane) => {
       set(closedEditor)
       if (row.degraded) {
         if (text === row.text && sameImages(row.blocks, s.editImages)) return
+        updateDelivery(promptTarget(queueView()), row.id, 'finished')
         const blocks = [textBlockWithMeta(row.blocks.find(b => b.type === 'text'), text), ...s.editImages]
         const deletedRows = new Map(s.deletedRows)
         deletedRows.delete(row.id)
@@ -447,6 +462,7 @@ export const queueFor = paneService((pane) => {
     } catch {
       // A failed read cannot settle a pending write. Live delivery or the next
       // reconnect still owns reconciliation.
+      return false
     }
   }
 
@@ -466,6 +482,17 @@ export const queueFor = paneService((pane) => {
       return null
     }
     if (s.revision != null && (revision == null || revision <= s.revision)) return null
+    const source = promptTarget(queueView())
+    if (source && source.sessionId === target) {
+      if (parsed.runningId) updateDelivery(source, parsed.runningId, 'running')
+      for (const row of snapshot ?? []) {
+        if (!row.optimistic && !row.degraded && !row.uncertain) updateDelivery(source, row.id, 'queued')
+      }
+      const settled = (params as { settledPromptIds?: unknown }).settledPromptIds
+      if (Array.isArray(settled)) {
+        for (const id of settled) if (typeof id === 'string') updateDelivery(source, id, 'finished')
+      }
+    }
     if (adoption && !adoption.text && remoteImages) adoption.text = imageMarkerLabels([], remoteImages).join(' ')
     if (adoption && s.deletedRows.has(adoption.id)) {
       pushToast(`删除未生效：「${queueRowText(adoption).slice(0, 24)}」已开始执行`)

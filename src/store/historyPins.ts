@@ -105,6 +105,7 @@ export type FePrefs = {
   groupHoldMs: number
   toolDensityRank?: number
   pageFlipOnSend?: boolean
+  mobilePaneSwitcher?: boolean
   steerFollowUps?: boolean
   questionTimeoutEnabled?: boolean
   questionTimeoutSecs?: number
@@ -151,6 +152,7 @@ function project(entries: PrefsEntries): PrefsView {
     fePrefs: {
       toolDensityRank: typeof toolDensityRank === 'number' ? toolDensityRank : undefined,
       pageFlipOnSend: pageFlipOnSend !== false,
+      mobilePaneSwitcher: v.fePrefs.mobilePaneSwitcher === true,
       steerFollowUps: typeof steerFollowUps === 'boolean' ? steerFollowUps : undefined,
       questionTimeoutEnabled: typeof questionTimeoutEnabled === 'boolean' ? questionTimeoutEnabled : undefined,
       questionTimeoutSecs: typeof questionTimeoutSecs === 'number' && Number.isInteger(questionTimeoutSecs)

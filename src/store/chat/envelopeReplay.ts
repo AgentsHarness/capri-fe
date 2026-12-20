@@ -11,6 +11,7 @@ import {
 } from './envelopeParse'
 import { toolCallIdOf } from './tools'
 import { globalsFor } from './globals'
+import { eventPromptId } from './turnStatus'
 
 function replayUpdateKind(env: unknown): string | undefined {
   const e = env as RawEnvelope
@@ -293,6 +294,7 @@ function replayUpdatesInner(
     }
   }
   let userBuf = ''
+  let userPromptId: string | undefined
   let userIsCron = false
   let userIsInterjection = false
   let userIsShell = false
@@ -321,6 +323,7 @@ function replayUpdatesInner(
       getStore().handleEvent({
         type: 'user_message',
         text: userBuf,
+        ...(userPromptId ? { promptId: userPromptId } : {}),
         isCron: userIsCron || undefined,
         isInterjection: userIsInterjection || undefined,
         isShell: userIsShell || undefined,
@@ -329,6 +332,7 @@ function replayUpdatesInner(
         ...(userMsgSeq != null ? { msgSeq: userMsgSeq } : {}),
       })
       userBuf = ''
+      userPromptId = undefined
       userIsCron = false
       userIsInterjection = false
       userIsShell = false
@@ -412,6 +416,8 @@ function replayUpdatesInner(
       if (ev.type === 'usage' && opts?.applyUsage === false) continue
       anyEvent = true
       if (ev.type === 'turn_completed') {
+      const promptId = eventPromptId((env as RawEnvelope).params)
+      if (promptId && !eventPromptId(ev)) ev.update = { ...ev.update, promptId }
       sawTurnEnd = true
       userAfterEnd = false
       // Attach this closing turn's real start (tracked from the envelope
@@ -491,6 +497,9 @@ function replayUpdatesInner(
       // Aggregate consecutive chunks of one user turn; keep cron if any
       // chunk (or the framed full text) is a scheduled-task inject.
       if (sawTurnEnd) userAfterEnd = true
+      const promptId = eventPromptId((env as RawEnvelope).params)
+      if (userPromptId && promptId && userPromptId !== promptId) flushUser()
+      userPromptId ??= promptId
       userBuf += ev.text
       if (ev.isCron) userIsCron = true
       if (ev.isInterjection) userIsInterjection = true

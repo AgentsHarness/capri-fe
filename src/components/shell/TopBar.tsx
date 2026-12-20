@@ -60,6 +60,7 @@ export function TopBar({
   hostSlot,
   compact = false,
   onSplit,
+  onSwitchPane,
   onOpenMcp,
   onOpenGit,
   mcpOpen,
@@ -70,6 +71,7 @@ export function TopBar({
   hostSlot?: HTMLDivElement | null
   compact?: boolean
   onSplit?: () => void
+  onSwitchPane?: () => void
   onOpenMcp?: () => void
   onOpenGit?: () => void
   /** MCP / git 面板是否打开（顶栏按钮选中态；点击已打开的按钮关闭）。 */
@@ -437,6 +439,20 @@ export function TopBar({
                 <div className="px-3 pb-1 pt-1.5 text-[10px] uppercase tracking-wider text-gn-gutter">
                   {codex ? '更多' : 'more'}
                 </div>
+                {onSwitchPane && (
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => {
+                      setMoreOpen(false)
+                      onSwitchPane()
+                    }}
+                    className="flex w-full min-h-9 items-center gap-2 px-3 py-2 text-left text-[12px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
+                  >
+                    <Columns2 size={14} strokeWidth={2} aria-hidden />
+                    切换实例
+                  </button>
+                )}
                 {/* theme — inline accordion, same options as the desktop picker. */}
                 <button
                   type="button"

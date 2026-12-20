@@ -19,11 +19,24 @@ export type HostInfo = {
    * timestamp with the browser clock misreads clock skew as a dead host.
    */
   lastSeenAgeMs?: number
+  lastSeen?: string
   /**
    * Host's local HTTP listen port (hub registry). Remote FE probes
    * `http://127.0.0.1:<port>` for a same-machine shortcut.
    */
   port?: number
+}
+
+export type HostSession = {
+  action?: string
+  sessionId: string
+  runtimeId: string
+  agent: string
+  cwd: string
+  title: string
+  state: 'approval' | 'question' | 'running' | 'compacting' | 'failed' | 'finished'
+  at: number
+  pending?: number
 }
 
 /** Per-session todo status (hub-persisted UI prefs; absence = no record). */

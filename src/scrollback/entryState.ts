@@ -13,6 +13,40 @@ import { userIsFoldable } from './userText'
 import { FINISH_FLASH_MS } from '../theme/wave'
 import { Glyphs } from '../theme/glyphs'
 
+/** Whether a scrollback entry is a turn-end marker or still-running cue. */
+export function isTurnEndLine(e: ScrollEntry): boolean {
+  return (
+    e.kind === 'session_event' &&
+    (e.text === 'Turn completed.' ||
+      e.text.startsWith('Turn cancelled') ||
+      e.text.startsWith('Turn failed') ||
+      // 与 isTurnTerminalMarker 同集：hook 拒绝（HookDenied）与 halt
+      // 标记（TUI session_event.rs message() 文本）也是收口行。
+      e.text.startsWith('Turn blocked by a hook') ||
+      e.text.startsWith('Agent was unable to make progress') ||
+      e.text.startsWith('Worked for ') ||
+      e.text.endsWith(' still running'))
+  )
+}
+
+type CommandEntry = Extract<ScrollEntry, { kind: 'tool' }>
+type TaskEntry = Extract<ScrollEntry, { kind: 'bg_task' }>
+
+export function matchesTaskCommand(command: ScrollEntry | undefined, task: TaskEntry): command is CommandEntry {
+  return command?.kind === 'tool' && command.kindName === 'execute' && command.raw?.runtimeId === 'codex' &&
+    !!task.taskId && !!task.toolCallId && command.toolCallId === task.toolCallId &&
+    (!command.backgroundTaskId || command.backgroundTaskId === task.taskId) &&
+    !task.isMonitor && !task.outputFile && !task.crossedTurn
+}
+
+export function currentTaskCommand(entries: ScrollEntry[], task: TaskEntry) {
+  if (!task.toolCallId || task.crossedTurn) return
+  const command = entries.findLast(entry =>
+    entry.kind === 'user' || isTurnEndLine(entry) ||
+    (entry.kind === 'tool' && entry.toolCallId === task.toolCallId))
+  if (matchesTaskCommand(command, task)) return command
+}
+
 export function entryRunning(e: ScrollEntry): boolean {
   if (e.kind === 'assistant') return !!e.streaming
   if (e.kind === 'thought') return !!e.streaming

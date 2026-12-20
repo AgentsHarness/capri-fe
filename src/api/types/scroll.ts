@@ -32,7 +32,8 @@ export type ScrollEntry =
       isShell?: boolean
       /** Mid-turn interjection (steer) — TUI UserPromptBlock::is_interjection. */
       isInterjection?: boolean
-      delivery?: 'sending' | 'accepted' | 'not_delivered' | 'unknown'
+      promptId?: string
+      delivery?: 'sending' | 'accepted' | 'queued' | 'running' | 'finished' | 'not_delivered' | 'unknown'
       /** 失败时保存原始块，重试不能从显示文案重建图片、顺序和块元数据。 */
       retryBlocks?: ContentBlock[]
       /** 回放归一化序号（host msgSeq）：产生该条目的首条信封序号；live 条目无此字段 → 排序/归并回退现有行为。 */
@@ -117,6 +118,7 @@ export type ScrollEntry =
       id: string
       kind: 'tool'
       toolCallId?: string
+      backgroundTaskId?: string
       title: string
       verb: string
       status?: string
@@ -235,6 +237,8 @@ export type ScrollEntry =
   | {
       id: string
       kind: 'bg_task'
+      toolCallId?: string
+      crossedTurn?: boolean
       title: string
       status: 'started' | 'completed' | 'failed'
       detail?: string

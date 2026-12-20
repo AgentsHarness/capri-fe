@@ -7,6 +7,7 @@ import { toolCallDensity } from '../../settings'
 import { toolDefaultDisplay } from '../../../scrollback/toolDefault'
 import { isEditToolKind } from '../../../theme/toolFamily'
 import { planTodos, toolVerb } from '../format'
+import { preserveCommandResult } from '../commandTasks'
 import {
   toolsFor,
   absorbBashOutputIntoBgTask,
@@ -89,8 +90,8 @@ export function handleToolEvent(
               get().handleEvent({ type: 'tool_call_update', toolCallUpdate: tc } as AcpEvent)
               break
             }
-            const merged: ToolCall = mergeToolCall(plug.raw || {}, tc)
-            const status = (tc.status as string) || plug.status
+            const merged = preserveCommandResult(plug, mergeToolCall(plug.raw || {}, tc))
+            const status = merged.status || plug.status
             const kindName = toolKindName(merged, plug.kindName)
             const running = status === 'pending' || status === 'in_progress'
             set({
@@ -292,7 +293,7 @@ export function handleToolEvent(
                 }),
               }
             }
-            const merged: ToolCall = mergeToolCall(e.raw || {}, tc)
+            const merged = preserveCommandResult(e, mergeToolCall(e.raw || {}, tc))
             const status = (merged.status as string) || e.status
             const kindName = toolKindName(merged, e.kindName)
             const running = status === 'pending' || status === 'in_progress'

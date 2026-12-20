@@ -1,10 +1,5 @@
 import type { HostInfo } from '../api/types'
 
-/**
- * Host list live status (hub registry mirror of the host_status
- * heartbeat). Precedence: offline > booting/unready > thinking (busy) >
- * pending > idle.
- */
 export type HostState =
   | 'thinking'
   | 'pending'
@@ -14,34 +9,28 @@ export type HostState =
 export function hostState(h: HostInfo): HostState | undefined {
   if (!h.online) return undefined
   if (h.booting || h.ready === false) return 'booting'
-  if (h.busy) return 'thinking'
   if ((h.pendingCount ?? 0) > 0) return 'pending'
+  if (h.busy) return 'thinking'
   return 'idle'
 }
 
-/**
- * 顶栏两个状态点用的状态。错误/警告是覆盖层，优先级高于活跃状态：
- * 错误 > 警告 > 正忙 > 空闲（在线）> 离线。
- */
-export type HostSignal = 'error' | 'warning' | 'busy' | 'idle' | 'offline'
+export type HostSignal = 'error' | 'warning' | 'pending' | 'busy' | 'idle' | 'offline'
 
-export function hostSignal(h: Pick<HostInfo, 'online' | 'busy'>): HostSignal {
+export function hostSignal(h: Pick<HostInfo, 'online' | 'busy' | 'pendingCount'>): HostSignal {
   if (!h.online) return 'offline'
+  if ((h.pendingCount ?? 0) > 0) return 'pending'
   return h.busy ? 'busy' : 'idle'
 }
 
-/**
- * 除当前 Host 外其余 Host 的聚合状态：任意一台正忙 → 正忙；否则任意一台
- * 在线 → 空闲；没有其他 Host 或全部离线 → 离线。
- */
 export function otherHostsSignal(hosts: HostInfo[], currentHostId?: string): HostSignal {
-  let online = false
-  for (const h of hosts) {
-    if (h.hostId === currentHostId || !h.online) continue
-    if (h.busy) return 'busy'
-    online = true
+  let signal: HostSignal = 'offline'
+  for (const host of hosts) {
+    if (host.hostId === currentHostId || !host.online) continue
+    const next = hostSignal(host)
+    if (next === 'pending') return next
+    if (next === 'busy' || signal === 'offline') signal = next
   }
-  return online ? 'idle' : 'offline'
+  return signal
 }
 
 export function hostSignalLabel(s: HostSignal): string {
@@ -50,6 +39,8 @@ export function hostSignalLabel(s: HostSignal): string {
       return '错误'
     case 'warning':
       return '警告'
+    case 'pending':
+      return '待处理'
     case 'busy':
       return '正忙'
     case 'idle':
@@ -73,4 +64,11 @@ export function hostStateLabel(s: HostState | undefined): string | undefined {
     default:
       return undefined
   }
+}
+
+export function hostTime(stamp: number) {
+  if (!stamp || stamp < 0) return '时间未知'
+  const date = new Date(stamp)
+  const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return date.toDateString() === new Date().toDateString() ? time : `${date.getMonth() + 1}/${date.getDate()} ${time}`
 }

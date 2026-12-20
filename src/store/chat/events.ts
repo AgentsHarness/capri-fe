@@ -19,6 +19,8 @@ import { handleSessionCtrlEvent } from './events/sessionCtrl'
 import { handleSessionNotification } from './events/sessionNotif'
 import { handleExtEvent } from './events/ext'
 import { normalizeSessionEvent } from './events/normalize'
+import { deliveryEntries, promptTarget, updateDelivery } from './localPrompts'
+import { eventPromptId } from './turnStatus'
 
 /**
  * 切进进行中的会话后，第一条 live 正文决定快照是否缺了它的前半段。
@@ -90,6 +92,24 @@ export function handleChatEvent(
   if (dropLiveCoveredBySnapshot(ev)) return
   maybeToastLiveStreamHistoryGap(get, ev)
   ev = normalizeSessionEvent(ev)
+  if (TURN_TERMINAL_TYPES.has(ev.type) || ev.type === 'user_chunk' ||
+      (ev.type === 'error' && ev.sessionId && ev.source !== 'transport' && ev.code !== 'session_in_use')) {
+    const state = get()
+    const promptId = eventPromptId(ev)
+    if (promptId && (!('sessionId' in ev) || !ev.sessionId || ev.sessionId === state.sessionId)) {
+      const delivery = ev.type === 'user_chunk' ? 'running' : 'finished'
+      const entries = deliveryEntries(state.entries, promptId, delivery)
+      updateDelivery(promptTarget(state), promptId, delivery, delivery === 'finished' &&
+        !entries.some(row => row.kind === 'user' && row.promptId === promptId))
+      if (entries !== state.entries) {
+        const source = entries.find(row => row.kind === 'user' && row.promptId === promptId)
+        set({
+          entries: source ? entries.filter(row => row.kind !== 'error' || row.retryUserId !== source.id) : entries,
+          ...(state.currentPromptId === promptId && state.statusText.startsWith('消息送达状态未知') ? { statusText: '' } : {}),
+        })
+      }
+    }
+  }
   // 归一化之后再判：流式缓冲的「同类不 flush」必须按**真正会被派发的**
   // 事件形状决定。若在改写之前判，一个 type:'chunk' 但带 envelope
   // update 的事件会被当成同类流跳过 flush，随后却走 session_notification

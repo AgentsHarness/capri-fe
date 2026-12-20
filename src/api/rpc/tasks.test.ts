@@ -125,7 +125,7 @@ describe('tasksRpc.sessionActivity', () => {
   const read = (result: unknown) => tasksRpc.sessionActivity.call(rpcThis({ ok: true, result }), 's1', 'worker', '/w')
 
   it('同名任务与子代理独立归属，非法项降为 partial，数字与工具按公开协议解码', async () => {
-    const task = { sessionId: 's1', taskId: 'a', running: true }
+    const task = { sessionId: 's1', taskId: 'a', toolCallId: 'command-1', running: true }
     const agent = { parentSessionId: 's1', subagentId: 'a', childSessionId: 'child',
       subagentType: 'reviewer', description: 'Review', startedAtEpochMs: 100, durationMs: 200,
       turnCount: 3, toolCallCount: 4, contextWindowTokens: 1024, contextUsagePct: 25, errorCount: 0 }

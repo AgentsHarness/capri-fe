@@ -1,5 +1,7 @@
 import type { ScrollEntry } from '../../api/types'
+import { commandResult } from './commandTasks'
 import { envelopeMsgSeq } from './envelopeParse'
+import { isTurnEndLine } from '../../scrollback/entryState'
 // ── history envelope replay ───────────────────────────────────────
 //
 // A stored update is the JSONL envelope {timestamp, method, params} with
@@ -132,36 +134,66 @@ export function sortEntriesByMsgSeq<T extends ScrollEntry>(entries: T[]): T[] {
 
 export function foldTaskRows(entries: ScrollEntry[], liveIndex: Record<string, string>): ScrollEntry[] {
   const positions = new Map<string, number>()
+  const commands = new Map<string, number>()
+  const merged = new Set<string>()
   const rows: ScrollEntry[] = []
+  let turnStart = 0
   for (const entry of entries) {
+    if (entry.kind === 'user' || isTurnEndLine(entry)) turnStart = rows.length + 1
+    if (entry.kind === 'tool' && entry.toolCallId && entry.raw?.runtimeId === 'codex') {
+      commands.set(entry.toolCallId, rows.length)
+      if (entry.backgroundTaskId) merged.add(entry.backgroundTaskId)
+    }
     if (entry.kind !== 'bg_task' || !entry.taskId) {
       rows.push(entry)
       continue
     }
-    const position = positions.get(entry.taskId)
-    if (position == null) {
+    const position = positions.get(entry.taskId) ?? rows.length
+    if (position === rows.length) {
       positions.set(entry.taskId, rows.length)
       rows.push(entry)
+    } else {
+      const first = rows[position]
+      if (first.kind !== 'bg_task') continue
+      rows[position] = combineTaskRows(first, entry, liveIndex[entry.taskId])
+    }
+    const task = rows[position]
+    if (task.kind !== 'bg_task' || !task.toolCallId || entry.status === 'started') continue
+    const index = commands.get(task.toolCallId)
+    if (position < turnStart || (index != null && index < turnStart)) {
+      rows[position] = { ...task, crossedTurn: true }
       continue
     }
-    const first = rows[position]
-    if (first.kind !== 'bg_task') continue
-    const status = first.status === 'failed' || entry.status === 'started' ? first.status : entry.status
-    rows[position] = {
-      ...first,
-      id: first.id === liveIndex[entry.taskId] ? first.id : entry.id,
-      status,
-      running: status === 'started' && !!(first.running || entry.running),
-      finishedAt: entry.status === 'started' ? first.finishedAt : entry.finishedAt,
-      title: first.title === 'Task' ? entry.title : first.title,
-      command: entry.command ?? first.command,
-      isMonitor: first.isMonitor || entry.isMonitor,
-      detail: entry.detail ?? first.detail,
-      outputFile: entry.outputFile ?? first.outputFile,
-      output: (first.output?.length ?? 0) > (entry.output?.length ?? 0) ? first.output : entry.output,
+    if (index == null) continue
+    const result = commandResult(rows[index], task)
+    if (result) {
+      rows[index] = result
+      merged.add(entry.taskId)
     }
   }
+  if (merged.size) return rows.filter(row => row.kind !== 'bg_task' || !row.taskId || !merged.has(row.taskId))
   return rows.length === entries.length ? entries : rows
+}
+
+type TaskRow = Extract<ScrollEntry, { kind: 'bg_task' }>
+
+function combineTaskRows(first: TaskRow, entry: TaskRow, liveId?: string): TaskRow {
+  const status = first.status === 'failed' || entry.status === 'started' ? first.status : entry.status
+  return {
+    ...first,
+    id: first.id === liveId ? first.id : entry.id,
+    toolCallId: first.toolCallId ?? entry.toolCallId,
+    crossedTurn: first.crossedTurn || entry.crossedTurn,
+    status,
+    running: status === 'started' && !!(first.running || entry.running),
+    finishedAt: entry.status === 'started' ? first.finishedAt : entry.finishedAt,
+    title: first.title === 'Task' ? entry.title : first.title,
+    command: entry.command ?? first.command,
+    isMonitor: first.isMonitor || entry.isMonitor,
+    detail: entry.detail ?? first.detail,
+    outputFile: entry.outputFile ?? first.outputFile,
+    output: (first.output?.length ?? 0) > (entry.output?.length ?? 0) ? first.output : entry.output,
+  }
 }
 
 /**

@@ -24,6 +24,7 @@ import { FileReferences } from '../../ui/FileReferences'
 import { hostDisconnected } from '../../../store/chat/runtimes'
 import { workspaceScope } from '../../../store/chat/workspace'
 import type { EntryChrome } from '../chrome'
+import { checkDeliveries, deliveryLabel } from '../../../store/chat/checkDeliveries'
 
 export function UserEntry({
   e,
@@ -139,6 +140,15 @@ export function UserEntry({
       {/* 重试按钮必须是外层 <button> 的兄弟：嵌在按钮里是非法嵌套，浏览器
           会重排 DOM 把两者拆开。放在行下方左对齐正文列——右上角是时间戳，
           右下角是 ViewButton，两个角落都已占用。 */}
+      {e.delivery && !readonly && (
+        <div className="flex items-center gap-2 pl-[22px] pb-1 text-[11px] text-gn-muted">
+          <span className={e.delivery === 'unknown' || e.delivery === 'not_delivered' ? 'text-gn-orange' : ''}>
+            {disconnected && e.delivery === 'running' ? '上次确认 · ' : ''}{deliveryLabel[e.delivery]}
+          </span>
+          {e.delivery === 'unknown' && <button type="button" disabled={disconnected} className="min-h-7 text-gn-cyan disabled:opacity-50"
+            onClick={() => void checkDeliveries(useChatStore.getState, useChatStore.setState, e.promptId)}>核对送达</button>}
+        </div>
+      )}
       {e.delivery === 'not_delivered' && !readonly && (
         <div className="pb-1.5 pl-[22px]">
           <InlineAction

@@ -864,12 +864,18 @@ describe('未送达重试挂在用户行上', () => {
     expect(resendUndeliveredPrompt(() => {}, () => state)).toBe(false)
     expect(state.send).not.toHaveBeenCalled()
     state.runtimeHost = 'a'
+    let echo: (() => void) | undefined
+    state.send = vi.fn(async (_text, _blocks, options) => {
+      echo = () => options?.onLocalEcho?.('turn', 'p-1')
+    })
     resendUndeliveredPrompt(
       (partial) => {
         Object.assign(state, typeof partial === 'function' ? partial(state) : partial)
       },
       () => state,
     )
+    expect(state.entries.length).toBe(before)
+    echo?.()
     expect(state.entries.length).toBe(before - 2)
     expect(state.entries.some((e) => e.kind === 'error')).toBe(false)
     expect(state.entries.some((e) => e.id === 'u-0')).toBe(true)

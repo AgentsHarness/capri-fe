@@ -40,6 +40,7 @@ export function handleSessionCtrlEvent(
           status: ev.kind === 'started' ? 'started' : ev.failed ? 'failed' : 'completed',
           running: false,
           taskId: ev.taskId,
+          toolCallId: ev.toolCallId,
           command: ev.command,
           isMonitor: ev.isMonitor,
           output: ev.output,

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
+import { filterRunningEntries } from '../../format'
+import { selectableRowIds } from './turnStatus'
 import type { Activity } from '../../api/types/session.payloads.generated'
 import { useChatStore } from '../chat'
 import { activityAccess } from './activity'
@@ -47,6 +49,50 @@ afterEach(() => {
 })
 
 describe('session activity', () => {
+  it('keeps native task controls while running and merges the terminal into only its own Run', () => {
+    const command = { kind: 'execute', runtimeId: 'codex', title: 'build', status: 'completed', content: 'first' }
+    for (const toolCallId of ['original', 'parallel']) {
+      get().handleEvent({ type: 'tool_call', toolCall: { ...command, toolCallId } })
+    }
+    const task = { ...running, toolCallId: 'original', command: 'build' }
+    handleTaskBackgrounded(get, set, task)
+    const taskRow = get().bgTaskIndex.same
+    expect(get().entries[2]).toMatchObject({ id: taskRow, kind: 'bg_task', running: true })
+    expect(filterRunningEntries(get().entries).map(row => row.id)).toEqual([taskRow])
+    expect(selectableRowIds(get().entries, new Set())).not.toContain(taskRow)
+    set({ selectedId: taskRow, viewerEntryId: taskRow })
+    get().syncLiveTasks('opaque', [{ ...task, running: false }])
+    expect(get().entries).toHaveLength(2)
+    expect(get().bgTaskIndex).toEqual({})
+    expect(get().viewerEntryId).toBe(get().entries[0].id)
+    expect(get().selectedId).toBe(get().entries[0].id)
+    handleTaskCompleted(get, set, { ...task, failed: true, output: 'first and last' })
+    get().handleEvent({ type: 'tool_call_update', toolCallUpdate: { toolCallId: 'original', status: 'completed', content: 'first' } })
+    handleTaskCompleted(get, set, { ...task, output: 'short' })
+    handleTaskBackgrounded(get, set, task)
+    expect(get().entries).toMatchObject([
+      { kind: 'tool', toolCallId: 'original', status: 'failed', raw: { status: 'failed', content: [{ content: { text: 'first and last' } }] } },
+      { kind: 'tool', toolCallId: 'parallel', status: 'completed', raw: { content: 'first' } },
+    ])
+    expect(get().activityFinished?.has('same')).toBe(true)
+    set({ viewerEntryId: undefined, selectedId: undefined })
+  })
+
+  it('retains standalone tasks across turns, with missing IDs or from other runtimes', () => {
+    const command = { kind: 'execute', title: 'build', status: 'completed' }
+    get().handleEvent({ type: 'tool_call', toolCall: { ...command, runtimeId: 'codex', toolCallId: 'cmd' } })
+    handleTaskBackgrounded(get, set, { ...running, toolCallId: 'cmd' })
+    handleTaskCompleted(get, set, { taskId: 'legacy', command: 'build' })
+    get().handleEvent({ type: 'tool_call', toolCall: { ...command, runtimeId: 'dsh', toolCallId: 'other' } })
+    handleTaskCompleted(get, set, { taskId: 'dsh-job', toolCallId: 'other' })
+    set({ entries: [...get().entries, { id: 'end', kind: 'session_event', text: 'Worked for 5s' }] })
+    expect(selectableRowIds(get().entries, new Set())).toContain(get().bgTaskIndex.same)
+    handleTaskCompleted(get, set, { ...running, toolCallId: 'cmd', output: 'done' })
+    expect(get().entries.filter(row => row.kind === 'bg_task')).toMatchObject([
+      { taskId: 'same', running: false, output: 'done' }, { taskId: 'legacy' }, { taskId: 'dsh-job' },
+    ])
+  })
+
   it('coalesces readers and independently merges partial sources and recovery', async () => {
     request.mockResolvedValueOnce(snapshot({ tasks: source([running, { ...running, sessionId: 'other', taskId: 'foreign' }]),
       subagents: source([agent]), probe: source([{ taskId: 'd' }]), detached: [{ taskId: 'd', pid: 42 }] }))

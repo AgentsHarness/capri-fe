@@ -20,6 +20,7 @@ import {
 } from '../turnLifecycle'
 import { applySubagentViewEvent } from '../subagentView'
 import { handleResyncRebuild } from '../resync'
+import { watchRecovery } from '../recovery'
 import { resolvedPatch, syncPendingForSession, watchPending } from '../pending'
 import { dropsForeignEvent } from '../events/attribution'
 import { notifSessionId, type WireEvent } from '../events/wire'
@@ -65,6 +66,7 @@ export function initChat(
     const { applyQueueChanged } = queueFor(get)
     const { loadGlobalModeFlags, loadPlanModes, modeStorageKey, saveModeFlags, savePlanMode } = modesFor(get)
     const { target, transport } = paneOf(get)
+    const recovery = watchRecovery(get, set, api)
     const unsub = transport.onEvent((ev) => {
       const s = get()
       if (ev.type === 'local_sse_disconnected' && s.mode === 'local') {
@@ -82,6 +84,10 @@ export function initChat(
       // false）会再次触发重建，形成重建循环。防抖（重建进行中忽略
       // 新 resync）在 handleResyncRebuild 内。
       if ((ev.type === 'resync' || ev.type === 'live_gap') && s.sessionId && !s.guestIdentity) {
+        if (s.entries?.length && s.cwd) {
+          recovery.request()
+          return
+        }
         void syncPendingForSession(s.sessionId, get, set, runtime.sessionSwitchGen)
       }
       if (ev.type === 'resync') {
@@ -297,6 +303,7 @@ export function initChat(
         window.removeEventListener('storage', onStorage)
       }
       unsubscribePending()
+      recovery.stop()
       unsubForeground()
       clearTimeout(pinsSyncTimer)
       unsub()
