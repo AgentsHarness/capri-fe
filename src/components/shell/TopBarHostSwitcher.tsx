@@ -272,7 +272,7 @@ export function TopBarHostSwitcher({
                           ? '已探到本机这台，等它的钥匙（现在走 Hub 中继）'
                           : '经 Hub 中继'
                     return (
-                      <div key={h.hostId} className="min-w-0 pb-1">
+                      <div key={h.hostId} className={desktop ? 'min-w-0 pb-1' : 'min-w-0'}>
                         <div
                           className="relative"
                           onContextMenu={(e) => {
@@ -288,7 +288,7 @@ export function TopBarHostSwitcher({
                               void switchHost(h.hostId)
                             }}
                             aria-current={current || undefined}
-                            className={`flex w-full items-center gap-2 pl-3 py-2 text-left text-[12px] hover:bg-gn-bg-highlight ${current ? 'pr-16 bg-gn-bg-highlight' : 'pr-9'}`}
+                            className={`flex w-full items-center gap-2 pl-3 ${desktop ? 'py-2' : 'py-2.5'} text-left text-[12px] hover:bg-gn-bg-highlight ${current ? 'pr-16 bg-gn-bg-highlight' : 'pr-9'}`}
                             title={
                               h.online
                                 ? stateLabel
