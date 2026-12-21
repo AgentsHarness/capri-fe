@@ -11,8 +11,12 @@ import { historyViaHubRelay } from '../../store/historyPins'
 import { AssistantLink } from './AssistantLink'
 import { VideoPlayer } from './FilePreview'
 
-export function AssistantFileLink({ href, children }: { href?: string; children?: ReactNode }) {
-  if (href && videoMimeType(href)) return <AssistantVideo href={href}>{children}</AssistantVideo>
+export function AssistantFileLink({ href, children, deferVideo }: {
+  href?: string
+  children?: ReactNode
+  deferVideo?: boolean
+}) {
+  if (!deferVideo && href && videoMimeType(href)) return <AssistantVideo href={href}>{children}</AssistantVideo>
   return <AssistantLink href={href}>{children}</AssistantLink>
 }
 

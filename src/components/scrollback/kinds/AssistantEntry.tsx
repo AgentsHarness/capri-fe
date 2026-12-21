@@ -63,8 +63,7 @@ export function AssistantEntry({
   // replacement). Additive merge works for both store shapes:
   // entry.text '' + live full stream, or base + later chunks in liveStream.
   const displayText = mergeLiveText(e.text, liveText)
-  // Prefer liveText presence for settle-on-flush; also keep plain-text
-  // path while e.streaming (e.g. mid-tool after live cleared into entry).
+  // 同一条回复可能暂时把 liveStream 让给思考，期间仍继续增量渲染。
   const streamActive = liveText != null || !!e.streaming
 
   // 渲染后的 markdown 容器：复制时取 innerHTML 作为 text/html 副本。
