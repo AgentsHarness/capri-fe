@@ -468,7 +468,7 @@ export function handleUserStreamEvent(
         // Multiple reasoning items can share the same turn stream. Commit any
         // buffered deltas to the old item before opening the next one.
         const current = get()
-        const openEntry = current.entries.find(
+        const openEntry = current.openThoughtId && current.entries.findLast(
           (e): e is Extract<ScrollEntry, { kind: 'thought' }> =>
             e.id === current.openThoughtId && e.kind === 'thought',
         )
@@ -489,18 +489,19 @@ export function handleUserStreamEvent(
         let openThoughtId = base.openThoughtId
         const preserveAssistant =
           finiteStreamStart(ev.streamStartMs) != null && base.openAssistantId != null
-        const entries = preserveAssistant
-          ? base.entries.map((e) =>
-              e.id === base.openAssistantId && e.kind === 'assistant'
-                ? { ...e, streaming: true }
-                : e,
-            )
-          : base.entries
 
         // If placeholder missing (reconnect mid-turn / first thought chunk),
         // create one. Invariant: entry.text stays empty during streaming;
         // ALL in-flight text lives in liveStream.
         if (!openThoughtId || !openEntry) {
+          // 仅新建思考行时才需要同步同流回答的状态。后续分片直接进帧缓冲。
+          const entries = preserveAssistant
+            ? base.entries.map((e) =>
+                e.id === base.openAssistantId && e.kind === 'assistant'
+                  ? { ...e, streaming: true }
+                  : e,
+              )
+            : base.entries
           const id = nid()
           openThoughtId = id
           // 同一条流里「回答正文先落、尾段思考后到」（agent 把最后一段推理

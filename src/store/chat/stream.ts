@@ -107,7 +107,7 @@ export function assertStreamInvariants(s: ChatState, where?: string): void {
   const tag = where ?? '?'
   const ls = s.liveStream
   if (!ls) return
-  const entry = s.entries.find((e) => e.id === ls.entryId)
+  const entry = s.entries.findLast((e) => e.id === ls.entryId)
   if (!entry) {
     console.warn(
       `[acp stream] liveStream.entryId missing entry (${tag})`,
@@ -338,7 +338,7 @@ export const streamFor = paneService(() => {
       const openThoughtId = s.openThoughtId
       if (
         !openThoughtId ||
-        !s.entries.some((e) => e.id === openThoughtId && e.kind === 'thought')
+        s.entries.findLast((e) => e.id === openThoughtId)?.kind !== 'thought'
       ) {
         // 已收口/被清除：丢弃缓冲文本。
         return
@@ -369,7 +369,7 @@ export const streamFor = paneService(() => {
     const openAssistantId = s.openAssistantId
     if (
       !openAssistantId ||
-      !s.entries.some((e) => e.id === openAssistantId && e.kind === 'assistant')
+      s.entries.findLast((e) => e.id === openAssistantId)?.kind !== 'assistant'
     ) {
       return // 已收口：丢弃缓冲文本。
     }

@@ -27,7 +27,9 @@ export function BlockViewer() {
   const viewerId = useChatStore((s) => s.viewerEntryId)
   const taskView = useChatStore((s) => s.viewerTask)
   const entries = useChatStore((s) => s.entries)
-  const liveStream = useChatStore((s) => s.liveStream)
+  const liveDelta = useChatStore((s) =>
+    s.liveStream && s.liveStream.entryId === s.viewerEntryId ? s.liveStream.text : undefined,
+  )
   const closeViewer = useChatStore((s) => s.closeViewer)
   // 工具行路径打印基准目录（fullscreen surface 的相对/规范化解析）。
   const sessionCwd = useChatStore((s) => s.historyCwd ?? s.cwd)
@@ -41,8 +43,6 @@ export function BlockViewer() {
   // Live-streamed text lives OUT of entries as a delta/suffix buffer —
   // merge additively for the viewer (same formula as EntryView /
   // mergeLiveText). Never replace entry.text with liveStream.text alone.
-  const liveDelta =
-    entry && liveStream?.entryId === entry.id ? liveStream.text : undefined
   const liveEntry =
     entry && liveDelta != null && 'text' in entry
       ? { ...entry, text: mergeLiveText(entry.text, liveDelta) }

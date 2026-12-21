@@ -121,6 +121,23 @@ describe('userStream — runningHook 释放', () => {
 })
 
 describe('userStream — 同流 thinking → answer 切换', () => {
+  it('首包修正回合时间，同一帧重复带戳的思考分片合并后再通知订阅者', () => {
+    const { set, get } = makeStore({ turnStartedAt: 900 })
+    const send = (text: string) => handleUserStreamEvent(set, get, {
+      type: 'thought', text, streamStartMs: 1000, turnStartMs: 800,
+    })
+    send('一')
+    const first = get()
+    expect(first.turnStartedAt).toBe(800)
+    send('二')
+    send('三')
+    const buffered = get()
+    flushStreamBuf(set, get)
+    expect(buffered).toBe(first)
+    expect(get().entries).toBe(first.entries)
+    expect(get().liveStream?.text).toBe('一二三')
+  })
+
   it('回答首包收口思考，缺少单段时间时隐藏耗时并保留指针', () => {
     const { set, get, state } = makeStore({ sessionId: 's1' })
     const dispatch = (ev: AcpEvent) => {

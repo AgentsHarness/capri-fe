@@ -15,7 +15,7 @@ vi.mock('../../store/chat/store', () => {
     useChatStore: Object.assign(
       (sel: (s: { lastSentPromptId?: string }) => unknown) =>
         sel({ lastSentPromptId: ui.lastSent }),
-      { subscribe: () => () => {} },
+      { getState: () => ({ liveStream: null }), subscribe: () => () => {} },
     ),
   }
   return { ...service, chatFor: () => service }

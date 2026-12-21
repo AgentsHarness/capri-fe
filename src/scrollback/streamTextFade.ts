@@ -31,7 +31,7 @@ export const STREAM_TEXT_BURST_LAG_MS = 420
 export const STREAM_TEXT_BURST_CHARS = 240
 /** 计算剩余帧数时使用的保守帧长。 */
 export const STREAM_TEXT_FRAME_MS = 16
-/** 同一帧释放的文字最多拆成几组错峰起播。 */
+/** 同时淡入的片段达到此数量时，新的一帧只追加一个片段。 */
 export const STREAM_TEXT_MAX_SUB_PARTS = 8
 /** 同帧组间的错峰间隔；上限 14ms，不跨到下一帧。 */
 export const STREAM_TEXT_SUB_STAGGER_MS = 2
@@ -222,7 +222,8 @@ export function advanceStreamTextView(
   const next: StreamTextView = {
     source: text,
     pending,
-    parts: settleParts(kept, now),
+    // 有待释放文字时由 releaseStreamTextView 一并合并过期片段。
+    parts: pending.length > 0 ? kept : settleParts(kept, now),
     deadline:
       pending.length > 0 ? Math.max(now + lag, prev.deadline) : 0,
   }
@@ -253,8 +254,11 @@ export function releaseStreamTextView(
   const taken = prev.pending.slice(0, count)
   const pending = prev.pending.slice(count)
 
-  // 同一帧的字按组错峰，组内仍是一小段；慢流 count=1 时就是单字片段。
-  const groups = Math.min(STREAM_TEXT_MAX_SUB_PARTS, count)
+  // 首包可以细分错峰；连续快流时合并同帧的新字，避免每帧再挂八个动画。
+  // 即使预算已满也释放本帧的全部文字，避免积压。
+  let fading = 0
+  for (const part of parts) if (part.fading) fading++
+  const groups = Math.max(1, Math.min(count, STREAM_TEXT_MAX_SUB_PARTS - fading))
   const perGroup = Math.ceil(count / groups)
   const durationMs = streamTextFadeMs(count)
   for (let start = 0; start < count; start += perGroup) {

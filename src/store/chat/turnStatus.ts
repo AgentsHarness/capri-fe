@@ -171,7 +171,9 @@ export function adoptLiveTurnStart(
   ev: AcpEvent,
 ): void {
   const ts = liveTurnStartMs(ev)
-  if (ts == null || get().turnStartedAt == null) return
+  // 同一回合的每个分片都带这个时间。重复 set 会绕过流缓冲，逐包通知所有订阅者。
+  const current = get().turnStartedAt
+  if (ts == null || current == null || current === ts) return
   set({ turnStartedAt: ts })
 }
 

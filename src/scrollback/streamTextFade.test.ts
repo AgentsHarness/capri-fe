@@ -194,6 +194,21 @@ describe('advanceStreamTextView', () => {
     expect(fullText(done)).toBe(text)
   })
 
+  it('持续高吞吐时合并同帧淡入节点，仍逐帧推进且最终显示全文', () => {
+    let view = EMPTY_STREAM_TEXT_VIEW
+    let text = ''
+    let now = 0
+    for (let i = 0; i < 60; i++) {
+      const previousLength = shownText(view).length
+      now += STREAM_TEXT_FRAME_MS
+      text += '连续快速输出一段较长的文字。'
+      view = advanceStreamTextView(view, text, now, makeId)
+      expect(shownText(view).length).toBeGreaterThan(previousLength)
+      expect(view.parts.filter(part => part.fading).length).toBeLessThanOrEqual(16)
+    }
+    expect(shownText(drain(view, now).view)).toBe(text)
+  })
+
   it('超过 deadline 后的下一帧直接排空（后台标签页回来不继续拖）', () => {
     const text = 'abcdefghijklmnopqrst'
     const view = advanceStreamTextView(EMPTY_STREAM_TEXT_VIEW, text, 0, makeId)

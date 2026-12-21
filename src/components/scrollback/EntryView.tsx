@@ -92,28 +92,18 @@ export const EntryView = memo(function EntryView({
   const liveText = useChatStore((s) =>
     s.liveStream?.entryId === eProp.id ? s.liveStream.text : undefined,
   )
-  // 迷你 scrollback 局部动作覆盖（缺省主 store 动作——行为不变）。
-  const storeToggleTool = useChatStore((s) => s.toggleTool)
-  const storeToggleThought = useChatStore((s) => s.toggleThought)
-  const storeToggleUser = useChatStore((s) => s.toggleUser)
-  const storeToggleBtw = useChatStore((s) => s.toggleBtw)
-  const storeToggleSessionEvent = useChatStore((s) => s.toggleSessionEvent)
-  const storeOpenViewer = useChatStore((s) => s.openViewer)
-  const storeSelectEntry = useChatStore((s) => s.selectEntry)
-  // lite 工具正文补全（mini 由 actions 覆盖成子代理视图版）。
-  const storeFillToolBodies = useChatStore((s) => s.fillToolEntryDetail)
-  const cancelSubagent = useChatStore((s) => s.cancelSubagent)
-  const killTask = useChatStore((s) => s.killTask)
+  // 动作随 pane 的 store 创建，引用固定。每行逐个订阅会让每次出字都遍历整段历史的动作。
+  const store = useChatStore.getState()
   // 工具行路径打印基准目录（TUI path_for_tool_surface 的 cwd）。
   const sessionCwd = useChatStore((s) => s.historyCwd ?? s.cwd)
-  const toggleTool = actions?.toggleTool ?? storeToggleTool
-  const toggleThought = actions?.toggleThought ?? storeToggleThought
-  const toggleUser = actions?.toggleUser ?? storeToggleUser
-  const toggleBtw = actions?.toggleBtw ?? storeToggleBtw
-  const toggleSessionEvent = actions?.toggleSessionEvent ?? storeToggleSessionEvent
-  const openViewer = actions?.openViewer ?? storeOpenViewer
-  const selectEntry = actions?.selectEntry ?? storeSelectEntry
-  const fillToolBodies = actions?.fillToolBodies ?? storeFillToolBodies
+  const toggleTool = actions?.toggleTool ?? store.toggleTool
+  const toggleThought = actions?.toggleThought ?? store.toggleThought
+  const toggleUser = actions?.toggleUser ?? store.toggleUser
+  const toggleBtw = actions?.toggleBtw ?? store.toggleBtw
+  const toggleSessionEvent = actions?.toggleSessionEvent ?? store.toggleSessionEvent
+  const openViewer = actions?.openViewer ?? store.openViewer
+  const selectEntry = actions?.selectEntry ?? store.selectEntry
+  const fillToolBodies = actions?.fillToolBodies ?? store.fillToolEntryDetail
   const onSelect = () => selectEntry(e.id)
   // 整块单击折叠：标题行以外的正文/留白同样生效。「查看」是独立 button，
   // 不走这条路径。tool 块与标题行（HeaderWithView）统一始终可点切换；
@@ -187,8 +177,8 @@ export const EntryView = memo(function EntryView({
     toggleThought,
     toggleUser,
     toggleBtw,
-    cancelSubagent,
-    killTask,
+    cancelSubagent: store.cancelSubagent,
+    killTask: store.killTask,
     liveText,
     thoughtText,
     revealStreamInitial,

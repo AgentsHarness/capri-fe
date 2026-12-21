@@ -271,16 +271,16 @@ export function useFollowScroll(
     releasePin,
     syncPinPad,
   ])
-  // 流式正文增长（不新增条目）→ 同一套跟随/留白收口。
+  // 文本入库时 DOM 尚未更新。换行、思考区长高由上面的 ResizeObserver 跟随，
+  // 高度不变时无需逐帧读取 scrollHeight、重算钉选或启动滚动动画。
   useEffect(() => {
+    smoothFollowRef.current = useChatStore.getState().liveStream != null
     return useChatStore.subscribe((s, prev) => {
       if (s.liveStream === prev.liveStream) return
       smoothFollowRef.current = s.liveStream != null
-      if (s.liveStream?.text === prev.liveStream?.text) {
-        if (s.liveStream == null) pinStreamScroll(false)
-        return
+      if (!s.liveStream || typeof ResizeObserver === 'undefined') {
+        pinStreamScroll(s.liveStream != null)
       }
-      pinStreamScroll(s.liveStream != null)
     })
   }, [useChatStore, pinStreamScroll])
 

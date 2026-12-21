@@ -68,8 +68,6 @@ export function AssistantEntry({
 
   // 渲染后的 markdown 容器：复制时取 innerHTML 作为 text/html 副本。
   const mdBoxRef = useRef<HTMLDivElement>(null)
-  const canFork = useChatStore((s) => branchAccess(s).fork)
-  const includes = useChatStore((s) => branchAccess(s).includesTurn)
   const entryId = e.branchEntryId
   const [forking, setForking] = useState(false)
 
@@ -82,9 +80,12 @@ export function AssistantEntry({
 
   const hasContent = displayText.trim() !== '' || (e.images?.length ?? 0) > 0
   const showActions = !streamActive && hasContent && (shell.selected || (codex && showActionsByDefault))
-  const sessionActions = !inMini && !readonly
+  // 历史回答的操作栏隐藏时，流式更新无需逐条查询会话权限。
+  const sessionActions = showActions && !inMini && !readonly
+  const canFork = useChatStore((s) => sessionActions && branchAccess(s).fork)
+  const includes = useChatStore((s) => sessionActions && branchAccess(s).includesTurn)
   const view = () => openViewer(e.id)
-  const fork = sessionActions && canFork && (
+  const fork = canFork && (
     <button
       type="button"
       onClick={forkMessage}
