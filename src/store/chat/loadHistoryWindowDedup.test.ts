@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcpEvent } from '../../api/types'
 import { transport } from '../../api/client'
 import { useChatStore } from '../chat'
+import { replayHistoryWindowBuffer, type SnapshotTools } from './loadHistory'
 import {
   bufferHistoryWindowEvent,
   clearHistoryWindowBuffer,
@@ -63,6 +64,52 @@ describe('loadHistory 窗口缓冲去重（snapTail 毫秒边界）', () => {
       pending: [],
       historyLoading: false,
     })
+  })
+
+  it('整页回放不发布中间行，尾部同流分片在快照提交前写入', async () => {
+    const meta = { agentTimestampMs: T, streamStartMs: T - 100, turnStartMs: T - 200 }
+    const updates = [
+      envelope('user_message_chunk', '提问', meta),
+      envelope('agent_thought_chunk', '思考', meta),
+      envelope('agent_message_chunk', '回答', meta),
+      envelope('agent_message_chunk', '末尾', meta),
+    ]
+    const lengths: number[] = []
+    const stop = useChatStore.subscribe((s, prev) => {
+      if (s.entries !== prev.entries && s.entries.length) lengths.push(s.entries.length)
+    })
+    try {
+      await useChatStore.getState().loadHistory(SID, CWD, { page: { updates } })
+    } finally {
+      stop()
+    }
+    expect(new Set(lengths)).toEqual(new Set([3]))
+    expect(useChatStore.getState().entries).toMatchObject([
+      { kind: 'user', text: '提问' },
+      { kind: 'thought', text: '思考' },
+      { kind: 'assistant', text: '回答末尾' },
+    ])
+  })
+
+  it('切换尾窗按内容和次数去重：同一工具的新输出保留，已入快照的增量只扣一次', async () => {
+    const call = { toolCallId: 't1', kind: 'execute', status: 'in_progress' }
+    const delta = (text: string) => ({ ...call, rawOutput: { type: 'Bash', output_delta: text } })
+    const updates = [
+      { sessionUpdate: 'tool_call', ...call, rawOutput: { type: 'Bash', output: 'a' } },
+      { sessionUpdate: 'tool_call_update', ...delta('b') },
+    ].map(update => ({ method: 'session/update', params: { sessionId: SID, update } }))
+    const snapshotTools: SnapshotTools = new Map()
+    await useChatStore.getState().loadHistory(SID, CWD, { page: { updates }, snapshotTools })
+    expect(useChatStore.getState().entries).toMatchObject([
+      { kind: 'tool', raw: { rawOutput: { output: 'ab' } } },
+    ])
+    for (const text of ['b', 'c', 'b']) {
+      bufferHistoryWindowEvent({ type: 'tool_call_update', toolCallUpdate: delta(text) })
+    }
+    replayHistoryWindowBuffer(useChatStore.getState, snapshotTools)
+    expect(useChatStore.getState().entries).toMatchObject([
+      { kind: 'tool', raw: { rawOutput: { output: 'abcb' } } },
+    ])
   })
 
   it('与快照同秒的细粒度 chunk 不再重放（旧代码会重复最后一条 assistant）', async () => {

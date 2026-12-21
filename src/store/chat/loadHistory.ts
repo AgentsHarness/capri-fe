@@ -1,6 +1,6 @@
 import { paneOf } from '../paneScope'
 import { extension } from './extensions'
-import type { ScrollEntry } from '../../api/types'
+import type { AcpEvent, ScrollEntry, ToolCall } from '../../api/types'
 import { queueFor } from '../promptQueue'
 import { uiFor } from '../ui'
 import type { ChatState, SetState } from './types'
@@ -9,7 +9,7 @@ import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { pendingSnapshot } from './pending'
 import { modesFor } from './modePersist'
 import { formatTurnDuration } from './format'
-import { toolsFor } from './tools'
+import { toolCallIdOf, toolsFor } from './tools'
 import { streamFor, flushLiveStream, sealThought } from './stream'
 import { settleTurnEntries } from './turnLifecycle'
 import { hasLiveRunningWork } from './topTasks'
@@ -25,7 +25,7 @@ import {
   historyHasMorePage,
   sortEntriesByMsgSeq,
 } from './historyPage'
-import { applyEntryLiteStats, applyEntryMsgSeq, replayUpdates } from './envelopeReplay'
+import { applyEntryLiteStats, applyEntryMsgSeq, type ReplayPage } from './envelopeReplay'
 import {
   historyDetailParam,
   resetToolFillCache,
@@ -38,6 +38,7 @@ import {
   eventAgentTimestampMs,
   replayEnvelopeKeys,
   replayEventKeys,
+  type RawEnvelope,
 } from './envelopeParse'
 
 /**
@@ -50,36 +51,67 @@ import {
  */
 const TASK_PROBE_AWAIT_MS = 800
 
-/**
- * 最近一次历史加载的序号。早退路径用它与当前值比对，只归还**自己**设上的
- * historyLoading，不误清新一次加载的加载位。
- */
+// 工具正文可占快照的数十 MB。先按调用分桶，仅在加载窗口收到同一调用的
+// live 事件时生成完整语义键。桶随本次加载（含切会话的 500ms 窗口）释放。
+export type SnapshotTools = Map<string, RawEnvelope[] | Map<string, number>>
 
+function updateToolId(update?: ToolCall) {
+  if (update?.sessionUpdate === 'tool_call' || update?.sessionUpdate === 'tool_call_update') {
+    return toolCallIdOf(update)
+  }
+}
+
+function bufferedToolId(ev: AcpEvent) {
+  if (ev.type === 'tool_call') return toolCallIdOf(ev.toolCall)
+  if (ev.type === 'tool_call_update') return toolCallIdOf(ev.toolCallUpdate)
+  if (ev.type === 'session_notification') {
+    return updateToolId(ev.params?.update as ToolCall | undefined)
+  }
+}
+
+function indexEnvelope(counts: Map<string, number>, envelope: RawEnvelope) {
+  for (const key of replayEnvelopeKeys(envelope)) {
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+}
+
+function consumeSnapshotEvent(ev: AcpEvent, tools: SnapshotTools, other: Map<string, number>) {
+  const id = bufferedToolId(ev)
+  let counts = other
+  if (id) {
+    const bucket = tools.get(id)
+    if (!bucket) return false
+    if (Array.isArray(bucket)) {
+      counts = new Map()
+      for (const envelope of bucket) indexEnvelope(counts, envelope)
+      tools.set(id, counts)
+    } else {
+      counts = bucket
+    }
+  }
+  for (const key of replayEventKeys(ev)) {
+    const count = counts.get(key) ?? 0
+    if (count > 0) {
+      counts.set(key, count - 1)
+      return true
+    }
+  }
+  return false
+}
 
 /**
  * Replay events received while rebuilding a history snapshot. Timestamp is
  * only a fast path: stored timestamps are normalized to epoch ms, and keys
  * cover tools, plans, images, and other non-text updates without timestamps.
  */
-export function replayHistoryWindowBuffer(get: () => ChatState): void {
+export function replayHistoryWindowBuffer(get: () => ChatState, tools: SnapshotTools): void {
   const { runtime } = globalsFor(get)
   const buffered = runtime.historyWindowBuffer
   runtime.historyWindowBuffer = []
   if (buffered.length === 0) return
   const snapTail = runtime.historySnapTail
-  const snapshotKeys = runtime.historySnapEventKeys
   for (const ev of buffered) {
-    const keys = replayEventKeys(ev)
-    let knownInSnapshot = false
-    for (const key of keys) {
-      const count = snapshotKeys.get(key) ?? 0
-      if (count > 0) {
-        snapshotKeys.set(key, count - 1)
-        knownInSnapshot = true
-        break
-      }
-    }
-    if (knownInSnapshot) continue
+    if (consumeSnapshotEvent(ev, tools, runtime.historySnapEventKeys)) continue
     const ts = eventAgentTimestampMs(ev)
     if (snapTail != null && ts != null && ts <= snapTail) continue
     // With no comparable timestamp or key, retaining the event is safer than
@@ -89,6 +121,7 @@ export function replayHistoryWindowBuffer(get: () => ChatState): void {
 }
 
 export type HistoryLoadOptions = {
+  snapshotTools?: SnapshotTools
   recoverFrom?: number
   resume?: Promise<unknown>
   awaitBeforeReplay?: Promise<unknown>
@@ -98,6 +131,7 @@ export type HistoryLoadOptions = {
 export async function loadHistory(
   set: SetState,
   get: () => ChatState,
+  replayPage: ReplayPage,
   sessionId: string,
   cwd: string,
   opts: HistoryLoadOptions = {},
@@ -348,6 +382,8 @@ export async function loadHistory(
       // envelope 批内最新 chunk 的时间，批内所有细粒度 chunk 均 <= 它，
       // 边界因此覆盖整个快照；无 _meta 的旧日志回退粗粒度写盘戳。
       let snapTail: number | undefined
+      const snapshotTools: SnapshotTools = opts.snapshotTools ?? new Map()
+      snapshotTools.clear()
       runtime.historySnapEventKeys.clear()
       runtime.historySnapStreamKeys.clear()
       for (const update of updates) {
@@ -357,12 +393,14 @@ export async function loadHistory(
         if (keyTime != null && (snapTail == null || keyTime > snapTail)) {
           snapTail = keyTime
         }
-        const key = replayEnvelopeKeys(update)
-        for (const eventKey of key) {
-          runtime.historySnapEventKeys.set(
-            eventKey,
-            (runtime.historySnapEventKeys.get(eventKey) ?? 0) + 1,
-          )
+        const envelope = update as RawEnvelope
+        const id = updateToolId(envelope.params?.update)
+        if (id) {
+          const bucket = snapshotTools.get(id)
+          if (Array.isArray(bucket)) bucket.push(envelope)
+          else snapshotTools.set(id, [envelope])
+        } else {
+          indexEnvelope(runtime.historySnapEventKeys, envelope)
         }
         const streamKey = envelopeReplayStreamKey(update)
         if (streamKey) runtime.historySnapStreamKeys.add(streamKey)
@@ -370,7 +408,7 @@ export async function loadHistory(
       // Newest page: rebuild from scratch. This page carries the
       // session's FINAL context usage (newest envelope) — the only
       // page allowed to update the context chip.
-      replayMeta = replayUpdates(get, updates)
+      replayMeta = replayPage(updates)
       // 绝对游标：按轮次时最老已加载行 = promptStarts[turnIdx]；
       // 否则视作从尾部加载了 fetched 条 → start = total - fetched。
       // 后续 loadMore 一律用绝对 offset，live 追加抬高 total 也不会重叠。
@@ -512,7 +550,7 @@ export async function loadHistory(
       // complete block in memory (not yet on disk). Arm a one-shot so
       // the first live chunk/thought can toast if that prefix is missing.
       runtime.historyLiveJoinCheck = replayMeta.turnOpen
-      replayHistoryWindowBuffer(get)
+      replayHistoryWindowBuffer(get, snapshotTools)
       if (knownAgents.length) get().applyRunningSubagents(knownAgents.filter(row => !get().subagentIndex[row.subagentId]))
       // 会话级 recap 缓存回填：该会话最近一次摘要（display-only、不
       // 持久化）在跨会话期间到达时只进了 cache——这里在历史重建后
@@ -557,6 +595,7 @@ export async function loadHistory(
       // History already rendered the running turn. Only reconcile the mirror.
       void reconcileQueue(true)
     } catch (e) {
+      opts.snapshotTools?.clear()
       const msg = e instanceof Error ? e.message : String(e)
       if (staleLoad()) {
         clearHistoryWindowBuffer()

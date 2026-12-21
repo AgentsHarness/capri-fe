@@ -185,8 +185,11 @@ export function useFollowScroll(
       }
     })
     ro.observe(content)
+    // 输入框在历史首帧后才撑高时，只有滚动视口变矮，内容高度不会变。
+    if (boxRef.current) ro.observe(boxRef.current)
     return () => ro.disconnect()
   }, [
+    boxRef,
     contentRef,
     followRef,
     scheduleUpdatePinned,

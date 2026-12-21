@@ -243,41 +243,25 @@ export function mergeEntriesByMsgSeq<T extends ScrollEntry>(
 ): T[] | null {
   // 空页是合法的「没有更早内容」，归并成空数组（既有调用方按数组处理）。
   if (older.length === 0 && newer.length === 0) return []
-  if (!older.some((e) => e.msgSeq != null) && !newer.some((e) => e.msgSeq != null)) {
-    return null
-  }
+  // 页首缺号跟随后一条，之后缺号沿用前一条。游标只前进，避免长段
+  // 实时出字尚无序号时为每行反复扫描整页。
+  let olderSeq = older.find(e => e.msgSeq != null)?.msgSeq
+  let newerSeq = newer.find(e => e.msgSeq != null)?.msgSeq
+  if (olderSeq == null && newerSeq == null) return null
+  // 只有一页完全无号（例如当前页全是实时行）时，仍按页的先后放置。
+  if (olderSeq == null || newerSeq == null) return [...older, ...newer]
   const out: T[] = []
   let i = 0
   let j = 0
   while (i < older.length && j < newer.length) {
-    if (seqAt(older, i) <= seqAt(newer, j)) out.push(older[i++])
+    olderSeq = older[i].msgSeq ?? olderSeq
+    newerSeq = newer[j].msgSeq ?? newerSeq
+    if (olderSeq <= newerSeq) out.push(older[i++])
     else out.push(newer[j++])
   }
   while (i < older.length) out.push(older[i++])
   while (j < newer.length) out.push(newer[j++])
   return out
-}
-
-/**
- * 条目在归并时的排序键。缺 msgSeq 的行继承「前一条已编号行的序号」，
- * 从而紧跟在它原本的位置（页首缺号时用后一条，退到该页最前）。
- *
- * 整个列表都没有序号（旧 host / 透传路径）：这页无法定位，按「它就是
- * 最早的一段」处理，返回 -Infinity 让整页排在另一侧之前 —— 这正是旧
- * 实现「旧页整段在前」的回退语义。
- */
-function seqAt<T extends ScrollEntry>(list: T[], idx: number): number {
-  const direct = list[idx]?.msgSeq
-  if (direct != null) return direct
-  for (let k = idx - 1; k >= 0; k--) {
-    const v = list[k]?.msgSeq
-    if (v != null) return v
-  }
-  for (let k = idx + 1; k < list.length; k++) {
-    const v = list[k]?.msgSeq
-    if (v != null) return v
-  }
-  return Number.NEGATIVE_INFINITY
 }
 
 /**

@@ -5,7 +5,7 @@ import { queueFor } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { syncPendingForSession } from './pending'
-import { replayHistoryWindowBuffer } from './loadHistory'
+import { replayHistoryWindowBuffer, type SnapshotTools } from './loadHistory'
 import { modesFor, permissionSeedMeta, sessionModeFlags } from './modePersist'
 import { sessionModesPatch } from './modeApply'
 import { isKnownPermissionMode, normalizePermissionMode, type PermissionMode } from './modeView'
@@ -181,7 +181,11 @@ export async function continueSession(
       // 网络往返重叠，回放应用仍严格等它完成。
       // The registry is authoritative only after the runtime owns the session.
       const tasksP = resumeP.then(() => current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
-      historyP = get().loadHistory(sessionId, cwd, { resume: resumeP, awaitBeforeReplay: tasksP, ...(prepared && { page: prepared.page }) })
+      const snapshotTools: SnapshotTools = new Map()
+      historyP = get().loadHistory(sessionId, cwd, {
+        resume: resumeP, awaitBeforeReplay: tasksP, snapshotTools,
+        ...(prepared && { page: prepared.page }),
+      })
 
       const loaded = await resumeP
       // The user may have switched host / opened another session while we
@@ -313,7 +317,7 @@ export async function continueSession(
         // 方案 A：grace window 期间（快照后 500ms）缓冲的 live 内容
         // 事件在此回放——loadHistory 已回放过快照重建前的事件，这里
         // 补上窗口尾巴（resume 无重放，缓冲里只有真实 live 事件）。
-        replayHistoryWindowBuffer(get)
+        replayHistoryWindowBuffer(get, snapshotTools)
       }
       // A read-only native archive never emits a session/load recap. Once the
       // history is visible the first Enter must go to the restored thread.

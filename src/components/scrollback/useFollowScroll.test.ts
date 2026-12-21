@@ -87,7 +87,7 @@ function makeBox(p: {
 function setup(p: Parameters<typeof makeBox>[0]) {
   const box = makeBox(p)
   const boxRef = { current: box.el }
-  const contentRef = { current: null }
+  const contentRef = { current: document.createElement('div') }
   const followRef = { current: true }
   const lastScrollTopRef = { current: 0 }
   const pinPadRef = { current: box.pad }
@@ -119,6 +119,29 @@ function setup(p: Parameters<typeof makeBox>[0]) {
 }
 
 describe('useFollowScroll — page-flip（[ui] page_flip_on_send）', () => {
+  it('输入框长高时跟随到新底部，手动上翻后保持阅读位置', () => {
+    const observers = new Map<Element, () => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      callback: () => void
+      constructor(callback: () => void) { this.callback = callback }
+      observe(el: Element) { observers.set(el, this.callback) }
+      disconnect() { observers.clear() }
+    })
+    try {
+      const h = setup({ scrollTop: 600, contentHeight: 1000, clientHeight: 400 })
+      h.box.p.clientHeight = 381
+      observers.get(h.box.el)?.()
+      expect(h.box.scrollTop).toBe(619)
+      h.followRef.current = false
+      h.box.el.scrollTop = 450
+      h.box.p.clientHeight = 360
+      observers.get(h.box.el)?.()
+      expect(h.box.scrollTop).toBe(450)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('发出 prompt → 留白把 prompt 顶撑成真正的滚动底', () => {
     // 短转录（300）比视口（400）还矮：没有留白时顶对齐写入会被钳到底，
     // 这就是「选项没生效」的表象。

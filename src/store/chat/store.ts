@@ -15,6 +15,8 @@ import { uiFor } from '../ui'
 import type { ChatState, SetState } from './types'
 import { CANCEL_SUBAGENTS_PREF_KEY, loadCancelSubagentsPref } from './cancelPref'
 import { handleChatEvent } from './events'
+import { replayUpdates, type ReplayPage } from './envelopeReplay'
+import { streamFor } from './stream'
 import { continueSession as loadContinueSession } from './continueSession'
 import { loadHistory as loadSessionHistory } from './loadHistory'
 import { loadMoreHistory as loadOlderHistory } from './loadMoreHistory'
@@ -55,15 +57,37 @@ export const chatFor = paneService(pane => {
   const { ensureDefaultModeFlags, resetDefaultModeFlags } = modesFor(pane)
   const { registerQueueView } = queueViewFor(pane)
   const { registerQueueAdoption, usePromptQueue } = queueFor(pane)
-  const useChatStore = create<ChatState>((setRaw, get, api) => {
-    // 无 store 条数上限：entries 全量保留（不再 MAX_ENTRIES 丢弃最旧）。
+  const useChatStore = create<ChatState>((setRaw, getRaw, api) => {
+    // 一页历史同步回放时，后续事件要读到前面事件的结果，但界面只需收到整页。
+    // 草稿归当前 pane 所有，只在同步调用栈内生效，不跨网络等待或实时事件。
+    let replayState: ChatState | undefined
+    const get = () => replayState ?? getRaw()
     const set: SetState = (partial) => {
-      setRaw((s) => {
-        const patch = typeof partial === 'function' ? partial(s) : partial
-        return patch
-      })
+      if (!replayState) return setRaw(partial)
+      const patch = typeof partial === 'function' ? partial(replayState) : partial
+      replayState = { ...replayState, ...patch }
     }
-    bindStore(pane, get, set, api.setState)
+    const replayPage: ReplayPage = (updates, opts) => {
+      const stream = streamFor(pane)
+      const current = getRaw()
+      // 工具索引只复制一次。同步回放期间允许直接登记新调用，已发布的索引始终只读。
+      replayState = { ...current, toolIndex: { ...current.toolIndex } }
+      let meta: ReturnType<typeof replayUpdates>
+      try {
+        meta = replayUpdates(get, updates, opts)
+        // 页尾分片也属于快照，不能等下一帧再写入已经切换的实时流。
+        stream.flushStreamBuf(set, get)
+      } catch (error) {
+        replayState = undefined
+        stream.clearStreamBuf()
+        throw error
+      }
+      const page = replayState
+      replayState = undefined
+      setRaw(page)
+      return meta
+    }
+    bindStore(pane, getRaw, get, set, api.setState)
     registerHistoryFillStore(set, get)
     registerQueueView(get)
     registerQueueAdoption(row => {
@@ -240,7 +264,7 @@ export const chatFor = paneService(pane => {
       dismissNotice: () => set({ layerErrors: {} }),
       resendUndeliveredPrompt: (userId) => resendUndeliveredPrompt(set, get, userId),
 
-      loadHistory: (sessionId, cwd, opts) => loadSessionHistory(set, get, sessionId, cwd, opts),
+      loadHistory: (sessionId, cwd, opts) => loadSessionHistory(set, get, replayPage, sessionId, cwd, opts),
 
       // ── 精简回放（lite）正文补全 ───────────────────────────────────────
       // 展开入口与占位行上的重试都收敛到这两个动作（实现在 historyFill.ts）。
@@ -255,14 +279,14 @@ export const chatFor = paneService(pane => {
       continueSession: (sessionId, cwd, prepared) => loadContinueSession(set, get, sessionId, cwd, prepared),
 
       loadMoreHistory: (anchorId, chainedPages) =>
-        loadOlderHistory(set, get, anchorId, chainedPages),
+        loadOlderHistory(set, get, replayPage, anchorId, chainedPages),
 
       // 目录跳转（用户消息目录点击未加载轮）：循环加载直到目标轮，返回目标
       // 条目 id（滚动由 Scrollback 执行）。
       jumpToPrompt: (seq) => doJumpToPrompt(set, get, seq),
 
       ...livePollActions(set, get),
-      handleEvent: (ev) => handleChatEvent(set, get, ev),
+      handleEvent: (ev) => handleChatEvent(set, get, ev, replayState?.toolIndex),
 
       send: (text, blocks, opts) => sendPrompt(set, get, text, blocks, opts),
 

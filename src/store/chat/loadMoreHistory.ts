@@ -15,7 +15,7 @@ import {
   remapTurnIdx,
   sortEntriesByMsgSeq,
 } from './historyPage'
-import { applyEntryLiteStats, applyEntryMsgSeq, replayUpdates } from './envelopeReplay'
+import { applyEntryLiteStats, applyEntryMsgSeq, type ReplayPage } from './envelopeReplay'
 import {
   historyDetailParam,
 } from './historyFill'
@@ -77,6 +77,7 @@ function captureLiveReplayState(s: ChatState): LiveReplayState {
 export async function loadMoreHistory(
   set: SetState,
   get: () => ChatState,
+  replayPage: ReplayPage,
   anchorId?: string,
   chainedPages?: number
 ): Promise<void> {
@@ -145,6 +146,7 @@ export async function loadMoreHistory(
       return
     }
     set({ historyLoadingMore: true, historyAnchorId: anchorId, historyLoadError: undefined })
+    let liveReplay: LiveReplayState | undefined
     try {
       const detail = historyDetailParam()
       const r = await transport.loadSessionHistory(s.historySessionId, s.historyCwd, {
@@ -163,7 +165,6 @@ export async function loadMoreHistory(
         get().currentPromptId != null ||
         get().turnStartedAt != null
       const existingCompletedTurn = get().lastCompletedTurn
-      let liveReplay: LiveReplayState | undefined
       if (liveLocal) {
         // Replay older history in an isolated entry/state slice. Otherwise a
         // historical turn_completed can settle the current live assistant or
@@ -209,10 +210,7 @@ export async function loadMoreHistory(
       // Older pages never update the context chip (applyUsage: false) —
       // only the newest page (loadHistory) carries the session's current usage.
       const priorIds = new Set(get().entries.map((e) => e.id))
-      const replay = replayUpdates(get, r.updates ?? [], { applyUsage: false })
-      // The last replay chunk may still be waiting in the module rAF buffer.
-      // Commit it before taking the new-entry slice or settling the merge.
-      flushStreamBuf(set, get)
+      const replay = replayPage(r.updates ?? [], { applyUsage: false })
       const after = get()
       let oldEntries = liveReplay
         ? liveReplay.entries
@@ -279,8 +277,8 @@ export async function loadMoreHistory(
       // replayed first) — close it out instead of leaving "Running …"
       // stuck on a historical page boundary. Skipped only for true local
       // live turns (see liveLocal above).
-      // 前插旧页与已加载区按 msgSeq 归并；任一端缺 msgSeq 完全保持现有
-      // 拼接行为（旧页整段在前，不归并）。/btw 回放记录随本页窗口附带，
+      // 前插旧页与已加载区按 msgSeq 归并；任一端整页缺号时按页拼接，
+      // 旧页整段在前。/btw 回放记录随本页窗口附带，
       // 按锚点缝进合并结果（稳定 id 去重，重入页不重复）。
       const ordered = mergeEntriesByMsgSeq(newEntries, oldEntries) ?? [...newEntries, ...oldEntries]
       const merged = spliceBtwEntries(
@@ -374,6 +372,8 @@ export async function loadMoreHistory(
       // 一下恢复、什么也没发生）。错误显示在加载按钮上，下次点击/上滑
       // 自动重试。
       set({
+        // 旧页回放异常时也要还原暂存的实时行和流指针，后续出字才能继续。
+        ...liveReplay,
         historyLoadingMore: false,
         historyLoadError: `加载更早历史失败：${
           e instanceof Error ? e.message : String(e)

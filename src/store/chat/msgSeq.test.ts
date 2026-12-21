@@ -137,6 +137,37 @@ describe('msgSeq 回放（loadHistory / loadMoreHistory）', () => {
     expect(es.map((e) => e.msgSeq)).toEqual([0, 1, 1, 2])
   })
 
+  it('思考中加载旧页遇到回放异常，保留当前流并允许重试', async () => {
+    const before = useChatStore.getState()
+    const live = {
+      entries: [{ id: 't', kind: 'thought', text: '开头', streaming: true } as ScrollEntry],
+      openThoughtId: 't',
+      liveStream: { entryId: 't', text: '末尾', kind: 'thought' as const },
+      turnStartedAt: Date.now(),
+    }
+    try {
+      useChatStore.setState({
+        ...live, historySessionId: SID, historyCwd: CWD, historyHasMore: true,
+        historyLoadedStart: 1, historyTurnIdx: 1, historyPromptStarts: [0, 1],
+      })
+      vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce({
+        updates: [{ get params(): never { throw new Error('bad envelope') } }],
+      })
+      await useChatStore.getState().loadMoreHistory()
+      expect(useChatStore.getState()).toMatchObject({
+        ...live, historyLoadingMore: false, historyLoadError: expect.stringContaining('bad envelope'),
+      })
+      vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce({
+        updates: [env(0, 'user_message_chunk', { content: text('上一轮') })],
+      })
+      await useChatStore.getState().loadMoreHistory()
+      expect(useChatStore.getState().entries).toMatchObject([{ text: '上一轮' }, ...live.entries])
+      expect(useChatStore.getState().liveStream).toEqual(live.liveStream)
+    } finally {
+      useChatStore.setState(before, true)
+    }
+  })
+
   it('任一端缺 msgSeq 完全回退现有行为：不排序、不归并', async () => {
     useChatStore.setState({
       // live 行无 msgSeq（旧端形态）。

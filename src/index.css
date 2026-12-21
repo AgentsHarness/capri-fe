@@ -249,6 +249,15 @@ body, .gn-pane-surface {
   scrollbar-width: thin;
 }
 
+@keyframes gn-history-frames {
+  from { transform: translateY(0); }
+  to { transform: translateY(-100%); }
+}
+.gn-history-spinner {
+  animation-name: gn-history-frames;
+  animation-iteration-count: infinite;
+}
+
 /* ── Queue strip drag (composer/QueueStrip) ─────────────────────
    Applied to <body> while a queue row is being dragged: kills text
    selection (a selection drag would fire pointercancel mid-reorder)
@@ -688,6 +697,7 @@ dialog.gn-link-dialog {
 @media (prefers-reduced-motion: reduce) {
   .animate-pulse,
   .animate-spin,
+  .gn-history-spinner,
   .gn-card-rise,
   .gn-entry-enter,
   .gn-stream-fade,

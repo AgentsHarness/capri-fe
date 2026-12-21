@@ -191,6 +191,11 @@ export function reorderLateAgentEvents(updates: unknown[]): unknown[] {
 // A stored update is the JSONL envelope {timestamp, method, params} with
 // params = {sessionId, update}. Mirrors the host's session/update mapping.
 
+export type ReplayPage = (
+  updates: unknown[],
+  opts?: { applyUsage?: boolean },
+) => ReturnType<typeof replayUpdates>
+
 /**
  * 把一页历史信封回放成滚动条目；同时产出 lite 补全坐标：
  * 工具条目 id → `entryMsgSeqEnd`（本页最后一条碰到它的信封 msgSeq）与

@@ -1,6 +1,5 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SPINNER_FRAMES } from '../../theme/glyphs'
 import { useLoadChrome } from './useLoadChrome'
 
 afterEach(() => {
@@ -9,7 +8,6 @@ afterEach(() => {
 
 const hook = (o: {
   historyLoading?: boolean
-  historyLoadingMore?: boolean
   historyLoadError?: string | null
   historyLoadedAt?: number | null
   entryCount?: number
@@ -17,7 +15,6 @@ const hook = (o: {
   renderHook(() =>
     useLoadChrome(
       o.historyLoading ?? false,
-      o.historyLoadingMore ?? false,
       o.historyLoadError ?? null,
       o.historyLoadedAt ?? null,
       o.entryCount ?? 0,
@@ -42,21 +39,12 @@ describe('useLoadChrome', () => {
     expect(h2.result.current.loadFailedVisible).toBe(false)
   })
 
-  it('spinner：加载中 / 加载更多时按 SPINNER_INTERVAL_MS 转帧；停止后停住', () => {
+  it('加载动画期间不按字符帧重渲染整段历史', () => {
     vi.useFakeTimers()
     const h = hook({ historyLoading: true, entryCount: 0 })
-    expect(h.result.current.spinnerFrame).toBe(0)
-    act(() => vi.advanceTimersByTime(133 * 3))
-    expect(h.result.current.spinnerFrame).toBe(3)
-    act(() => vi.advanceTimersByTime(133 * (SPINNER_FRAMES.length + 2)))
-    expect(h.result.current.spinnerFrame).toBe(
-      (3 + (SPINNER_FRAMES.length + 2)) % SPINNER_FRAMES.length,
-    )
-    // 停止加载 → 定时器清理，帧不再走
-    const stopped = hook({ historyLoading: false, entryCount: 0 })
-    const frame = stopped.result.current.spinnerFrame
-    act(() => vi.advanceTimersByTime(133 * 3))
-    expect(stopped.result.current.spinnerFrame).toBe(frame)
+    const initial = h.result.current
+    act(() => vi.advanceTimersByTime(500))
+    expect(h.result.current).toBe(initial)
   })
 
   it('historyLoadedAt 变化 → contentVisible 先 false 再经 rAF 恢复 true', () => {
@@ -68,13 +56,5 @@ describe('useLoadChrome', () => {
     expect(h2.result.current.contentVisible).toBe(false)
     act(() => vi.advanceTimersByTime(20))
     expect(h2.result.current.contentVisible).toBe(true)
-  })
-
-  it('historyLoadingMore 单独激活 spinner（列表非空时）', () => {
-    vi.useFakeTimers()
-    const h = hook({ historyLoadingMore: true, entryCount: 5 })
-    expect(h.result.current.spinnerFrame).toBe(0)
-    act(() => vi.advanceTimersByTime(133))
-    expect(h.result.current.spinnerFrame).toBe(1)
   })
 })

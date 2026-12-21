@@ -1,5 +1,5 @@
 import { applyUsage } from '../metrics'
-import type { AcpEvent, ScrollEntry, ToolCall } from '../../../api/types'
+import type { AcpEvent, ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { nid } from '../ids'
 import { collapsedEditBlocks } from '../modePersist'
@@ -32,6 +32,7 @@ export function handleToolEvent(
   set: SetState,
   get: () => ChatState,
   ev: AcpEvent,
+  draftToolIndex?: ChatState['toolIndex'],
 ): boolean {
   const { suppressedToolIds } = toolsFor(get)
   const { historyReplayActive } = globalsFor(get)
@@ -101,7 +102,6 @@ export function handleToolEvent(
               openAssistantId: undefined,
               openThoughtId: undefined,
               currentStreamStartMs: undefined,
-              toolIndex: { ...get().toolIndex },
               entries: get().entries.map((e) =>
                 e.kind === 'tool' && e.id === existingId
                   ? {
@@ -131,7 +131,7 @@ export function handleToolEvent(
             isEditToolKind(prev.kindName) &&
             prev.title === title
           ) {
-            const toolIndex = { ...get().toolIndex }
+            const toolIndex = draftToolIndex ?? { ...get().toolIndex }
             // Route the new call's updates into the merged row.
             if (toolCallId) toolIndex[toolCallId] = prev.id
             const mergedEntry: ScrollEntry = {
@@ -177,7 +177,7 @@ export function handleToolEvent(
           // tracker started_at); replay/completed snapshots omit it.
           ...(running ? { startedAt: Date.now() } : {}),
         }
-        const toolIndex = { ...get().toolIndex }
+        const toolIndex = draftToolIndex ?? { ...get().toolIndex }
         if (toolCallId) toolIndex[toolCallId] = id
         set({
           ...sealed,
@@ -211,24 +211,23 @@ export function handleToolEvent(
           break
         }
         const entryId = get().toolIndex[toolCallId]
+        const entries = get().entries
+        const index = entryId ? entries.findLastIndex(e => e.id === entryId) : -1
+        const existing = entries[index]
+        const combined = existing?.kind === 'tool' ? mergeToolCall(existing.raw || {}, tc) : tc
         // Late classification: raw_input arrives on update (is_background,
         // variant=TaskOutput, …). Demote any flash row and suppress further
         // updates — stdout belongs on the bg_task block (dblclick viewer).
         if (entryId) {
-          const existing = get().entries.find((e) => e.id === entryId)
-          const merged: ToolCall =
-            existing?.kind === 'tool'
-              ? mergeToolCall(existing.raw || {}, tc)
-              : tc
-          if (shouldSuppressToolFromScrollback(merged)) {
+          if (shouldSuppressToolFromScrollback(combined)) {
             suppressedToolIds.add(toolCallId)
             const { [toolCallId]: _drop, ...toolIndex } = get().toolIndex
             set({
               toolIndex,
               entries: get().entries.filter((e) => e.id !== entryId),
             })
-            absorbTaskOutputIntoBgTask(get, set, merged)
-            absorbBashOutputIntoBgTask(get, set, merged)
+            absorbTaskOutputIntoBgTask(get, set, combined)
+            absorbBashOutputIntoBgTask(get, set, combined)
             break
           }
         } else if (
@@ -252,87 +251,84 @@ export function handleToolEvent(
         // Waiting(Model) between tool completion and the next inference
         // stream) — the status line reads "Waiting for response…" until
         // the next streamed event.
-        const existing = get().entries.find((e) => e.id === entryId)
+        if (existing?.kind !== 'tool') break
         const wasRunningBefore =
-          existing?.kind === 'tool' &&
           (existing.status === 'pending' || existing.status === 'in_progress')
         const settledNow =
           wasRunningBefore &&
           (tc.status === 'completed' || tc.status === 'failed')
-        set({
-          ...(settledNow ? { phaseText: 'Waiting for response…' } : {}),
-          entries: get().entries.map((e) => {
-            if (e.id !== entryId || e.kind !== 'tool') return e
-            // TUI collapsed_edit_blocks merged row: an update for a
-            // merged sub-call patches that slot — raw stays the row's own
-            // first call, mergedRaws keep the others (display order).
-            const mergedIdx =
-              e.mergedRaws?.findIndex((m) => toolCallIdOf(m) === toolCallId) ??
-              -1
-            if (mergedIdx >= 0) {
-              const mergedRaws = [...(e.mergedRaws ?? [])]
-              mergedRaws[mergedIdx] = mergeToolCall(mergedRaws[mergedIdx], tc)
-              const status = (tc.status as string) || e.status
-              const kindName = toolKindName(tc, e.kindName)
-              const running = status === 'pending' || status === 'in_progress'
-              // 回放收口不盖完成时刻：历史块不参与「新块预览再收起」。
-              const finishedAt =
-                wasRunningBefore && !running && !historyReplayActive()
-                  ? Date.now()
-                  : e.finishedAt
-              return {
-                ...e,
-                status,
-                kindName,
-                verb: toolVerb(kindName, running),
-                mergedRaws,
-                finishedAt,
-                // 合并行：主 raw 与本格子调用都算候选，任一还欠正文就不撤占位。
-                ...liteAfterLiveBody(e, e.raw ?? {}, {
-                  candidates: [e.raw ?? {}, mergedRaws[mergedIdx]],
-                }),
-              }
-            }
-            const merged = preserveCommandResult(e, mergeToolCall(e.raw || {}, tc))
-            const status = (merged.status as string) || e.status
-            const kindName = toolKindName(merged, e.kindName)
+        const updateEntry = (e: Extract<ScrollEntry, { kind: 'tool' }>): ScrollEntry => {
+          // TUI collapsed_edit_blocks merged row: an update for a
+          // merged sub-call patches that slot — raw stays the row's own
+          // first call, mergedRaws keep the others (display order).
+          const mergedIdx =
+            e.mergedRaws?.findIndex((m) => toolCallIdOf(m) === toolCallId) ??
+            -1
+          if (mergedIdx >= 0) {
+            const mergedRaws = [...(e.mergedRaws ?? [])]
+            mergedRaws[mergedIdx] = mergeToolCall(mergedRaws[mergedIdx], tc)
+            const status = (tc.status as string) || e.status
+            const kindName = toolKindName(tc, e.kindName)
             const running = status === 'pending' || status === 'in_progress'
-            const wasRunning =
-              e.status === 'pending' || e.status === 'in_progress'
-            // Finish flash: stamp finishedAt when a running tool settles
-            // live; replay settles must stay stamp-free (no block preview).
+            // 回放收口不盖完成时刻：历史块不参与「新块预览再收起」。
             const finishedAt =
-              wasRunning && !running && !historyReplayActive()
+              wasRunningBefore && !running && !historyReplayActive()
                 ? Date.now()
                 : e.finishedAt
-            // TUI replace_tool_block: Other → Edit rematerializes to the
-            // current density default (detailed/diff focus = truncated,
-            // grouped/compact = collapsed). Already-Edit keeps the current
-            // fold (user gesture).
-            const becameEdit =
-              isEditToolKind(kindName) && !isEditToolKind(e.kindName)
-            const isBash = isBashModeTool(merged)
-            const defaultMode = toolDefaultDisplay(kindName, toolCallDensity())
             return {
               ...e,
               status,
               kindName,
               verb: toolVerb(kindName, running),
-              title: extractTarget(merged) || e.title,
-              raw: merged,
+              mergedRaws,
               finishedAt,
-              ...liteAfterLiveBody(e, merged),
-              // 直连 bash 恒显示全量输出（用户主动执行）；普通命令跟着密度。
-              ...(isBash
-                ? { expanded: true, displayMode: 'expanded' as const }
-                : becameEdit
-                  ? {
-                      expanded: defaultMode !== 'collapsed',
-                      displayMode: defaultMode,
-                    }
-                  : {}),
+              // 合并行：主 raw 与本格子调用都算候选，任一还欠正文就不撤占位。
+              ...liteAfterLiveBody(e, e.raw ?? {}, {
+                candidates: [e.raw ?? {}, mergedRaws[mergedIdx]],
+              }),
             }
-          }),
+          }
+          const merged = preserveCommandResult(e, combined)
+          const status = (merged.status as string) || e.status
+          const kindName = toolKindName(merged, e.kindName)
+          const running = status === 'pending' || status === 'in_progress'
+          // Finish flash: stamp finishedAt when a running tool settles
+          // live; replay settles must stay stamp-free (no block preview).
+          const finishedAt =
+            wasRunningBefore && !running && !historyReplayActive()
+              ? Date.now()
+              : e.finishedAt
+          // TUI replace_tool_block: Other → Edit rematerializes to the
+          // current density default (detailed/diff focus = truncated,
+          // grouped/compact = collapsed). Already-Edit keeps the current
+          // fold (user gesture).
+          const becameEdit =
+            isEditToolKind(kindName) && !isEditToolKind(e.kindName)
+          const isBash = isBashModeTool(merged)
+          const defaultMode = toolDefaultDisplay(kindName, toolCallDensity())
+          return {
+            ...e,
+            status,
+            kindName,
+            verb: toolVerb(kindName, running),
+            title: extractTarget(merged) || e.title,
+            raw: merged,
+            finishedAt,
+            ...liteAfterLiveBody(e, merged),
+            // 直连 bash 恒显示全量输出（用户主动执行）；普通命令跟着密度。
+            ...(isBash
+              ? { expanded: true, displayMode: 'expanded' as const }
+              : becameEdit
+                ? {
+                    expanded: defaultMode !== 'collapsed',
+                    displayMode: defaultMode,
+                  }
+                : {}),
+          }
+        }
+        set({
+          ...(settledNow ? { phaseText: 'Waiting for response…' } : {}),
+          entries: entries.with(index, updateEntry(existing)),
         })
         break
       }

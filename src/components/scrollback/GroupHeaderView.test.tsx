@@ -40,6 +40,7 @@ describe('GroupHeaderView', () => {
     expect(screen.getByText('Explored 2 files')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button'))
     expect(onToggle).toHaveBeenCalledTimes(1)
+    expect(onToggle).toHaveBeenCalledWith('r1')
     expect(useChatStore.getState().selectEntry).toHaveBeenCalledWith('gh_r1')
     void container
   })

@@ -1,7 +1,26 @@
 import { LoaderCircle } from 'lucide-react'
 import { useSessionSpinner } from '../../hooks/sessionState'
 import { useCodexTheme } from '../../store/theme'
-import { SPINNER_FRAMES } from '../../theme/glyphs'
+import { SPINNER_FRAMES, SPINNER_INTERVAL_MS } from '../../theme/glyphs'
+
+// 历史回放会占用主线程。把所有字符排成一列，合成器每次平移一行，
+// 既保留原来的字符和节奏，也不用定时器重渲染整个滚动区。
+export function HistorySpinner({ active = true }: { active?: boolean }) {
+  return (
+    <span aria-hidden className="block h-[1em] overflow-hidden leading-none">
+      <span
+        className="gn-history-spinner block whitespace-pre"
+        style={{
+          animationDuration: `${SPINNER_INTERVAL_MS * SPINNER_FRAMES.length}ms`,
+          animationTimingFunction: `steps(${SPINNER_FRAMES.length})`,
+          animationPlayState: active ? 'running' : 'paused',
+        }}
+      >
+        {SPINNER_FRAMES.join('\n')}
+      </span>
+    </span>
+  )
+}
 
 export function SessionSpinner() {
   const codex = useCodexTheme()

@@ -14,7 +14,7 @@ export type GroupHeaderViewProps = {
   selected: boolean
   pendingFreeze: boolean
   now: number
-  onToggle: () => void
+  onToggle: (anchorId: string) => void
   dense?: boolean
   denseNext?: boolean
   densePrev?: boolean
@@ -64,7 +64,7 @@ export const GroupHeaderView = memo(function GroupHeaderView({
   const [enterOnce] = useState(enter ?? false)
   const toggle = () => {
     selectEntry(row.id)
-    onToggle()
+    onToggle(row.span.anchorId)
   }
   const shell = {
     e,
@@ -99,8 +99,7 @@ export const GroupHeaderView = memo(function GroupHeaderView({
         aria-expanded={row.span.expanded}
         onClick={(ev) => {
           ev.stopPropagation()
-          selectEntry(row.id)
-          onToggle()
+          toggle()
         }}
         className="flex w-full items-center gap-1.5 text-left py-0 text-[13px] leading-[1.35]"
       >

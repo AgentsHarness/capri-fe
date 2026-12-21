@@ -63,6 +63,7 @@ export function handleChatEvent(
   set: SetState,
   get: () => ChatState,
   ev: AcpEvent,
+  draftToolIndex?: ChatState['toolIndex'],
 ): void {
   const { dropLiveCoveredBySnapshot } = globalsFor(get)
   const { flushStreamBufBeforeEvent } = streamFor(get)
@@ -116,7 +117,7 @@ export function handleChatEvent(
     if (hostEventTrait(ev.type).render === 'ignored') return
     if (handleConnEvent(set, get, ev)) return
     if (handleUserStreamEvent(set, get, ev)) return
-    if (handleToolEvent(set, get, ev)) return
+    if (handleToolEvent(set, get, ev, draftToolIndex)) return
     if (handleTurnEndEvent(set, get, ev)) return
     if (handleSessionCtrlEvent(set, get, ev)) return
     if (ev.type === 'session_notification') {

@@ -30,21 +30,20 @@ export function flushLiveStream(s: ChatState): ChatState {
       // ignore mark option failures
     }
   }
-  const next: ChatState = {
+  // 活动流通常在末尾，工具和思考交错时仍按 id 定位。
+  const index = s.entries.findLastIndex(e => e.id === ls.entryId)
+  const entry = s.entries[index]
+  if (!entry || !('text' in entry)) return { ...s, liveStream: null }
+  return {
     ...s,
     liveStream: null,
-    entries: s.entries.map((e) =>
-      e.id === ls.entryId && 'text' in e
-        ? {
-            ...e,
-            text: e.text + ls.text,
-            // Last chunk wins (TUI tracker updates on every chunk).
-            ...(ls.elapsedMs != null ? { elapsedMs: ls.elapsedMs } : {}),
-          }
-        : e,
-    ),
+    entries: s.entries.with(index, {
+      ...entry,
+      text: entry.text + ls.text,
+      // Last chunk wins (TUI tracker updates on every chunk).
+      ...(ls.elapsedMs != null ? { elapsedMs: ls.elapsedMs } : {}),
+    }),
   }
-  return next
 }
 
 /**
@@ -64,7 +63,8 @@ export function sealAssistantStream(s: ChatState): ChatState {
       : { ...s, openAssistantId: undefined }
   }
   const id = s.openAssistantId
-  const existing = s.entries.find((e) => e.id === id)
+  const index = s.entries.findLastIndex(e => e.id === id)
+  const existing = s.entries[index]
   // 空壳（从未落到正文、也无图）与空 Thinking… 一样整行丢掉。
   if (existing?.kind === 'assistant' && isEmptyAssistant(existing)) {
     return {
@@ -81,11 +81,9 @@ export function sealAssistantStream(s: ChatState): ChatState {
     // somehow remained (should not), drop only if it still targets us.
     liveStream:
       s.liveStream?.entryId === id ? null : s.liveStream,
-    entries: s.entries.map((e) =>
-      e.id === id && e.kind === 'assistant'
-        ? { ...e, streaming: false }
-        : e,
-    ),
+    entries: existing?.kind === 'assistant'
+      ? s.entries.with(index, { ...existing, streaming: false })
+      : s.entries,
   }
   assertStreamInvariants(next, 'sealAssistantStream')
   return next
@@ -186,7 +184,8 @@ export function sealThought(
     }
   }
   const tid = s.openThoughtId
-  const existing = s.entries.find((e) => e.id === tid)
+  const index = s.entries.findLastIndex(e => e.id === tid)
+  const existing = s.entries[index]
   // Drop empty Thinking… placeholder if agent never sent thought chunks
   // (after flush, sealed text is on the entry — empty means no chunks).
   if (existing?.kind === 'thought' && !existing.text.trim()) {
@@ -201,10 +200,9 @@ export function sealThought(
     openAssistantId: s.openAssistantId,
     openThoughtId: undefined,
     liveStream: s.liveStream,
-    entries: s.entries.map((e) => {
-      if (e.id !== tid || e.kind !== 'thought') return e
-      return finishThought(e)
-    }),
+    entries: existing?.kind === 'thought'
+      ? s.entries.with(index, finishThought(existing))
+      : s.entries,
   }
 }
 

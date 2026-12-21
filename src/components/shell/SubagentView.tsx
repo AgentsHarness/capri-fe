@@ -438,13 +438,14 @@ function SubagentTimeline({
     [useChatStore, folds],
   )
 
-  const toggleGroupExpansion = (anchorId: string) =>
+  const toggleGroupExpansion = useCallback((anchorId: string) => {
     setExpandedGroups((prev) => {
       const next = new Set(prev)
       if (next.has(anchorId)) next.delete(anchorId)
       else next.add(anchorId)
       return next
     })
+  }, [])
 
   // 空态首条回退：spawn 携带的任务 prompt 作为第一条 user 条目（TUI
   // 同款：子代理 scrollback 首条是注入的任务 prompt）。id 用稳定的合成
@@ -575,7 +576,7 @@ function SubagentTimeline({
                         selected={row.id === selectedId}
                         pendingFreeze={false}
                         now={now}
-                        onToggle={() => toggleGroupExpansion(row.span.anchorId)}
+                        onToggle={toggleGroupExpansion}
                         dense={dense}
                         densePrev={densePrev}
                         denseNext={denseNext}
