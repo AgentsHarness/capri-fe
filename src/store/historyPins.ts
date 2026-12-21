@@ -80,11 +80,7 @@ const HUB_PUSH_RETRY_MS = 5000
 
 /** FE 前端偏好默认值；改动经 hub prefs 同步到所有在线浏览器。 */
 export type FePrefs = {
-  /**
-   * 精简回放：历史分页请求带 detail=lite，idle 后再拉 full 填正文。
-   * 只在走 hub 中转时生效（见 historyViaHubRelay）；直连本机 / 纯 local
-   * 始终拉 full。没显式选过时默认随是否中转现算。
-   */
+  /** 默认先加载精简时间线，按需补全正文。 */
   liteReplay: boolean
   /** 发起新对话自动设置为待办。 */
   autoTodoNewSession: boolean
@@ -116,25 +112,13 @@ type PrefsView = {
   fePrefs: FePrefs
 }
 
-/**
- * 这条历史请求会不会绕 hub 中转。纯 local、以及 hub 模式下选中本机近路
- * （isLocalDirect）都是直连 host，不必 lite+full。
- */
+/** 附件和视频在 Hub 中转时按需下载。 */
 export function historyViaHubRelay(): boolean {
   if (transport.getConnectionMode?.() !== 'hub') return false
   return transport.isLocalDirect?.() !== true
 }
 
-/** 没显式选过时：中转开、直连关。 */
-function defaultLiteReplay(): boolean {
-  return historyViaHubRelay()
-}
-
-/**
- * 投影 entries → 内存态。没被任何端写过的 fePrefs 字段取默认值；
- * liteReplay 的「没选过」在读取处现算（见 currentLiteReplay），因为部署
- * 模式在建店之后才判定出来。
- */
+/** 未显式设置的前端偏好只在投影时取默认值。 */
 function project(entries: PrefsEntries): PrefsView {
   const v = projectEntries(entries)
   const { toolDensityRank, pageFlipOnSend, steerFollowUps, questionTimeoutEnabled, questionTimeoutSecs } = v.fePrefs
@@ -154,8 +138,7 @@ function project(entries: PrefsEntries): PrefsView {
       questionTimeoutEnabled: typeof questionTimeoutEnabled === 'boolean' ? questionTimeoutEnabled : undefined,
       questionTimeoutSecs: typeof questionTimeoutSecs === 'number' && Number.isInteger(questionTimeoutSecs)
         && questionTimeoutSecs >= 1 && questionTimeoutSecs <= 86400 ? questionTimeoutSecs : undefined,
-      liteReplay:
-        typeof v.fePrefs.liteReplay === 'boolean' ? v.fePrefs.liteReplay : defaultLiteReplay(),
+      liteReplay: v.fePrefs.liteReplay !== false,
       autoTodoNewSession: v.fePrefs.autoTodoNewSession === true,
       workspaceFullPath: v.fePrefs.workspaceFullPath === true,
       entryFadeIn: v.fePrefs.entryFadeIn !== false,
@@ -587,23 +570,8 @@ export function useFePrefs<T>(selector: (s: HubPrefsState) => T): T {
   return usePins(selector)
 }
 
-/**
- * 非 hook 同步读取「精简回放」生效值：直连永远 false；中转才看开关
- * （没选过按中转默认开）。
- */
 export function currentLiteReplay(): boolean {
-  if (!historyViaHubRelay()) return false
-  const s = usePins.getState()
-  return liteReplayOf(s.entries, s.fePrefs.liteReplay)
-}
-
-function liteReplayOf(entries: PrefsEntries, stored: boolean): boolean {
-  return alive(entries, feKey('liteReplay')) ? stored : defaultLiteReplay()
-}
-
-/** 响应式读取（hub 广播 / 本地 toggle 后即时重渲染）。直连恒为关。 */
-export function useLiteReplay(): boolean {
-  return usePins((s) => historyViaHubRelay() && liteReplayOf(s.entries, s.fePrefs.liteReplay))
+  return usePins.getState().fePrefs.liteReplay
 }
 
 /**

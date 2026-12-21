@@ -122,7 +122,7 @@ describe('msgSeq 回放（loadHistory / loadMoreHistory）', () => {
     expect(vi.mocked(transport.loadSessionHistory)).toHaveBeenLastCalledWith(
       SID,
       CWD,
-      { offset: 0, limit: 3 },
+      { offset: 0, limit: 3, detail: 'lite' },
     )
 
     const es = useChatStore.getState().entries

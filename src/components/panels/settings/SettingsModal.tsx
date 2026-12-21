@@ -4,7 +4,7 @@ import { ArrowLeft, Bot, Search, Server, Settings, Sun, UserRound, Users } from 
 import { useActiveTheme, useThemeStore } from '../../../store/theme'
 import { THEMES } from '../../../theme/palettes'
 import { runtimeStatusFor } from '../../../store/chat/refreshRuntimes'
-import { historyViaHubRelay, useFePrefs, useLiteReplay } from '../../../store/historyPins'
+import { useFePrefs } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
 import { ChoiceTabs, SettingRow, SettingsGroup, ToggleTabs, settingSelectClass } from './SettingsRows'
 import { GeneralSettings } from './GeneralSettings'
@@ -360,8 +360,7 @@ function DisplaySettings() {
   const uiMotion = useFePrefs((s) => s.fePrefs.uiMotion) !== false
   const thoughtLines = useFePrefs((s) => s.fePrefs.thoughtLines)
   const groupHoldMs = useFePrefs((s) => s.fePrefs.groupHoldMs)
-  const liteReplay = useLiteReplay()
-  const viaRelay = historyViaHubRelay()
+  const liteReplay = useFePrefs((s) => s.fePrefs.liteReplay)
   const setFePrefs = useFePrefs((s) => s.setFePrefs)
   return (
     <section>
@@ -480,16 +479,11 @@ function DisplaySettings() {
         <SettingRow
           label="精简回放"
           code="lite_replay"
-          hint="通过 Hub 连接时先加载精简时间线，再补全内容。直连时始终加载全文。"
+          hint="先加载对话和工具摘要，展开时再补全正文。"
         >
           <ToggleTabs
             on={liteReplay}
-            disabled={!viaRelay}
-            title={
-              viaRelay
-                ? '走 hub 中转时是否精简回放，改动即时生效'
-                : '当前直连 Host，始终加载全文。'
-            }
+            title="精简回放"
             onClick={() => setFePrefs({ liteReplay: !liteReplay })}
           />
         </SettingRow>

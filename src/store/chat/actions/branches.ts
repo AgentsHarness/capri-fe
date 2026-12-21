@@ -6,6 +6,7 @@ import { toastFor } from '../../toast'
 import { branchAccess } from '../commandAccess'
 import { resumeTarget } from '../continueSession'
 import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from '../globals'
+import { historyDetailParam } from '../historyFill'
 import { INITIAL_TURNS } from '../historyPage'
 import { viewRuntime } from '../runtimes'
 import type { ChatState, ForkSessionOpts, SetState } from '../types'
@@ -131,7 +132,11 @@ export function branchActions(set: SetState, get: () => ChatState) {
           const loaded = await resumeTarget(get, sessionId, cwd)
           if (!current(scope)) return
           if (loaded.runtimeId && loaded.runtimeId !== access.runtimeId) throw new Error('子会话归属发生变化')
-          const page = await transport.loadSessionHistory(sessionId, cwd, { turnIndex: INITIAL_TURNS })
+          const detail = historyDetailParam()
+          const page = await transport.loadSessionHistory(sessionId, cwd, {
+            turnIndex: INITIAL_TURNS,
+            ...(detail ? { detail } : {}),
+          })
           if (!current(scope)) return
           if (!Array.isArray(page.updates)) throw new Error('子会话历史尚未就绪')
           release(scope)

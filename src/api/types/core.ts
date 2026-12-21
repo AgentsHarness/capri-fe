@@ -62,7 +62,7 @@ export type HubPrefsDoc = {
  * 缺省字段 = 默认值，字段可扩展。
  */
 export type FePrefsDoc = {
-  /** 精简回放（历史只裁工具正文）。缺省 = 未显式选过 = 按部署模式取默认。 */
+  /** 精简回放，直连和中转均默认开启。 */
   liteReplay?: boolean
   /** 发起新对话自动设置为待办（默认 false）。 */
   autoTodoNewSession?: boolean

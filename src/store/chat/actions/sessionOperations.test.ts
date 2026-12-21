@@ -14,8 +14,6 @@ vi.mock('../../../api/client', () => ({
     sessionResume: vi.fn().mockResolvedValue({}),
     loadSession: vi.fn().mockResolvedValue({}),
     sessionBranch: vi.fn(), sessionRewind: vi.fn(),
-    // 精简回放模块在导入期就挂 prefs_changed 监听并读连接模式（liteReplay
-    // 默认值按 hub / local 取），替身必须带上这两个。
     onEvent: vi.fn(() => () => {}),
     getConnectionMode: vi.fn(() => 'local'),
     loadSessionHistory: vi.fn().mockResolvedValue({
@@ -248,6 +246,7 @@ describe('history writes on an opaque session', () => {
       await api.forkSession({ entryId: point.entryId })
       await request
       expect(s.sessionId).toBe('child')
+      expect(transport.loadSessionHistory).toHaveBeenLastCalledWith('child', '/w', { turnIndex: 1, detail: 'lite' })
       expect(s.branchDraft).toEqual(includesTurn ? undefined : { scope: workspaceScope(s), text: 'same' })
       expect(transport.sessionBranch).toHaveBeenLastCalledWith('s1', 'fork', point.entryId, { runtimeId: 'other', cwd: '/w' }, expect.any(String))
     }

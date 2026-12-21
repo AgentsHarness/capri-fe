@@ -178,6 +178,7 @@ const fullCalls = () =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  usePins.setState(usePins.getInitialState())
   vi.mocked(transport.getConnectionMode).mockReturnValue('hub')
   vi.mocked(transport.isLocalDirect).mockReturnValue(false)
   // 去重集合按「这一批条目」为作用域；代际推进让上个用例的在途请求作废。
@@ -204,22 +205,23 @@ afterEach(() => {
 })
 
 describe('detail 请求档位与 host 能力回显', () => {
-  it('直连（纯 local）：即使开关开也不带 detail，直接 full', async () => {
-    vi.mocked(transport.getConnectionMode).mockReturnValue('local')
-    vi.mocked(transport.isLocalDirect).mockReturnValue(false)
-    usePins.getState().setFePrefs({ liteReplay: true })
-    const load = vi.mocked(transport.loadSessionHistory).mockResolvedValue(fullPage())
+  it.each([
+    ['local', false],
+    ['hub', true],
+    ['hub', false],
+  ] as const)('%s 模式（本机近路 %s）默认精简回放，显式关闭后使用全文', async (mode, direct) => {
+    vi.mocked(transport.getConnectionMode).mockReturnValue(mode)
+    vi.mocked(transport.isLocalDirect).mockReturnValue(direct)
+    const load = vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce(litePage())
     await useChatStore.getState().loadHistory(SID, CWD)
-    expect(load).toHaveBeenLastCalledWith(SID, CWD, { turnIndex: 1 })
-  })
+    expect(load).toHaveBeenLastCalledWith(SID, CWD, { turnIndex: 1, detail: 'lite' })
+    expect(toolEntryNeedsFill(toolEntry()!)).toBe(true)
 
-  it('hub 近路直连：即使开关开也不带 detail，直接 full', async () => {
-    vi.mocked(transport.getConnectionMode).mockReturnValue('hub')
-    vi.mocked(transport.isLocalDirect).mockReturnValue(true)
-    usePins.getState().setFePrefs({ liteReplay: true })
-    const load = vi.mocked(transport.loadSessionHistory).mockResolvedValue(fullPage())
+    usePins.getState().setFePrefs({ liteReplay: false })
+    load.mockResolvedValueOnce(fullPage())
     await useChatStore.getState().loadHistory(SID, CWD)
     expect(load).toHaveBeenLastCalledWith(SID, CWD, { turnIndex: 1 })
+    expect(toolEntryNeedsFill(toolEntry()!)).toBe(false)
   })
 
   it('开关开：首页带 detail=lite；条目记 msgSeqEnd / liteOmitted 坐标', async () => {
