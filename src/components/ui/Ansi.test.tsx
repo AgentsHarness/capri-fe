@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
 import { Ansi } from './Ansi'
 
 describe('Ansi', () => {
@@ -8,11 +8,10 @@ describe('Ansi', () => {
     expect(container.querySelector('span')!.innerHTML).toContain('&lt;b&gt;')
   })
 
-  it('SGR 颜色序列转成 span 样式', () => {
+  it('SGR 颜色序列先显示正文，模块加载后转成 span 样式', async () => {
     const { container } = render(<Ansi text={'\x1b[31mred\x1b[0m plain' as never} />)
-    const html = container.querySelector('span')!.innerHTML
-    expect(html).toContain('color:')
-    expect(html).toContain('red')
+    expect(container.textContent).toBe('red plain')
+    await waitFor(() => expect(container.querySelector('span [style*="color:"]')).toHaveTextContent('red'))
   })
 
   it('OSC / 非 m 结尾 CSI 被剥离', () => {

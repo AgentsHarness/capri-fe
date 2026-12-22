@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { SettingsModal } from './SettingsModal'
+import { SettingsHost } from './SettingsHost'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
 import { useThemeStore } from '../../../store/theme'
@@ -181,15 +182,20 @@ describe('SettingsModal', () => {
     }
   })
 
-  it('未打开 → null；F2 打开', () => {
-    const { container } = render(<SettingsModal />)
+  it('首次 F2 打开设置，关闭后再次打开保留所选分类', async () => {
+    const { container } = render(<SettingsHost role="admin" />)
     expect(container.firstChild).toBeNull()
     fireEvent.keyDown(window, { key: 'F2' })
     expect(useUiStore.getState().overlay?.kind).toBe('settings')
+    fireEvent.click(await screen.findByRole('tab', { name: '外观与显示' }))
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(container.firstChild).toBeNull()
+    fireEvent.keyDown(window, { key: 'F2' })
+    expect(tab('外观与显示')).toHaveAttribute('aria-selected', 'true')
   })
 
   it('F2 在输入框聚焦时忽略；带修饰键忽略', () => {
-    render(<SettingsModal />)
+    render(<SettingsHost role="admin" />)
     const input = document.createElement('input')
     document.body.appendChild(input)
     fireEvent.keyDown(input, { key: 'F2' })

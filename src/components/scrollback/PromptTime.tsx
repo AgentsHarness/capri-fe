@@ -7,20 +7,13 @@ const footerTime = new Intl.DateTimeFormat('zh-CN', {
   hour12: false,
 })
 
-/** TUI prompt timestamp (scrollback_pane show_timestamps): "20:31". */
-function formatPromptTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
-}
-
-/** TUI hover expansion: "08/06 20:31:45". */
-function formatPromptTimeFull(ts: number): string {
+/** 短时间与悬停展开的完整时间共用同一次本地时间换算。 */
+function promptTimes(ts: number) {
   const d = new Date(ts)
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  const short = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const full = `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${short}:${pad(d.getSeconds())}`
+  return { short, full }
 }
 
 /**
@@ -64,8 +57,9 @@ export function PromptTime({
   // here covers every PromptTime call site.
   const showTimestamps = useUiStore((s) => s.showTimestamps)
   if (!showTimestamps || ts == null || !Number.isFinite(ts)) return null
+  const { short, full } = promptTimes(ts)
   if (footer) {
-    return <time title={formatPromptTimeFull(ts)}>{footerTime.format(ts).replace(/\s/g, '')}</time>
+    return <time title={full}>{footerTime.format(ts).replace(/\s/g, '')}</time>
   }
   return (
     <span
@@ -77,8 +71,8 @@ export function PromptTime({
       }
       style={inline ? undefined : { right: shiftRight ? 20 : 8 }}
     >
-      <span className="gn-pt-short">{formatPromptTime(ts)}</span>
-      <span className="gn-pt-full">{formatPromptTimeFull(ts)}</span>
+      <span className="gn-pt-short">{short}</span>
+      <span className="gn-pt-full">{full}</span>
     </span>
   )
 }

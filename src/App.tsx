@@ -9,6 +9,7 @@ import { useThemeStore } from './store/theme'
 import { clearHubPreferences, useFePrefs } from './store/historyPins'
 import { transport } from './api/client'
 import { AccessTokenGate } from './components/shell/AccessTokenGate'
+import { AppSkeleton } from './components/shell/AppSkeleton'
 import { TopBar } from './components/shell/TopBar'
 import { HostOverviewProvider } from './components/shell/HostSessions'
 import { SplitWorkspace } from './components/shell/SplitWorkspace'
@@ -26,9 +27,9 @@ import { QuestionModal } from './components/approvals/QuestionModal'
 import { McpElicitCard } from './components/approvals/McpElicitCard'
 import { FolderTrustCard } from './components/approvals/FolderTrustCard'
 import { DiffReviewModal } from './components/approvals/DiffReviewModal'
-import { SettingsModal } from './components/panels/settings/SettingsModal'
+import { HostSettingsRoute, SettingsHost } from './components/panels/settings/SettingsHost'
 import { ArchivePanel } from './components/session/ArchivePanel'
-import { GitPanel } from './components/panels/git/GitPanel'
+import { deferredPanel } from './components/panels/DeferredPanel'
 import { BlockViewer } from './components/shell/BlockViewer'
 import { SessionBranches } from './components/session/SessionBranches'
 import { SessionActionDialog } from './components/session/SessionActionDialog'
@@ -39,12 +40,13 @@ import { RewindPicker } from './components/session/RewindPicker'
 import { ContentSearchModal } from './components/session/ContentSearchModal'
 import { HostKeyModal } from './components/panels/host/HostKeyModal'
 import { ToastStack } from './components/ui/ToastStack'
-import { HostSettingsPage } from './components/panels/host/HostSettingsPage'
 import { GuestTopBar } from './components/shell/GuestTopBar'
 import { ShareGuestHost } from './components/panels/host/ShareGuestModal'
 import { useScrollbackKeys } from './hooks/useScrollbackKeys'
 import { setPromptAccount } from './store/chat/localPrompts'
 import { usePromptQueue } from './store/promptQueue'
+
+const Git = deferredPanel(() => import('./components/panels/git/GitPanel'))
 
 function clearAccountView() {
   setPromptAccount('', null)
@@ -348,13 +350,7 @@ export default function App() {
     }
   }, [])
 
-  if (phase === 'checking') {
-    return (
-      <div className="flex h-full min-h-0 items-center justify-center bg-gn-bg-base text-[13px] text-gn-muted font-ui">
-        连接中…
-      </div>
-    )
-  }
+  if (phase === 'checking') return <AppSkeleton animated={uiMotion !== false} />
 
   if (phase === 'unreachable') {
     return (
@@ -393,7 +389,7 @@ export default function App() {
   }
 
   if (currentPath === '/settings' && role !== 'guest') {
-    return <HostSettingsPage />
+    return <HostSettingsRoute />
   }
 
   if (role === 'guest') {
@@ -566,6 +562,7 @@ function ChatView({ role, onLogout, onEnterGuest, onSplit, onSwitchPane }: Shell
   const privateScope = useChatStore(extensionScope)
   const { mcpOpen, openMcp, closeMcp } = useMcpPanel()
   const [gitOpen, setGitOpen] = useState(false)
+  const closeGit = () => setGitOpen(false)
   const [hostSlot, setHostSlot] = useState<HTMLDivElement | null>(null)
   useScrollbackKeys()
 
@@ -610,8 +607,10 @@ function ChatView({ role, onLogout, onEnterGuest, onSplit, onSwitchPane }: Shell
       {interactive && <FolderTrustCard />}
       {(interactive || readOnlyDiff) && <DiffReviewModal />}
       <RuntimePanels key={`runtime-${privateScope}`} mcpOpen={mcpOpen} closeMcp={closeMcp} />
-      <SettingsModal key={`settings-${privateScope}`} role={role} />
-      <GitPanel open={gitOpen} onClose={() => setGitOpen(false)} />
+      <SettingsHost key={`settings-${privateScope}`} role={role} />
+      {gitOpen && <Git onClose={closeGit}>
+        {({ GitPanel }) => <GitPanel open onClose={closeGit} />}
+      </Git>}
       <SessionActionDialog />
       <ArchivePanel />
       <SessionInfoModal />

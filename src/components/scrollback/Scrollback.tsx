@@ -144,7 +144,7 @@ export function Scrollback({
   }, [entries])
 
   const {
-    userEls,
+    indexUserRows,
     pinned,
     navActiveId,
     bandRef,
@@ -295,7 +295,7 @@ export function Scrollback({
     ) {
       handledPrependedAtRef.current = historyPrependedAt
       // 目录跳转批量翻页时跳过恢复/锚定。跳转结束后随 historyJumpSeq
-      // 清空重建 userEls，否则新加载的提问无法参与目录高亮和钉选。
+      // 重建提问索引，否则新加载的提问无法参与目录高亮和钉选。
       if (historyJumpSeq != null) return
       const mode = pagingModeRef.current
       pagingModeRef.current = 'keep'
@@ -322,18 +322,10 @@ export function Scrollback({
         lastScrollTopRef.current = box.scrollTop
       }
     }
-    const box = boxRef.current
-    const map = new Map<string, HTMLElement>()
-    if (box) {
-      for (const id of userById.keys()) {
-        const el = box.querySelector(`[data-entry-id="${id}"]`)
-        if (el instanceof HTMLElement) map.set(id, el)
-      }
-    }
-    userEls.current = map
+    indexUserRows()
     updatePinned()
   }, [
-    userById,
+    indexUserRows,
     updatePinned,
     historyJumpSeq,
     historyPrependedAt,
@@ -344,7 +336,6 @@ export function Scrollback({
     revealPrependedTurn,
     settleFitOrKeep,
     pendingRevealRef,
-    userEls,
   ])
 
   const pinnedUser = pinned

@@ -46,11 +46,14 @@ export function AnimatedCollapse({
     const inner = innerRef.current
     if (!box || !inner) return
     if (typeof ResizeObserver === 'undefined') return
-    const sync = () => {
-      box.style.setProperty('--gn-collapse-h', `${inner.offsetHeight}px`)
-    }
-    sync()
-    const ro = new ResizeObserver(sync)
+    // 历史回放时已展开的块先按 auto 自然排版。逐行读 offsetHeight 再写
+    // 高度会迫使浏览器每挂一行都重排整页，直接复用首次尺寸通知即可。
+    const sync = (height: number) => box.style.setProperty('--gn-collapse-h', `${height}px`)
+    // 手动从折叠态展开时，下一帧的过渡仍需要确定的起止高度。
+    if (box.dataset.open === '0') sync(inner.offsetHeight)
+    const ro = new ResizeObserver(([entry]) => {
+      sync(entry.borderBoxSize?.[0]?.blockSize ?? inner.offsetHeight)
+    })
     ro.observe(inner)
     return () => ro.disconnect()
   }, [mounted])
@@ -88,7 +91,7 @@ export function AnimatedCollapse({
         if (!open) setMounted(false)
       }}
     >
-      {/* flow-root 让子内容的 margin 计入 offsetHeight，否则底部会被裁掉。 */}
+      {/* flow-root 让子内容的 margin 计入正文高度，否则底部会被裁掉。 */}
       <div
         ref={innerRef}
         className={contentClassName ? `flow-root ${contentClassName}` : 'flow-root'}

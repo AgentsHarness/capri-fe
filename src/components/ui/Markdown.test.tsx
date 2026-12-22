@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import { Markdown } from './Markdown'
 
 describe('流式 Markdown', () => {
@@ -27,7 +27,7 @@ describe('流式 Markdown', () => {
     expect(view.container.querySelector('p')?.textContent).toBe('未完成0123456789 结束')
   })
 
-  it('长围栏内的短围栏和空行保留在代码中，闭合后高亮，追加和收口复用代码节点', () => {
+  it('长围栏内的短围栏和空行保留在代码中，闭合后高亮，追加和收口复用代码节点', async () => {
     const open = '说明\n\n````js\nconst n = 1\n\n```\n'
     const view = render(<Markdown source={open} streaming />)
     const code = () => view.container.querySelector('pre code')
@@ -36,6 +36,7 @@ describe('流式 Markdown', () => {
     const fence = open + '````'
     view.rerender(<Markdown source={fence} streaming />)
     advance()
+    await act(() => vi.dynamicImportSettled())
     const highlighted = code()
     expect(highlighted?.querySelector('.hljs-keyword')).toHaveTextContent('const')
     const closed = fence + '\n\n**下一段**'
@@ -44,6 +45,7 @@ describe('流式 Markdown', () => {
     expect(view.container.querySelector('strong')).toHaveTextContent('下一段')
     view.rerender(<Markdown source={closed + ' 和 $a$'} streaming />)
     advance()
+    await act(() => vi.dynamicImportSettled())
     expect(view.container.querySelector('.katex')).toBeTruthy()
     expect(code()).toBe(highlighted)
     view.rerender(<Markdown source={closed + ' 和 $a$'} />)
@@ -66,13 +68,14 @@ describe('流式 Markdown', () => {
     expect(view.container.textContent?.match(/let x/g)).toHaveLength(1)
   })
 
-  it('列表中缩进的代码保持层级，等匹配的围栏到达后再高亮', () => {
+  it('列表中缩进的代码保持层级，等匹配的围栏到达后再高亮', async () => {
     const open = '- 示例\n\n  ~~~js\n  const n = 2'
     const view = render(<Markdown source={open} streaming />)
     expect(view.container.querySelector('li pre code')).toHaveTextContent('const n = 2')
     expect(view.container.querySelector('.hljs-keyword')).toBeNull()
     view.rerender(<Markdown source={open + '\n  ~~~\n\n- 后续'} streaming />)
     advance()
+    await act(() => vi.dynamicImportSettled())
     expect(view.container.querySelector('li pre .hljs-keyword')).toHaveTextContent('const')
     expect(view.container.querySelectorAll('ul')).toHaveLength(1)
     expect(view.container.querySelectorAll('li')).toHaveLength(2)
@@ -144,15 +147,36 @@ describe('流式 Markdown', () => {
   })
 })
 
+describe('Markdown 正文', () => {
+  it('普通段落切换到 GFM 链接、实体和列表时仍按 Markdown 解析', () => {
+    const view = render(<Markdown source="检查 1 项，已完成。" />)
+    expect(view.container.querySelector('p')?.textContent).toBe('检查 1 项，已完成。')
+    view.rerender(<Markdown source="访问 www.example.org" />)
+    expect(view.container.querySelector('a')).toHaveAttribute('href', 'http://www.example.org')
+    view.rerender(<Markdown source="联系 a@example.org" />)
+    expect(view.container.querySelector('a')).toHaveAttribute('href', 'mailto:a@example.org')
+    view.rerender(<Markdown source="3) 甲 &amp; 乙" />)
+    expect(view.container.querySelector('ol li')?.textContent).toBe('甲 & 乙')
+    view.rerender(<Markdown source="已完成！" />)
+    expect(view.container.innerHTML).toBe(render(<Markdown source={'已完成！\n'} />).container.innerHTML)
+  })
+})
+
 describe('Markdown math', () => {
-  it('$x^2$ 与 TUI 的 \\(...\\) 都渲染为 KaTeX', () => {
+  it('$x^2$ 与 TUI 的 \\(...\\) 都渲染为 KaTeX', async () => {
     const { container } = render(<Markdown source={'$x^2$ and \\(y+1\\)'} />)
-    expect(container.querySelectorAll('.katex')).toHaveLength(2)
+    await waitFor(() => expect(container.querySelectorAll('.katex')).toHaveLength(2))
   })
 
-  it('单行 $$ 与 \\[...\\] 渲染为 display 数学块', () => {
+  it('单行 $$ 与 \\[...\\] 渲染为 display 数学块', async () => {
     const { container } = render(<Markdown source={'$$x^2$$\n\n\\[y+1\\]'} />)
-    expect(container.querySelectorAll('.katex-display')).toHaveLength(2)
+    await waitFor(() => expect(container.querySelectorAll('.katex-display')).toHaveLength(2))
+  })
+
+  it('没有美元定界符的 math 围栏也能按块排版', async () => {
+    const { container } = render(<Markdown source={'~~~math\nx^2\n~~~'} />)
+    await waitFor(() => expect(container.querySelector('.katex-display')).toBeTruthy())
+    expect(container.querySelector('pre')).toBeNull()
   })
 
   it('代码内的 $ 不渲染为数学', () => {
@@ -162,8 +186,8 @@ describe('Markdown math', () => {
     expect(container.textContent).toContain('$y$')
   })
 
-  it('代码高亮仍然生效', () => {
+  it('代码高亮仍然生效', async () => {
     const { container } = render(<Markdown source={'```js\nconst x = 1\n```'} />)
-    expect(container.querySelector('code.hljs')).not.toBeNull()
+    await waitFor(() => expect(container.querySelector('code.hljs')).not.toBeNull())
   })
 })

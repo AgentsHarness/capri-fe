@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import Convert from 'ansi-to-html'
+import { createModuleHook } from '../../hooks/useLazyModule'
 
 /**
  * Shared ANSI/VT → styled-text renderer for terminal/command output.
@@ -23,7 +23,10 @@ import Convert from 'ansi-to-html'
  * — cursor moves / erases / private modes carry no color info), while
  * KEEPING SGR `…m` color sequences for the converter.
  */
-const ansi = new Convert({ fg: '#d4d4d4', bg: 'transparent', escapeXML: true })
+const useAnsi = createModuleHook(async () => {
+  const { default: Convert } = await import('ansi-to-html')
+  return new Convert({ fg: '#d4d4d4', bg: 'transparent', escapeXML: true })
+})
 
 // Escape-text `\xNN` (no raw control bytes — V8's RegExp silently drops
 // raw ESC/BEL embedded in pattern strings).
@@ -32,11 +35,20 @@ const PRE_STRIP = new RegExp(
     `|\\x1b[P_^][^\\x1b\\x07]*(?:\\x07|\\x1b\\\\)?` + // DCS / APC / PM
     `|\\x1b\\[[0-9;:?>=]*[^0-9;:?>=m]` + // CSI NOT ending in m (cursor/erase/private `?25l`…)
     `|\\x1b[()][0-9A-Za-z]` + // charset designation
-    `|\\x1b[78=EDHMZc]`, // single-char ESC commands (save/restore cursor, keypad, …)
+    `|\\x1b[78=EDHMZc]` + // single-char ESC commands (save/restore cursor, keypad, …)
+    `|\\x08+`, // ansi-to-html also removes backspaces
   'g',
 )
 
+const ESC = '\x1b'
+const SGR = new RegExp(ESC + '\\[[0-9;:]*m', 'g')
+
 export function Ansi({ text, className }: { text: string; className?: string }) {
-  const html = useMemo(() => ansi.toHtml(text.replace(PRE_STRIP, '')), [text])
-  return <span className={className} dangerouslySetInnerHTML={{ __html: html }} />
+  const clean = useMemo(() => text.replace(PRE_STRIP, ''), [text])
+  const styled = clean.includes(ESC)
+  const [ansi] = useAnsi(styled)
+  const html = useMemo(() => styled && ansi ? ansi.toHtml(clean) : undefined, [ansi, clean, styled])
+  if (html !== undefined) return <span className={className} dangerouslySetInnerHTML={{ __html: html }} />
+  // 普通文本直接交给 React 转义，颜色模块尚未到达时先显示可读的正文。
+  return <span className={className}>{styled ? clean.replace(SGR, '') : clean}</span>
 }

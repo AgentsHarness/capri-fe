@@ -1,12 +1,14 @@
 import { usePane } from '../../hooks/usePane'
 import { extensionScope, feature } from '../../store/chat/extensions'
-import { MemoryModal } from './settings/MemoryModal'
+import { deferredPanel } from './DeferredPanel'
 import { AgentsModal } from './settings/AgentsModal'
-import { McpPanel } from './tools/McpPanel'
-import { ExtensionsModal } from './tools/ExtensionsModal'
-import { PlanViewerModal } from '../approvals/PlanViewerModal'
-import { WorkflowPanel } from './tools/WorkflowPanel'
-import { TeamPanel } from './tools/TeamPanel'
+
+const Memory = deferredPanel(() => import('./settings/MemoryModal'))
+const Mcp = deferredPanel(() => import('./tools/McpPanel'))
+const Extensions = deferredPanel(() => import('./tools/ExtensionsModal'))
+const Plan = deferredPanel(() => import('../approvals/PlanViewerModal'))
+const Workflow = deferredPanel(() => import('./tools/WorkflowPanel'))
+const Team = deferredPanel(() => import('./tools/TeamPanel'))
 
 export function RuntimePanels({ mcpOpen, closeMcp }: { mcpOpen: boolean; closeMcp: () => void }) {
   const { useChatStore, useUiStore } = usePane()
@@ -14,16 +16,31 @@ export function RuntimePanels({ mcpOpen, closeMcp }: { mcpOpen: boolean; closeMc
   const memory = useChatStore(s => !!feature(s, 'memory'))
   const plan = useChatStore(s => !!feature(s, 'plan'))
   const workflows = useChatStore(s => !!feature(s, 'workflows'))
-  const teamOpen = useUiStore(s => s.overlay?.kind === 'dsh-team')
-  const team = useChatStore(s => teamOpen && feature(s, 'team') ? extensionScope(s) : undefined)
-  const catalogs = useChatStore(s => !!(feature(s, 'plugins') || feature(s, 'hooks') || feature(s, 'skills')))
+  const overlay = useUiStore(s => s.overlay?.kind)
+  const close = () => useUiStore.getState().closeOverlay(overlay)
+  const team = useChatStore(s => overlay === 'dsh-team' && feature(s, 'team') ? extensionScope(s) : undefined)
+  const catalogs = useChatStore(s => overlay === 'extensions' &&
+    (workflows || !!(feature(s, 'plugins') || feature(s, 'hooks') || feature(s, 'skills'))))
   return <>
-    {memory && <MemoryModal />}
+    {memory && <Memory active={overlay === 'memory'} onClose={close}>
+      {({ MemoryModal }) => <MemoryModal />}
+    </Memory>}
+    {/* /agents 和 /personas 依赖挂载时注册的命令入口。 */}
     {agents && <AgentsModal />}
-    {mcpOpen && <McpPanel open onClose={closeMcp} />}
-    {(catalogs || workflows) && <ExtensionsModal />}
-    {plan && <PlanViewerModal />}
-    {workflows && <WorkflowPanel />}
-    {team && <TeamPanel key={team} scope={team} />}
+    {mcpOpen && <Mcp onClose={closeMcp}>
+      {({ McpPanel }) => <McpPanel open onClose={closeMcp} />}
+    </Mcp>}
+    {catalogs && <Extensions onClose={close}>
+      {({ ExtensionsModal }) => <ExtensionsModal />}
+    </Extensions>}
+    {plan && <Plan active={overlay === 'plan-viewer'} onClose={close}>
+      {({ PlanViewerModal }) => <PlanViewerModal />}
+    </Plan>}
+    {workflows && <Workflow active={overlay === 'workflow-panel'} onClose={close}>
+      {({ WorkflowPanel }) => <WorkflowPanel />}
+    </Workflow>}
+    {team && <Team key={team} onClose={close}>
+      {({ TeamPanel }) => <TeamPanel scope={team} />}
+    </Team>}
   </>
 }

@@ -3,14 +3,12 @@ import type { ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import rehypeKatex from 'rehype-katex'
-import rehypeHighlight from 'rehype-highlight'
-import 'katex/dist/katex.min.css'
 import type { Components, ExtraProps } from 'react-markdown'
 import type { Mermaid } from 'mermaid'
 import { useActiveTheme } from '../../store/theme'
+import { createModuleHook } from '../../hooks/useLazyModule'
 import { normalizeMathDelimiters } from '../../lib/mathDelimiters'
-import { markStreamTail, splitMarkdownRows, splitMarkdownStream, type MarkdownStream } from '../../lib/streamMarkdown'
+import { isPlainParagraph, markStreamTail, splitMarkdownRows, splitMarkdownStream, type MarkdownStream } from '../../lib/streamMarkdown'
 import { ZoomableImage } from './ImageLightbox'
 import { AssistantFileLink } from './AssistantVideo'
 import { AssistantImage } from './AssistantImage'
@@ -75,13 +73,6 @@ function closedMermaidBodies(source: string): Set<string> {
     i = j + 1
   }
   return set
-}
-
-/** Whether a code-block className marks a mermaid fence (first info token). */
-function mermaidClass(className: string): boolean {
-  const info = className.split(/\s+/).find((tok) => tok.startsWith('language-'))
-  if (!info) return false
-  return info.slice('language-'.length).split(/\s+/)[0].toLowerCase() === 'mermaid'
 }
 
 /** Plain text of a code node's children (strings only — highlighted blocks
@@ -264,6 +255,10 @@ const rowContainers = {
   ),
 }
 
+function Paragraph({ children }: { children?: ReactNode }) {
+  return <p className="my-1.5 first:mt-0 last:mb-0">{children}</p>
+}
+
 const baseComponents: Components = {
   ...rowContainers,
   h1: ({ children }) => (
@@ -284,7 +279,7 @@ const baseComponents: Components = {
   h6: ({ children }) => (
     <h6 className="mt-2 mb-1 text-gn-gray-dim first:mt-0">{children}</h6>
   ),
-  p: ({ children }) => <p className="my-1.5 first:mt-0 last:mb-0">{children}</p>,
+  p: Paragraph,
   // TUI 状态栏 URL 预览的最低成本对齐：hover 时 title 显示完整链接地址
   // （TUI 把目标 URL 显示在状态栏，Web 里用原生 tooltip 承担同职）。
   a: ({ href, children }) => (
@@ -376,11 +371,17 @@ function FileImage(props: { src?: string | Blob; alt?: string }) {
   return useContext(Streaming) ? props.alt : <AssistantImage {...props} />
 }
 
-// rehype-highlight 在插件初始化时注册整套语言，所有块共享同一个转换器。
-let highlight: ReturnType<typeof rehypeHighlight> | undefined
-function highlightCode() {
-  return highlight ??= rehypeHighlight()
-}
+const useKatex = createModuleHook(async () => {
+  const [{ default: rehypeKatex }] = await Promise.all([import('rehype-katex'), import('katex/dist/katex.min.css')])
+  return { plugin: rehypeKatex }
+})
+
+// rehype-highlight 在初始化时注册整套语言，所有块共享同一个转换器。
+const useHighlight = createModuleHook(async () => {
+  const { default: rehypeHighlight } = await import('rehype-highlight')
+  const highlight = rehypeHighlight()
+  return { plugin: () => highlight }
+})
 
 function FadingText({ children, node }: { children?: ReactNode } & ExtraProps) {
   return typeof children === 'string'
@@ -412,21 +413,38 @@ type BlockProps = Pick<Props, 'source' | 'workspaceFiles' | 'actionCards' | 'smo
   openFence?: boolean
 }
 
-const MarkdownBody = memo(function MarkdownBody({
+type BodyProps = BlockProps & { rows?: keyof typeof rowComponents }
+
+const MarkdownBody = memo(function MarkdownBody(props: BodyProps) {
+  if (!props.rows && !props.smoothStream && isPlainParagraph(props.source)) {
+    return <Paragraph>{props.source}</Paragraph>
+  }
+  return <RichMarkdownBody {...props} />
+})
+
+function RichMarkdownBody({
   source,
   workspaceFiles,
   actionCards,
   smoothStream,
   openFence,
   rows,
-}: BlockProps & { rows?: keyof typeof rowComponents }) {
+}: BodyProps) {
   // Delimiter normalization runs on the RAW source (before markdown
   // parsing) so `\(…\)` / `\[…\]` / `$$…$$` reach remark-math in canonical
   // `$` form. remark-math keeps math content raw, so backslashes survive
   // without escaping. Mermaid detection keeps using the raw source — the
   // normalizer copies fenced/inline code verbatim, so both views agree.
-  const normalized = normalizeMathDelimiters(source)
-  const closedMermaid = /mermaid/i.test(source) ? closedMermaidBodies(source) : undefined
+  const normalized = /[$\\]/.test(source) ? normalizeMathDelimiters(source) : source
+  const dollars = normalized.includes('$')
+  const fenced = /```|~~~/.test(source)
+  const [katex, loadKatex] = useKatex()
+  const [syntax, loadSyntax] = useHighlight()
+  // 同一篇正文的排版插件陆续就绪时，复用已有图表，避免重新挂载并绘制。
+  const closedMermaid = useMemo(
+    () => /mermaid/i.test(source) ? closedMermaidBodies(source) : undefined,
+    [source],
+  )
   const components = useMemo<Components>(() => ({
     ...baseComponents,
     ...(rows && rowComponents[rows]),
@@ -434,13 +452,18 @@ const MarkdownBody = memo(function MarkdownBody({
     img: workspaceFiles ? FileImage : baseComponents.img,
     mark: FadingText,
     code: ({ className, children }) => {
-      const isBlock = typeof className === 'string' && className.includes('language-')
-      if (isBlock) {
-        const text = nodeText(children)
-        if (mermaidClass(className) && closedMermaid?.has(normalizeSource(text))) {
-          return <MermaidDiagram source={text} />
+      const classes = className?.split(/\s+/)
+      const language = classes?.find(token => token.startsWith('language-'))
+      if (language) {
+        if (closedMermaid && language.toLowerCase() === 'language-mermaid') {
+          const text = nodeText(children)
+          if (closedMermaid.has(normalizeSource(text))) return <MermaidDiagram source={text} />
         }
-        return <code className={`${className} text-gn-fg2`}>{children}</code>
+        // 由解析结果触发下载。行内代码和 shell 里的 $ 不会加载 KaTeX，
+        // 未闭合的嵌套围栏仍然等到收口才高亮。加载失败时保留代码原文。
+        const highlight = !openFence && !classes?.includes('hljs')
+        const load = language === 'language-math' ? loadKatex : highlight ? loadSyntax : undefined
+        return <code ref={load} className={`${className} text-gn-fg2`}>{children}</code>
       }
       return (
         <code className="rounded bg-gn-bg-code px-1 py-0.5 font-mono text-[12.5px] text-gn-teal">
@@ -460,23 +483,23 @@ const MarkdownBody = memo(function MarkdownBody({
       }
       return block
     },
-  }), [actionCards, closedMermaid, rows, workspaceFiles])
+  }), [actionCards, closedMermaid, loadKatex, loadSyntax, openFence, rows, workspaceFiles])
 
   return (
     <ReactMarkdown
       urlTransform={workspaceFiles ? assistantUrl : undefined}
-      remarkPlugins={[remarkGfm, remarkMath]}
+      remarkPlugins={dollars ? [remarkGfm, remarkMath] : [remarkGfm]}
       rehypePlugins={[
         ...(smoothStream ? [markStreamTail] : []),
-        [rehypeKatex, { throwOnError: false }],
-        ...(!openFence && /```|~~~/.test(source) ? [highlightCode] : []),
+        ...(katex && (dollars || fenced) ? [katex.plugin] : []),
+        ...(syntax && fenced && !openFence ? [syntax.plugin] : []),
       ]}
       components={components}
     >
       {normalized}
     </ReactMarkdown>
   )
-})
+}
 
 const StreamBlock = memo(function StreamBlock(props: BlockProps) {
   const rows = splitMarkdownRows(props.source)

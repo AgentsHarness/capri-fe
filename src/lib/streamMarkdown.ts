@@ -13,6 +13,12 @@ export type MarkdownStream = {
 
 type MarkdownElement = NonNullable<ExtraProps['node']>
 
+// 只放行确定会生成单个纯文本段落的行。首尾空白、块标记、行内语法、
+// 字符实体、GFM 裸链接和邮箱都交给原解析器，避免自行解释 Markdown。
+export function isPlainParagraph(source: string): boolean {
+  return source.length > 0 && !/^[\s#>+-]|^\d{1,9}[.)]|\s$|[\0\r\n\t`*_~$\\[<&@:]|www\./i.test(source)
+}
+
 /** 只标记末尾仍在增长的正文。已闭合的行内格式、公式和高亮代码直接显示。 */
 export function markStreamTail() {
   return (tree: Pick<MarkdownElement, 'children'>) => {

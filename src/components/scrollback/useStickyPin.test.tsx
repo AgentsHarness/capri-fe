@@ -85,7 +85,12 @@ function setup(rows: Array<[ScrollEntry, HTMLElement]>) {
     ),
   )
   act(() => {
-    for (const [e, el] of rows) result.current.userEls.current.set(e.id, el)
+    for (const [e, el] of rows) {
+      el.dataset.entryId = e.id
+      el.dataset.entryKind = 'user'
+      box.append(el)
+    }
+    result.current.indexUserRows()
     result.current.updatePinned()
   })
   return { result, box, setScrollTop }
@@ -107,6 +112,30 @@ it('下一条消息的上边距进入吸顶区时保持完整，气泡进入后�
 })
 
 describe('useStickyPin directory active', () => {
+  it('长会话按上下边界选出不同轮次，内容变高后用最新位置重新定位', () => {
+    let shift = 0
+    let reads = 0
+    const rows = Array.from({ length: 256 }, (_, index): [ScrollEntry, HTMLElement] => {
+      const row = document.createElement('div')
+      row.getBoundingClientRect = () => {
+        reads++
+        const top = BAR_H - ROW_H + (index - 100) * 100 + shift
+        return new DOMRect(0, top, 900, ROW_H)
+      }
+      return [{ ...U1, id: String(index) }, row]
+    })
+    const { result } = setup(rows)
+    // 第 100 行的底边恰在吸顶线，第 104 行的顶边还在视口内。
+    expect(result.current.pinned?.id).toBe('100')
+    expect(result.current.navActiveId).toBe('104')
+    shift = 3
+    reads = 0
+    act(() => result.current.updatePinned())
+    expect(result.current.pinned).toBeNull()
+    expect(result.current.navActiveId).toBe('103')
+    expect(reads).toBeLessThan(rows.length)
+  })
+
   it('多轮在一屏内且无需滚动时高亮最后一轮', () => {
     const { result, box, setScrollTop } = setup([[U1, makeRow(60)], [U2, makeRow(210)]])
     Object.defineProperty(box, 'scrollHeight', { value: box.clientHeight })
@@ -139,9 +168,7 @@ describe('useStickyPin directory active', () => {
 
   it('手动跳转后保持目标高亮，再滚动时重新按最后可见轮次高亮', () => {
     const first = makeRow(BAR_H)
-    first.dataset.entryId = U1.id
-    const { result, box, setScrollTop } = setup([[U1, first], [U2, makeRow(230)]])
-    box.append(first)
+    const { result, setScrollTop } = setup([[U1, first], [U2, makeRow(230)]])
     act(() => result.current.jumpToUserEntry(U1.id))
     act(() => result.current.updatePinned())
     expect(result.current.navActiveId).toBe('u1')
@@ -166,12 +193,13 @@ describe('useStickyPin directory active', () => {
   })
 
   it('用户行全部卸载后目录高亮清空', () => {
-    const { result } = setup([
+    const { result, box } = setup([
       [U1, makeRow(200)],
       [U2, makeRow(1000)],
     ])
     act(() => {
-      result.current.userEls.current.clear()
+      box.replaceChildren()
+      result.current.indexUserRows()
       result.current.updatePinned()
     })
     expect(result.current.navActiveId).toBeNull()

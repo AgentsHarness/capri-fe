@@ -74,7 +74,6 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const mode = useChatStore((s) => s.mode)
   const hostId = useChatStore((s) => s.selectedHostId)
   const open = useUiStore((s) => s.overlay?.kind === 'settings')
-  const openSettings = useUiStore((s) => s.openOverlay)
   const close = useUiStore((s) => s.closeOverlay)
   const runtimes = useChatStore(s => {
     if (!open || s.guestIdentity || (s.conn !== 'ready' && s.conn !== 'busy')) return
@@ -87,24 +86,6 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const [keepCapriMounted, setKeepCapriMounted] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!surface.ownsKeys(e)) return
-      if (useChatStore.getState().guestIdentity || e.key !== 'F2' || e.metaKey || e.ctrlKey || e.altKey) return
-      const target = e.target as HTMLElement | null
-      const inField =
-        !!target &&
-        (target.tagName === 'TEXTAREA' ||
-          target.tagName === 'INPUT' ||
-          target.isContentEditable)
-      if (inField) return
-      e.preventDefault()
-      openSettings({ kind: 'settings' })
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [useChatStore, surface, openSettings])
 
   useEffect(() => {
     if (!open || !transport.prefsOrigin()) {

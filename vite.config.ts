@@ -26,11 +26,8 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        // 主 chunk 拆 vendor：react 系与 markdown 栈各归一组独立 chunk。
-        // 收益在缓存——vendor 只在依赖升级时重下，日常发版只更新小的
-        // 业务 chunk；顺带把主 chunk 压回 500 kB 警告线内。
-        // 注意：test 必须精确到包名，绝不能用 /node_modules/ 裸匹配——
-        // 会把 mermaid/katex 的懒加载 chunk 合并进 vendor，破坏按需加载。
+        // 只归并首屏需要的 Markdown 基础解析器。rehype-katex、rehype-highlight
+        // 和语言包跟随动态入口拆分，避免命令行的 bash 高亮引入所有语言。
         codeSplitting: {
           groups: [
             {
@@ -39,7 +36,7 @@ export default defineConfig({
             },
             {
               name: 'markdown-vendor',
-              test: /node_modules[\\/](react-markdown|remark[^/]*|rehype[^/]*|micromark[^/]*|mdast-util-[^/]*|hast-util-[^/]*|unist-util-[^/]*|unified|vfile[^/]*|highlight\.js|lowlight|comma-separated-tokens|property-information|space-separated-tokens|stringify-entities|parse-entities|character-entities|decode-named-character-reference|ccount|escape-string-regexp|is-plain-obj|trough|bail|devlop|trim-lines|zwitch|html-void-elements)[\\/]/,
+              test: /node_modules[\\/](react-markdown|remark[^/]*|micromark[^/]*|mdast-util-[^/]*|hast-util-[^/]*|unist-util-[^/]*|unified|vfile[^/]*|comma-separated-tokens|property-information|space-separated-tokens|stringify-entities|parse-entities|character-entities|decode-named-character-reference|ccount|escape-string-regexp|is-plain-obj|trough|bail|devlop|trim-lines|zwitch|html-void-elements)[\\/]/,
             },
           ],
         },
