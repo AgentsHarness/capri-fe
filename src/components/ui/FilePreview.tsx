@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useState } from 'react'
 import { usePreviewUrl } from '../../hooks/usePreviewUrl'
 import { videoBlob } from '../../lib/fileTransfer'
+import { Markdown } from './Markdown'
 
 export function VideoPlayer({ src, name }: { src: string; name: string }) {
   const [failed, setFailed] = useState(false)
@@ -58,6 +59,33 @@ function TextPreview({ file }: { file: Blob }) {
   )
 }
 
+function MarkdownPreview({ file }: { file: Blob }) {
+  const [source, setSource] = useState<string>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    file.text().then(value => {
+      if (active) setSource(value)
+    }).catch(() => {
+      if (active) setFailed(true)
+    })
+    return () => { active = false }
+  }, [file])
+  if (failed) return <p className="p-4 text-gn-muted">无法预览，请下载后查看。</p>
+  if (source == null) return <p className="p-4 text-gn-muted">正在读取…</p>
+  if (!source.trim()) return <p className="p-4 text-gn-muted">空文件</p>
+  return (
+    <div className="max-h-[58cqh] overflow-auto p-4 text-[13px] leading-relaxed">
+      <Markdown source={source} />
+    </div>
+  )
+}
+
+function isMarkdownFile(file: Blob, name: string) {
+  const mime = file.type.split(';', 1)[0].trim().toLowerCase()
+  return mime === 'text/markdown' || mime === 'text/x-markdown' || /\.(?:md|markdown)$/i.test(name)
+}
+
 export const FilePreview = memo(function FilePreview({ file, name }: { file: Blob; name: string }) {
   const source = useMemo(() => {
     if (file.type === 'text/html') {
@@ -68,6 +96,7 @@ export const FilePreview = memo(function FilePreview({ file, name }: { file: Blo
     return videoBlob(file, name)
   }, [file, name])
   const url = usePreviewUrl(source)
+  if (isMarkdownFile(file, name)) return <MarkdownPreview file={file} />
   if (file.type === 'text/plain') return <TextPreview file={file} />
   if (!source) return <p className="p-5 text-gn-muted">此格式暂时无法预览，请下载后查看。</p>
   if (!url) return null
