@@ -11,68 +11,68 @@
 @custom-variant max-md { @container capri (width < 48rem) { @slot; } }
 
 /*
- * Semantic color tokens (defaults = GrokNight).
+ * Semantic color tokens (defaults = Codex Light).
  * Runtime theme switch overwrites these on :root via applyTokens().
  * Ported from xai-grok-pager-render themes.
  */
 @theme {
-  --color-gn-bg: #0a0a0a;
-  --color-gn-bg-base: #141414;
-  --color-gn-bg-dark: #0c0c0c;
-  --color-gn-bg-highlight: #242424;
-  --color-gn-bg-code: #1c1c1c;
-  --color-gn-bg-hover: #2c2c2c;
-  --color-gn-bg-visual: #363636;
+  --color-gn-bg: #ffffff;
+  --color-gn-bg-base: #ffffff;
+  --color-gn-bg-dark: #f9f9fa;
+  --color-gn-bg-highlight: #ededee;
+  --color-gn-bg-code: #f5f5f6;
+  --color-gn-bg-hover: #f2f2f3;
+  --color-gn-bg-visual: #e5f1ff;
 
-  --color-gn-fg: #e1e1e1;
-  --color-gn-fg2: #c8c8c8;
-  --color-gn-muted: #6c6c6c;
-  --color-gn-gray: #787878;
-  --color-gn-gray-dim: #585858;
-  --color-gn-gutter: #414141;
+  --color-gn-fg: #1d2024;
+  --color-gn-fg2: #41454a;
+  --color-gn-muted: #6c7178;
+  --color-gn-gray: #60656c;
+  --color-gn-gray-dim: #83888f;
+  --color-gn-gutter: #787e86;
 
-  --color-gn-magenta: #bb9af7;
-  --color-gn-blue: #7aa2f7;
-  --color-gn-cyan: #7dcfff;
-  --color-gn-green: #9ece6a;
-  --color-gn-green1: #73daca;
-  --color-gn-orange: #ff9e64;
-  --color-gn-yellow: #e0af68;
-  --color-gn-red: #f7768e;
-  --color-gn-teal: #1abc9c;
-  --color-gn-purple: #9d7cd8;
-  --color-gn-plan: #ffdb8d;
+  --color-gn-magenta: #275fa7;
+  --color-gn-blue: #1966bd;
+  --color-gn-cyan: #255e96;
+  --color-gn-green: #187346;
+  --color-gn-green1: #137467;
+  --color-gn-orange: #a15210;
+  --color-gn-yellow: #906300;
+  --color-gn-red: #bd343e;
+  --color-gn-teal: #08736d;
+  --color-gn-purple: #7446ad;
+  --color-gn-plan: #8f5c12;
 
-  --color-gn-prompt-border: #323237;
-  --color-gn-prompt-border-active: #505058;
-  --color-gn-selection: #3c3c41;
-  --color-gn-hover-border: #1e1e22;
+  --color-gn-prompt-border: #e4e5e7;
+  --color-gn-prompt-border-active: #cdd0d4;
+  --color-gn-selection: #adc5df;
+  --color-gn-hover-border: #e9eaec;
 
-  --color-gn-diff-del-bg: #420e14;
-  --color-gn-diff-del-fg: #f7768e;
-  --color-gn-diff-ins-bg: #063806;
-  --color-gn-diff-ins-fg: #9ece6a;
+  --color-gn-diff-del-bg: #ffebec;
+  --color-gn-diff-del-fg: #a52b36;
+  --color-gn-diff-ins-bg: #e5f6eb;
+  --color-gn-diff-ins-fg: #16663f;
 
-  --color-gn-link: #7aa6da;
+  --color-gn-link: #1466b8;
 
   /* Theme accent slots (mirrors xai-grok-pager-render Theme) */
-  --color-gn-accent-running: #bb9af7;
-  --color-gn-accent-tool: #787878;
-  --color-gn-accent-success: #9ece6a;
-  --color-gn-accent-error: #f7768e;
-  --color-gn-accent-thinking: #bb9af7;
-  --color-gn-accent-assistant: #bb9af7;
-  --color-gn-accent-user: #c8c8c8;
-  --color-gn-accent-system: #7aa2f7;
-  --color-gn-accent-skill: #7aa2f7;
-  --color-gn-accent-plan: #ffdb8d;
-  --color-gn-accent-verify: #bb9af7;
-  --color-gn-accent-feedback: #73daca;
-  --color-gn-accent-remember: #9ece6a;
-  --color-gn-accent-model: #1abc9c;
-  --color-gn-warning: #e0af68;
-  --color-gn-path: #ff9e64;
-  --color-gn-md-code: #3a95ab;
+  --color-gn-accent-running: #275fa7;
+  --color-gn-accent-tool: #60656c;
+  --color-gn-accent-success: #187346;
+  --color-gn-accent-error: #bd343e;
+  --color-gn-accent-thinking: #275fa7;
+  --color-gn-accent-assistant: #275fa7;
+  --color-gn-accent-user: #41454a;
+  --color-gn-accent-system: #1966bd;
+  --color-gn-accent-skill: #1966bd;
+  --color-gn-accent-plan: #8f5c12;
+  --color-gn-accent-verify: #275fa7;
+  --color-gn-accent-feedback: #137467;
+  --color-gn-accent-remember: #187346;
+  --color-gn-accent-model: #08736d;
+  --color-gn-warning: #906300;
+  --color-gn-path: #a15210;
+  --color-gn-md-code: #24282d;
 
   /* 字体栈顺序：macOS 专有字体 → 微软雅黑 → Windows 专有字体 → 通用族。
      Windows 上 SF Mono / Menlo / PingFang / Hiragino 都不存在，UI、正文、

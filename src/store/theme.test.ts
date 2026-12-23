@@ -14,11 +14,11 @@ describe('useThemeStore', () => {
     off()
   })
 
-  it.each(['tokyonight', 'rosepine-moon', 'oscura-midnight'])('旧主题 %s 回落到 Grok 深色', (theme) => {
+  it.each(['tokyonight', 'rosepine-moon', 'oscura-midnight'])('旧主题 %s 回落到 Codex 浅色', (theme) => {
     localStorage.setItem('capri-fe.theme', theme)
     const off = useThemeStore.getState().init()
-    expect(localStorage.getItem('capri-fe.theme')).toBe('groknight')
-    expect(document.documentElement.dataset.theme).toBe('groknight')
+    expect(localStorage.getItem('capri-fe.theme')).toBe('codex')
+    expect(document.documentElement.dataset.theme).toBe('codex')
     off()
   })
 
@@ -26,19 +26,19 @@ describe('useThemeStore', () => {
     localStorage.setItem('capri-fe.theme', 'auto')
     vi.stubGlobal('matchMedia', () => ({ matches: dark }))
     const off = useThemeStore.getState().init()
-    expect(localStorage.getItem('capri-fe.theme')).toBe(dark ? 'groknight' : 'grokday')
+    expect(localStorage.getItem('capri-fe.theme')).toBe(dark ? 'codex-night' : 'codex')
     off()
   })
 
-  it('默认 Grok 深色，跨标签页同步并保存当前主题的明暗切换', () => {
+  it('默认 Codex 浅色，跨标签页同步并保存当前主题的明暗切换', () => {
     const off = useThemeStore.getState().init()
-    expect(document.documentElement.dataset.theme).toBe('groknight')
-    localStorage.setItem('capri-fe.theme', 'codex')
-    window.dispatchEvent(new StorageEvent('storage', { key: 'capri-fe.theme', newValue: 'codex' }))
     expect(document.documentElement.dataset.theme).toBe('codex')
+    localStorage.setItem('capri-fe.theme', 'codex-night')
+    window.dispatchEvent(new StorageEvent('storage', { key: 'capri-fe.theme', newValue: 'codex-night' }))
+    expect(document.documentElement.dataset.theme).toBe('codex-night')
     useThemeStore.getState().toggleDarkMode()
-    expect(localStorage.getItem('capri-fe.theme')).toBe('codex-night')
-    expect(document.documentElement.dataset.polarity).toBe('dark')
+    expect(localStorage.getItem('capri-fe.theme')).toBe('codex')
+    expect(document.documentElement.dataset.polarity).toBe('light')
     off()
   })
 })

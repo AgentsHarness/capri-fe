@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { loadStr, saveStr } from '../lib/storage'
 import { KEY } from '../lib/keys'
 import { applyTokens } from '../theme/tokens'
-import { getTheme, type ThemeId } from '../theme/palettes'
+import { DEFAULT_THEME_ID, getTheme, type ThemeId } from '../theme/palettes'
 
 type ThemeState = {
   preference: ThemeId
@@ -20,7 +20,7 @@ function apply(id: ThemeId) {
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
-  preference: 'groknight',
+  preference: DEFAULT_THEME_ID,
   setTheme: (id) => {
     saveStr(KEY.theme, id)
     apply(id)
@@ -33,9 +33,9 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   init: () => {
     const restore = () => {
       const saved = loadStr(KEY.theme)
-      // 旧版 Auto 按当前系统外观迁移一次，其余已移除的深色主题回落到 Grok 深色。
+      // 旧版 Auto 按当前系统外观迁移一次，其余已移除的旧主题回落到默认的 Codex 浅色。
       const preference = saved === 'auto'
-        ? window.matchMedia('(prefers-color-scheme: dark)').matches ? 'groknight' : 'grokday'
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches ? 'codex-night' : DEFAULT_THEME_ID
         : getTheme(saved).id
       if (saved && saved !== preference) saveStr(KEY.theme, preference)
       apply(preference)

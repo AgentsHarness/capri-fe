@@ -170,6 +170,9 @@ export const THEMES = [
 const palettes = { groknight, grokday, codex, 'codex-night': codexNight }
 export type ThemeId = keyof typeof palettes
 
+/** 新用户与无效旧主题使用的默认配色。 */
+export const DEFAULT_THEME_ID: ThemeId = 'codex'
+
 const variants = THEMES.flatMap(family =>
   (['dark', 'light'] as const).map(polarity => {
     const id = family[polarity]
@@ -178,5 +181,6 @@ const variants = THEMES.flatMap(family =>
 )
 
 export function getTheme(id: string | null) {
-  return variants.find(theme => theme.id === id) ?? variants[0]
+  return variants.find(theme => theme.id === id)
+    ?? variants.find(theme => theme.id === DEFAULT_THEME_ID)!
 }
