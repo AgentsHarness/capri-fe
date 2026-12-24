@@ -11,6 +11,7 @@ import {
   sealThought,
   sealThoughtVisual,
   thoughtElapsedMs,
+  thoughtStartedAt,
 } from '../stream'
 import { adoptLiveTurnStart, eventPromptId } from '../turnStatus'
 import {
@@ -465,6 +466,14 @@ export function handleUserStreamEvent(
           break
         }
         const elapsedMs = thoughtElapsedMs(ev)
+        if (ev.thoughtId && elapsedMs != null) {
+          const { entries } = get()
+          const completed = completeThought(entries, ev)
+          if (completed !== entries) {
+            set({ entries: completed })
+            break
+          }
+        }
         // Multiple reasoning items can share the same turn stream. Commit any
         // buffered deltas to the old item before opening the next one.
         const current = get()
@@ -522,7 +531,8 @@ export function handleUserStreamEvent(
             displayMode: 'expanded' as const,
             streaming: true,
             thoughtId: ev.thoughtId,
-            startedAt: ev.thoughtStartMs ?? Date.now(),
+            ...(ev.streamStartMs != null ? { streamStartMs: ev.streamStartMs } : {}),
+            startedAt: thoughtStartedAt(ev),
             elapsedMs,
             ...(ev.liteOmitted ? { liteOmitted: ev.liteOmitted } : {}),
             // 回放页按 msgSeq 排序会把它排回回答之后（到达序），组装尾部
@@ -570,9 +580,8 @@ export function handleUserStreamEvent(
                     ...e,
                     streaming: true,
                     displayMode: 'expanded',
-                    startedAt: ev.thoughtStartMs ?? Date.now(),
+                    startedAt: thoughtStartedAt(ev, e.startedAt ?? Date.now()),
                     elapsed: undefined,
-                    elapsedMs: undefined,
                     finishedAt: undefined,
                   }
                 : e,

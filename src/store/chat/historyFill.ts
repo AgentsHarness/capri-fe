@@ -212,24 +212,37 @@ export function extractToolBodies(updates: unknown[]): Map<string, ToolBody> {
   return out
 }
 
-export type ThoughtRun = { msgSeq: number; msgSeqEnd: number; text: string }
+export type ThoughtRun =
+  | { msgSeq: number; msgSeqEnd: number; text: string }
+  | { fallbackKey: string; text: string }
+
+function thoughtKey(item: { thoughtId?: string; streamStartMs?: number }): string | undefined {
+  if (item.thoughtId) return `id:${item.thoughtId}`
+  if (item.streamStartMs != null && item.streamStartMs > 0) return `s:${item.streamStartMs}`
+}
+
 /** 从 detail=full 页里按连续 thought chunk 拼出各段正文。 */
 export function extractThoughtRuns(updates: unknown[]): ThoughtRun[] {
   const out: ThoughtRun[] = []
-  let cur: ThoughtRun | undefined
-  let thoughtId: string | undefined
+  let cur: Extract<ThoughtRun, { msgSeq: number }> | undefined
+  let runKey: string | undefined
   for (const env of updates) {
     const up = (env as RawEnvelope)?.params?.update
     if (up?.sessionUpdate !== 'agent_thought_chunk') {
       cur = undefined
       continue
     }
-    const seq = envelopeMsgSeq(env) ?? 0
+    const seq = envelopeMsgSeq(env)
     for (const ev of envelopeToEvents(env)) {
       if (ev.type !== 'thought') continue
-      if (thoughtId !== ev.thoughtId) cur = undefined
-      thoughtId = ev.thoughtId
+      const key = thoughtKey(ev)
+      if (runKey !== key || seq == null) cur = undefined
+      runKey = key
       if (!ev.text || ev.text === '…') continue
+      if (seq == null) {
+        if (key) out.push({ fallbackKey: key, text: ev.text })
+        continue
+      }
       if (!cur) {
         cur = { msgSeq: seq, msgSeqEnd: seq, text: '' }
         out.push(cur)
@@ -241,19 +254,22 @@ export function extractThoughtRuns(updates: unknown[]): ThoughtRun[] {
   return out
 }
 
-function applyThoughtBodies(entries: ScrollEntry[], runs: ThoughtRun[]): ScrollEntry[] {
+function applyThoughtBodies(entries: ScrollEntry[], runs: ThoughtRun[], ids: Set<string>): ScrollEntry[] {
   if (runs.length === 0) return entries
   let changed = false
   const next = entries.map((e) => {
     if (e.kind !== 'thought' || e.liteState === 'filled' || !e.liteOmitted) return e
     const seq = e.msgSeq
-    if (seq == null) return e
+    // Grok 透传回退没有 msgSeq。只在请求的那一轮内按思考身份拼回交错正文。
+    const key = thoughtKey(e)
+    if (seq == null && (!ids.has(e.id) || !key)) return e
     // 一条思考行的补全窗口是 [msgSeq, msgSeqEnd]。host 只在「连续
     // agent_thought_chunk」间合成，被 usage_update / 隐藏注入打断时留多条
     // run，而 FE 把它们并进了同一条目（指针不 seal）——窗口里会命中多段
     // run。只取第一段会把思考截成开头几行，必须按序拼回全部重叠片段。
-    const end = e.msgSeqEnd ?? seq
-    const covered = runs.filter((r) => r.msgSeq <= end && seq <= r.msgSeqEnd && r.text)
+    const covered = seq == null
+      ? runs.filter(r => 'fallbackKey' in r && r.fallbackKey === key)
+      : runs.filter(r => 'msgSeq' in r && r.msgSeq <= (e.msgSeqEnd ?? seq) && seq <= r.msgSeqEnd)
     if (covered.length === 0) return e
     const text = covered.map((r) => r.text).join('')
     if (!text) return e
@@ -507,16 +523,9 @@ function candidateIds(
   const out = new Set<string>()
   for (const e of entries) {
     if (want && !want.has(e.id)) continue
-    const owed =
-      e.kind === 'tool'
-        ? requireRange
-          ? toolEntryNeedsFill(e)
-          : toolEntryLiteOmitted(e)
-        : e.kind === 'thought'
-          ? requireRange
-            ? thoughtEntryNeedsFill(e)
-            : thoughtEntryLiteOmitted(e)
-          : false
+    const owed = requireRange
+      ? toolEntryNeedsFill(e) || thoughtEntryNeedsFill(e)
+      : toolEntryLiteOmitted(e) || thoughtEntryLiteOmitted(e)
     if (!owed) continue
     out.add(e.id)
   }
@@ -601,7 +610,7 @@ export function fillToolBodies(
   if (running) return running
   if (!req.background) {
     const retryable = items.some(
-      (e) => e.kind === 'tool' && ids.has(e.id) && e.liteState === 'error',
+      (e) => (e.kind === 'tool' || e.kind === 'thought') && ids.has(e.id) && e.liteState === 'error',
     )
     if (fillSettled.has(key) && !retryable) return Promise.resolve()
   }
@@ -655,7 +664,7 @@ export function fillToolBodies(
       set,
       get,
       target,
-      applyThoughtBodies(applyToolBodies(readTarget(get, target), bodies), thoughts),
+      applyThoughtBodies(applyToolBodies(readTarget(get, target), bodies), thoughts, ids),
     )
     // 结账：这一批候选里仍欠正文的行（同指纹并行拒绝、或它的实例根本不在这
     // 一页里）必须从 loading 退下来。留在 loading 上是永久 spinner，而下面
@@ -665,10 +674,8 @@ export function fillToolBodies(
       if (!req.background) relabel('error')
       return
     }
-    // settled 只记用户手势的按需拉取：批量补全用 turn 窗口键，与区间键不
-    // 相撞，但把它记进来会让「批量补失败过一次」看起来像已补全，后续展开
-    // 的手势被 settled 挡掉，永远不再重试。
-    if (!req.background) fillSettled.add(key)
+    // turnIndex 从末轮倒数，新增回合后同一个编号会指向别的内容。
+    if (!req.background && req.win.turnIndex == null) fillSettled.add(key)
   })()
   fillInflight.set(key, run)
   void run.finally(() => fillInflight.delete(key))
@@ -690,21 +697,17 @@ export function fillEntryRange(
   entryId: string,
   target: FillTarget = {},
 ): Promise<void> {
-  const s = get()
-  const e = readTarget(get, target).find((x) => x.id === entryId)
-  const owed =
-    e &&
-    (e.kind === 'tool'
-      ? toolEntryNeedsFill(e)
-        ? e
-        : undefined
-      : e.kind === 'thought' && thoughtEntryNeedsFill(e)
-        ? e
-        : undefined)
-  if (!owed) return Promise.resolve()
-  const sessionId = s.sessionId
-  const cwd = s.cwd
+  const { sessionId, cwd } = get()
   if (!sessionId || !cwd) return Promise.resolve()
+  const entries = readTarget(get, target)
+  const owed = entries.find(e => e.id === entryId)
+  if (!owed) return Promise.resolve()
+  if (!toolEntryNeedsFill(owed) && !thoughtEntryNeedsFill(owed)) {
+    if (owed.kind !== 'thought' || !thoughtEntryLiteOmitted(owed) || !thoughtKey(owed)) return Promise.resolve()
+    const job = collectLiteTurnJobs(entries, sessionId, cwd, target).find(j => j.entryIds.includes(entryId))
+    if (!job || job.win.turnIndex == null) return Promise.resolve()
+    return fillToolBodies(set, get, { ...job, fetchSessionId: target.childSessionId ?? sessionId })
+  }
   return fillToolBodies(set, get, {
     sessionId,
     cwd,
@@ -794,13 +797,7 @@ export function collectLiteTurnJobs(
   }
   if (current.length > 0) turns.push(current)
 
-  const jobs: {
-    win: FillWindow
-    entryIds: string[]
-    sessionId: string
-    cwd: string
-    target?: FillTarget
-  }[] = []
+  const jobs: (FillRequest & { entryIds: string[] })[] = []
 
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i]

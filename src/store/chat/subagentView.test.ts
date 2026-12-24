@@ -58,6 +58,36 @@ describe('subagentViewAppend — thought 耗时', () => {
       { text: 'next', streaming: true },
     ])
   })
+
+  it('迟到的结束正文只追加到同流的已完成思考，不打断下一条思考', () => {
+    const first = { thoughtId: 'a', streamStartMs: 1000, thoughtStartMs: 1100 }
+    let items = subagentViewAppend([], thought({ ...first, text: '甲' }))
+    items = subagentViewAppend(items, thought({ ...first, text: '', thoughtEndMs: 2400 }))
+    items = subagentViewAppend(items, thought({ thoughtId: 'b', text: '下一段' }))
+    items = subagentViewAppend(items, thought({ ...first, text: '乙', thoughtEndMs: 2400 }))
+    expect(items).toMatchObject([
+      { text: '甲乙', streaming: false, elapsed: '1.3s' },
+      { text: '下一段', streaming: true },
+    ])
+    items = subagentViewAppend(items, thought({
+      thoughtId: 'a', streamStartMs: 5000, thoughtStartMs: 5100, thoughtEndMs: 6800, text: '新流',
+    }))
+    expect(items.map(e => e.kind === 'thought' && e.text)).toEqual(['甲乙', '下一段', '新流'])
+  })
+
+  it('Grok 子代理思考（无 thoughtId，带 host 合成起止时间）按流分段且保留耗时', () => {
+    let items = subagentViewAppend([], thought({
+      text: 'first', streamStartMs: 1000, thoughtStartMs: 1000, thoughtEndMs: 3500,
+    }))
+    items = subagentViewAppend(items, thought({
+      text: 'second', streamStartMs: 9000, thoughtStartMs: 9000, thoughtEndMs: 10200,
+    }))
+    const sealed = sealSubagentStreaming(items)
+    expect(sealed).toMatchObject([
+      { text: 'first', streaming: false, elapsed: '2.5s' },
+      { text: 'second', streaming: false, elapsed: '1.2s' },
+    ])
+  })
 })
 
 it('子代理插话未直播时仍按原生生成时间分开前后两段回复', () => {

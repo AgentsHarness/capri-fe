@@ -93,6 +93,7 @@ export type ScrollEntry =
       startedAt?: number
       finishedAt?: number
       thoughtId?: string
+      streamStartMs?: number
       /** Derived only from this reasoning item's explicit timestamps. */
       elapsedMs?: number
       /**

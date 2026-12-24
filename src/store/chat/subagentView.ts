@@ -8,7 +8,7 @@ import type {
 import type { SetState } from './types'
 import { nid } from './ids'
 import { imageSrc, toolVerb } from './format'
-import { completeThought, finishThought, thoughtElapsedMs } from './stream'
+import { completeThought, finishThought, thoughtElapsedMs, thoughtStartedAt } from './stream'
 import { extractTarget, isBashModeTool, mergeToolCall, toolCallIdOf, toolKindName } from './tools'
 import { liteMark } from './envelopeParse'
 import { turnEndMarkerText, wireElapsedMs } from './turnStatus'
@@ -179,10 +179,21 @@ export function subagentViewAppend(
     }
     case 'thought': {
       const text = ev.text ?? ''
-      if (!text) return completeThought(items, ev)
       const elapsedMs = thoughtElapsedMs(ev)
+      if (!text || (ev.thoughtId && elapsedMs != null)) {
+        const completed = completeThought(items, ev)
+        if (!text || completed !== items) return completed
+      }
       const last = items[items.length - 1]
-      if (last?.kind === 'thought' && last.streaming && last.thoughtId === ev.thoughtId) {
+      const sameRun =
+        last?.kind === 'thought' &&
+        last.streaming &&
+        last.thoughtId === ev.thoughtId &&
+        (last.thoughtId != null ||
+          last.streamStartMs == null ||
+          ev.streamStartMs == null ||
+          last.streamStartMs === ev.streamStartMs)
+      if (sameRun) {
         const next = [...items]
         next[next.length - 1] = {
           ...last,
@@ -201,7 +212,8 @@ export function subagentViewAppend(
         streaming: true,
         displayMode: 'expanded',
         thoughtId: ev.thoughtId,
-        startedAt: ev.thoughtStartMs ?? Date.now(),
+        ...(ev.streamStartMs != null ? { streamStartMs: ev.streamStartMs } : {}),
+        startedAt: thoughtStartedAt(ev),
         elapsedMs,
         ...thoughtLiteCoord(ev),
       })

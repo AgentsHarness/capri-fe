@@ -713,6 +713,42 @@ describe('只填工具正文的补全', () => {
     )
   })
 
+  it.each(['展开', '批量'])('Grok 无 msgSeq 的回退页按流补回交错思考正文（%s）', async mode => {
+    const page = (lite: boolean) => {
+      const thought = (streamStartMs: number, text: string) => ({
+        sessionUpdate: 'agent_thought_chunk',
+        content: lite ? { type: 'text', omitted: 20 } : { type: 'text', text },
+        _meta: {
+          streamStartMs, thoughtStartMs: streamStartMs, thoughtEndMs: streamStartMs + 2000,
+          ...(lite ? { lite: { omitted: 20 } } : {}),
+        },
+      })
+      const updates = [
+        { sessionUpdate: 'user_message_chunk', content: '问题' },
+        thought(T0, '甲'),
+        { sessionUpdate: 'agent_message_chunk', content: '回答', _meta: { streamStartMs: T0 } },
+        thought(T0, '乙'),
+        thought(T0 + 5000, '丙'),
+        { sessionUpdate: 'turn_completed', stop_reason: 'end_turn' },
+      ].map(update => ({ method: 'session/update', params: { sessionId: SID, update } }))
+      return { updates, promptStarts: [0], totalCount: updates.length }
+    }
+    vi.mocked(transport.loadSessionHistory)
+      .mockResolvedValueOnce({ ...page(true), projected: 'lite' })
+      .mockResolvedValue(page(false))
+    await useChatStore.getState().loadHistory(SID, CWD)
+    const thoughts = () => useChatStore.getState().entries.filter(e => e.kind === 'thought')
+    expect(thoughts()).toHaveLength(2)
+    if (mode === '展开') useChatStore.getState().toggleThought(thoughts()[0].id)
+    else await fillAllLiteTurns()
+    await vi.waitFor(() => expect(thoughts()).toMatchObject([
+      { text: '甲乙', elapsed: '2.0s', liteState: 'filled' },
+      { text: '丙', elapsed: '2.0s', liteState: 'filled' },
+    ]))
+    expect(fullCalls()).toHaveLength(1)
+    expect(fullCalls()[0]?.[2]).toEqual({ turnIndex: 1, detail: 'full' })
+  })
+
   it('补全失败静默：不打 loading / error，也不改 UI', async () => {
     vi.mocked(transport.loadSessionHistory)
       .mockResolvedValueOnce(litePage())
@@ -2457,5 +2493,17 @@ describe('子代理迷你视图：合成信封的补全窗口', () => {
     if (!filled || filled.kind !== 'thought') throw new Error('expected thought row')
     expect(filled.liteState).toBe('filled')
     expect(filled.text).toBe('先看 再看 再定')
+  })
+
+  it('extractThoughtRuns 无 thoughtId 时按 streamStartMs 切分相邻思考', () => {
+    const updates = [
+      env(1, { sessionUpdate: 'agent_thought_chunk', content: '流1甲', _meta: { streamStartMs: 1000 } }),
+      env(2, { sessionUpdate: 'agent_thought_chunk', content: '流1乙', _meta: { streamStartMs: 1000 } }),
+      env(3, { sessionUpdate: 'agent_thought_chunk', content: '流2', _meta: { streamStartMs: 5000 } }),
+    ]
+    expect(extractThoughtRuns(updates)).toEqual([
+      { msgSeq: 1, msgSeqEnd: 2, text: '流1甲流1乙' },
+      { msgSeq: 3, msgSeqEnd: 3, text: '流2' },
+    ])
   })
 })

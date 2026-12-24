@@ -2,7 +2,7 @@ import type { AcpEvent, ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { nid } from '../ids'
 import { formatTurnDuration, toolVerb } from '../format'
-import { streamFor, flushLiveStream, sealAssistantStream, sealThought } from '../stream'
+import { streamFor, finishThought, flushLiveStream, sealAssistantStream, sealThought } from '../stream'
 import {
   adoptLiveTurnStart,
   cancellationContextText,
@@ -308,15 +308,7 @@ export function handleTurnEndEvent(
                 return { ...e, streaming: false }
               }
               if (e.kind === 'thought' && e.streaming) {
-                return {
-                  ...e,
-                  streaming: false,
-                  finishedAt: Date.now(),
-                  // foldPinned（display_mode_pinned）豁免收口折叠。
-                  ...(e.foldPinned
-                    ? {}
-                    : { displayMode: 'collapsed' as const }),
-                }
+                return finishThought(e)
               }
               if (
                 e.kind === 'tool' &&

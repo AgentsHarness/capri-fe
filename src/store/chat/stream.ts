@@ -142,6 +142,13 @@ export function thoughtElapsedMs(ev: ThoughtEvent): number | undefined {
   return start > 0 && end > start ? end - start : undefined
 }
 
+export function thoughtStartedAt(ev: ThoughtEvent, fallback = Date.now()): number {
+  if (ev.thoughtStartMs != null && Number.isSafeInteger(ev.thoughtStartMs) && ev.thoughtStartMs > 0) {
+    return ev.thoughtStartMs
+  }
+  return fallback
+}
+
 export function finishThought(entry: ThoughtEntry): ThoughtEntry {
   return {
     ...entry,
@@ -155,12 +162,20 @@ export function finishThought(entry: ThoughtEntry): ThoughtEntry {
 /** A completion can arrive after another item has already taken over the stream. */
 export function completeThought(items: ScrollEntry[], ev: ThoughtEvent): ScrollEntry[] {
   if (!ev.thoughtId) return items
-  const index = items.findLastIndex(e => e.kind === 'thought' && e.thoughtId === ev.thoughtId)
+  const index = items.findLastIndex(e =>
+    e.kind === 'thought' && e.thoughtId === ev.thoughtId &&
+    (e.streamStartMs == null || ev.streamStartMs == null || e.streamStartMs === ev.streamStartMs),
+  )
   const entry = items[index]
   if (entry?.kind !== 'thought') return items
-  const next = items.slice()
-  next[index] = finishThought({ ...entry, elapsedMs: thoughtElapsedMs(ev) })
-  return next
+  // DSH can send the last few characters after a timing-only completion.
+  // Append to the closed row without taking the stream back from the answer.
+  if (ev.text) {
+    if (entry.streaming) return items
+    return items.with(index, { ...entry, text: entry.text + ev.text })
+  }
+  const elapsedMs = thoughtElapsedMs(ev) ?? entry.elapsedMs
+  return items.with(index, finishThought({ ...entry, elapsedMs }))
 }
 
 /**
@@ -341,6 +356,9 @@ export const streamFor = paneService(() => {
         // 已收口/被清除：丢弃缓冲文本。
         return
       }
+      const prevElapsedMs =
+        s.liveStream?.entryId === openThoughtId ? s.liveStream.elapsedMs : undefined
+      const nextElapsedMs = bufElapsedMs ?? prevElapsedMs
       set({
         conn: 'busy',
         phaseText: 'Thinking…',
@@ -357,7 +375,7 @@ export const streamFor = paneService(() => {
             (s.liveStream?.entryId === openThoughtId ? s.liveStream.text : '') +
             text,
           // Last chunk wins (TUI tracker updates on every chunk).
-          ...(bufElapsedMs != null ? { elapsedMs: bufElapsedMs } : {}),
+          ...(nextElapsedMs != null ? { elapsedMs: nextElapsedMs } : {}),
         },
       })
       assertStreamInvariants(get(), 'flushStreamBuf:thought')

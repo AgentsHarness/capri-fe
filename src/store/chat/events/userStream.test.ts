@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { flushStreamBuf } from '../stream'
 import { handleUserStreamEvent } from './userStream'
 import { handleToolEvent } from './tools'
+import { handleTurnEndEvent } from './turnEnd'
 import type { AcpEvent, ScrollEntry } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 
@@ -205,6 +206,41 @@ describe('userStream — 同流 thinking → answer 切换', () => {
     expect(state().openThoughtId).toBe(idBefore)
   })
 
+  it('同流交错续写缺失时间戳时保留已知耗时，有新时间时再更新', () => {
+    const { set, get } = makeStore({ sessionId: 's1' })
+    const send = (ev: AcpEvent) => {
+      flushStreamBuf(set, get)
+      handleUserStreamEvent(set, get, ev)
+    }
+    const timed = { type: 'thought' as const, streamStartMs: 1000, thoughtStartMs: 1000 }
+    send({ ...timed, text: '甲', thoughtEndMs: 3000 })
+    send(chunk('回答'))
+    send(thought('乙'))
+    send(chunk('继续'))
+    expect(thoughtOf(get())).toMatchObject({ text: '甲乙', elapsed: '2.0s', streaming: false })
+    send({ ...timed, text: '丙', thoughtEndMs: 4600 })
+    send(chunk('结束'))
+    expect(thoughtOf(get())).toMatchObject({ text: '甲乙丙', elapsed: '3.6s', streaming: false })
+  })
+
+  it('DSH 迟到的思考后缀追加到已收口的行，回答继续流式输出', () => {
+    const { set, get } = makeStore({ sessionId: 's1' })
+    const base = { type: 'thought' as const, thoughtId: 'a:reasoning:0', streamStartMs: 1000, thoughtStartMs: 1000 }
+    handleUserStreamEvent(set, get, { ...base, text: '甲' })
+    handleUserStreamEvent(set, get, { ...base, text: '', thoughtEndMs: 3000 })
+    handleUserStreamEvent(set, get, chunk('回答'))
+    const live = get().liveStream
+    handleUserStreamEvent(set, get, { ...base, text: '乙', thoughtEndMs: 3000 })
+    expect(get().entries.filter(e => e.kind === 'thought')).toMatchObject([
+      { text: '甲乙', elapsed: '2.0s', streaming: false },
+    ])
+    expect(get().openThoughtId).toBeUndefined()
+    expect(get().liveStream).toBe(live)
+    handleUserStreamEvent(set, get, chunk('继续'))
+    flushStreamBuf(set, get)
+    expect(rendered(get(), assistantOf(get())!)).toBe('回答继续')
+  })
+
   it('answer → thought → answer 来回切换：每段都正确收口/重开', () => {
     const { set, get, state } = makeStore({ sessionId: 's1' })
     const dispatch = (ev: AcpEvent) => {
@@ -394,5 +430,61 @@ describe('userStream — 已收口回合守卫（自动唤醒轮直播）', () =
     const { set, get, state } = makeStore(closed({ endMs: 2000 }))
     handleUserStreamEvent(set, get, chunk('迟到正文', 3000))
     expect(assistantOf(state())).toBeUndefined()
+  })
+})
+
+describe('userStream — Grok 思考耗时与取消收口', () => {
+  it('Grok 思考（无 thoughtId，带 host 合成起止时间）切到回答时显示 Thought for Xs，后续无时间戳分片不丢已记录耗时', () => {
+    const { set, get, state } = makeStore({ sessionId: 's1' })
+    handleUserStreamEvent(set, get, {
+      type: 'thought',
+      text: 'step 1',
+      streamStartMs: 1000,
+      thoughtStartMs: 1000,
+      thoughtEndMs: 2000,
+    } as AcpEvent)
+    handleUserStreamEvent(set, get, {
+      type: 'thought',
+      text: ' step 2',
+      streamStartMs: 1000,
+      thoughtStartMs: 1000,
+      thoughtEndMs: 3400,
+    } as AcpEvent)
+    flushStreamBuf(set, get)
+    handleUserStreamEvent(set, get, {
+      type: 'thought',
+      text: ' tail',
+      streamStartMs: 1000,
+    } as AcpEvent)
+    flushStreamBuf(set, get)
+    handleUserStreamEvent(set, get, chunk('Answer', 1000))
+    expect(thoughtOf(state())).toMatchObject({
+      streaming: false,
+      elapsed: '2.4s',
+      text: 'step 1 step 2 tail',
+    })
+  })
+
+  it('取消回合时思考条目收口保留已记录的 elapsed', () => {
+    const { set, get, state } = makeStore({
+      sessionId: 's1',
+      conn: 'busy',
+      turnStartedAt: 1000,
+      refreshSessionStats: vi.fn(),
+    })
+    handleUserStreamEvent(set, get, {
+      type: 'thought',
+      text: 'halfway',
+      streamStartMs: 1000,
+      thoughtStartMs: 1000,
+      thoughtEndMs: 2800,
+    } as AcpEvent)
+    flushStreamBuf(set, get)
+    handleTurnEndEvent(set, get, { type: 'cancelled', sessionId: 's1' } as AcpEvent)
+    expect(thoughtOf(state())).toMatchObject({
+      streaming: false,
+      displayMode: 'collapsed',
+      elapsed: '1.8s',
+    })
   })
 })
