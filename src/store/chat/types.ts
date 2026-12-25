@@ -683,7 +683,6 @@ export interface ChatGoalWorkflowState {
   goalClear: () => void
   /** Workflow runs keyed by run_id (TUI workflows pane). */
   workflowRuns: Record<string, WorkflowRun>
-  sessionInbox: import('../../api/types/extensions').InboxItem[]
   /**
    * Run shown in the /workflows detail view (TUI detail_run_id). Undefined
    * keeps the panel on the run list; Esc in the detail returns to it.
@@ -792,8 +791,6 @@ export interface ChatUiState {
   ) => Promise<{ ok: boolean; message: string }>
   /** Diff review payloads from diff_review (TUI diff-review modal). */
   diffReview?: unknown[]
-  hooksVersion: number
-  catalogs?: import('./commandCatalog').Catalogs
   /** Business entry: opens the extensions overlay on the given tab. */
   openExtensions: (tab: ExtensionsTab) => void
   /** Business entry: opens content search with an optional query prefill. */
@@ -1046,6 +1043,7 @@ export type ChatState = ChatConnState & import('./metrics').MetricsState & impor
   ChatModeState &
   ChatAgentExtState &
   ChatMcpState &
+  import('./commandCatalog').CatalogState &
   ChatGoalWorkflowState &
   ChatUiState &
   ChatActions

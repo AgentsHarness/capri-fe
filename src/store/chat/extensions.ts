@@ -28,7 +28,8 @@ export function sessionExtension(s: ChatState, key: Extension, manage = false) {
 }
 
 function grantedFeature<K extends keyof RuntimeFeatures>(s: ChatState, name: K): RuntimeFeatures[K] | undefined {
-  const slot = runtimeFeatures(currentRuntime(s)?.id, s)?.[name]
+  const runtime = currentRuntime(s)
+  const slot = runtimeFeatures(runtime?.id, s, runtime?.capabilities)?.[name]
   if (!slot || !extension(s, slot.key, slot.manage)) return
   if (slot.workspaceWrite && !workspaceCan(s, 'mkdir')) return
   if (!slot.requires || extension(s, slot.requires)) return slot

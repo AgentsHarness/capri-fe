@@ -176,18 +176,19 @@ export function useModeMenu() {
   }
 
   const grokCurrent = grokAgentDraft && grokState?.scope === scope ? grokState : undefined
-  const showAgentMode = runtime.agentSwitch || runtime.agentDraft || grokAgentDraft
+  const agentReadOnly = runtime.agentView && !runtime.agentSwitch && !runtime.agentDraft
+  const showAgentMode = runtime.agentSwitch || runtime.agentDraft || runtime.agentView || grokAgentDraft
   const agentPresets = grokAgentDraft ? (grokCurrent?.presets ?? []) : (runtime.state?.agentPresets ?? [])
   const draftPreset = runtime.draft?.agentPreset
   const currentAgentId = grokAgentDraft
     ? (grokCurrent?.active ?? 'grok-build')
-    : runtime.agentSwitch
-      ? runtime.selection?.agentPreset
-      : (draftPreset?.id ?? runtime.state?.agentPreset)
+    : runtime.agentDraft
+      ? (draftPreset?.id ?? runtime.state?.agentPreset)
+      : (runtime.selection?.agentPreset ?? runtime.state?.agentPreset)
   const matchedPreset = agentPresets.find(preset => preset.id === currentAgentId)
     ?? (draftPreset?.id === currentAgentId ? draftPreset : undefined)
   const currentAgentLabel = agentPresetLabel(currentAgentId, matchedPreset)
-    || ((grokAgentDraft ? grokCurrent?.error : runtime.error) ? '模式 · 重试' : runtime.deferred ? '选择模式' : '读取模式…')
+    || ((grokAgentDraft ? grokCurrent?.error : runtime.error) ? '模式 · 重试' : runtime.deferred ? (agentReadOnly ? '查看模式' : '选择模式') : '读取模式…')
   const currentAgentColor = matchedPreset?.color && /^#[0-9a-fA-F]{6}$/.test(matchedPreset.color)
     ? matchedPreset.color
     : undefined
@@ -196,18 +197,21 @@ export function useModeMenu() {
   const draftPlanOn = runtime.agentDraft && !!runtime.draft?.patch?.plan
   const agentDisabled = grokAgentDraft
     ? grokWriting
-    : runtime.writing || (runtime.enabled && (!runtime.agentWrite || (agentOpen && !runtime.state)))
+    : agentReadOnly || runtime.writing || (runtime.enabled && (!runtime.agentWrite || (agentOpen && !runtime.state)))
   const agentEmpty = grokAgentDraft
     ? (!grokCurrent?.loading && !grokCurrent?.error && !!grokCurrent && agentPresets.length === 0)
     : (!runtime.error && !!runtime.state && agentPresets.length === 0)
   const agentNotice = grokAgentDraft
     ? (grokCurrent?.loading && !agentPresets.length ? '读取模式…' : undefined)
-    : runtime.enabled
-      ? runtime.agentReason ?? (!runtime.state ? '读取模式…' : undefined)
-      : undefined
+    : agentReadOnly
+      ? (!runtime.state ? '读取模式…' : '仅新建会话时可切换')
+      : runtime.enabled
+        ? runtime.agentReason ?? (!runtime.state ? '读取模式…' : undefined)
+        : undefined
 
   const switchAgent = (option: AgentPresetOption) => {
     setAgentOpen(false)
+    if (agentReadOnly) return
     if (grokAgentDraft) {
       if (!grokManageAgents || option.id === currentAgentId || grokWriting) return
       const nextDefault = option.id === 'grok-build' ? '' : option.id
@@ -258,6 +262,7 @@ export function useModeMenu() {
     modeBtnRef,
     modeMenuPos,
     agentSwitch: runtime.agentSwitch,
+    agentReadOnly,
     showAgentMode,
     isDefaultAgent,
     draftPlanOn,

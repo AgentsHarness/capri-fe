@@ -3,8 +3,8 @@
   "src/components/panels/models/CustomModelsPanel.tsx": 1277,
   "src/components/scrollback/StatusChips.tsx": 945,
   "src/components/scrollback/ToolDetail.tsx": 889,
-  "src/scrollback/toolDetail.ts": 1640,
+  "src/scrollback/toolDetail.ts": 1554,
   "src/store/chat/envelopeParse.ts": 869,
-  "src/store/chat/historyFill.ts": 917,
-  "src/store/chat/types.ts": 1065
+  "src/store/chat/historyFill.ts": 914,
+  "src/store/chat/types.ts": 1064
 }

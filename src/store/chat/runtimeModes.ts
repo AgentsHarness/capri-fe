@@ -10,13 +10,17 @@ import { workspaceScope } from './workspace'
 // Resume and live notifications can carry just the selected preset. The menu
 // still needs the runtime's current choices before allowing any writes.
 export function runtimeModeSnapshot(state: ChatState, raw: unknown) {
-  if (!state.sessionId || !raw || typeof raw !== 'object' || !('permission' in raw)) return
-  if (typeof raw.permission !== 'string' || !raw.permission.trim()) return
+  if (!state.sessionId || !raw || typeof raw !== 'object') return
+  const permission = 'permission' in raw && typeof raw.permission === 'string' && raw.permission.trim()
+    ? raw.permission.trim() : undefined
+  const agentPreset = 'agentPreset' in raw && typeof raw.agentPreset === 'string' && raw.agentPreset.trim()
+    ? raw.agentPreset.trim() : undefined
+  if (!permission && !agentPreset) return
   return {
-    scope: workspaceScope(state), permission: raw.permission,
+    scope: workspaceScope(state),
+    permission,
     plan: 'plan' in raw && typeof raw.plan === 'boolean' ? raw.plan : undefined,
-    agentPreset: 'agentPreset' in raw && typeof raw.agentPreset === 'string' && raw.agentPreset.trim()
-      ? raw.agentPreset.trim() : undefined,
+    agentPreset,
   }
 }
 
@@ -114,8 +118,14 @@ export function canChooseAgentPreset(state: ChatState) {
     runtime.capabilities.agentPresetSwitch !== true && runtime.capabilities.sessionModes === true
 }
 
+export function canViewAgentPreset(state: ChatState) {
+  const runtime = currentRuntime(state)
+  return !!state.sessionId && runtime?.capabilities.agentPresets === true &&
+    runtime.capabilities.agentPresetSwitch !== true && runtime.capabilities.sessionModes === true
+}
+
 export function hasAgentModeControl(state: ChatState) {
-  return canSwitchAgentPreset(state) || canChooseAgentPreset(state)
+  return canSwitchAgentPreset(state) || canChooseAgentPreset(state) || canViewAgentPreset(state)
 }
 
 export function selectAgentPreset(state: ChatState, scope: string, agentPreset: AgentPresetOption): Partial<ChatState> {

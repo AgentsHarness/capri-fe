@@ -608,7 +608,8 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           lastCompletedTurn: undefined,
           liveStream: null,
         })
-        const snapshot = runtimeModeSnapshot(get(), created.modes ?? runtimeMode)
+        const fallbackMode = runtimeMode || agentPreset ? { ...runtimeMode, ...(agentPreset ? { agentPreset } : {}) } : undefined
+        const snapshot = runtimeModeSnapshot(get(), created.modes ?? fallbackMode)
         set({ runtimeModeSnapshot: snapshot })
         if (selectedPermission && (grokMode || snapshot?.permission === selectedPermission)) {
           setAgentDefaults(cur.hostId, runtimeId, { permission: selectedPermission })

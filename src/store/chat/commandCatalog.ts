@@ -1,6 +1,7 @@
 import { paneOf } from '../paneScope'
 import { feature, extensionScope } from './extensions'
 import { publicCommands, type RuntimeCommand } from '../../api/rpc/runtimes'
+import type { InboxItem } from '../../api/types/extensions'
 import type { AcpEvent } from '../../api/types'
 import type { CatalogData } from './runtimeFeatures'
 import { canManageExtensions, commandAccess } from './commandAccess'
@@ -21,6 +22,12 @@ type Entry<T> = {
   loaded?: boolean
 }
 export type Catalogs = { [K in Kind]?: Entry<Lists[K]> }
+
+export type CatalogState = {
+  catalogs?: Catalogs
+  hooksVersion: number
+  sessionInbox: InboxItem[]
+}
 
 export function catalogKey(s: ChatState, kind: Kind) {
   const access = commandAccess(s)

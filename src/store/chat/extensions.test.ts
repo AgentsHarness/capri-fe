@@ -203,3 +203,18 @@ it.each(['dsh', 'any-id'])('requires image handshake and current model support f
   set({ runtimes: [runtimeInfo(id, caps)], workspaceEpoch: 123456 })
   expect(canUseImages(get())).toBe(false)
 })
+
+it('keeps legacy plugin controls and refreshes individual grants on the same runtime', () => {
+  const manage = { 'catalog.plugins': true, 'catalog.plugins.manage': true }
+  session('agy', manage)
+  expect(feature(get(), 'managePlugins')?.toggle).toBeDefined()
+  expect(feature(get(), 'managePlugins')?.checkUpdates).toBeUndefined()
+  session('opencode', manage)
+  expect(feature(get(), 'managePlugins')?.toggle).toBeUndefined()
+  expect(feature(get(), 'managePlugins')?.update).toBeDefined()
+  session('opencode', { ...manage, 'catalog.plugins.check': true, 'catalog.plugins.update': false })
+  expect(feature(get(), 'managePlugins')?.checkUpdates).toBeDefined()
+  expect(feature(get(), 'managePlugins')?.update).toBeUndefined()
+  session('opencode', { 'catalog.plugins': true, 'catalog.plugins.check': true })
+  expect(feature(get(), 'managePlugins')).toBeUndefined()
+})

@@ -8,7 +8,8 @@ import type {
 import type { ExtensionsPayload, McpListServer, SettingsPatch, SettingsPayload } from '../../api/transport'
 import type { MemoryCommandOutcome, MemoryListing } from '../../lib/memory'
 import type { Extension } from './extensions'
-import { genericCatalogFeatures } from './providers/catalog'
+import type { RuntimeInfo } from '../../api/rpc/runtimes'
+import { catalogPluginActions, genericCatalogFeatures } from './providers/catalog'
 import { dshFeatures } from './providers/dsh'
 import { codexCatalogs } from './providers/codexCatalogs'
 import { grokFeatures } from './providers/grok'
@@ -145,18 +146,17 @@ const featuresFor = paneService(({ transport }) => {
     ['pi', piFeatures(transport)],
   ])
   const cache = new Map<string, RuntimeFeatures>()
-  return (id: string) => {
-    const existing = cache.get(id)
+  return (id: string, caps?: RuntimeInfo['capabilities']) => {
+    const actions = catalogPluginActions(id, caps)
+    const key = JSON.stringify([id, ...actions])
+    const existing = cache.get(key)
     if (existing) return existing
-    const override = overrides.get(id)
-    const features: RuntimeFeatures = override
-      ? { ...genericCatalogFeatures(transport, id), ...override }
-      : genericCatalogFeatures(transport, id)
-    cache.set(id, features)
+    const features = { ...genericCatalogFeatures(transport, id, actions), ...overrides.get(id) }
+    cache.set(key, features)
     return features
   }
 })
 
-export function runtimeFeatures(id?: string, owner?: PaneOwner) {
-  return id ? featuresFor(owner)(id) : undefined
+export function runtimeFeatures(id?: string, owner?: PaneOwner, caps?: RuntimeInfo['capabilities']) {
+  return id ? featuresFor(owner)(id, caps) : undefined
 }

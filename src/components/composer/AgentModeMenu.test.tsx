@@ -177,7 +177,7 @@ describe('Composer AgentModeMenu', () => {
     expect(canChooseAgentPreset(useChatStore.getState())).toBe(true)
   })
 
-  it('renders DSH presets in ComposerFooter left of permissions, lazy-loads, clears Plan when unsupported, and hides after session creation', async () => {
+  it('renders DSH presets in ComposerFooter left of permissions, lazy-loads, clears Plan when unsupported, and stays visible read-only after session creation', async () => {
     const dshRuntime = {
       id: 'dsh', name: 'DSH', available: true, capabilityVersion: CAPABILITY_VERSION,
       capabilities: { sessionModes: true, permissions: true, agentPresets: true },
@@ -203,7 +203,10 @@ describe('Composer AgentModeMenu', () => {
     })
     const scope = workspaceScope(useChatStore.getState())
     act(() => useChatStore.setState({ pendingMode: { scope, patch: { plan: true } } }))
-    vi.mocked(transport.runtimeModes).mockReset().mockResolvedValue(dshModes)
+    vi.mocked(transport.runtimeModes).mockReset().mockImplementation(async (_r, sid) => ({
+      ...dshModes,
+      agentPreset: sid === 'dsh-1' ? 'mine' : 'standard',
+    }))
 
     render(<Composer />)
     const modeBtn = screen.getByRole('button', { name: '选择模式' })
@@ -222,9 +225,25 @@ describe('Composer AgentModeMenu', () => {
     })
     expect(screen.getByRole('button', { name: 'My preset' })).toBeVisible()
 
-    // Once session is created, DSH preset button disappears.
-    act(() => useChatStore.setState({ sessionId: 'dsh-1', sessions: [{ sessionId: 'dsh-1', runtimeId: 'dsh' }] }))
-    expect(screen.queryByRole('button', { name: 'My preset' })).toBeNull()
+    // Once session is created, DSH preset button stays visible read-only with active preset.
+    act(() => useChatStore.setState({
+      sessionId: 'dsh-1',
+      sessions: [{ sessionId: 'dsh-1', runtimeId: 'dsh' }],
+      runtimeModeSnapshot: { scope: workspaceScope({ ...useChatStore.getState(), sessionId: 'dsh-1' }), agentPreset: 'mine' },
+    }))
+    const activeBtn = screen.getByRole('button', { name: 'mine' })
+    expect(activeBtn).toBeVisible()
+    expect(activeBtn.title).toContain('仅新建会话时可切换')
+    fireEvent.click(activeBtn)
+    const roDialog = await screen.findByRole('dialog', { name: '切换模式' })
+    expect(await within(roDialog).findByText('仅新建会话时可切换')).toBeVisible()
+    expect(await within(roDialog).findByText('My preset')).toBeVisible()
+    expect(within(roDialog).getByText('生效中')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'My preset' })).toBeVisible()
+    const presetItem = within(roDialog).getByText('标准模式').closest('button')!
+    expect(presetItem).toBeDisabled()
+    fireEvent.click(presetItem)
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })
 
   it('clears DSH error on reopen, deduplicates in-flight reads, and keeps existing rows during refresh', async () => {

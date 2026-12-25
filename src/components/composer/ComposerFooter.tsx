@@ -233,7 +233,9 @@ export function ComposerFooter({
                   title={modeMenu.error || (
                     guest
                       ? `当前模式: ${currentAgentLabel} · 访客只读`
-                      : `当前模式: ${currentAgentLabel} · 点击切换模式`
+                      : modeMenu.agentReadOnly
+                        ? `当前模式: ${currentAgentLabel} · 仅新建会话时可切换`
+                        : `当前模式: ${currentAgentLabel} · 点击切换模式`
                   )}
                 >
                   {currentAgentColor && (

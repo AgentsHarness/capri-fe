@@ -8,6 +8,10 @@ import { useUiStore } from '../../../store/ui'
 const { transportMock, featureOverride } = vi.hoisted(() => ({
   transportMock: {
     extensions: vi.fn(),
+    pluginsList: vi.fn(),
+    togglePlugin: vi.fn(),
+    checkPluginUpdates: vi.fn(),
+    updatePlugins: vi.fn(),
     hooksList: vi.fn(),
     hooksAction: vi.fn(),
     skillsList: vi.fn(),
@@ -18,13 +22,13 @@ const { transportMock, featureOverride } = vi.hoisted(() => ({
   },
   featureOverride: { current: undefined as ((id?: string) => unknown) | undefined },
 }))
-vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
+vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock, catalog: transportMock } } }))
 vi.mock('../../../store/chat/runtimeFeatures', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../store/chat/runtimeFeatures')>()
   return {
     ...actual,
-    runtimeFeatures: (id?: string, owner?: Parameters<typeof actual.runtimeFeatures>[1]) =>
-      (featureOverride.current?.(id) as ReturnType<typeof actual.runtimeFeatures>) ?? actual.runtimeFeatures(id, owner),
+    runtimeFeatures: (...args: Parameters<typeof actual.runtimeFeatures>) =>
+      (featureOverride.current?.(args[0]) as ReturnType<typeof actual.runtimeFeatures>) ?? actual.runtimeFeatures(...args),
   }
 })
 
@@ -223,7 +227,7 @@ describe('ExtensionsModal', () => {
   })
 
   it('plugins tab：授予 managePlugins 时支持启停并刷新目录', async () => {
-    const pluginsLoad = vi.fn().mockResolvedValue({
+    const pluginsLoad = transportMock.pluginsList.mockReset().mockResolvedValue({
       plugins: [
         { name: 'kit-off', source: 'project', enabled: false, version: '1.0.0' },
         { name: 'kit-on', source: 'global', enabled: true },
@@ -232,15 +236,10 @@ describe('ExtensionsModal', () => {
       hooks: [],
       skills: [],
     })
-    const pluginsToggle = vi.fn().mockResolvedValue({ ok: true })
-    const agyMockFeatures = {
-      plugins: { key: 'catalog.plugins', load: (sessionId: string, cwd?: string) => pluginsLoad(sessionId, cwd) },
-      managePlugins: { key: 'catalog.plugins', manage: true, toggle: (params: unknown) => pluginsToggle(params) },
-    }
-    featureOverride.current = (id?: string) => (id === 'agy' ? agyMockFeatures : undefined)
+    const pluginsToggle = transportMock.togglePlugin.mockReset().mockResolvedValue({ ok: true })
     useChatStore.setState({
       hooksVersion: 0, catalogs: undefined, conn: 'ready', sessionId: 'sess-1',
-      ...connectedRuntime('agy', { 'catalog.plugins': true, 'catalog.plugins.manage': true }),
+      ...connectedRuntime('agy', { 'catalog.plugins': true, 'catalog.plugins.manage': true, 'catalog.plugins.toggle': true }),
       cwd: '/repo',
       statusText: '',
     })
@@ -248,6 +247,7 @@ describe('ExtensionsModal', () => {
 
     render(<ExtensionsModal />)
     expect(await screen.findByText('kit-off')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: '检查更新' })).toBeNull()
     expect(screen.getByRole('button', { name: '启用' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '停用' })).toBeEnabled()
     // enabled 未知的条目不渲染启停按钮
@@ -264,6 +264,7 @@ describe('ExtensionsModal', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '启用' }))
     expect(pluginsToggle).toHaveBeenCalledWith({
+      runtimeId: 'agy',
       sessionId: 'sess-1',
       cwd: '/repo',
       name: 'kit-off',
@@ -456,29 +457,26 @@ describe('ExtensionsModal', () => {
   })
 
   it('plugins tab：不可启停插件隐藏开关，支持检查更新与更新', async () => {
-    const pluginsLoad = vi.fn().mockResolvedValue({
+    transportMock.pluginsList.mockReset().mockResolvedValue({
       plugins: [
         { name: 'pkg-a', source: 'package', enabled: true, canToggle: false, version: '1.0.0' },
       ],
       hooks: [],
       skills: [],
     })
-    const checkUpdates = vi.fn().mockResolvedValue({
+    const checkUpdates = transportMock.checkPluginUpdates.mockReset().mockResolvedValue({
       plugins: [
         { name: 'pkg-a', source: 'package', enabled: true, canToggle: false, version: '1.0.0', outdated: true, updateTarget: 'pkg-a' },
       ],
       hooks: [],
       skills: [],
     })
-    const update = vi.fn().mockResolvedValue({ ok: true })
-    const opencodeFeatures = {
-      plugins: { key: 'catalog.plugins', load: pluginsLoad },
-      managePlugins: { key: 'catalog.plugins', manage: true, checkUpdates, update },
-    }
-    featureOverride.current = (id?: string) => (id === 'opencode' ? opencodeFeatures : undefined)
+    const update = transportMock.updatePlugins.mockReset().mockResolvedValue({ ok: true })
     useChatStore.setState({
       hooksVersion: 0, catalogs: undefined, conn: 'ready', sessionId: 'sess-1',
-      ...connectedRuntime('opencode', { 'catalog.plugins': true, 'catalog.plugins.manage': true }),
+      ...connectedRuntime('opencode', {
+        'catalog.plugins': true, 'catalog.plugins.manage': true, 'catalog.plugins.check': true, 'catalog.plugins.update': true,
+      }),
       cwd: '/repo', statusText: '',
     })
     useUiStore.setState({ overlay: { kind: 'extensions', tab: 'plugins' } })
@@ -489,9 +487,9 @@ describe('ExtensionsModal', () => {
     expect(screen.queryByRole('button', { name: '停用' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '检查更新' }))
     expect(await screen.findByRole('button', { name: '更新' })).toBeVisible()
-    expect(checkUpdates).toHaveBeenCalledWith({ sessionId: 'sess-1', cwd: '/repo' })
+    expect(checkUpdates).toHaveBeenCalledWith({ runtimeId: 'opencode', sessionId: 'sess-1', cwd: '/repo' })
     fireEvent.click(screen.getByRole('button', { name: '更新' }))
-    expect(update).toHaveBeenCalledWith({ sessionId: 'sess-1', cwd: '/repo', targets: ['pkg-a'] })
+    expect(update).toHaveBeenCalledWith({ runtimeId: 'opencode', sessionId: 'sess-1', cwd: '/repo', targets: ['pkg-a'] })
   })
 
   it('Pi 插件通过 id 切换开关；canToggle=false 的 hook 不显示开关按钮', async () => {

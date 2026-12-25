@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.generated'
 import { useAgentDefaults } from '../../store/agentDefaults'
-import { agentModeAccess, canChooseAgentPreset, canSwitchAgentPreset, changeRuntimeMode, draftMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
+import { agentModeAccess, canChooseAgentPreset, canSwitchAgentPreset, canViewAgentPreset, changeRuntimeMode, draftMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
 import { markSessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { runtimeReadError, viewRuntime } from '../../store/chat/runtimes'
 
@@ -27,6 +27,7 @@ export function useRuntimeModes(open: boolean) {
   const agentAccess = useChatStore(useShallow(s => agentModeAccess(s, state?.agentPresets)))
   const agentSwitch = useChatStore(canSwitchAgentPreset)
   const agentDraft = useChatStore(canChooseAgentPreset)
+  const agentView = useChatStore(canViewAgentPreset)
   const writing = useChatStore(s => !!s.modeWriting)
   useEffect(() => {
     setSnapshot(previous => previous?.error ? undefined : previous)
@@ -54,7 +55,7 @@ export function useRuntimeModes(open: boolean) {
     }
   }
   return {
-    runtimeId, enabled, agentSwitch, agentDraft, draft, live, deferred, writing, reason,
+    runtimeId, enabled, agentSwitch, agentDraft, agentView, draft, live, deferred, writing, reason,
     agentWrite: agentAccess.write, agentReason: agentAccess.reason, agentDuringTurn: agentAccess.duringTurn,
     state, selection: state ?? pending ?? restored, apply, error: current?.error,
     draftPermission: permission,
