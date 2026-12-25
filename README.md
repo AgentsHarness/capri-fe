@@ -117,4 +117,4 @@ VITE_PROXY_TARGET=http://127.0.0.1:8787 pnpm run dev --host 127.0.0.1
 
 提交变更前运行相关的 `pnpm exec vitest run <测试文件>`、`pnpm run lint` 和 `pnpm run build`。反馈界面问题请注明浏览器、屏幕尺寸、主题、Agent 和连接方式，截图前隐去私人信息。
 
-[AgentsHarness](https://github.com/AgentsHarness) · [Capri Host](https://github.com/AgentsHarness/capri-host) · [Capri Hub](https://github.com/AgentsHarness/capri-hub) · [Linux.do](https://linux.do) · [MIT 许可](LICENSE)
+[AgentsHarness](https://github.com/AgentsHarness) · [Capri Host](https://github.com/AgentsHarness/capri-host) · [Capri Hub](https://github.com/AgentsHarness/capri-hub) · [Linux.do](https://linux.do) · [MITNC-1.0 许可](LICENSE)
