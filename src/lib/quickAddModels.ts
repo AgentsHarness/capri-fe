@@ -202,12 +202,31 @@ export async function fetchRemoteModels(
   throw lastError || new Error('未能从端点获取模型列表')
 }
 
+export const MODELS_DEV_CACHE_TTL_MS = 5 * 60 * 1000
+
 let cachedModelsDevMap: Map<string, ModelsDevModel> | null = null
 let modelsDevPromise: Promise<Map<string, ModelsDevModel>> | null = null
 /** remoteId（小写）-> 各 provider 上报的 effort 组（按 provider 数降序） */
 let cachedEffortChoices: Map<string, ModelsDevEfforts> | null = null
 /** remoteId（小写）-> 各 provider 上报的 context/output 组（按 provider 数降序） */
 let cachedLimitChoices: Map<string, ModelsDevLimits> | null = null
+let modelsDevEvictTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearModelsDevCache(): void {
+  if (modelsDevEvictTimer != null) {
+    clearTimeout(modelsDevEvictTimer)
+    modelsDevEvictTimer = null
+  }
+  cachedModelsDevMap = null
+  cachedEffortChoices = null
+  cachedLimitChoices = null
+}
+
+function touchModelsDevCache(): void {
+  if (modelsDevEvictTimer != null) clearTimeout(modelsDevEvictTimer)
+  modelsDevEvictTimer = setTimeout(clearModelsDevCache, MODELS_DEV_CACHE_TTL_MS)
+  ;(modelsDevEvictTimer as { unref?: () => void }).unref?.()
+}
 
 /** 聚合：signature -> provider ids → 按 provider 数降序的 limit 候选组 */
 function buildLimitChoices(
@@ -241,7 +260,10 @@ function buildEffortChoices(
 
 /** 从 models.dev 拉取全量模型元数据并建立快速索引 Map */
 export async function getModelsDevMap(): Promise<Map<string, ModelsDevModel>> {
-  if (cachedModelsDevMap) return cachedModelsDevMap
+  if (cachedModelsDevMap) {
+    touchModelsDevCache()
+    return cachedModelsDevMap
+  }
   if (modelsDevPromise) return modelsDevPromise
 
   modelsDevPromise = (async () => {
@@ -263,14 +285,34 @@ export async function getModelsDevMap(): Promise<Map<string, ModelsDevModel>> {
         if (!provider.models) continue
         for (const [modelKey, modelObj] of Object.entries(provider.models)) {
           if (!modelObj || !modelObj.id) continue
-          map.set(modelKey, modelObj)
-          map.set(modelKey.toLowerCase(), modelObj)
-          map.set(modelObj.id, modelObj)
-          map.set(modelObj.id.toLowerCase(), modelObj)
+          const ctx = modelObj.limit?.context
+          const out = modelObj.limit?.output
+          const effortOpt = modelObj.reasoning_options?.find((o) => o.type === 'effort')
+          // 仅保留界面实际消费的字段，避免把 models.dev 整包冗余元数据常驻内存。
+          const slim: ModelsDevModel = {
+            id: modelObj.id,
+            name: modelObj.name,
+            ...(modelObj.reasoning ? { reasoning: true } : {}),
+            ...(effortOpt?.values?.length
+              ? { reasoning_options: [{ type: 'effort', values: effortOpt.values }] }
+              : {}),
+            ...(typeof ctx === 'number' || typeof out === 'number'
+              ? {
+                  limit: {
+                    ...(typeof ctx === 'number' ? { context: ctx } : {}),
+                    ...(typeof out === 'number' ? { output: out } : {}),
+                  },
+                }
+              : {}),
+          }
+          map.set(modelKey, slim)
+          map.set(modelKey.toLowerCase(), slim)
+          map.set(modelObj.id, slim)
+          map.set(modelObj.id.toLowerCase(), slim)
           if (modelObj.id.includes('/')) {
             const slug = modelObj.id.split('/').pop()!
-            if (!map.has(slug)) map.set(slug, modelObj)
-            if (!map.has(slug.toLowerCase())) map.set(slug.toLowerCase(), modelObj)
+            if (!map.has(slug)) map.set(slug, slim)
+            if (!map.has(slug.toLowerCase())) map.set(slug.toLowerCase(), slim)
           }
           // 本模型的索引键：完整 id 与（未占用时）slug，effort/limit 聚合共用
           const keys = [modelObj.id.toLowerCase()]
@@ -280,8 +322,6 @@ export async function getModelsDevMap(): Promise<Map<string, ModelsDevModel>> {
           }
 
           // context/output 组合聚合
-          const ctx = modelObj.limit?.context
-          const out = modelObj.limit?.output
           if (typeof ctx === 'number' || typeof out === 'number') {
             const sig = `${ctx ?? ''}/${out ?? ''}`
             for (const key of keys) {
@@ -298,7 +338,6 @@ export async function getModelsDevMap(): Promise<Map<string, ModelsDevModel>> {
           }
 
           // effort 档位组聚合
-          const effortOpt = modelObj.reasoning_options?.find((o) => o.type === 'effort')
           if (effortOpt?.values?.length) {
             const sig = effortOpt.values.join(',')
             for (const key of keys) {
@@ -318,6 +357,7 @@ export async function getModelsDevMap(): Promise<Map<string, ModelsDevModel>> {
       cachedModelsDevMap = map
       cachedEffortChoices = buildEffortChoices(effortCandidates, effortProviders)
       cachedLimitChoices = buildLimitChoices(limitCandidates)
+      touchModelsDevCache()
       return map
     } catch {
       return new Map()
@@ -331,9 +371,7 @@ export async function getModelsDevMap(): Promise<Map<string, ModelsDevModel>> {
 
 /** 测试辅助：清空 models.dev 缓存（生产代码不应调用） */
 export function resetModelsDevCacheForTest(): void {
-  cachedModelsDevMap = null
-  cachedEffortChoices = null
-  cachedLimitChoices = null
+  clearModelsDevCache()
   modelsDevPromise = null
 }
 
@@ -343,6 +381,7 @@ export function resetModelsDevCacheForTest(): void {
  */
 export function getEffortCandidates(remoteId: string): ModelsDevEfforts | undefined {
   if (!cachedEffortChoices) return undefined
+  touchModelsDevCache()
   return (
     cachedEffortChoices.get(remoteId.toLowerCase()) ||
     cachedEffortChoices.get(remoteId.split('/').pop()?.toLowerCase() || '')
@@ -355,6 +394,7 @@ export function getEffortCandidates(remoteId: string): ModelsDevEfforts | undefi
  */
 export function getLimitCandidates(remoteId: string): ModelsDevLimits | undefined {
   if (!cachedLimitChoices) return undefined
+  touchModelsDevCache()
   return (
     cachedLimitChoices.get(remoteId.toLowerCase()) ||
     cachedLimitChoices.get(remoteId.split('/').pop()?.toLowerCase() || '')

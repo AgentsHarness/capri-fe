@@ -90,4 +90,31 @@ describe('AnimatedCollapse', () => {
     )
     expect(screen.getByText('body')).toBeInTheDocument()
   })
+
+  it('关闭过渡结束后清空旧子树，再次展开渲染新内容', () => {
+    const r = render(
+      <AnimatedCollapse open>
+        <div>first</div>
+      </AnimatedCollapse>,
+    )
+    expect(screen.getByText('first')).toBeInTheDocument()
+
+    r.rerender(
+      <AnimatedCollapse open={false}>
+        <div>second</div>
+      </AnimatedCollapse>,
+    )
+    expect(screen.getByText('first')).toBeInTheDocument()
+    fireEvent.transitionEnd(r.container.querySelector('.gn-collapse')!, {
+      propertyName: 'height',
+    })
+    expect(screen.queryByText('first')).not.toBeInTheDocument()
+
+    r.rerender(
+      <AnimatedCollapse open>
+        <div>second</div>
+      </AnimatedCollapse>,
+    )
+    expect(screen.getByText('second')).toBeInTheDocument()
+  })
 })

@@ -154,6 +154,11 @@ const QUEUE_SESSIONS_MAX = 50
 export const DELETED_ROWS_MAX = 64
 const closedEditor = { editIndex: null, editDraft: '', editImages: [], editLock: undefined }
 
+function pruneQueues(queues: Record<string, QueuedPrompt[]>): void {
+  const keys = Object.keys(queues)
+  for (const k of keys.slice(0, Math.max(0, keys.length - QUEUE_SESSIONS_MAX))) delete queues[k]
+}
+
 type EditLock = { id: string; sessionId: string; host?: string; epoch?: number; held: Promise<boolean> }
 
 export type QueueAdoption = {
@@ -331,11 +336,16 @@ export const queueFor = paneService((pane) => {
       const s = get()
       if (!reset) releaseLock(s.editLock)
       const queues = reset ? {} as Record<string, QueuedPrompt[]> : { ...s.queues }
-      if (!reset && s.sessionId) Object.defineProperty(queues, s.sessionId, { value: s.queue, enumerable: true, configurable: true })
+      if (!reset && s.sessionId) {
+        if (s.queue.length > 0) {
+          Object.defineProperty(queues, s.sessionId, { value: s.queue, enumerable: true, configurable: true })
+        } else {
+          delete queues[s.sessionId]
+        }
+      }
       const queue = next && Object.hasOwn(queues, next) ? queues[next].map(row =>
         row.pending ? { ...row, pending: undefined } : row) : []
-      const keys = Object.keys(queues)
-      for (const k of keys.slice(0, Math.max(0, keys.length - QUEUE_SESSIONS_MAX))) delete queues[k]
+      pruneQueues(queues)
       set({
         queues, queue, sessionId: next, sending: false, ...closedEditor,
         snapshotReady: false, revision: undefined, steerAvailable: true,
@@ -478,7 +488,15 @@ export const queueFor = paneService((pane) => {
     const { snapshot, adoption, remoteImages, revision, steer } = parsed
     if (toStash) {
       const list = snapshot ?? prev.filter(row => row.id !== adoption?.id)
-      usePromptQueue.setState({ queues: { ...s.queues, [target]: list } })
+      const queues = { ...s.queues }
+      if (list.length === 0) {
+        if (!Object.hasOwn(queues, target)) return null
+        delete queues[target]
+      } else {
+        Object.defineProperty(queues, target, { value: list, enumerable: true, configurable: true })
+        pruneQueues(queues)
+      }
+      usePromptQueue.setState({ queues })
       return null
     }
     if (s.revision != null && (revision == null || revision <= s.revision)) return null

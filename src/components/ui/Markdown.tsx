@@ -87,8 +87,14 @@ function nodeText(children: ReactNode): string {
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('image load failed'))
+    img.onload = () => {
+      img.onload = img.onerror = null
+      resolve(img)
+    }
+    img.onerror = () => {
+      img.onload = img.onerror = null
+      reject(new Error('image load failed'))
+    }
     img.src = url
   })
 }
@@ -153,15 +159,16 @@ function MermaidDiagram({ source }: { source: string }) {
    *  open it in a new tab; fall back to the raw SVG or a download. */
   const openImage = async () => {
     if (status.kind !== 'ready') return
-    const svgUrl = URL.createObjectURL(
-      new Blob([status.svg], { type: 'image/svg+xml;charset=utf-8' }),
-    )
+    const createSvgUrl = () =>
+      URL.createObjectURL(new Blob([status.svg], { type: 'image/svg+xml;charset=utf-8' }))
+    const svgUrl = createSvgUrl()
+    let svgRevoked = false
+    const canvas = document.createElement('canvas')
     try {
       const img = await loadImage(svgUrl)
       const scale = 2
       const width = Math.max(1, Math.round(img.naturalWidth * scale))
       const height = Math.max(1, Math.round(img.naturalHeight * scale))
-      const canvas = document.createElement('canvas')
       canvas.width = width
       canvas.height = height
       const ctx = canvas.getContext('2d')
@@ -169,14 +176,23 @@ function MermaidDiagram({ source }: { source: string }) {
       ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#141414'
       ctx.fillRect(0, 0, width, height)
       ctx.drawImage(img, 0, 0, width, height)
+      URL.revokeObjectURL(svgUrl)
+      svgRevoked = true
       const pngUrl = await canvasToPngUrl(canvas)
-      if (!window.open(pngUrl, '_blank')) downloadUrl(pngUrl, 'diagram.png')
-      setTimeout(() => URL.revokeObjectURL(pngUrl), 60_000)
+      const opened = !!window.open(pngUrl, '_blank')
+      if (!opened) downloadUrl(pngUrl, 'diagram.png')
+      setTimeout(() => URL.revokeObjectURL(pngUrl), opened ? 60_000 : 5_000)
     } catch {
       // PNG pipeline failed — open the raw SVG instead.
-      if (!window.open(svgUrl, '_blank')) downloadUrl(svgUrl, 'diagram.svg')
+      const fallbackUrl = svgRevoked ? createSvgUrl() : svgUrl
+      const opened = !!window.open(fallbackUrl, '_blank')
+      if (!opened) downloadUrl(fallbackUrl, 'diagram.svg')
+      setTimeout(() => URL.revokeObjectURL(fallbackUrl), opened ? 60_000 : 5_000)
+      svgRevoked = true
     } finally {
-      setTimeout(() => URL.revokeObjectURL(svgUrl), 60_000)
+      canvas.width = 0
+      canvas.height = 0
+      if (!svgRevoked) URL.revokeObjectURL(svgUrl)
     }
   }
 
@@ -341,6 +357,10 @@ function assistantUrl(url: string, key: string) {
 /** 解析按短时间窗口合并，文字淡入仍按动画帧推进。 */
 const STREAM_INTERVAL_MS = 64
 const BLOCKS_PER_BATCH = 8
+const REMARK_PLAIN = [remarkGfm]
+const REMARK_MATH = [remarkGfm, remarkMath]
+// 引用定义也可以位于引用块或列表内。标签里可能有转义的 ]，由 Markdown 解析器判定。
+const referenceDefinition = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*\[.+\]:/m
 
 /**
  * Schedule work on an idle frame when available; fall back to rAF.
@@ -435,11 +455,22 @@ function RichMarkdownBody({
   // `$` form. remark-math keeps math content raw, so backslashes survive
   // without escaping. Mermaid detection keeps using the raw source — the
   // normalizer copies fenced/inline code verbatim, so both views agree.
-  const normalized = /[$\\]/.test(source) ? normalizeMathDelimiters(source) : source
+  const normalized = useMemo(
+    () => (/[$\\]/.test(source) ? normalizeMathDelimiters(source) : source),
+    [source],
+  )
   const dollars = normalized.includes('$')
   const fenced = /```|~~~/.test(source)
   const [katex, loadKatex] = useKatex()
   const [syntax, loadSyntax] = useHighlight()
+  const rehypePlugins = useMemo(
+    () => [
+      ...(smoothStream ? [markStreamTail] : []),
+      ...(katex && (dollars || fenced) ? [katex.plugin] : []),
+      ...(syntax && fenced && !openFence ? [syntax.plugin] : []),
+    ],
+    [smoothStream, katex, syntax, dollars, fenced, openFence],
+  )
   // 同一篇正文的排版插件陆续就绪时，复用已有图表，避免重新挂载并绘制。
   const closedMermaid = useMemo(
     () => /mermaid/i.test(source) ? closedMermaidBodies(source) : undefined,
@@ -488,12 +519,8 @@ function RichMarkdownBody({
   return (
     <ReactMarkdown
       urlTransform={workspaceFiles ? assistantUrl : undefined}
-      remarkPlugins={dollars ? [remarkGfm, remarkMath] : [remarkGfm]}
-      rehypePlugins={[
-        ...(smoothStream ? [markStreamTail] : []),
-        ...(katex && (dollars || fenced) ? [katex.plugin] : []),
-        ...(syntax && fenced && !openFence ? [syntax.plugin] : []),
-      ]}
+      remarkPlugins={dollars ? REMARK_MATH : REMARK_PLAIN}
+      rehypePlugins={rehypePlugins}
       components={components}
     >
       {normalized}
@@ -577,7 +604,7 @@ const StreamBlocks = memo(function StreamBlocks({
   }, [backlog, limit])
 
   // 引用式链接和脚注的定义可以出现在任意后续段落，需要共享全文作用域。
-  if (!streaming && /^ {0,3}\[[^\]\n]+\]:/m.test(frame.source)) {
+  if (!streaming && referenceDefinition.test(frame.source)) {
     return <MarkdownBody source={frame.source} workspaceFiles={workspaceFiles} actionCards={actionCards} />
   }
   return (

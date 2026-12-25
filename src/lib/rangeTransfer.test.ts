@@ -20,6 +20,27 @@ describe('文件断点续传', () => {
     expect(await resumePoint(key)).toBeUndefined()
   })
 
+  it('IndexedDB 不可用时，大文件中断后从最后一个完整分段继续', async () => {
+    vi.stubGlobal('indexedDB', undefined)
+    const key = 'large-interrupted'
+    const chunk = new Blob([new Uint8Array(2 * 1024 * 1024)])
+    const size = 36 * chunk.size
+    const interruptedAt = size - chunk.size
+    const read = async (offset: number) => {
+      if (offset === interruptedAt) throw new Error('offline')
+      return { offset, size, version: 'v1', blob: chunk }
+    }
+    await expect(transferFile(key, signal, read)).rejects.toThrow('offline')
+    expect((await resumePoint(key))?.received).toBe(interruptedAt)
+    const result = await transferFile(key, signal, async (offset, version) => {
+      expect(offset).toBe(interruptedAt)
+      expect(version).toBe('v1')
+      return { offset, size, version, blob: chunk }
+    })
+    expect(result.size).toBe(size)
+    expect(await resumePoint(key)).toBeUndefined()
+  })
+
   it('暂停时丢弃在途分段，恢复时源文件变更则丢弃旧断点', async () => {
     const controller = new AbortController()
     const key = 'paused'

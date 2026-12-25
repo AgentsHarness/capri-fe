@@ -2,6 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, waitFor } from '@testing-library/react'
 import { Markdown } from './Markdown'
 
+vi.mock('mermaid', () => ({
+  default: {
+    initialize: vi.fn(),
+    render: async (id: string) => ({ svg: '<svg id="' + id + '"></svg>' }),
+  },
+}))
+
 describe('流式 Markdown', () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
@@ -94,6 +101,14 @@ describe('流式 Markdown', () => {
     view.rerender(<Markdown source={full} />)
     expect(view.container.querySelector('a')).toHaveAttribute('href', 'https://example.org/')
     expect(view.container.innerHTML).toBe(render(<Markdown source={full} />).container.innerHTML)
+  })
+
+  it.each(['> ', '- ', '1. '])('收口时识别 %s 中带转义括号的跨段链接定义', prefix => {
+    const source = '查看 [详情][a\\]b]。'
+    const view = render(<Markdown source={source} streaming />)
+    const full = source + '\n\n' + prefix + '[a\\]b]: https://example.org/details'
+    view.rerender(<Markdown source={full} />)
+    expect(view.container.querySelector('a')).toHaveAttribute('href', 'https://example.org/details')
   })
 
   it('长列表跨包追加序号时维持一个列表、原始起始序号和已排好的行', () => {
@@ -189,5 +204,29 @@ describe('Markdown math', () => {
   it('代码高亮仍然生效', async () => {
     const { container } = render(<Markdown source={'```js\nconst x = 1\n```'} />)
     await waitFor(() => expect(container.querySelector('code.hljs')).not.toBeNull())
+  })
+})
+
+describe('静态 Markdown', () => {
+  it('长文档中的链接能使用另一段引用块里的定义', async () => {
+    const doc = [
+      '## 概述',
+      '普通段落文本内容。'.repeat(200),
+      '请查看 [文档链接][ref-doc]。',
+      '~~~js\nconst ok = true\n~~~',
+      '> [ref-doc]: https://example.com/docs',
+    ].join('\n\n')
+    const { container } = render(<Markdown source={doc} />)
+    expect(container.querySelector('a')).toHaveAttribute('href', 'https://example.com/docs')
+    await waitFor(() => expect(container.querySelector('code.hljs')).not.toBeNull())
+  })
+
+  it('不同视图同时显示相同的 Mermaid 图时各有独立的 SVG ID', async () => {
+    const src = '```mermaid\ngraph LR\n  A-->B\n```'
+    const first = render(<Markdown source={src} />)
+    await waitFor(() => expect(first.container.querySelector('svg[id]')).not.toBeNull())
+    const second = render(<Markdown source={src} />)
+    await waitFor(() => expect(second.container.querySelector('svg[id]')).not.toBeNull())
+    expect(second.container.querySelector('svg[id]')?.id).not.toBe(first.container.querySelector('svg[id]')?.id)
   })
 })

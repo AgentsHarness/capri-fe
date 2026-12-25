@@ -316,40 +316,43 @@ function SubagentTimeline({
   // patch 对象按 (id, kind, value, running, streaming) 缓存，保证引用
   // 稳定——EntryView 的 memo 比较（entryViewEqual 的 patch === patch）
   // 才不会失效。
-  const foldPatchCache = useRef(new Map<string, Partial<ScrollEntry>>())
+  const foldPatchCache = useRef(
+    new Map<string, { key: string; patch: Partial<ScrollEntry> }>(),
+  )
+  useEffect(() => {
+    foldPatchCache.current.clear()
+  }, [childSid])
   const foldPatch = (e: ScrollEntry): Partial<ScrollEntry> | undefined => {
     const v = folds.get(e.id)
     // 未折叠过、也无已结束兜底需要 → 不 patch（走条目自身状态）。
     if (v == null && !(e.kind === 'thought' && !running && e.streaming)) {
+      foldPatchCache.current.delete(e.id)
       return undefined
     }
     const cache = foldPatchCache.current
-    const key = `${e.id}:${e.kind}:${String(v)}:${String(running)}:${'streaming' in e ? String(e.streaming) : 'none'}`
-    let p = cache.get(key)
-    if (!p) {
-      if (e.kind === 'thought') {
-        p = {
-          displayMode: v ? 'expanded' : 'collapsed',
-          ...(!running && e.streaming ? { streaming: false } : {}),
-        } as Partial<ScrollEntry>
-        cache.set(key, p)
-      } else if (
-        (e.kind === 'session_event' || e.kind === 'btw') &&
-        v != null
-      ) {
-        p = { open: v } as Partial<ScrollEntry>
-        cache.set(key, p)
-      } else if (e.kind === 'tool' && v != null) {
-        p = {
-          displayMode: v ? 'expanded' : 'collapsed',
-          expanded: v,
-        } as Partial<ScrollEntry>
-        cache.set(key, p)
-      } else if (v != null) {
-        p = { expanded: v } as Partial<ScrollEntry>
-        cache.set(key, p)
-      }
+    const key = `${e.kind}:${String(v)}:${String(running)}:${'streaming' in e ? String(e.streaming) : 'none'}`
+    const hit = cache.get(e.id)
+    if (hit && hit.key === key) return hit.patch
+    let p: Partial<ScrollEntry> | undefined
+    if (e.kind === 'thought') {
+      p = {
+        displayMode: v ? 'expanded' : 'collapsed',
+        ...(!running && e.streaming ? { streaming: false } : {}),
+      } as Partial<ScrollEntry>
+    } else if (
+      (e.kind === 'session_event' || e.kind === 'btw') &&
+      v != null
+    ) {
+      p = { open: v } as Partial<ScrollEntry>
+    } else if (e.kind === 'tool' && v != null) {
+      p = {
+        displayMode: v ? 'expanded' : 'collapsed',
+        expanded: v,
+      } as Partial<ScrollEntry>
+    } else if (v != null) {
+      p = { expanded: v } as Partial<ScrollEntry>
     }
+    if (p) cache.set(e.id, { key, patch: p })
     return p
   }
 

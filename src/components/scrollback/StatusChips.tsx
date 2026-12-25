@@ -1,7 +1,8 @@
+import { useLiveTick } from '../../hooks/useLiveTick'
 import { usePane } from '../../hooks/usePane'
 import { feature } from '../../store/chat/extensions'
 import { activityAccess } from '../../store/chat/activity'
-import { useEffect, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, Bot, CircleStop, Clock, Diamond, Layers, LoaderCircle, X } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { SessionSpinner } from '../ui/Spinner'
@@ -13,7 +14,7 @@ import {
 import { CONTENT_COLUMN_CLASS, COLUMN_PAD_X_CLASS } from '../../theme/layout'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { isMcpConnected } from '../../lib/mcpPanel'
-import type { ScrollEntry, TopTask } from '../../api/types'
+import type { TopTask } from '../../api/types'
 import { useSessionSpinner } from '../../hooks/sessionState'
 import { TodoMark, CheckMarkIcon } from './todoMark'
 import { ProgressBar } from '../ui/ProgressBar'
@@ -21,7 +22,7 @@ import { InlineAction } from '../ui/InlineAction'
 import { SubagentMessage } from './SubagentMessage'
 import { ChipDropdown } from '../ui/ChipDropdown'
 import { KillTaskAction } from './KillTaskAction'
-import { fmtTok, fmtElapsedCompact, filterRunningEntries, subagentMeta, type RunningEntry } from '../../format'
+import { fmtTok, fmtElapsedCompact, subagentMeta, type RunningEntry } from '../../format'
 import { ScheduledTasksSection } from './ScheduledTasksSection'
 import type { TodoItem } from '../../store/chat'
 
@@ -184,36 +185,22 @@ function liveGoalTokens(g: Record<string, unknown>, contextUsed?: number): numbe
   return Math.max(parentDelta + finished + liveSub, tokensUsed)
 }
 
-/** Tick `elapsed_ms` locally while the goal is Active (TUI live_elapsed_ms). */
-function useLiveGoalElapsed(elapsedMs: number, active: boolean): number {
-  const receivedAt = useRef(Date.now())
-  const [, setNow] = useState(Date.now())
-  useEffect(() => {
-    receivedAt.current = Date.now()
-    if (!active) return
-    const t = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(t)
-  }, [active, elapsedMs])
-  if (!active) return elapsedMs
-  return elapsedMs + Math.floor((Date.now() - receivedAt.current) / 1000) * 1000
-}
-
 /**
  * Goal elapsed (defensive chain — TUI live_elapsed_ms feeds the same
  * line): wire elapsed_ms → started_at → goal_updated receive time.
  */
-function goalElapsedMs(g: Record<string, unknown>, receivedAt?: number): number {
+function goalElapsedMs(g: Record<string, unknown>, receivedAt: number, now: number): number {
+  const sinceUpdate = Math.max(0, now - receivedAt)
   const ems = g.elapsed_ms ?? g.elapsedMs
-  if (typeof ems === 'number' && Number.isFinite(ems) && ems >= 0) return ems
+  if (typeof ems === 'number' && Number.isFinite(ems) && ems >= 0) return ems + sinceUpdate
   const st = g.started_at ?? g.startedAt ?? g.start_time
   if (st != null && st !== '') {
     const sn = Number(st)
     if (Number.isFinite(sn) && sn > 0) {
-      return Math.max(0, Date.now() - (sn < 1e12 ? sn * 1000 : sn))
+      return Math.max(0, now - (sn < 1e12 ? sn * 1000 : sn))
     }
   }
-  if (receivedAt != null) return Math.max(0, Date.now() - receivedAt)
-  return 0
+  return sinceUpdate
 }
 
 /**
@@ -366,11 +353,14 @@ export function GoalChip({
   const status = typeof goalState?.status === 'string' ? goalState.status : ''
   const active = status === 'active'
   const codex = useCodexTheme()
-  const elapsed = useLiveGoalElapsed(goalElapsedMs(goalState ?? {}, goalReceivedAt), active)
+  // 后台只暂停刷新，计时起点始终跟随最近一次目标快照。
+  const receivedAt = useMemo(() => goalState ? goalReceivedAt ?? Date.now() : 0, [goalReceivedAt, goalState])
+  const now = useLiveTick(active)
   if (!goalState) return null
   // A cleared goal leaves the status bar (the "目标已清除" event already landed).
   if (status === 'cleared') return null
 
+  const elapsed = goalElapsedMs(goalState, receivedAt, active ? now : receivedAt)
   const label = goalPhaseLabel(goalState)
   const caption = codex ? `Goal · ${label}` : `[Goal: ${label}]`
   const phase = typeof goalState.phase === 'string' ? goalState.phase : ''
@@ -616,18 +606,15 @@ function RunningLabel({ kind, frame }: { kind: RunningEntry['kind']; frame: numb
  */
 export function RunningChip({
   extraCount = 0,
-  entries,
-  topTasks = [],
+  running,
   open,
   onToggle,
 }: {
   extraCount?: number
-  entries: ScrollEntry[]
-  topTasks: TopTask[]
+  running: number
   open: boolean
   onToggle: () => void
 }) {
-  const running = filterRunningEntries(entries).length + topTasks.length
   const count = running + extraCount
   if (count === 0) return null
 
@@ -770,26 +757,23 @@ export function DetachedChip({ readonly = false }: { readonly?: boolean }) {
  * Shown when {@link RunningChip} is open — not a floating popup, sticks
  * under the status bar.
  */
-export function RunningTasksBar({
-  children,
-  entries,
-  topTasks,
-  open,
-  readonly = false,
-}: {
+type RunningTasksProps = {
   children?: React.ReactNode
-  entries: ScrollEntry[]
+  entries: RunningEntry[]
   topTasks: TopTask[]
-  open: boolean
-  /** 访客只读。 */
   readonly?: boolean
-}) {
+}
+
+export function RunningTasksBar({ open, ...props }: RunningTasksProps & { open: boolean }) {
+  return open ? <RunningTasksBarBody {...props} /> : null
+}
+
+function RunningTasksBarBody({ children, entries: running, topTasks, readonly = false }: RunningTasksProps) {
   const { useChatStore } = usePane()
-  const running = filterRunningEntries(entries)
   const count = running.length + topTasks.length
   const scheduledTasks = useChatStore((s) => s.scheduledTasks)
   const codex = useCodexTheme()
-  const spinnerFrame = useSessionSpinner(!codex && count > 0 && open)
+  const spinnerFrame = useSessionSpinner(!codex && count > 0)
   const cancelSubagent = useChatStore((s) => s.cancelSubagent)
   const killTask = useChatStore((s) => s.killTask)
   const canKill = useChatStore(s => activityAccess(s).kill)
@@ -797,7 +781,7 @@ export function RunningTasksBar({
   const [cancellingId, setCancellingId] = useState<string | null>(null)
   const openViewer = useChatStore((s) => s.openViewer)
   const openTaskViewer = useChatStore((s) => s.openTaskViewer)
-  if (!open || (count === 0 && scheduledTasks.length === 0 && !children)) return null
+  if (count === 0 && scheduledTasks.length === 0 && !children) return null
 
   return (
     <div

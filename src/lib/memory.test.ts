@@ -11,7 +11,6 @@ import {
   formatMemoryAge,
   groupMemoryFiles,
   isMemoryFileDeletable,
-  memoryContentHash,
   memoryCaptureEntry,
   memoryCaptureLine,
   memoryDreamOutcome,
@@ -24,6 +23,7 @@ import {
   sanitizeModelDebugText,
   type MemoryFileInfo,
 } from './memory'
+import { memoryContentHash } from './memoryHash'
 
 const note = (over: Partial<MemoryFileInfo> = {}): MemoryFileInfo => ({
   path: '/ws/.grok/memory/topics/deploy.md',

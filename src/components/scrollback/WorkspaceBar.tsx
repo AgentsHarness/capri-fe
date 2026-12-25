@@ -3,7 +3,7 @@ import { useTaskRows } from './useTaskRows'
 import { SideQuestions } from './SideQuestions'
 import { feature, extension } from '../../store/chat/extensions'
 import { activeModel } from '../../store/chat/modelCatalog'
-import { useEffect, useRef, type Ref } from 'react'
+import { useEffect, useMemo, useRef, type Ref } from 'react'
 import { useCodexTheme } from '../../store/theme'
 import { Folder, GitBranch } from 'lucide-react'
 import { hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
@@ -62,6 +62,7 @@ export function WorkspaceBar({
   const goalState = useHostDisplay(useChatStore((s) => s.guestIdentity || extension(s, 'host.goal') ? s.goalState : undefined))
   const todos = useChatStore((s) => s.todos)
   const entries = useChatStore((s) => s.entries)
+  const runningEntries = useMemo(() => filterRunningEntries(entries), [entries])
   const topTasks = useChatStore((s) => s.topTasks)
   const scheduledTasks = useChatStore((s) => s.scheduledTasks)
   const modelSize = useHostDisplay(useChatStore((s) => activeContextWindow(activeModel(s))))
@@ -77,7 +78,7 @@ export function WorkspaceBar({
   const prevScheduled = useRef(0)
   const { tasks, dialog } = useTaskRows()
   const scheduledCount = scheduledTasks.length + tasks.length
-  const runningCount = filterRunningEntries(entries).length + topTasks.length
+  const runningCount = runningEntries.length + topTasks.length
   useEffect(() => {
     if (runningCount > 0 && prevCount.current === 0) {
       setTasksBarOpen(true)
@@ -162,8 +163,7 @@ export function WorkspaceBar({
               (TUI status.push order: bg_tasks → goal → mcp → context → queue → badge → credits) */}
           <RunningChip
             extraCount={scheduledCount}
-            entries={entries}
-            topTasks={topTasks}
+            running={runningCount}
             open={tasksOpen}
             onToggle={() => setTasksBarOpen(!tasksOpen)}
           />
@@ -199,7 +199,7 @@ export function WorkspaceBar({
         inert={fadeHidden || undefined}
       >
         <RunningTasksBar
-          entries={entries}
+          entries={runningEntries}
           topTasks={topTasks}
           open={tasksOpen}
           readonly={guest}

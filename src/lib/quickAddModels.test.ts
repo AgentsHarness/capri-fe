@@ -9,6 +9,7 @@ import {
   getEffortCandidates,
   getLimitCandidates,
   getModelsDevMap,
+  MODELS_DEV_CACHE_TTL_MS,
   resetModelsDevCacheForTest,
 } from './quickAddModels'
 
@@ -442,5 +443,49 @@ describe('getModelsDevMap / 缓存与候选查询', () => {
     await getModelsDevMap()
     const limits = getLimitCandidates('dup/model')
     expect(limits?.groups[0].providers).toEqual(['p'])
+  })
+
+  it('只缓存消费字段，且空闲超 TTL 后自动清空并重新拉取', async () => {
+    vi.useFakeTimers()
+    try {
+      const fetchMock = stubFetch(async () =>
+        jsonResponse({
+          p: {
+            models: {
+              m: {
+                id: 'vendor/slim',
+                name: 'Slim',
+                reasoning: true,
+                description: 'should be stripped',
+                extra_blob: 'x'.repeat(1024),
+                reasoning_options: [
+                  { type: 'budget', values: ['1'] },
+                  { type: 'effort', values: ['low', 'high'] },
+                ],
+                limit: { context: 128000, output: 4096 },
+              },
+            },
+          },
+        }),
+      )
+      const map = await getModelsDevMap()
+      const cached = map.get('vendor/slim') as unknown as Record<string, unknown>
+      expect(cached).toEqual({
+        id: 'vendor/slim',
+        name: 'Slim',
+        reasoning: true,
+        reasoning_options: [{ type: 'effort', values: ['low', 'high'] }],
+        limit: { context: 128000, output: 4096 },
+      })
+      expect('description' in cached).toBe(false)
+      expect('extra_blob' in cached).toBe(false)
+
+      vi.advanceTimersByTime(MODELS_DEV_CACHE_TTL_MS + 1)
+      expect(getEffortCandidates('vendor/slim')).toBeUndefined()
+      await getModelsDevMap()
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

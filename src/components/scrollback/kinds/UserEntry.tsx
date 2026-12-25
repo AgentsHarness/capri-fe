@@ -131,21 +131,26 @@ export function UserEntry({
           className={`mt-[1.5px] ${isShell ? 'font-mono' : !e.isCron ? 'gn-prompt-arrow' : ''}`}
         />
         <div className="gn-user-text min-w-0 flex-1 text-gn-fg">
-          <AnimatedCollapse open>
-            {lines.map((line, i) => (
-              <div key={i} className="whitespace-pre-wrap break-words">
-                {/* Icon sits in a sibling column (flex gap); continuations already
-                    share the first line's text start — no extra indent (TUI uses
-                    prefix-width spaces only when prefix is inline on each line). */}
-                {codex && !isShell && line.includes('@')
-                  ? <FileReferences text={line} paths={e.filePaths} />
-                  : line || (i < lines.length - 1 ? '\u00A0' : '')}
-              </div>
-            ))}
-            {truncated && foldable && (
-              <span className="sr-only"> (collapsed, expand with →)</span>
-            )}
-          </AnimatedCollapse>
+          {(() => {
+            const textBody = (
+              <>
+                {lines.map((line, i) => (
+                  <div key={i} className="whitespace-pre-wrap break-words">
+                    {/* Icon sits in a sibling column (flex gap); continuations already
+                        share the first line's text start — no extra indent (TUI uses
+                        prefix-width spaces only when prefix is inline on each line). */}
+                    {codex && !isShell && line.includes('@')
+                      ? <FileReferences text={line} paths={e.filePaths} />
+                      : line || (i < lines.length - 1 ? '\u00A0' : '')}
+                  </div>
+                ))}
+                {truncated && foldable && (
+                  <span className="sr-only"> (collapsed, expand with →)</span>
+                )}
+              </>
+            )
+            return foldable ? <AnimatedCollapse open>{textBody}</AnimatedCollapse> : textBody
+          })()}
         </div>
         {(!codex || isInterjection) && (
           <UserSteerTime ts={codex ? undefined : e.ts} steer={isInterjection} className="top-[14.5px]" />

@@ -40,6 +40,8 @@ function maybeToastLiveStreamHistoryGap(
   if (!runtime.historyLiveJoinCheck) return
   if (TURN_TERMINAL_TYPES.has(ev.type)) {
     runtime.historyLiveJoinCheck = false
+    runtime.historyLiveStreamSeen.clear()
+    runtime.historySnapStreamKeys.clear()
     return
   }
   if (ev.type !== 'chunk' && ev.type !== 'thought') return
@@ -50,7 +52,10 @@ function maybeToastLiveStreamHistoryGap(
     return
   }
   runtime.historyLiveJoinCheck = false
-  if (!liveStreamPrefixMissingFromHistory(ev)) return
+  const missing = liveStreamPrefixMissingFromHistory(ev)
+  runtime.historyLiveStreamSeen.clear()
+  runtime.historySnapStreamKeys.clear()
+  if (!missing) return
   if (!claimLiveGapToast(sid, ev)) return
   pushToast(LIVE_STREAM_HISTORY_GAP_TOAST, {
     id: LIVE_STREAM_HISTORY_GAP_TOAST_ID,

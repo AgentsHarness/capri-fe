@@ -1,5 +1,5 @@
 import { usePane } from '../../hooks/usePane'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ScrollEntry } from '../../api/types'
 import { accentOpts } from '../../scrollback/accentOpts'
 import { entryFlashActive, entryFoldable, expandableGlyph } from '../../scrollback/entryState'
@@ -24,6 +24,8 @@ import { UserEntry } from './kinds/UserEntry'
 
 export type { EntryViewActions, EntryViewProps } from './chrome'
 
+const noopUnsub = () => {}
+
 /**
  * Memo comparator: entries only re-render when their own data changes;
  * `now` clock ticks are ignored unless the entry is mid finish-flash
@@ -39,8 +41,6 @@ function entryViewEqual(prev: EntryViewProps, next: EntryViewProps): boolean {
     prev.denseNext === next.denseNext &&
     prev.densePrev === next.densePrev &&
     prev.inGroup === next.inGroup &&
-    // actions 由调用方保证稳定（主 scrollback 不传 → undefined 恒等；
-    // mini 用 useMemo/useState setter 构造 → 引用稳定）。patch 同理。
     prev.actions === next.actions &&
     prev.mini === next.mini &&
     prev.patch === next.patch &&
@@ -52,50 +52,94 @@ function entryViewEqual(prev: EntryViewProps, next: EntryViewProps): boolean {
     prev.enter === next.enter &&
     prev.revealStreamInitial === next.revealStreamInitial &&
     prev.onStreamSettledAt === next.onStreamSettledAt &&
+    prev.isLive === next.isLive &&
+    prev.cwd === next.cwd &&
     (prev.now === next.now ||
       (!entryFlashActive(prev.e, prev.now) && !entryFlashActive(next.e, next.now)))
   )
 }
 
-export const EntryView = memo(function EntryView({
-  e: eProp,
-  selected,
-  showActionsByDefault,
-  pendingFreeze,
-  now,
-  dense = false,
-  denseNext = false,
-  densePrev = false,
-  inGroup = false,
-  actions,
-  mini,
-  patch,
-  streamBodyRef,
-  onOpenImage,
-  noFrame = false,
-  galleryItem = false,
-  readonly = false,
-  enter = false,
-  revealStreamInitial = true,
-  onStreamSettledAt,
-}: EntryViewProps) {
-  const { useChatStore } = usePane()
-  // 迷你 scrollback 折叠覆盖：patch 合并进渲染条目（不写回 store）。
-  const e = patch ? ({ ...eProp, ...patch } as ScrollEntry) : eProp
-  // Live-stream delta/suffix for THIS entry only. Parent Scrollback does
-  // not select liveStream — each row subscribes itself so chunk growth
-  // re-renders only the streaming EntryView (selector returns undefined
-  // for every other row → Object.is skip). Mini timelines without a
-  // matching liveStream id also get undefined.
-  // liveText is the store buffer only (not including e.text); display
-  // always uses mergeLiveText(e.text, liveText) — additive.
-  const liveText = useChatStore((s) =>
-    s.liveStream?.entryId === eProp.id ? s.liveStream.text : undefined,
+function useConditionalLiveText(
+  useChatStore: ReturnType<typeof usePane>['useChatStore'],
+  entryId: string,
+  active: boolean,
+): string | undefined {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!active) return noopUnsub
+      return useChatStore.subscribe((s, prev) => {
+        const next = s.liveStream?.entryId === entryId ? s.liveStream.text : undefined
+        const old = prev.liveStream?.entryId === entryId ? prev.liveStream.text : undefined
+        if (next !== old) onStoreChange()
+      })
+    },
+    [useChatStore, entryId, active],
   )
-  // 动作随 pane 的 store 创建，引用固定。每行逐个订阅会让每次出字都遍历整段历史的动作。
+  const getSnapshot = useCallback(() => {
+    if (!active) return undefined
+    const ls = useChatStore.getState().liveStream
+    return ls?.entryId === entryId ? ls.text : undefined
+  }, [useChatStore, entryId, active])
+  return useSyncExternalStore(subscribe, getSnapshot)
+}
+
+function useConditionalCwd(
+  useChatStore: ReturnType<typeof usePane>['useChatStore'],
+  hasPropCwd: boolean,
+  propCwd: string | undefined,
+): string | undefined {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (hasPropCwd) return noopUnsub
+      return useChatStore.subscribe((s, prev) => {
+        if ((s.historyCwd ?? s.cwd) !== (prev.historyCwd ?? prev.cwd)) onStoreChange()
+      })
+    },
+    [useChatStore, hasPropCwd],
+  )
+  const getSnapshot = useCallback(() => {
+    if (hasPropCwd) return propCwd
+    const s = useChatStore.getState()
+    return s.historyCwd ?? s.cwd
+  }, [useChatStore, hasPropCwd, propCwd])
+  return useSyncExternalStore(subscribe, getSnapshot)
+}
+
+export const EntryView = memo(function EntryView(props: EntryViewProps) {
+  const {
+    e: eProp,
+    selected,
+    showActionsByDefault,
+    pendingFreeze,
+    now,
+    dense = false,
+    denseNext = false,
+    densePrev = false,
+    inGroup = false,
+    actions,
+    mini,
+    patch,
+    streamBodyRef,
+    onOpenImage,
+    noFrame = false,
+    galleryItem = false,
+    readonly = false,
+    enter = false,
+    revealStreamInitial = true,
+    onStreamSettledAt,
+    isLive,
+    cwd: propCwd,
+  } = props
+  const { useChatStore } = usePane()
+  const e = patch ? ({ ...eProp, ...patch } as ScrollEntry) : eProp
+  const canStream = eProp.kind === 'assistant' || eProp.kind === 'thought'
+  const liveText = useConditionalLiveText(useChatStore, eProp.id, canStream && isLive !== false)
+  const cwd = useConditionalCwd(
+    useChatStore,
+    Object.prototype.hasOwnProperty.call(props, 'cwd'),
+    propCwd,
+  )
   const store = useChatStore.getState()
-  // 工具行路径打印基准目录（TUI path_for_tool_surface 的 cwd）。
-  const sessionCwd = useChatStore((s) => s.historyCwd ?? s.cwd)
   const toggleTool = actions?.toggleTool ?? store.toggleTool
   const toggleThought = actions?.toggleThought ?? store.toggleThought
   const toggleUser = actions?.toggleUser ?? store.toggleUser
@@ -105,9 +149,6 @@ export const EntryView = memo(function EntryView({
   const selectEntry = actions?.selectEntry ?? store.selectEntry
   const fillToolBodies = actions?.fillToolBodies ?? store.fillToolEntryDetail
   const onSelect = () => selectEntry(e.id)
-  // 整块单击折叠：标题行以外的正文/留白同样生效。「查看」是独立 button，
-  // 不走这条路径。tool 块与标题行（HeaderWithView）统一始终可点切换；
-  // 流式思考 / 无可折叠正文的其余 kind 不挂 onFold（点击只选中）。
   const foldAction =
     e.kind === 'tool'
       ? () => toggleTool(e.id)
@@ -125,21 +166,14 @@ export const EntryView = memo(function EntryView({
   const [hovered, setHovered] = useState(false)
   const opts = accentOpts(e, selected, pendingFreeze, now, hovered)
   const bullet = resolveBullet(opts)
-  // › on selected OR hover pre-select when collapsed foldable
   const caret = expandableGlyph(e, selected || hovered)
   const bulletGlyph = caret ?? undefined
 
-  // Thought body preview: cap follows fePrefs.thoughtLines (default 4).
-  // Streaming bodies are pinned to the tail by useFollowScroll; the full
-  // text lives in the viewer.
   const localBodyRef = useRef<HTMLDivElement>(null)
   const bodyRef = streamBodyRef ?? localBodyRef
   const thoughtStreaming = e.kind === 'thought' ? e.streaming : false
-  // Additive: base entry text + liveStream delta (see mergeLiveText).
   const thoughtText =
     e.kind === 'thought' ? mergeLiveText(e.text, liveText) : undefined
-  // 流式期间把思考 body 元素注册给父组件（父 effect 每帧固定一次；
-  // 收口/卸载时父组件读到 null 即停止固定）。
   useEffect(() => {
     if (!streamBodyRef) return
     streamBodyRef.current = thoughtStreaming ? bodyRef.current : null
@@ -160,9 +194,6 @@ export const EntryView = memo(function EntryView({
     enter,
     onFold: foldAction,
   }
-  // One-line tool/thought chrome: center bullet with text (not baseline — ⌄/◆).
-  // Icon col pins text-[13px] so em-box is stable across user/tool rows.
-  // TUI has_vpad=false for dense tool rows.
   const rowBtn = dense ? DENSE_ROW_CLASS : HEADER_ROW_CLASS
 
   const chrome: EntryChrome = {
@@ -185,10 +216,8 @@ export const EntryView = memo(function EntryView({
     onStreamSettledAt,
     bodyRef,
     inMini: mini ?? actions != null,
-    // 访客只读：写操作入口（cancel / kill / fork / 重启）由各行按此隐藏。
-    // 迷你 scrollback 没有独立的只读开关，继承父视图（弹窗）的取值。
     readonly,
-    cwd: sessionCwd,
+    cwd,
     onOpenImage,
     galleryItem,
   }

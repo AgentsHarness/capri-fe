@@ -1,12 +1,12 @@
 import { connectedRuntime } from '../../test/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ScrollEntry, ToolCall } from '../../api/types'
 import { useChatStore } from '../../store/chat'
 import { useUiStore } from '../../store/ui'
 import { fillAllLiteTurns } from '../../store/chat/historyFill'
 import { usePromptQueue } from '../../store/promptQueue'
-import { ContextChip, LiteFillChip, McpChip, RunningTasksBar, SessionCostChip } from './StatusChips'
+import { ContextChip, GoalChip, LiteFillChip, McpChip, RunningTasksBar, SessionCostChip } from './StatusChips'
 import { WorkspaceBar } from './WorkspaceBar'
 import { SPINNER_FRAMES } from '../../theme/glyphs'
 
@@ -162,6 +162,31 @@ describe('LiteFillChip 在 WorkspaceBar 簇里的位置', () => {
     render(<WorkspaceBar />)
     expect(screen.queryByRole('button', { name: /精简回放/ })).toBeNull()
   })
+})
+
+it('Goal 计时在切回前台时补上后台经过的时间', () => {
+  vi.useFakeTimers()
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const previous = useChatStore.getState().goalReceivedAt
+  useChatStore.setState({ goalReceivedAt: Date.now() })
+  const view = render(<GoalChip goalState={{ status: 'active', elapsed_ms: 12000 }} readonly />)
+  try {
+    act(() => vi.advanceTimersByTime(3000))
+    expect(view.container).toHaveTextContent('15s')
+    visibility.mockReturnValue('hidden')
+    fireEvent(document, new Event('visibilitychange'))
+    act(() => vi.advanceTimersByTime(2000))
+    visibility.mockReturnValue('visible')
+    fireEvent(document, new Event('visibilitychange'))
+    expect(view.container).toHaveTextContent('17s')
+    act(() => vi.advanceTimersByTime(1000))
+    expect(view.container).toHaveTextContent('18s')
+  } finally {
+    view.unmount()
+    useChatStore.setState({ goalReceivedAt: previous })
+    visibility.mockRestore()
+    vi.useRealTimers()
+  }
 })
 
 describe('RunningTasksBar — 子代理展示', () => {

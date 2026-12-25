@@ -2,7 +2,7 @@ import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { KeyRound } from 'lucide-react'
 import { Spinner } from '../../ui/Spinner'
-import { ModalShell } from './HostActions'
+import { ModalShell } from './ModalShell'
 
 /**
  * 「这台 Host 的钥匙」弹窗 —— 与全屏的 Hub 门禁是两回事，只服务本机近路。
@@ -55,7 +55,7 @@ export function HostKeyModal() {
   )
 }
 
-function HostKeyForm({
+export function HostKeyForm({
   hostId,
   hostLabel,
   onSuccess,

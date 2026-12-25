@@ -55,6 +55,23 @@ const entry = (o: Partial<ScrollEntry> & { id: string; kind: ScrollEntry['kind']
 /** AssistantEntry 的 e 只收 assistant 变体；测试数组混排 user/tool 行。 */
 const asAssistant = (e: ScrollEntry) => e as Extract<ScrollEntry, { kind: 'assistant' }>
 
+it('回复收口时保留已经渲染的代码和打开的链接弹窗', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  HTMLDialogElement.prototype.close = function () { this.open = false }
+  const reply = asAssistant({
+    id: 'live', kind: 'assistant', text: '~~~\nhello\n~~~\n\n[文档](https://example.org/docs)',
+  })
+  const live = { ...reply, streaming: true }
+  const view = render(<AssistantEntry e={live} chrome={makeChrome(live)} />)
+  const code = screen.getByText('hello')
+  fireEvent.click(screen.getByRole('link', { name: '文档' }))
+  const dialog = await screen.findByRole('dialog')
+
+  view.rerender(<AssistantEntry e={reply} chrome={makeChrome(reply)} />)
+  expect(dialog).toBeInTheDocument()
+  expect(screen.getByText('hello')).toBe(code)
+})
+
 it.each([true, false])('助手视频附件按连接方式加载，中继 %s', async relay => {
   const previous = useChatStore.getState()
   const reply = asAssistant({ id: 'reply', kind: 'assistant', text: '视频已生成' })

@@ -31,11 +31,23 @@ const SCOPE_LABEL: Record<string, string> = {
   bundled: '打包',
 }
 
-export function AgentsModal() {
+export function AgentsModal({
+  initialOpen = false,
+  initialTab = 'agents',
+  onClose,
+}: {
+  initialOpen?: boolean
+  initialTab?: AgentsTab
+  onClose?: () => void
+} = {}) {
   const { paneScope, surface, useChatStore } = usePane()
   const { registerAgentsOpener } = catalogsFor(paneScope)
-  const [open, setOpen] = useState(false)
-  const [tab, setTab] = useState<AgentsTab>('agents')
+  const [open, setOpen] = useState(initialOpen)
+  const [tab, setTab] = useState<AgentsTab>(initialTab)
+  const close = useCallback(() => {
+    setOpen(false)
+    onClose?.()
+  }, [onClose])
   const cwd = useChatStore(workspaceCwd)
   const agents = useChatStore(s => !!feature(s, 'agents'))
   const scope = useChatStore(extensionScope)
@@ -48,12 +60,13 @@ export function AgentsModal() {
   }, [])
 
   useEffect(() => {
+    if (onClose) return
     registerAgentsOpener((next) => {
       setTab(next)
       setOpen(true)
     })
     return () => registerAgentsOpener(() => {})
-  }, [registerAgentsOpener])
+  }, [registerAgentsOpener, onClose])
 
   useEffect(() => {
     if (!open) {
@@ -67,11 +80,11 @@ export function AgentsModal() {
       if (detailOpen.current) return
       e.preventDefault()
       e.stopPropagation()
-      setOpen(false)
+      close()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [surface, open])
+  }, [surface, open, close])
 
   if (!open || !(tab === 'agents' ? agents : personas)) return null
 
@@ -79,7 +92,7 @@ export function AgentsModal() {
     <div
       className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto gn-modal-dim p-2 sm:p-4"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) setOpen(false)
+        if (e.target === e.currentTarget) close()
       }}
     >
       <div
@@ -95,7 +108,7 @@ export function AgentsModal() {
           <button
             type="button"
             className="ml-auto rounded p-1 text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-            onClick={() => setOpen(false)}
+            onClick={close}
             aria-label="关闭弹窗"
             title="关闭 (Esc)"
           >

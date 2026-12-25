@@ -1,3 +1,4 @@
+import '../../../theme/codex-settings.css'
 import { usePane } from '../../../hooks/usePane'
 import { useCodexTheme } from '../../../store/theme'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { prefersReducedMotion } from '../../hooks/useReducedMotion'
+import { observeResize } from '../../hooks/useSharedResizeObserver'
 import { useFePrefs } from '../../store/historyPins'
 
 /**
@@ -31,7 +33,7 @@ export function AnimatedCollapse({
   const boxRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   // 收起动画期间继续摆最后一次展开时的内容，避免正文提前消失只剩空框。
-  const lastChildren = useRef<ReactNode>(children)
+  const lastChildren = useRef<ReactNode>(open ? children : null)
   if (open) lastChildren.current = children
 
   // 从收起切到展开：先挂载出 0 高容器，下一帧再放开 height，过渡才有起点。
@@ -51,11 +53,9 @@ export function AnimatedCollapse({
     const sync = (height: number) => box.style.setProperty('--gn-collapse-h', `${height}px`)
     // 手动从折叠态展开时，下一帧的过渡仍需要确定的起止高度。
     if (box.dataset.open === '0') sync(inner.offsetHeight)
-    const ro = new ResizeObserver(([entry]) => {
-      sync(entry.borderBoxSize?.[0]?.blockSize ?? inner.offsetHeight)
+    return observeResize(inner, (entry) => {
+      sync(entry?.borderBoxSize?.[0]?.blockSize ?? inner.offsetHeight)
     })
-    ro.observe(inner)
-    return () => ro.disconnect()
   }, [mounted])
 
   useLayoutEffect(() => {
@@ -70,9 +70,14 @@ export function AnimatedCollapse({
 
   // 减少动态效果时 CSS 过渡被禁用，没有 transitionend 可等，直接卸掉。
   useEffect(() => {
-    if (open || !mounted || typeof window === 'undefined') return
-    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    if (open || !mounted) return
+    if (!prefersReducedMotion()) return
     setMounted(false)
+  }, [open, mounted])
+
+  // 过渡结束卸载 DOM 后立即清空保留的子树引用，释放 ToolDetail/ThoughtBody 闭包。
+  useEffect(() => {
+    if (!open && !mounted) lastChildren.current = null
   }, [open, mounted])
 
   if (!mounted) return null

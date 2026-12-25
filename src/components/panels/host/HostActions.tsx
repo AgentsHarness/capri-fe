@@ -1,11 +1,12 @@
-import { ModalHeader, type ModalRefresh } from '../../ui/ModalHeader'
+import { ModalShell } from './ModalShell'
 import { usePane } from '../../../hooks/usePane'
 import { feature } from '../../../store/chat/extensions'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import { Copy, Network, Pencil, RefreshCw, Trash2, Zap, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Copy, Network, Pencil, RefreshCw, Trash2, Zap } from 'lucide-react'
 import type { HostInfo } from '../../../api/types'
 import { Spinner } from '../../ui/Spinner'
+
+export { ModalShell }
 
 /**
  * Hub 多 Host 管理面板（TopBar 左上角 host 选择器配套）：
@@ -23,7 +24,6 @@ import { Spinner } from '../../ui/Spinner'
 export type HostMenuPos = { x: number; y: number }
 
 export function HostActionsMenu({
-  portal,
   host,
   pos,
   onClose,
@@ -34,7 +34,6 @@ export function HostActionsMenu({
   routeState,
   onRoute,
 }: {
-  portal: HTMLElement
   host: HostInfo
   pos: HostMenuPos
   onClose: () => void
@@ -55,7 +54,7 @@ export function HostActionsMenu({
   useEffect(() => {
     ref.current?.focus()
   }, [])
-  return createPortal(
+  return (
     <>
       <button
         type="button"
@@ -163,42 +162,7 @@ export function HostActionsMenu({
           </button>
         )}
       </div>
-    </>,
-    portal,
-  )
-}
-
-/** 通用模态外壳（TUI 平面边框，与 sidebar / 滚动区同款；portaled 到 body）。 */
-export function ModalShell({
-  icon,
-  refresh,
-  title,
-  onClose,
-  children,
-}: {
-  icon: LucideIcon
-  refresh?: ModalRefresh
-  title: string
-  onClose: () => void
-  children: ReactNode
-}) {
-  const { surface } = usePane()
-  return createPortal(
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      <div className="mt-8 w-full max-w-[480px] gn-modal-panel">
-        <ModalHeader icon={icon} title={title} refresh={refresh} onClose={onClose} />
-        {children}
-      </div>
-    </div>,
-    surface.portal,
+    </>
   )
 }
 

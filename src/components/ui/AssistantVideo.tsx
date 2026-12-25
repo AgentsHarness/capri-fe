@@ -9,7 +9,7 @@ import { workspaceFilePath } from '../../lib/localPaths'
 import { workspaceFileContext, workspaceScope } from '../../store/chat/workspace'
 import { historyViaHubRelay } from '../../store/historyPins'
 import { AssistantLink } from './AssistantLink'
-import { VideoPlayer } from './FilePreview'
+import { VideoPlayer } from './VideoPlayer'
 
 export function AssistantFileLink({ href, children, deferVideo }: {
   href?: string

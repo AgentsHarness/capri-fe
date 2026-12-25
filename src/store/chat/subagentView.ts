@@ -1,4 +1,4 @@
-import { paneService } from '../paneScope'
+import { paneService, type PaneOwner } from '../paneScope'
 import type {
   AcpEvent,
   ScrollEntry,
@@ -89,6 +89,10 @@ export function applySubagentViewEvent(
  * 负值。
  */
 const anchorsFor = paneService(() => new Map<string, number>())
+
+export function clearSubagentTurnAnchors(owner?: PaneOwner): void {
+  anchorsFor(owner).clear()
+}
 
 function withLocalElapsed(subagentTurnAnchors: Map<string, number>, sid: string, ev: AcpEvent): AcpEvent {
   if (ev.type === 'user_message' || ev.type === 'user_chunk') {

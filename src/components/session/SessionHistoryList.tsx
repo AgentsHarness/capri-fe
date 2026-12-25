@@ -1,5 +1,5 @@
 import { usePane } from '../../hooks/usePane'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCodexTheme } from '../../store/theme'
 import { buildSessionRowIndex, type SessionRow } from '../../store/chat/sessionRows'
@@ -34,6 +34,12 @@ import { SessionSection } from './SessionSection'
 import { SessionListMenu } from './SessionListMenu'
 import { useSessionListMenu } from './useSessionListMenu'
 
+/** 独立字符旋转指示器：避免 133ms 帧更新触发整棵会话列表重渲。 */
+function BrailleSpinner({ className }: { className: string }) {
+  const frame = useSessionSpinner(true)
+  return <span className={className}>{SPINNER_FRAMES[frame]}</span>
+}
+
 export function SessionHistoryList({ filterSlot, createdSession }: {
   filterSlot?: HTMLSpanElement | null
   createdSession?: WorkspaceSummary
@@ -49,6 +55,7 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
   const workspaceLoadMore = useChatStore((s) => s.workspaceLoadMore)
   const switchWorkspaceListMode = useChatStore((s) => s.switchWorkspaceListMode)
   const sessionId = useChatStore((s) => s.sessionId)
+  const historyLoading = useChatStore((s) => s.historyLoading)
   const cwd = useChatStore((s) => s.cwd)
   const completedNotices = useChatStore((s) => s.completedNotices)
   // 浏览器本地置顶偏好（工作目录 / 会话），见 historyPins.ts。
@@ -340,10 +347,16 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
    * 折叠偏好：用户明确点过的组写进 localStorage（跨会话、跨桌面/移动
    * 两端共享），没点过的回退到上面钉住的 defaultCollapsed。
    */
-  const isGroupCollapsed = (key: string) =>
-    collapsePrefs[key] ?? defaultCollapsed.get(key) ?? false
+  const defaultCollapsedRef = useRef(defaultCollapsed)
+  defaultCollapsedRef.current = defaultCollapsed
+  const collapsePrefsRef = useRef(collapsePrefs)
+  collapsePrefsRef.current = collapsePrefs
+  const isGroupCollapsed = useCallback(
+    (key: string) => collapsePrefsRef.current[key] ?? defaultCollapsedRef.current.get(key) ?? false,
+    [],
+  )
 
-  const toggleGroup = (key: string) => {
+  const toggleGroup = useCallback((key: string) => {
     const collapsed = isGroupCollapsed(key)
     skipAnchorRef.current = true
 
@@ -370,7 +383,7 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
     }
 
     setCollapsePref(key, !collapsed)
-  }
+  }, [isGroupCollapsed, setCollapsePref])
 
   /**
    * 钉住顺序：列表落地时把没见过的会话钉一个排序锚（只补新锚，
@@ -392,42 +405,34 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
    * 被标记的会话始终全部可见，普通会话仍默认展示 WORKSPACE_ROWS_LIMIT
    * 个。标记形态（marked）的分组本身就只含被标记的会话，直接全展示。
    */
-  const defaultShownCount = (g: ListSection): number => {
+  const defaultShownCount = useCallback((g: ListSection): number => {
     if (g.kind !== 'workspace') return g.sessions.length
     const pinnedOrTodo = g.sessions.filter(
       (s) => pinnedSessions.has(s.sessionId) || todos[s.sessionId] === 'todo',
     ).length
     return WORKSPACE_ROWS_LIMIT + pinnedOrTodo
-  }
-  const sectionByKey = (key: string): ListSection | undefined =>
-    sections.find((s) => s.key === key)
-
-  /**
-   * 组内已展开的行数（key = sectionKey）；初始显示最近
-   * WORKSPACE_ROWS_LIMIT 个普通会话（置顶/待办额外全显），点击
-   * "加载更多"每次追加 LOAD_MORE_STEP（10）个，循环直到全部显示；
-   * 一旦超过默认基准，"收起"即出现（与"加载更多"并排），
-   * 点击回到 defaultShownCount，无需等全部加载完。
-   */
+  }, [pinnedSessions, todos])
+  const sectionsRef = useRef(sections)
+  sectionsRef.current = sections
+  const defaultShownRef = useRef(defaultShownCount)
+  defaultShownRef.current = defaultShownCount
   const [visibleCount, setVisibleCount] = useState<ReadonlyMap<string, number>>(new Map())
-  const showRows = (key: string, count: number) => {
+  const showRows = useCallback((key: string, count: number) => {
     setVisibleCount(previous => new Map(previous).set(key, count))
-  }
-  const expandMore = (key: string) => {
+  }, [])
+  const expandMore = useCallback((key: string) => {
     skipAnchorRef.current = true
     expandingGroupRef.current = key
-    const base = sectionByKey(key)
-      ? defaultShownCount(sectionByKey(key)!)
-      : WORKSPACE_ROWS_LIMIT
-    showRows(key, (visibleCount.get(key) ?? base) + LOAD_MORE_STEP)
-  }
-  const collapseMore = (key: string) => {
+    const section = sectionsRef.current.find((s) => s.key === key)
+    const base = section ? defaultShownRef.current(section) : WORKSPACE_ROWS_LIMIT
+    setVisibleCount(previous => new Map(previous).set(key, (previous.get(key) ?? base) + LOAD_MORE_STEP))
+  }, [])
+  const collapseMore = useCallback((key: string) => {
     skipAnchorRef.current = true
-    const base = sectionByKey(key)
-      ? defaultShownCount(sectionByKey(key)!)
-      : WORKSPACE_ROWS_LIMIT
-    showRows(key, base)
-  }
+    const section = sectionsRef.current.find((s) => s.key === key)
+    const base = section ? defaultShownRef.current(section) : WORKSPACE_ROWS_LIMIT
+    setVisibleCount(previous => new Map(previous).set(key, base))
+  }, [])
 
   /**
    * 渲染形态指纹：组顺序 / 各组行数 / 折叠态 / 展开名额。只有它变了才
@@ -519,7 +524,21 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
         }
       }
     }
-  })
+  }, [
+    createdSession,
+    sessionId,
+    agentId,
+    filterHost,
+    setAgentFilter,
+    sections,
+    isGroupCollapsed,
+    setCollapsePref,
+    visibleCount,
+    defaultShownCount,
+    showRows,
+    reanchor,
+    collapsePrefs,
+  ])
 
   // ── inline rename (TUI Ctrl+R RenameDraft) ─────────────────────────
   // The wire rename API (POST /api/session-rename) only targets the
@@ -530,10 +549,6 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
   // 空是正常的空态（置顶/待办本就少），不显示"加载会话…"。
   const centeredLoading =
     listMode === 'workspace' && sections.length === 0 && workspaceLoading
-  // braille 帧只喂这两处加载提示；行内「处理中」已换成 CSS 自转的图标。
-  const spinnerFrame = useSessionSpinner(
-    centeredLoading || workspaceRecentLoadingMore,
-  )
 
   const empty = sections.length === 0 && !workspaceLoading
 
@@ -565,10 +580,19 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
       )}
       {sections.map((g) => {
         const defaultShown = defaultShownCount(g)
+        const activeInGroup = sessionId && g.sessions.some((s) => s.sessionId === sessionId) ? sessionId : undefined
         return (
           <SessionSection
             key={g.key}
             g={g}
+            activeSessionId={activeInGroup}
+            pinnedWorkspace={!!(g.kind === 'workspace' && g.cwd && pinnedWorkspaces.has(g.cwd))}
+            codex={codex}
+            runtimes={runtimes}
+            completedNotices={completedNotices}
+            pinnedSessions={pinnedSessions}
+            todos={todos}
+            historyLoading={historyLoading}
             agentFiltered={agentId !== null}
             isCollapsed={isGroupCollapsed(g.key)}
             defaultShown={defaultShown}
@@ -618,9 +642,7 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
                 title="再加载 50 条更早的会话"
               >
                 {workspaceRecentLoadingMore && (
-                  <span className="text-[11px] leading-none text-gn-muted">
-                    {SPINNER_FRAMES[spinnerFrame]}
-                  </span>
+                  <BrailleSpinner className="text-[11px] leading-none text-gn-muted" />
                 )}
                 加载更多
               </button>
@@ -642,9 +664,7 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
           会话列表唯一的加载指示。旧数据非空时列表保留、不覆盖。 */}
       {centeredLoading && (
         <div className="pointer-events-none absolute inset-0 z-10 flex min-h-[220px] items-center justify-center gap-2 select-none">
-          <span className="text-[15px] leading-none text-gn-muted">
-            {SPINNER_FRAMES[spinnerFrame]}
-          </span>
+          <BrailleSpinner className="text-[15px] leading-none text-gn-muted" />
           <span className="text-[12.5px] text-gn-muted">加载会话…</span>
         </div>
       )}

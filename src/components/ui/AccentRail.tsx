@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Glyphs } from '../../theme/glyphs'
 import { Accents, type AccentPaint } from '../../theme/accents'
 import { DIM_ACCENT, WAVE_ROWS, WAVE_SPEED, blendColor, waveBrightness } from '../../theme/wave'
-// ── Rail component ─────────────────────────────────────────────────────
+import { useReducedMotion } from '../../hooks/useReducedMotion'
+import { isDocumentVisible, subscribeVisibility } from '../../hooks/useDocumentVisible'
 
 type Props = {
   paint: AccentPaint
@@ -22,16 +23,69 @@ type Props = {
  * - Expanded / running: rail height matches content, still column-centered.
  * - Hover / selected: color only — never change height.
  */
+const waveListeners = new Set<() => void>()
+let waveRaf = 0
+let waveLast = 0
+let waveTick = 0
+let waveVisUnsub: (() => void) | null = null
+
+function stepWave(now: number) {
+  if (waveListeners.size === 0 || !isDocumentVisible()) {
+    waveRaf = 0
+    return
+  }
+  if (now - waveLast >= 33) {
+    waveTick += 1
+    waveLast = now
+    for (const cb of waveListeners) cb()
+  }
+  waveRaf = requestAnimationFrame(stepWave)
+}
+
+function startWaveLoop() {
+  if (waveRaf || waveListeners.size === 0 || !isDocumentVisible()) return
+  waveLast = performance.now()
+  waveRaf = requestAnimationFrame(stepWave)
+}
+
+function subscribeWave(cb: () => void): () => void {
+  if (waveListeners.size === 0) {
+    waveVisUnsub = subscribeVisibility(() => {
+      if (isDocumentVisible()) startWaveLoop()
+      else if (waveRaf) {
+        cancelAnimationFrame(waveRaf)
+        waveRaf = 0
+      }
+    })
+  }
+  waveListeners.add(cb)
+  startWaveLoop()
+  return () => {
+    waveListeners.delete(cb)
+    if (waveListeners.size === 0) {
+      if (waveRaf) {
+        cancelAnimationFrame(waveRaf)
+        waveRaf = 0
+      }
+      waveVisUnsub?.()
+      waveVisUnsub = null
+    }
+  }
+}
+
 export function AccentRail({ paint, tick: tickProp }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const [rows, setRows] = useState(1)
-  const [tickLocal, setTickLocal] = useState(0)
+  const [tickLocal, setTickLocal] = useState(waveTick)
   const tick = tickProp ?? tickLocal
+  const reduceMotion = useReducedMotion()
+  const frozen = paint.frozen || reduceMotion
+  const live = paint.show && paint.animated && !frozen
 
-  // Full-height rails only need row count for the wave (not collapsed ticks).
+  // Only animated full-height rails need row counts for the wave gradient.
   useLayoutEffect(() => {
     const el = wrapRef.current
-    if (!el || !paint.show || paint.collapsedGlyph) return
+    if (!el || !live || paint.collapsedGlyph) return
     const measure = () => {
       const h = el.clientHeight
       // ~1 terminal cell ≈ 1.15 * 11px chrome; keep segments fine for wave.
@@ -42,38 +96,12 @@ export function AccentRail({ paint, tick: tickProp }: Props) {
     const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [paint.show, paint.collapsedGlyph])
+  }, [live, paint.collapsedGlyph])
 
-  // prefers-reduced-motion → treat animated as frozen solid
-  const [reduceMotion, setReduceMotion] = useState(false)
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const apply = () => setReduceMotion(mq.matches)
-    apply()
-    mq.addEventListener?.('change', apply)
-    return () => mq.removeEventListener?.('change', apply)
-  }, [])
-
-  // ~30fps tick while animated and not frozen
-  const frozen = paint.frozen || reduceMotion
-  const needsTick = paint.show && paint.animated && !frozen && tickProp == null
+  const needsTick = live && tickProp == null
   useEffect(() => {
     if (!needsTick) return
-    let raf = 0
-    let last = performance.now()
-    let t = 0
-    const frame = (now: number) => {
-      // advance ~1 tick per 33ms (≈30fps)
-      if (now - last >= 33) {
-        t += 1
-        setTickLocal(t)
-        last = now
-      }
-      raf = requestAnimationFrame(frame)
-    }
-    raf = requestAnimationFrame(frame)
-    return () => cancelAnimationFrame(raf)
+    return subscribeWave(() => setTickLocal(waveTick))
   }, [needsTick])
 
   if (!paint.show) {
@@ -95,7 +123,6 @@ export function AccentRail({ paint, tick: tickProp }: Props) {
     paintColor = blendColor(Accents.bg, baseColor, DIM_ACCENT)
     paintOpacity = 0.9
   }
-  const live = paint.animated && !frozen
 
   // Column track: stretch with the entry (same band SelectionBox wraps).
   // Visual paint is always vertically centered inside the track.

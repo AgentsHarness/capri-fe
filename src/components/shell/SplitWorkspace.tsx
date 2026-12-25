@@ -5,6 +5,7 @@ import { Columns2, Columns3, Columns4, PanelTopClose } from 'lucide-react'
 import { createPaneTransport, transport } from '../../api/client'
 import type { HostInfo, SessionInfo } from '../../api/types/sessions'
 import { chatFor } from '../../store/chat/store'
+import { disposePane } from '../../store/chat/disposePane'
 import { desktopPane, PaneScope } from '../../store/paneScope'
 import { useCodexTheme } from '../../store/theme'
 import type { PaneTarget } from '../../lib/splitPane'
@@ -135,6 +136,11 @@ export function SplitWorkspace({ children, onLogout }: {
   }, [])
   const close = (removed: Pane[]) => {
     if (!canClose(removed)) return
+    for (const pane of removed) {
+      if (pane.scope === desktopPane) continue
+      surfaceFor(pane.scope).root = null
+      disposePane(pane.scope, { disconnect: false })
+    }
     const kept = panes.filter(pane => !removed.includes(pane))
     setPanes(kept)
     if (kept.length === 1) setTasks([])
@@ -165,6 +171,10 @@ export function SplitWorkspace({ children, onLogout }: {
         ? panes.find(pane => pane.id === selected && pane.scope !== desktopPane) ?? panes.at(-1)
         : undefined
       if (replace && !canClose([replace])) return
+      if (replace && replace.scope !== desktopPane) {
+        surfaceFor(replace.scope).root = null
+        disposePane(replace.scope, { disconnect: false })
+      }
       const { hostId, sessionId, cwd } = task
       const added = newPane(nextId.current++, { hostId, sessionId, cwd, resume: true })
       setPanes(replace ? panes.map(pane => pane === replace ? added : pane) : [...panes, added])

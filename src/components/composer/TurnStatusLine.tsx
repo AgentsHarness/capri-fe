@@ -1,3 +1,4 @@
+import { useDocumentVisible } from '../../hooks/useDocumentVisible'
 import { usePane } from '../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -78,13 +79,14 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
   // 必须同时是本端发出的那条回合：host 自己开跑的回合（队列收养 / 历史
   // 回放）没有 promptAcceptedAt，只看这一点会从宽限期起一直谎报在等回执。
   // 静默期没有 live 事件触发渲染，用每秒一拍的 now 推动两个时间判断。
+  const visible = useDocumentVisible()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    if (!busy || !viaRelay) return
+    if (!busy || !viaRelay || !visible) return
     setNow(Date.now())
     const t = window.setInterval(() => setNow(Date.now()), 1_000)
     return () => window.clearInterval(t)
-  }, [busy, viaRelay])
+  }, [busy, viaRelay, visible])
   const awaitingAck =
     viaRelay &&
     busy &&
@@ -293,13 +295,13 @@ export function TurnStatusLine({ guest = false }: { guest?: boolean }) {
   // 回放中（historyLoading）也要转 spinner：会话切换加载期间状态行
   // 显示「回放中…」，与 busy 臂共用同一旋转动画。
   useEffect(() => {
-    if (!statusVisible && !historyLoading && !newSessionPending) return
+    if ((!statusVisible && !historyLoading && !newSessionPending) || !visible) return
     const t = window.setInterval(
       () => setSpinnerFrame((v) => (v + 1) % SPINNER_FRAMES.length),
       SPINNER_INTERVAL_MS,
     )
     return () => window.clearInterval(t)
-  }, [statusVisible, historyLoading, newSessionPending])
+  }, [statusVisible, historyLoading, newSessionPending, visible])
   const spinner = codex ? <Spinner size={13} /> : SPINNER_FRAMES[spinnerFrame]
   // TUI MONITOR_PULSE_DIVISOR = 2 × SPINNER_DIVISOR: the idle cue's
   // `○ ◎ ◉ ◎` breath runs at half the active spinner's cadence.

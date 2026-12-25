@@ -6,6 +6,22 @@ import { appendEntry } from '../entries'
 import { applyModelIdentity } from '../sessionIdentity'
 import { memoryCaptureEntry, normalizeMemoryListing } from '../../../lib/memory'
 import { modelDisplayName } from '../model'
+
+const RECAP_CACHE_MAX = 32
+
+function putRecapCache(
+  prev: Record<string, { text: string; at: number }>,
+  sid: string,
+  entry: { text: string; at: number },
+): Record<string, { text: string; at: number }> {
+  const next = { ...prev, [sid]: entry }
+  const keys = Object.keys(next)
+  if (keys.length <= RECAP_CACHE_MAX) return next
+  const keep = keys.sort((a, b) => next[b].at - next[a].at).slice(0, RECAP_CACHE_MAX)
+  const pruned: Record<string, { text: string; at: number }> = {}
+  for (const k of keep) pruned[k] = next[k]
+  return pruned
+}
 export function handleNotifMemory(
   set: SetState,
   get: () => ChatState,
@@ -40,10 +56,7 @@ export function handleNotifMemory(
             // 由 loadHistory 按时间就近回填。
             const isActiveTarget = targetSid === get().sessionId
             const recapCache = targetSid
-              ? {
-                  ...get().recapCache,
-                  [targetSid]: { text: summary, at: Date.now() },
-                }
+              ? putRecapCache(get().recapCache, targetSid, { text: summary, at: Date.now() })
               : get().recapCache
             set({
               recapCache,

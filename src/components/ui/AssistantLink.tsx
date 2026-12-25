@@ -76,7 +76,7 @@ function saveFile(blob: Blob, filename: string) {
   anchor.href = url
   anchor.download = filename
   anchor.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
 function fileName(url: URL) {

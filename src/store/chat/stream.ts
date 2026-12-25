@@ -233,17 +233,16 @@ export function sealThought(
 export function sealThoughtVisual(s: ChatState): ChatState {
   const tid = s.openThoughtId
   if (!tid) return s
-  const existing = s.entries.find((e) => e.id === tid)
+  const index = s.entries.findLastIndex((e) => e.id === tid)
+  const existing = index >= 0 ? s.entries[index] : undefined
   if (existing?.kind !== 'thought') return s
   if (!existing.streaming) return s
   const flushed = s.liveStream?.entryId === tid ? flushLiveStream(s) : s
+  const flushedIndex = flushed.entries.findLastIndex((e) => e.id === tid)
+  const flushedEntry = flushedIndex >= 0 ? flushed.entries[flushedIndex] : undefined
   // After flush the sealed text sits on the entry; empty means no chunks
   // ever arrived — nothing to resume, drop the placeholder entirely.
-  if (
-    !flushed.entries.some(
-      (e) => e.id === tid && e.kind === 'thought' && !!e.text.trim(),
-    )
-  ) {
+  if (flushedEntry?.kind !== 'thought' || !flushedEntry.text.trim()) {
     return {
       ...flushed,
       openThoughtId: undefined,
@@ -252,10 +251,7 @@ export function sealThoughtVisual(s: ChatState): ChatState {
   }
   return {
     ...flushed,
-    entries: flushed.entries.map((e) => {
-      if (e.id !== tid || e.kind !== 'thought') return e
-      return finishThought(e)
-    }),
+    entries: flushed.entries.with(flushedIndex, finishThought(flushedEntry)),
   }
 }
 
@@ -332,17 +328,18 @@ export const streamFor = paneService(() => {
     if (s.liveStream && s.liveStream.entryId !== openId) {
       const foreignId = s.liveStream.entryId
       s = flushLiveStream(s)
+      const foreignIdx = s.entries.findLastIndex((e) => e.id === foreignId)
+      const foreignEntry = foreignIdx >= 0 ? s.entries[foreignIdx] : undefined
       set({
-        entries: s.entries.map((e) =>
-          e.id === foreignId && e.kind === 'assistant'
-            ? {
-                ...e,
+        entries:
+          foreignEntry?.kind === 'assistant'
+            ? s.entries.with(foreignIdx, {
+                ...foreignEntry,
                 // A thought from the same agent stream temporarily owns
                 // liveStream, but the assistant entry remains logically open.
                 streaming: kind === 'thought' && s.openAssistantId === foreignId,
-              }
-            : e,
-        ),
+              })
+            : s.entries,
         liveStream: s.liveStream,
       })
       s = get()

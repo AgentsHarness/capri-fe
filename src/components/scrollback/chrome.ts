@@ -83,6 +83,10 @@ export type EntryViewProps = {
    * 迷你 scrollback 由父组件透传（弹窗里的写入口同样要藏）。
    */
   readonly?: boolean
+  /** 父层传入时跳过行内 liveStream 订阅（仅当前流式行订阅文本增量）。 */
+  isLive?: boolean
+  /** 父层传入时跳过行内 cwd 订阅。 */
+  cwd?: string
 }
 
 /** Shared chrome handed to per-kind entry renderers. */

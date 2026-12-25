@@ -4,7 +4,8 @@ import { transport } from '../../../api/client'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
 import { connectedRuntime } from '../../../test/runtime'
-import { memoryContentHash, type MemoryListing } from '../../../lib/memory'
+import type { MemoryListing } from '../../../lib/memory'
+import { memoryContentHash } from '../../../lib/memoryHash'
 import { MemoryModal } from './MemoryModal'
 
 vi.mock('../../../api/client', () => ({

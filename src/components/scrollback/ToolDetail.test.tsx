@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, fireEvent } from '@testing-library/react'
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import type { ToolCall } from '../../api/types'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
@@ -84,7 +84,7 @@ describe('ToolDetail — execute', () => {
     expect(c2.querySelector('[style*="accent-error"]')).toBeNull()
   })
 
-  it('命令行按 bash 上色，同一段文本出现在 stdout 时不上色', () => {
+  it('命令行按 bash 上色，同一段文本出现在 stdout 时不上色', async () => {
     const command = 'echo "hi" # note'
     const { container } = renderDetail(
       {
@@ -96,15 +96,18 @@ describe('ToolDetail — execute', () => {
     const panel = container.querySelector('.bg-gn-bg-dark')
     expect(panel?.textContent).toContain(command)
     expect(panel?.querySelector('[style*="--color-gn-"]')).toBeNull()
+    expect(container.textContent).toContain(command)
 
-    expect(container.querySelector('[style*="--color-gn-green"]')?.textContent).toBe('"hi"')
-    expect(container.querySelector('[style*="--color-gn-muted"]')?.textContent).toBe('# note')
-    expect(
-      [...container.querySelectorAll('[style*="--color-gn-cyan"]')].map((el) => el.textContent),
-    ).toContain('echo')
+    await waitFor(() => {
+      expect(container.querySelector('[style*="--color-gn-green"]')?.textContent).toBe('"hi"')
+      expect(container.querySelector('[style*="--color-gn-muted"]')?.textContent).toBe('# note')
+      expect(
+        [...container.querySelectorAll('[style*="--color-gn-cyan"]')].map((el) => el.textContent),
+      ).toContain('echo')
+    })
   })
 
-  it('外部命令和 flag 上色，stdout 不上色', () => {
+  it('外部命令和 flag 上色，stdout 不上色', async () => {
     const command = 'git status -s'
     const { container } = renderDetail(
       {
@@ -113,10 +116,13 @@ describe('ToolDetail — execute', () => {
       },
       'execute',
     )
-    expect(
-      [...container.querySelectorAll('[style*="--color-gn-blue"]')].map((el) => el.textContent),
-    ).toEqual(expect.arrayContaining(['git', 'status']))
-    expect(container.querySelector('[style*="--color-gn-teal"]')?.textContent).toBe('-s')
+    expect(container.textContent).toContain(command)
+    await waitFor(() => {
+      expect(
+        [...container.querySelectorAll('[style*="--color-gn-blue"]')].map((el) => el.textContent),
+      ).toEqual(expect.arrayContaining(['git', 'status']))
+      expect(container.querySelector('[style*="--color-gn-teal"]')?.textContent).toBe('-s')
+    })
     expect(container.querySelector('.bg-gn-bg-dark')?.querySelector('[style*="--color-gn-"]')).toBeNull()
   })
 })

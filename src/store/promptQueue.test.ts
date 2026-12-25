@@ -713,4 +713,20 @@ describe('Host 托管队列', () => {
     expect(transport.queueEdit).not.toHaveBeenCalled()
     expect(state().queue.map((q) => q.id)).toEqual(['a', 'b'])
   })
+
+  it('后台会话写入空列表时删除 stash，超出上限时裁剪最旧会话', () => {
+    usePromptQueue.setState({ sessionId: 'active', queues: {} })
+    for (let i = 0; i < 55; i++) {
+      applyQueueChanged(
+        { entries: [{ id: `id-${i}`, text: `msg-${i}`, version: 1 }] },
+        `bg-${i}`,
+      )
+    }
+    expect(Object.keys(state().queues).length).toBe(50)
+    expect(Object.hasOwn(state().queues, 'bg-0')).toBe(false)
+    expect(Object.hasOwn(state().queues, 'bg-54')).toBe(true)
+
+    applyQueueChanged({ entries: [] }, 'bg-54')
+    expect(Object.hasOwn(state().queues, 'bg-54')).toBe(false)
+  })
 })

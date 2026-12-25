@@ -30,6 +30,7 @@ import {
   historyDetailParam,
   resetToolFillCache,
 } from './historyFill'
+import { clearSubagentTurnAnchors } from './subagentView'
 import { entryTimestamp } from './entries'
 import {
   envelopeAgentTimestampMs,
@@ -92,11 +93,21 @@ function consumeSnapshotEvent(ev: AcpEvent, tools: SnapshotTools, other: Map<str
   for (const key of replayEventKeys(ev)) {
     const count = counts.get(key) ?? 0
     if (count > 0) {
-      counts.set(key, count - 1)
+      if (count === 1) counts.delete(key)
+      else counts.set(key, count - 1)
       return true
     }
   }
   return false
+}
+
+const LIVE_DEDUP_KEY_PREFIXES = ['chunk:', 'thought:', 'user:', 'image:']
+
+/** 移除窗口回放结束后 dropLiveCoveredBySnapshot 永不查询的临时去重键。 */
+export function pruneSnapshotWindowKeys(keys: Map<string, number>): void {
+  for (const key of keys.keys()) {
+    if (!LIVE_DEDUP_KEY_PREFIXES.some((p) => key.startsWith(p))) keys.delete(key)
+  }
 }
 
 /**
@@ -162,7 +173,10 @@ export async function loadHistory(
       if (token !== runtime.loadToken) return
       if (get().historyLoading) set({ historyLoading: false })
     }
-    if (staleLoad()) return
+    if (staleLoad()) {
+      opts.snapshotTools?.clear()
+      return
+    }
     // Reset the scrollback; load only the newest turn (turnIndex: 1).
     // Older turns load on scroll-up via loadMoreHistory — one turn per
     // gesture. Sticky pins the user prompt when it scrolls away; after
@@ -172,12 +186,14 @@ export async function loadHistory(
     // lite 补全的区间去重集合按「这一批条目」为作用域：重建快照即全部作废
     // （切会话 / rewind 重载 / 刷新都走这里），在途的后台补全一并取消。
     resetToolFillCache(get)
+    clearSubagentTurnAnchors(get)
     // 流式缓冲丢弃：换会话后旧流的文本绝不能落进新 scrollback。
     clearStreamBuf()
     // 调用前锚定了 sessionId，这里不匹配说明调用后、执行前会话已被切走
     // （newSession / resetToEmpty / switchHost）——连 entries 清空都不该
     // 发生，直接收口标志返回。
     if (staleLoad()) {
+      opts.snapshotTools?.clear()
       abandon()
       return
     }
@@ -318,6 +334,7 @@ export async function loadHistory(
       // 加载期间会话被切走：放弃本次加载（先把加载位还回去），绝不把
       // 旧会话的页灌进新视图。
       if (staleLoad()) {
+        opts.snapshotTools?.clear()
         abandon()
         return
       }
@@ -332,6 +349,7 @@ export async function loadHistory(
         ...(detail ? { detail } : {}),
       })
       if (staleLoad()) {
+        opts.snapshotTools?.clear()
         abandon()
         return
       }
@@ -352,6 +370,7 @@ export async function loadHistory(
           if (waiter !== undefined) clearTimeout(waiter)
         }
         if (staleLoad()) {
+          opts.snapshotTools?.clear()
           abandon()
           return
         }
@@ -455,6 +474,7 @@ export async function loadHistory(
         ? turnIdx > 0
         : loadedStart > 0 && historyHasMorePage(total || undefined, loaded, fetched, INITIAL_TURN_LIMIT)
       if (staleLoad()) {
+        snapshotTools.clear()
         abandon()
         return
       }
@@ -486,6 +506,7 @@ export async function loadHistory(
       if (opts.resume) {
         await opts.resume
         if (token !== runtime.loadToken || staleLoad()) {
+          snapshotTools.clear()
           abandon()
           return
         }
@@ -543,6 +564,7 @@ export async function loadHistory(
       // live 内容事件——busy 会话切换时快照拉取间隙产生的 chunk/
       // thought 不丢。会话已切走时丢弃残留（回放会污染新会话视图）。
       if (staleLoad()) {
+        snapshotTools.clear()
         clearHistoryWindowBuffer()
         abandon()
         return
@@ -552,6 +574,10 @@ export async function loadHistory(
       // the first live chunk/thought can toast if that prefix is missing.
       runtime.historyLiveJoinCheck = replayMeta.turnOpen
       replayHistoryWindowBuffer(get, snapshotTools)
+      if (!opts.snapshotTools) {
+        snapshotTools.clear()
+        pruneSnapshotWindowKeys(runtime.historySnapEventKeys)
+      }
       if (knownAgents.length) get().applyRunningSubagents(knownAgents.filter(row => !get().subagentIndex[row.subagentId]))
       // 会话级 recap 缓存回填：该会话最近一次摘要（display-only、不
       // 持久化）在跨会话期间到达时只进了 cache——这里在历史重建后

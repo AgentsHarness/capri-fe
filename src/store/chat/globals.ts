@@ -175,7 +175,8 @@ export const globalsFor = paneService(() => {
     for (const key of keys) {
       const count = runtime.historySnapEventKeys.get(key) ?? 0
       if (count > 0) {
-        runtime.historySnapEventKeys.set(key, count - 1)
+        if (count === 1) runtime.historySnapEventKeys.delete(key)
+        else runtime.historySnapEventKeys.set(key, count - 1)
         return true
       }
     }

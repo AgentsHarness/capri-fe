@@ -5,7 +5,7 @@ import { queueFor } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { syncPendingForSession } from './pending'
-import { replayHistoryWindowBuffer, type SnapshotTools } from './loadHistory'
+import { pruneSnapshotWindowKeys, replayHistoryWindowBuffer, type SnapshotTools } from './loadHistory'
 import { modesFor, permissionSeedMeta, sessionModeFlags } from './modePersist'
 import { sessionModesPatch } from './modeApply'
 import { isKnownPermissionMode, normalizePermissionMode, type PermissionMode } from './modeView'
@@ -150,6 +150,7 @@ export async function continueSession(
     // 并行快照的句柄提级到 try 外：失败收口（catch）要等它收尾，
     // 避免并行中已回放的内容覆盖「加载失败」态。
     let historyP: Promise<void> | undefined
+    const snapshotTools: SnapshotTools = new Map()
     try {
       // 1) Make this session the active one (session/load or focus-if-busy);
       // 2) load its tail. Models come from the HTTP response — more reliable
@@ -181,7 +182,6 @@ export async function continueSession(
       // 网络往返重叠，回放应用仍严格等它完成。
       // The registry is authoritative only after the runtime owns the session.
       const tasksP = resumeP.then(() => current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
-      const snapshotTools: SnapshotTools = new Map()
       historyP = get().loadHistory(sessionId, cwd, {
         resume: resumeP, awaitBeforeReplay: tasksP, snapshotTools,
         ...(prepared && { page: prepared.page }),
@@ -190,7 +190,10 @@ export async function continueSession(
       const loaded = await resumeP
       // The user may have switched host / opened another session while we
       // were loading — never write this session's data into that view.
-      if (!current()) return
+      if (!current()) {
+        snapshotTools.clear()
+        return
+      }
       // Apply the snapshot before replaying buffered events. A live terminal
       // during the history load wins over the older resume reply.
       if (loaded.compacting) set({ compaction: { sessionId }, statusText: '正在压缩上下文…' })
@@ -228,7 +231,10 @@ export async function continueSession(
       // otherwise render a dangling started row with no completion.
       // resume 确认归属后发出探测，快照回放内等待其完成。
       await historyP
-      if (!current()) return
+      if (!current()) {
+        snapshotTools.clear()
+        return
+      }
       // 回放可能含切模型前的旧窗口，结束后用运行时快照校正。
       void get().refreshSessionStats('ensure')
       void tasksP.then(rows => {
@@ -257,6 +263,7 @@ export async function continueSession(
         // Another switch happened inside the grace window: do NOT re-anchor
         // this (now stale) session's snapshot.
         if (!current()) {
+          snapshotTools.clear()
           if (prepared && isAsyncScopeCurrent(get, scope)) set({ historyLoading: false })
           return
         }
@@ -322,6 +329,8 @@ export async function continueSession(
         // 事件在此回放——loadHistory 已回放过快照重建前的事件，这里
         // 补上窗口尾巴（resume 无重放，缓冲里只有真实 live 事件）。
         replayHistoryWindowBuffer(get, snapshotTools)
+        snapshotTools.clear()
+        pruneSnapshotWindowKeys(runtime.historySnapEventKeys)
       }
       // A read-only native archive never emits a session/load recap. Once the
       // history is visible the first Enter must go to the restored thread.
@@ -332,6 +341,7 @@ export async function continueSession(
         runtime.continueSessionTimer = setTimeout(finishResume, 500)
       }
     } catch (e) {
+      snapshotTools.clear()
       if (!current()) return
       // 并行请求可能仍在飞：先等快照/探活收尾（内部错误已各自收口，
       // 成功则已回放内容），下面的失败收口再统一覆盖——否则它们的

@@ -143,15 +143,16 @@ describe('EmptyStatePicker', () => {
     expect(useChatStore.getState().pendingMode).toBeUndefined()
   })
 
-  it('没有已知目录 → 触发器直接打开浏览弹窗（不弹只有一个选项的下拉）', () => {
+  it('没有已知目录 → 触发器直接打开浏览弹窗（不弹只有一个选项的下拉）', async () => {
     const { container } = render(<EmptyStatePicker />)
     expect(cwdTrigger()).toHaveAttribute('aria-haspopup', 'dialog')
     fireEvent.click(cwdTrigger())
+    const pick = await screen.findByText('pick')
     expect(container.querySelector('[data-testid="dir-modal"]')?.getAttribute('data-open')).toBe(
       'true',
     )
     expect(container.querySelector('.gn-menu')).toBeNull()
-    fireEvent.click(screen.getByText('pick'))
+    fireEvent.click(pick)
     expect(useChatStore.getState().emptyCwd).toBe('/tmp/picked')
   })
 
@@ -185,23 +186,21 @@ describe('EmptyStatePicker', () => {
     expect(menu).toContainElement(footer)
   })
 
-  it('modal 中选中目录 → 写回 emptyCwd 并在触发器上显示', () => {
+  it('modal 中选中目录 → 写回 emptyCwd 并在触发器上显示', async () => {
     useChatStore.setState({ workspaces: [{ cwd: '/repo/a', label: 'a', sessions: [] }] })
     const { container } = render(<EmptyStatePicker />)
     fireEvent.click(within(openCwdMenu()).getByText('选择其他目录…'))
-    fireEvent.click(screen.getByText('pick'))
+    fireEvent.click(await screen.findByText('pick'))
     expect(useChatStore.getState().emptyCwd).toBe('/tmp/picked')
     expect(cwdTrigger()).toHaveAccessibleName(/\/tmp\/picked/)
-    expect(container.querySelector('[data-testid="dir-modal"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="dir-modal"]')).toBeNull()
   })
 
-  it('modal 关闭 → onClose 收起', () => {
+  it('modal 关闭 → onClose 收起', async () => {
     const { container } = render(<EmptyStatePicker />)
     fireEvent.click(cwdTrigger())
-    fireEvent.click(screen.getByText('close'))
-    expect(
-      container.querySelector('[data-testid="dir-modal"]')?.getAttribute('data-open'),
-    ).toBe('false')
+    fireEvent.click(await screen.findByText('close'))
+    expect(container.querySelector('[data-testid="dir-modal"]')).toBeNull()
   })
 
   describe('工作目录下拉', () => {

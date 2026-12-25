@@ -502,8 +502,10 @@ export const routesMixin = {
       if (port > 0 && !covered.has(port) && !this.probeSkipped(port)) ports.push(port)
     }
     let bound = 0
-    for (const port of ports) {
-      const hit = await this.probeLocalPort(port)
+    const results = await Promise.all(
+      ports.map(async (port) => ({ port, hit: await this.probeLocalPort(port) })),
+    )
+    for (const { port, hit } of results) {
       if (!hit) {
         this.probeFailedAt.set(port, Date.now())
         continue

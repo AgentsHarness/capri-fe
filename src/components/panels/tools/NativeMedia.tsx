@@ -1,7 +1,7 @@
 import { Download } from 'lucide-react'
 import { usePreviewUrl } from '../../../hooks/usePreviewUrl'
 import { type NativeFile } from '../../../lib/nativeMedia'
-import { VideoPlayer } from '../../ui/FilePreview'
+import { VideoPlayer } from '../../ui/VideoPlayer'
 
 export function NativeMedia({ file }: { file: NativeFile }) {
   const src = usePreviewUrl(file.blob)

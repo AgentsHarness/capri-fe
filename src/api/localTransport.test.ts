@@ -598,7 +598,7 @@ describe('discoverLocalHost', () => {
     expect(events).toHaveLength(3)
     expect(reload).not.toHaveBeenCalled()
     sse.onmessage!(hello('second'))
-    sse.onmessage!(hello('second'))
+    sse.onmessage?.(hello('second'))
     expect(reload).toHaveBeenCalledTimes(1)
     expect(events).toHaveLength(3)
   })
@@ -607,7 +607,7 @@ describe('discoverLocalHost', () => {
     const { t, reload } = await openPageHost('local', '[::1]')
     const previous = t.es!
     t.connect()
-    previous.onmessage!(hello('second'))
+    previous.onmessage?.(hello('second'))
     expect(reload).not.toHaveBeenCalled()
     t.es!.onmessage!(hello('second'))
     expect(reload).toHaveBeenCalledTimes(1)
@@ -1822,5 +1822,58 @@ describe('写操作幂等头（Idempotency-Key）', () => {
     expect(
       new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Idempotency-Key'),
     ).toBeNull()
+  })
+})
+
+describe('discoverLocalHost 并发探测', () => {
+  it('多个候选端口并发发起探测，任一失败进入冷却不影响已命中端口绑定', async () => {
+    const t = makeTransport()
+    t.setConnectionMode('hub', 'https://hub.example')
+    const resolvers = new Map<string, (res: Response) => void>()
+    const started: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        started.push(url)
+        return new Promise<Response>((resolve) => {
+          resolvers.set(url, resolve)
+        })
+      }),
+    )
+
+    try {
+      const done = t.discoverLocalHost([
+        { hostId: 'h1', port: 18765, online: true },
+        { hostId: 'h2', port: 18766, online: true },
+      ])
+      // 两个端口应在任一应答落地前同时发出请求。
+      expect(started).toHaveLength(2)
+      expect(started).toEqual(
+        expect.arrayContaining([
+          'http://127.0.0.1:18765/api/hosts',
+          'http://127.0.0.1:18766/api/hosts',
+        ]),
+      )
+
+      resolvers.get('http://127.0.0.1:18765/api/hosts')!(
+        new Response(
+          JSON.stringify({
+            hosts: [{ hostId: 'h1', local: true }],
+            authRequired: false,
+          }),
+          { status: 200 },
+        ),
+      )
+      resolvers.get('http://127.0.0.1:18766/api/hosts')!(
+        new Response('down', { status: 503 }),
+      )
+
+      const primary = await done
+      expect(primary).toBe('h1')
+      expect(t.getLocalRoute('h1')?.port).toBe(18765)
+      expect(t.getLocalRoute('h2')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

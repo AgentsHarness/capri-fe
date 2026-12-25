@@ -19,10 +19,10 @@ import {
   filterMemoryFiles,
   groupMemoryFiles,
   isMemoryFileDeletable,
-  memoryContentHash,
   memoryFileLabel,
   memorySizeText,
 } from '../../../lib/memory'
+import { memoryContentHash } from '../../../lib/memoryHash'
 
 // Listing and preview are separate grants. Deletion requires the BLAKE3
 // digest of the full preview, so a changed note cannot be silently removed.

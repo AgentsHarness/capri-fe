@@ -180,7 +180,7 @@ describe('dropLiveCoveredBySnapshot', () => {
     ).toBe(false)
   })
 
-  it('语义键命中快照（带计数）→ 丢弃，耗尽后不再因同一键丢弃', () => {
+  it('语义键命中快照（带计数）→ 丢弃，耗尽后直接删除键不留 0', () => {
     runtime.historySnapTail = undefined
     const ev = {
       type: 'chunk',
@@ -192,6 +192,7 @@ describe('dropLiveCoveredBySnapshot', () => {
       runtime.historySnapEventKeys.set(key, 1)
     }
     expect(dropLiveCoveredBySnapshot(ev)).toBe(true)
+    expect(runtime.historySnapEventKeys.size).toBe(0)
     expect(dropLiveCoveredBySnapshot(ev)).toBe(false)
   })
 })

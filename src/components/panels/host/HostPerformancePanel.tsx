@@ -6,7 +6,7 @@ import type { HostInfo } from '../../../api/types'
 import { fmtBytes } from '../../../format'
 import { Spinner } from '../../ui/Spinner'
 import { AgentIcon } from '../../ui/AgentIcon'
-import { ModalShell } from './HostActions'
+import { ModalShell } from './ModalShell'
 
 function percent(value: number | null) {
   return value == null ? '—' : `${value.toFixed(1)}%`

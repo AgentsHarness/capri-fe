@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Gauge } from 'lucide-react'
 import { MagpiePeriodValues, type MagpiePeriod, type MagpieQuota, type MagpieSnapshot, type MagpieUsage, type MagpieWindow } from '../../../api/types/session.magpie.generated'
 import { formatAmount, magpieTime, quotaWindow } from '../../../lib/magpie'
-import { ModalShell } from './HostActions'
+import { ModalShell } from './ModalShell'
 
 const periods = { today: '今天', '7d': '近 7 天', '30d': '近 30 天' }
 const windowNames: Record<string, string> = {

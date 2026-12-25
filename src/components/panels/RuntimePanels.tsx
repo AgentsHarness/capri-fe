@@ -1,14 +1,42 @@
+import { useEffect, useState } from 'react'
+import { catalogsFor, type AgentsTab } from '../../commands/catalogs'
 import { usePane } from '../../hooks/usePane'
 import { extensionScope, feature } from '../../store/chat/extensions'
 import { deferredPanel } from './DeferredPanel'
-import { AgentsModal } from './settings/AgentsModal'
 
 const Memory = deferredPanel(() => import('./settings/MemoryModal'))
+const Agents = deferredPanel(() => import('./settings/AgentsModal'))
 const Mcp = deferredPanel(() => import('./tools/McpPanel'))
 const Extensions = deferredPanel(() => import('./tools/ExtensionsModal'))
 const Plan = deferredPanel(() => import('../approvals/PlanViewerModal'))
 const Workflow = deferredPanel(() => import('./tools/WorkflowPanel'))
 const Team = deferredPanel(() => import('./tools/TeamPanel'))
+
+/** 提前注册 /agents 与 /personas 命令入口，首次打开时再加载弹窗分包。 */
+function AgentsHost() {
+  const { paneScope } = usePane()
+  const { registerAgentsOpener } = catalogsFor(paneScope)
+  const [state, setState] = useState<{ open: boolean; tab: AgentsTab }>({ open: false, tab: 'agents' })
+
+  useEffect(() => {
+    registerAgentsOpener((tab) => setState({ open: true, tab }))
+    return () => registerAgentsOpener(() => {})
+  }, [registerAgentsOpener])
+
+  if (!state.open) return null
+  const close = () => setState(s => ({ ...s, open: false }))
+  return (
+    <Agents onClose={close}>
+      {({ AgentsModal }) => (
+        <AgentsModal
+          initialOpen
+          initialTab={state.tab}
+          onClose={close}
+        />
+      )}
+    </Agents>
+  )
+}
 
 export function RuntimePanels({ mcpOpen, closeMcp }: { mcpOpen: boolean; closeMcp: () => void }) {
   const { useChatStore, useUiStore } = usePane()
@@ -25,8 +53,7 @@ export function RuntimePanels({ mcpOpen, closeMcp }: { mcpOpen: boolean; closeMc
     {memory && <Memory active={overlay === 'memory'} onClose={close}>
       {({ MemoryModal }) => <MemoryModal />}
     </Memory>}
-    {/* /agents 和 /personas 依赖挂载时注册的命令入口。 */}
-    {agents && <AgentsModal />}
+    {agents && <AgentsHost />}
     {mcpOpen && <Mcp onClose={closeMcp}>
       {({ McpPanel }) => <McpPanel open onClose={closeMcp} />}
     </Mcp>}

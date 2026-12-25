@@ -10,8 +10,10 @@ import { useCodexTheme } from '../../store/theme'
 import { recentWorkspaceDirs } from '../../store/workspaceDirs'
 import { AgentIcon } from '../ui/AgentIcon'
 import { ChipDropdown } from '../ui/ChipDropdown'
-import { DirectoryPickerModal } from './DirectoryPickerModal'
+import { deferredPanel } from '../panels/DeferredPanel'
 import { useWorktreeGate } from './useWorktreeGate'
+
+const DirectoryPickerDeferred = deferredPanel(() => import('./DirectoryPickerModal'))
 
 /** 两个入口共用一份草稿。切换 Agent 只更新草稿，发送时才创建会话。 */
 export function DraftHeading() {
@@ -110,8 +112,14 @@ function AdditionalDirectories() {
       onClick={() => setOpen(true)}>
       <FolderPlus size={16} aria-hidden />
     </button>
-    <DirectoryPickerModal open={open && !locked} title="添加附加目录" initial={cwd} canCreate={canCreate}
-      onClose={() => setOpen(false)} onPick={add} />
+    {open && !locked && (
+      <DirectoryPickerDeferred onClose={() => setOpen(false)}>
+        {({ DirectoryPickerModal }) => (
+          <DirectoryPickerModal open title="添加附加目录" initial={cwd} canCreate={canCreate}
+            onClose={() => setOpen(false)} onPick={add} />
+        )}
+      </DirectoryPickerDeferred>
+    )}
   </>
 }
 
@@ -210,13 +218,19 @@ function DirectoryMenu({ heading = false }: { heading?: boolean }) {
           )
         })}
       </ChipDropdown>
-      <DirectoryPickerModal
-        canCreate={canCreate}
-        open={picking && canBrowse && !locked}
-        initial={currentDir}
-        onClose={() => setPicking(false)}
-        onPick={pickDir}
-      />
+      {picking && canBrowse && !locked && (
+        <DirectoryPickerDeferred onClose={() => setPicking(false)}>
+          {({ DirectoryPickerModal }) => (
+            <DirectoryPickerModal
+              canCreate={canCreate}
+              open
+              initial={currentDir}
+              onClose={() => setPicking(false)}
+              onPick={pickDir}
+            />
+          )}
+        </DirectoryPickerDeferred>
+      )}
     </>
   )
 }

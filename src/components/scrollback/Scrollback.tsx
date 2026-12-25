@@ -1,37 +1,25 @@
 import { usePane } from '../../hooks/usePane'
-import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { ArrowUp } from 'lucide-react'
 import type { ScrollEntry } from '../../api/types'
 import { useCodexTheme } from '../../store/theme'
 import { sessionInUse } from '../../store/chat/workspace'
 import { useFePrefs } from '../../store/historyPins'
-import {
-  displayRowKey,
-  isDensePackable,
-  spanContaining,
-  type DisplayRow,
-} from '../../scrollback/verbGroup'
 import { buildUserNavItems } from '../../scrollback/userNav'
-import { appendImageRow, type ImageGalleryGroup } from '../../scrollback/imageGallery'
 import { groupPreviewPatch } from '../../scrollback/groupPreview'
-import { withAbsorbingRows } from '../../scrollback/absorbLayout'
 import { GROUP_HOLD_DEFAULT_MS } from '../../scrollback/groupHold'
 import { resolveSelectionId } from '../../scrollback/selection'
-import { SelectionBox } from '../ui/SelectionBox'
 import { HistorySpinner, Spinner } from '../ui/Spinner'
 import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS } from '../../theme/layout'
 import { UserMessageNav, type UserMessageNavItem } from '../session/UserMessageNav'
 import { WorkspaceBar } from './WorkspaceBar'
 import { DraftHeading } from './EmptyState'
-import { EntryView } from './EntryView'
+import { ScrollbackRows } from './ScrollbackRows'
 import { useMainFoldActions } from './useMainFoldActions'
-import { GroupHeaderView } from './GroupHeaderView'
-import { ImageLightbox, type InlineImage } from '../ui/ImageLightbox'
 import { StickyPrompt } from './StickyPrompt'
 import { useDisplayRows } from './useDisplayRows'
-import { useAbsorbingEntries, type AbsorbingEntry } from './useAbsorbingEntries'
+import { useAbsorbingEntries } from './useAbsorbingEntries'
 import { useGroupEnteringEntries } from './useGroupEnteringEntries'
-import { AbsorbingEntryRow } from './AbsorbingEntryRow'
 import { useEnteringEntries } from './useEnteringEntries'
 import { useFinishFlash } from './useFinishFlash'
 import { useFollowScroll } from './useFollowScroll'
@@ -80,6 +68,9 @@ export function Scrollback({
   const liveTurn = useChatStore(
     (s) => s.conn === 'busy' || s.liveStream != null || s.pending.length > 0,
   )
+  // 仅在流式目标切换时更新（而非每个 token），避免整段历史订阅 liveStream。
+  const liveEntryId = useChatStore((s) => s.liveStream?.entryId ?? null)
+  const sessionCwd = useChatStore((s) => s.historyCwd ?? s.cwd)
   const entryFadeIn = useFePrefs((s) => s.fePrefs.entryFadeIn)
   const groupHoldMs =
     useFePrefs((s) => s.fePrefs.groupHoldMs) ?? GROUP_HOLD_DEFAULT_MS
@@ -184,17 +175,6 @@ export function Scrollback({
     }
     return map
   }, [entries, previewIds])
-  // 默认展开的块按「点开后的间距」排版：密度要用应用补丁后的条目算，
-  // 不能继续按 store 里的 collapsed 形态当 dense 行（那会把行距和
-  // accent 都压成一行标题）。
-  const renderedEntry = (e: ScrollEntry): ScrollEntry => {
-    const patch = previewPatches.get(e.id)
-    return patch ? ({ ...e, ...patch } as ScrollEntry) : e
-  }
-  const rowDense = (row: DisplayRow): boolean =>
-    row.type === 'group_header'
-      ? true
-      : isDensePackable(renderedEntry(row.entry))
   // 块并入折叠组时，在旧位置补一行展开态快照再收起。
   const absorbingEntries = useAbsorbingEntries(
     entries,
@@ -222,22 +202,7 @@ export function Scrollback({
     historyLoading,
     historyLoadingMore,
   })
-  /** 聚合头没有对应 entry：段内任一成员是本帧新块就让它入场。 */
-  const groupEnter = (span: { range: { start: number; end: number } }) => {
-    for (let i = span.range.start; i < span.range.end; i++) {
-      if (enteringIds.has(entries[i].id)) return true
-    }
-    return false
-  }
-  // 图片画廊预览（组级 lightbox）：key 定位打开的组，index 为该组内偏移。
-  const [imgPreview, setImgPreview] = useState<{
-    key: string
-    images: InlineImage[]
-    index: number
-  } | null>(null)
-  // 图片画廊组级 hover 框（跨 scrollback 内容列宽度的 SelectionBox）。
   const codex = useCodexTheme()
-  const [imgHoverKey, setImgHoverKey] = useState<string | null>(null)
 
   useFollowScroll(
     boxRef,
@@ -576,191 +541,28 @@ export function Scrollback({
             该会话在 Host 上已不存在，或暂无内容
           </div>
         )}
-        {/* 连续独立 image 行聚合为一个画廊组：横向排列、点击任意一张打开
-            组级 lightbox（‹ › / ← → 组内切换）。组内每张图仍是独立
-            EntryView（各自 accent/选中/查看器），聚合只做横向对齐与预览
-            共享。整行放不下时换行，不撑破内容列。 */}
-        {(() => {
-          const items: Array<
-            | { kind: 'row'; row: DisplayRow; i: number }
-            | { kind: 'ghost'; ghost: AbsorbingEntry }
-            | (ImageGalleryGroup & {
-                kind: 'imgGroup'
-                user: boolean
-                onOpenImage: (entryId: string) => void
-              })
-          > = []
-          for (let i = 0; i < displayRows.length; i++) {
-            const row = displayRows[i]
-            const last = items[items.length - 1]
-            if (row.type === 'entry' && row.entry.kind === 'image') {
-              const previousUser = last?.kind === 'imgGroup' ? last.user
-                : last?.kind === 'row' && last.row.type === 'entry' && last.row.entry.kind === 'user'
-              const user = row.entry.role ? row.entry.role === 'user' : previousUser
-              if (last?.kind === 'imgGroup' && (!codex || last.user === user)) {
-                appendImageRow(last, row, i)
-                continue
-              }
-              const group = appendImageRow(undefined, row, i)
-              items.push({
-                ...group,
-                kind: 'imgGroup',
-                user,
-                // 读组对象本身（而非建组时捕获的数组）：后追加的图也要能
-                // 定位到自己的索引。
-                onOpenImage: (entryId: string) => {
-                  const idx = group.rows.findIndex(
-                    ({ row: r }) => r.entry.id === entryId,
-                  )
-                  if (idx >= 0) setImgPreview({ key: group.key, images: group.images, index: idx })
-                },
-              })
-              continue
-            }
-            items.push({ kind: 'row', row, i })
-          }
-          // 退出行按上一帧的锚点插回原位（普通行 / 画廊组内成员均可）。
-          const withGhosts = withAbsorbingRows(
-            items,
-            absorbingEntries,
-            (item) =>
-              item.kind === 'row'
-                ? [displayRowKey(item.row)]
-                : item.kind === 'imgGroup'
-                  ? item.rows.map(({ row }) => displayRowKey(row))
-                  : [],
-            (ghost) => ({ kind: 'ghost' as const, ghost }),
-          )
-          const renderItem = (item: typeof withGhosts[number]) => {
-            if (item.kind === 'ghost') {
-              return (
-                <AbsorbingEntryRow
-                  key={`absorb_${item.ghost.entry.id}`}
-                  ghost={item.ghost}
-                  pendingFreeze={pendingFreeze}
-                  now={now}
-                />
-              )
-            }
-            if (item.kind === 'row') {
-              const { row, i } = item
-              const dense = rowDense(row)
-              const densePrev = i > 0 && rowDense(displayRows[i - 1])
-              const denseNext =
-                i < displayRows.length - 1 &&
-                rowDense(displayRows[i + 1])
-              if (row.type === 'group_header') {
-                return (
-                  <GroupHeaderView
-                    key={displayRowKey(row)}
-                    row={row}
-                    selected={row.id === selectedId && focusMode === 'scrollback'}
-                    pendingFreeze={pendingFreeze}
-                    now={now}
-                    onToggle={toggleGroupExpansion}
-                    dense={dense}
-                    densePrev={densePrev}
-                    denseNext={denseNext}
-                    enter={groupEnter(row.span)}
-                  />
-                )
-              }
-              return (
-                <EntryView
-                  key={displayRowKey(row)}
-                  e={row.entry}
-                  selected={row.entry.id === selectedId && focusMode === 'scrollback'}
-                  showActionsByDefault={!liveTurn && i === lastAssistantIndex}
-                  pendingFreeze={pendingFreeze}
-                  now={now}
-                  inGroup={spanContaining(spans, row.index) != null}
-                  dense={dense}
-                  densePrev={densePrev}
-                  denseNext={denseNext}
-                  patch={previewPatches.get(row.entry.id)}
-                  actions={mainActions}
-                  mini={false}
-                  readonly={guest || occupied}
-                  enter={
-                    enteringIds.has(row.entry.id) ||
-                    groupEnteringIds.has(row.entry.id)
-                  }
-                />
-              )
-            }
-            const selected = focusMode === 'scrollback' && item.rows.some(({ row }) => row.entry.id === selectedId)
-            return (
-              <Fragment key={item.key}>
-                <div
-                  data-origin={item.user ? 'user' : 'assistant'}
-                  className="gn-image-gallery relative flex flex-wrap items-end gap-1.5"
-                  onMouseEnter={codex ? undefined : () => setImgHoverKey(item.key)}
-                  onMouseLeave={codex ? undefined : () => setImgHoverKey(null)}
-                >
-                  {!codex && (imgHoverKey === item.key || selected) && (
-                    <SelectionBox variant={selected ? 'selected' : 'hover'} />
-                  )}
-                  {item.rows.map(({ row, i }) => {
-                    const dense = rowDense(row)
-                    const densePrev = i > 0 && rowDense(displayRows[i - 1])
-                    const denseNext =
-                      i < displayRows.length - 1 &&
-                      rowDense(displayRows[i + 1])
-                    return (
-                      <div key={displayRowKey(row)}>
-                        <EntryView
-                          e={row.entry}
-                          selected={
-                            row.entry.id === selectedId && focusMode === 'scrollback'
-                          }
-                          pendingFreeze={pendingFreeze}
-                          now={now}
-                          inGroup={spanContaining(spans, row.index) != null}
-                          dense={dense}
-                          densePrev={densePrev}
-                          denseNext={denseNext}
-                          actions={mainActions}
-                          mini={false}
-                          onOpenImage={item.onOpenImage}
-                          noFrame
-                          galleryItem
-                          readonly={guest}
-                          enter={enteringIds.has(row.entry.id)}
-                        />
-                      </div>
-                    )
-                  })}
-                </div>
-                {imgPreview && imgPreview.key === item.key ? (
-                  <ImageLightbox
-                    images={item.images}
-                    index={imgPreview.index}
-                    onClose={() => setImgPreview(null)}
-                  />
-                ) : null}
-              </Fragment>
-            )
-          }
-          // 回放的附图仍各自负责选中与预览，底栏跟在整组附图之后。
-          const rows = []
-          for (let i = 0; i < withGhosts.length; i++) {
-            const item = withGhosts[i]
-            const next = withGhosts[i + 1]
-            if (codex && item.kind === 'row' && item.row.type === 'entry' && item.row.entry.kind === 'user'
-              && next?.kind === 'imgGroup' && next.user) {
-              rows.push(
-                <div key={displayRowKey(item.row)} className="gn-user-with-gallery">
-                  {renderItem(item)}
-                  {renderItem(next)}
-                </div>,
-              )
-              i++
-            } else {
-              rows.push(renderItem(item))
-            }
-          }
-          return rows
-        })()}
+        <ScrollbackRows
+          entries={entries}
+          displayRows={displayRows}
+          absorbingEntries={absorbingEntries}
+          spans={spans}
+          previewPatches={previewPatches}
+          lastAssistantIndex={lastAssistantIndex}
+          selectedId={selectedId}
+          focusInScrollback={focusMode === 'scrollback'}
+          pendingFreeze={pendingFreeze}
+          liveTurn={liveTurn}
+          liveEntryId={liveEntryId}
+          sessionCwd={sessionCwd}
+          now={now}
+          codex={codex}
+          guest={guest}
+          occupied={occupied}
+          actions={mainActions}
+          onToggleGroup={toggleGroupExpansion}
+          enteringIds={enteringIds}
+          groupEnteringIds={groupEnteringIds}
+        />
         </div>
       </div>
       {/* page-flip 底部留白（TUI `pin_reserve`）：让「刚发的 prompt 顶 ==

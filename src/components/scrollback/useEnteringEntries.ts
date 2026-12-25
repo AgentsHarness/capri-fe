@@ -43,11 +43,28 @@ export function useEnteringEntries(
   })
 
   useLayoutEffect(() => {
+    const batchChanged = loadedAtRef.current !== historyLoadedAt
     initializedRef.current = true
     loadedAtRef.current = historyLoadedAt
-    const next = new Set(seenRef.current)
-    for (const e of entries) next.add(e.id)
-    seenRef.current = next
+    const prev = seenRef.current
+    if (batchChanged) {
+      const next = new Set<string>()
+      for (const e of entries) next.add(e.id)
+      seenRef.current = next
+    } else {
+      let hasNew = false
+      for (const e of entries) {
+        if (!prev.has(e.id)) {
+          hasNew = true
+          break
+        }
+      }
+      if (hasNew) {
+        const next = prev.size > entries.length + 256 ? new Set<string>() : new Set(prev)
+        for (const e of entries) next.add(e.id)
+        seenRef.current = next
+      }
+    }
 
     if (fresh.length === 0) return
     setActive((prev) => {

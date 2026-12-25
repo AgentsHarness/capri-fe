@@ -1,7 +1,6 @@
 @import "tailwindcss";
 @import "./theme/codex.css";
 @import "./theme/codex-overlays.css";
-@import "./theme/codex-settings.css";
 @import "./theme/grok.css";
 
 @custom-variant sm { @container capri (width >= 40rem) { @slot; } }

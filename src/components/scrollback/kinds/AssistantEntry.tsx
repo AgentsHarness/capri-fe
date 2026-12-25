@@ -1,5 +1,5 @@
 import { usePane } from '../../../hooks/usePane'
-import { useRef, useState, type ReactNode } from 'react'
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Ellipsis, GitFork, Maximize2 } from 'lucide-react'
 import { useAnchoredMenu } from '../../../hooks/useAnchoredMenu'
 import { useCodexTheme } from '../../../store/theme'
@@ -8,7 +8,7 @@ import { Spinner } from '../../ui/Spinner'
 import type { ScrollEntry } from '../../../api/types'
 import { commandRuntimeFor } from '../../../commands/runtime'
 import { branchAccess } from '../../../store/chat/commandAccess'
-import { useFePrefs } from '../../../store/historyPins'
+import { usePins } from '../../../store/historyPins'
 import { mergeLiveText } from '../../../scrollback/liveText'
 import { Markdown } from '../../ui/Markdown'
 import { EntryShell } from '../EntryShell'
@@ -45,30 +45,30 @@ function MoreActions({ children }: { children: ReactNode }) {
   )
 }
 
-export function AssistantEntry({
-  e,
-  chrome,
-  showActionsByDefault = false,
+const skipSubscription = () => () => {}
+
+/** 仅在操作栏可见时订阅分支权限，历史折叠操作栏零额外订阅。 */
+function AssistantActions({
+  id,
+  entryId,
+  ts,
+  codex,
+  displayText,
+  mdBoxRef,
+  openViewer,
 }: {
-  e: Extract<ScrollEntry, { kind: 'assistant' }>
-  chrome: EntryChrome
-  showActionsByDefault?: boolean
+  id: string
+  entryId: string | undefined
+  ts: number | undefined
+  codex: boolean
+  displayText: string
+  mdBoxRef: React.RefObject<HTMLDivElement | null>
+  openViewer: (id: string) => void
 }) {
   const { paneScope, useChatStore } = usePane()
   const { openBranches } = commandRuntimeFor(paneScope)
-  const { shell, liveText, openViewer, inMini, readonly = false } = chrome
-  const codex = useCodexTheme()
-  const smoothStream = useFePrefs((s) => s.fePrefs.streamTextSmooth)
-  // liveText = liveStream delta/suffix for this entry only (not a full
-  // replacement). Additive merge works for both store shapes:
-  // entry.text '' + live full stream, or base + later chunks in liveStream.
-  const displayText = mergeLiveText(e.text, liveText)
-  // 同一条回复可能暂时把 liveStream 让给思考，期间仍继续增量渲染。
-  const streamActive = liveText != null || !!e.streaming
-
-  // 渲染后的 markdown 容器：复制时取 innerHTML 作为 text/html 副本。
-  const mdBoxRef = useRef<HTMLDivElement>(null)
-  const entryId = e.branchEntryId
+  const canFork = useChatStore((s) => branchAccess(s).fork)
+  const includes = useChatStore((s) => branchAccess(s).includesTurn)
   const [forking, setForking] = useState(false)
 
   const forkMessage = () => {
@@ -78,13 +78,8 @@ export function AssistantEntry({
     void useChatStore.getState().forkSession({ entryId }).finally(() => setForking(false))
   }
 
-  const hasContent = displayText.trim() !== '' || (e.images?.length ?? 0) > 0
-  const showActions = !streamActive && hasContent && (shell.selected || (codex && showActionsByDefault))
-  // 历史回答的操作栏隐藏时，流式更新无需逐条查询会话权限。
-  const sessionActions = showActions && !inMini && !readonly
-  const canFork = useChatStore((s) => sessionActions && branchAccess(s).fork)
-  const includes = useChatStore((s) => sessionActions && branchAccess(s).includesTurn)
-  const view = () => openViewer(e.id)
+  const view = () => openViewer(id)
+  const copy = <MessageCopyButton text={displayText} markdown={mdBoxRef} />
   const fork = canFork && (
     <button
       type="button"
@@ -97,17 +92,62 @@ export function AssistantEntry({
       {forking ? 'Fork 中…' : !entryId ? '选择分叉点' : includes ? '分叉至本轮结束' : '从本轮前分叉'}
     </button>
   )
-  const copy = <MessageCopyButton text={displayText} markdown={mdBoxRef} />
+
+  if (codex) {
+    return (
+      <MessageFooter ts={ts}>
+        {displayText && copy}
+        {fork ? (
+          <MoreActions>
+            <button type="button" onClick={view}><Maximize2 size={14} aria-hidden />查看全文</button>
+            {fork}
+          </MoreActions>
+        ) : <ViewButton visible iconOnly onOpen={view} />}
+      </MessageFooter>
+    )
+  }
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
+      <ViewButton visible compact onOpen={view} />
+      {copy}
+      {fork}
+    </div>
+  )
+}
+
+export function AssistantEntry({
+  e,
+  chrome,
+  showActionsByDefault = false,
+}: {
+  e: Extract<ScrollEntry, { kind: 'assistant' }>
+  chrome: EntryChrome
+  showActionsByDefault?: boolean
+}) {
+  const { shell, liveText, openViewer, inMini, readonly = false } = chrome
+  const codex = useCodexTheme()
+  const displayText = mergeLiveText(e.text, liveText)
+  // 同一条回复可能暂时把 liveStream 让给思考，期间仍继续增量渲染。
+  const streamActive = liveText != null || !!e.streaming
+  // 收口只取消偏好订阅，保留 Markdown 内已经打开的弹窗和下载。
+  const smoothStream = useSyncExternalStore(
+    streamActive ? usePins.subscribe : skipSubscription,
+    () => streamActive && usePins.getState().fePrefs.streamTextSmooth,
+  )
+
+  // 渲染后的 markdown 容器：复制时取 innerHTML 作为 text/html 副本。
+  const mdBoxRef = useRef<HTMLDivElement>(null)
+  const hasContent = displayText.trim() !== '' || (e.images?.length ?? 0) > 0
+  const showActions = !streamActive && hasContent && (shell.selected || (codex && showActionsByDefault))
+  const actionCards = !readonly && !inMini
+
   return (
     <EntryShell {...shell}>
-      {/* Reserve the short-form time's width (TUI ts_reserved=10 cols; sm:
-          only — the time itself is hidden on mobile) so text never runs
-          under it; the hover expansion still overlays content by design. */}
       <div className="gn-reply group relative min-w-0 sm:pr-9">
         <div ref={mdBoxRef} className="min-w-0">
           <Markdown
             workspaceFiles
-            actionCards={!readonly && !inMini}
+            actionCards={actionCards}
             source={displayText}
             streaming={streamActive}
             smoothStream={smoothStream}
@@ -124,23 +164,28 @@ export function AssistantEntry({
           </div>
         ) : null}
         {!inMini && <MessageFiles id={e.id} />}
-        {codex && showActions && (
-          <MessageFooter ts={e.ts}>
-            {displayText && copy}
-            {fork ? (
-              <MoreActions>
-                <button type="button" onClick={view}><Maximize2 size={14} aria-hidden />查看全文</button>
-                {fork}
-              </MoreActions>
-            ) : <ViewButton visible iconOnly onOpen={view} />}
-          </MessageFooter>
-        )}
-        {!codex && showActions && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
-            <ViewButton visible compact onOpen={view} />
-            {copy}
-            {fork}
-          </div>
+        {showActions && (
+          !inMini && !readonly ? (
+            <AssistantActions
+              id={e.id}
+              entryId={e.branchEntryId}
+              ts={e.ts}
+              codex={codex}
+              displayText={displayText}
+              mdBoxRef={mdBoxRef}
+              openViewer={openViewer}
+            />
+          ) : codex ? (
+            <MessageFooter ts={e.ts}>
+              {displayText && <MessageCopyButton text={displayText} markdown={mdBoxRef} />}
+              <ViewButton visible iconOnly onOpen={() => openViewer(e.id)} />
+            </MessageFooter>
+          ) : (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1" onClick={event => event.stopPropagation()}>
+              <ViewButton visible compact onOpen={() => openViewer(e.id)} />
+              <MessageCopyButton text={displayText} markdown={mdBoxRef} />
+            </div>
+          )
         )}
         {!codex && <PromptTime ts={e.ts} className="top-[3.5px] hidden sm:inline" />}
       </div>

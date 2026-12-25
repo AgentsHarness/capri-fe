@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { FilePenLine, FileSearch, SquareTerminal, Wrench } from 'lucide-react'
 import { toolFamily } from '../../../theme/toolFamily'
 import type { ScrollEntry } from '../../../api/types'
@@ -67,19 +68,23 @@ export function ToolEntry({
 
   // TUI collapsed_line / header_line: the row noun, path paint and suffix all
   // depend on which surface this is — collapsed one-liner vs inline expand.
-  const headerExtra = e.raw
-    ? toolHeaderExtra(e.raw, e.kindName, failed, e.mergedRaws, {
-        surface: showBody ? 'expanded' : 'collapsed',
-        cwd,
-        status: e.status,
-      })
-    : null
+  const headerExtra = useMemo(
+    () =>
+      e.raw
+        ? toolHeaderExtra(e.raw, e.kindName, failed, e.mergedRaws, {
+            surface: showBody ? 'expanded' : 'collapsed',
+            cwd,
+            status: e.status,
+          })
+        : null,
+    [e.raw, e.kindName, failed, e.mergedRaws, showBody, cwd, e.status],
+  )
   const displayVerb = headerExtra?.verb ?? verb
   const bare = headerExtra?.bare
   const target = bare ? '' : (headerExtra?.target ?? e.title)
   const head = bare ? '' : headerExtra?.head
   const suffix = headerExtra?.suffix
-  const image = !chrome.inMini && generatedImage(e.raw)
+  const image = useMemo(() => (!chrome.inMini && generatedImage(e.raw)) || false, [chrome.inMini, e.raw])
   const body = (
     <>
       <HeaderWithView
@@ -161,27 +166,29 @@ export function ToolEntry({
         open={showBody && (litePending || !!e.raw)}
         animate={!running}
       >
-        {litePending ? (
-          // lite 裁掉的正文：占位行报出省略规模；展开已经自动触发补全，
-          // 这里再给手动 [加载]（失败换 [重试]）。补全完成后这条让位给正文。
-          <LiteToolFill
-            bytes={e.liteOmitted!}
-            state={e.liteState}
-            onFill={fillToolBodies ? () => fillToolBodies(e.id) : undefined}
-          />
-        ) : e.raw ? (
-          <ToolDetail
-            raw={e.raw}
-            kindName={e.kindName}
-            full={mode === 'expanded'}
-            mergedRaws={e.mergedRaws}
-            onLoad={
-              fillToolBodies && toolEntryNeedsFill(e)
-                ? () => fillToolBodies(e.id)
-                : undefined
-            }
-            loadState={e.liteState}
-          />
+        {showBody ? (
+          litePending ? (
+            // lite 裁掉的正文：占位行报出省略规模；展开已经自动触发补全，
+            // 这里再给手动 [加载]（失败换 [重试]）。补全完成后这条让位给正文。
+            <LiteToolFill
+              bytes={e.liteOmitted!}
+              state={e.liteState}
+              onFill={fillToolBodies ? () => fillToolBodies(e.id) : undefined}
+            />
+          ) : e.raw ? (
+            <ToolDetail
+              raw={e.raw}
+              kindName={e.kindName}
+              full={mode === 'expanded'}
+              mergedRaws={e.mergedRaws}
+              onLoad={
+                fillToolBodies && toolEntryNeedsFill(e)
+                  ? () => fillToolBodies(e.id)
+                  : undefined
+              }
+              loadState={e.liteState}
+            />
+          ) : null
         ) : null}
       </AnimatedCollapse>
       {image && <GeneratedImage image={image} />}

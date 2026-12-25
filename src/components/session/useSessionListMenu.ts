@@ -16,7 +16,7 @@ type SessionListMenuState = {
   setRenameText: (text: string) => void
   renameInputRef: React.RefObject<HTMLInputElement | null>
   startRename: (s: { sessionId: string; title?: string }) => void
-  commitRename: (s: SessionRow) => Promise<void>
+  commitRename: (s: SessionRow, draft: string) => Promise<void>
   cancelRename: () => void
   menu: MenuState | null
   menuPos: { x: number; y: number } | null
@@ -42,6 +42,7 @@ export function useSessionListMenu(
   listRootRef: React.RefObject<HTMLDivElement | null>,
 ): SessionListMenuState {
   const { surface, useChatStore } = usePane()
+  const renameSession = useChatStore((s) => s.renameSession)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
   const renameInputRef = useRef<HTMLInputElement>(null)
@@ -50,23 +51,22 @@ export function useSessionListMenu(
     setRenameText(s.title ?? '')
     requestAnimationFrame(() => renameInputRef.current?.select())
   }
-  const commitRename = async (s: SessionRow) => {
-    const title = sanitizeTitle(renameText).trim()
+  const commitRename = useCallback(async (s: SessionRow, draft: string) => {
+    const title = sanitizeTitle(draft).trim()
     setRenamingId(null)
     if (title && title !== (s.title ?? '')) {
       await renameSession(title)
       // Keep the list in sync even if the host sends no sessions_changed.
       void useChatStore.getState().refreshSessionLists()
     }
-  }
-  const cancelRename = () => setRenamingId(null)
+  }, [renameSession, useChatStore])
+  const cancelRename = useCallback(() => setRenamingId(null), [])
 
   // ── row / group action menu (desktop right-click / mobile ⋮) ───────
   // One shared floating menu with two targets:
   //  - row   : 打开会话 / 重命名(仅当前) / 删除(非运行中，含当前会话 —
   //            删当前会话落到空状态)；删除走确认弹窗。
   //  - group : 右键工作区分组头 → "在此目录新建会话"。
-  const renameSession = useChatStore((s) => s.renameSession)
   const deleteSession = useChatStore((s) => s.deleteSession)
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SessionRow | null>(null)
@@ -94,7 +94,7 @@ export function useSessionListMenu(
     mutate()
     closeMenu()
   }
-  const openMenu = (
+  const openMenu = useCallback((
     m: { kind: 'row'; row: SessionRow } | { kind: 'group'; cwd: string },
     anchor: MenuAnchor,
   ) => {
@@ -103,7 +103,7 @@ export function useSessionListMenu(
         ? { kind: 'row', row: m.row, ...anchor }
         : { kind: 'group', cwd: m.cwd, ...anchor },
     )
-  }
+  }, [])
   // Esc also closes the delete-confirm dialog.
   useEffect(() => {
     if (!deleteTarget) return

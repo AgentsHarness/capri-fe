@@ -19,6 +19,23 @@ function apply(id: ThemeId) {
   document.documentElement.dataset.polarity = polarity
 }
 
+function resolveStoredTheme(): ThemeId {
+  const saved = loadStr(KEY.theme)
+  // 旧版 Auto 按当前系统外观迁移一次，其余已移除的旧主题回落到默认的 Codex 浅色。
+  const preference = saved === 'auto'
+    ? window.matchMedia('(prefers-color-scheme: dark)').matches ? 'codex-night' : DEFAULT_THEME_ID
+    : getTheme(saved).id
+  if (saved && saved !== preference) saveStr(KEY.theme, preference)
+  return preference
+}
+
+/** 首帧挂载前同步应用主题，避免深色模式闪白及挂载后的二次样式重算。 */
+export function primeTheme(): void {
+  const preference = resolveStoredTheme()
+  apply(preference)
+  useThemeStore.setState({ preference })
+}
+
 export const useThemeStore = create<ThemeState>((set, get) => ({
   preference: DEFAULT_THEME_ID,
   setTheme: (id) => {
@@ -32,13 +49,10 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
   init: () => {
     const restore = () => {
-      const saved = loadStr(KEY.theme)
-      // 旧版 Auto 按当前系统外观迁移一次，其余已移除的旧主题回落到默认的 Codex 浅色。
-      const preference = saved === 'auto'
-        ? window.matchMedia('(prefers-color-scheme: dark)').matches ? 'codex-night' : DEFAULT_THEME_ID
-        : getTheme(saved).id
-      if (saved && saved !== preference) saveStr(KEY.theme, preference)
-      apply(preference)
+      const preference = resolveStoredTheme()
+      if (document.documentElement.dataset.theme !== preference) {
+        apply(preference)
+      }
       set({ preference })
     }
     restore()

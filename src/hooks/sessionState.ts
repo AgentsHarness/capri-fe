@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SPINNER_FRAMES, SPINNER_INTERVAL_MS } from '../theme/glyphs'
 import type { SessionGroupKey } from '../store/historyGroups'
+import { useDocumentVisible } from './useDocumentVisible'
 
 /** Dashboard state label for row tooltips (per history bucket). */
 export function stateLabel(key: SessionGroupKey): string {
@@ -22,14 +23,15 @@ export function stateLabel(key: SessionGroupKey): string {
  * Returns 0 while `anyActive` is false so the interval only runs when needed.
  */
 export function useSessionSpinner(anyActive: boolean): number {
+  const visible = useDocumentVisible()
   const [spinnerFrame, setSpinnerFrame] = useState(0)
   useEffect(() => {
-    if (!anyActive) return
+    if (!anyActive || !visible) return
     const t = window.setInterval(
       () => setSpinnerFrame((v) => (v + 1) % SPINNER_FRAMES.length),
       SPINNER_INTERVAL_MS,
     )
     return () => window.clearInterval(t)
-  }, [anyActive])
+  }, [anyActive, visible])
   return spinnerFrame
 }

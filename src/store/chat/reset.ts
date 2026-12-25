@@ -4,6 +4,8 @@ import { taskPollFor } from './topTasks'
 import { uiFor } from '../ui'
 import { turnTimersFor } from './turnLifecycle'
 import { globalsFor } from './globals'
+import { resetToolFillCache } from './historyFill'
+import { clearSubagentTurnAnchors } from './subagentView'
 
 /**
  * 清空当前会话的全部本地状态，落到"无会话"空状态（sessionId 置空，
@@ -26,6 +28,8 @@ export function resetSessionState(
   // session/new request (for example, the New button's empty state).
   clearHistoryWindowBuffer()
   clearTopTaskTimer()
+  resetToolFillCache(owner)
+  clearSubagentTurnAnchors(owner)
   runtime.sessionSwitchGen += 1
   useUiStore.getState().closeOverlay('diff-review')
   useUiStore.getState().closeOverlay('memory')

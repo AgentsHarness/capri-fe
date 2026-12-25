@@ -1,3 +1,4 @@
+import '../../../theme/codex-settings.css'
 import { usePane } from '../../../hooks/usePane'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { ArrowLeft, Bot, Search, Server, Settings, Sun, UserRound, Users } from 'lucide-react'

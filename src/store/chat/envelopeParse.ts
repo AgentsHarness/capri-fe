@@ -1,4 +1,5 @@
 import type { AcpEvent, LiteProjectionMark, ScrollEntry, ToolCall } from '../../api/types'
+import { compactReplayString } from '../../lib/fastHash'
 import { taskEventFields } from './tasks'
 
 export function historicalTaskEvent(
@@ -210,10 +211,8 @@ function contentParts(value: unknown, out: ContentPart[] = []): ContentPart[] {
 
 function stableReplayJson(value: unknown): string {
   if (value === undefined) return 'undefined'
-  if (value === null || typeof value === 'boolean' || typeof value === 'number') {
-    return JSON.stringify(value)
-  }
-  if (typeof value === 'string') return JSON.stringify(value)
+  if (typeof value === 'string') return compactReplayString(value)
+  if (value === null || typeof value === 'boolean' || typeof value === 'number') return JSON.stringify(value)
   if (Array.isArray(value)) return `[${value.map(stableReplayJson).join(',')}]`
   if (typeof value === 'object') {
     const object = value as Record<string, unknown>

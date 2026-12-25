@@ -47,9 +47,11 @@ import { ComposerPrompt } from './ComposerPrompt'
 import { ModeSwitchBanner } from './ModeSwitchBanner'
 import { CodexQueue } from './CodexQueue'
 import { SessionInbox } from './SessionInbox'
+import { deferredPanel } from '../panels/DeferredPanel'
 import { QueueStrip } from './QueueStrip'
-import { QueueEditModal } from './QueueEditModal'
-import { InterjectConfirmModal } from './InterjectConfirmModal'
+
+const QueueEditModalDeferred = deferredPanel(() => import('./QueueEditModal'))
+const InterjectConfirmModalDeferred = deferredPanel(() => import('./InterjectConfirmModal'))
 
 /** Composer：底部输入区（草稿 / 队列 / 菜单 / 发送）。 */
 export function Composer({ guest = false }: { guest?: boolean }) {
@@ -105,11 +107,15 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     setHistOpen(false)
     if (!isTouch && surface.active) taRef.current?.focus()
   }, [surface, composerClearNonce, isTouch, setText, setChips])
-  // Mirror the draft length for the global handler (write-only store
-  // field — nothing subscribes, so per-keystroke updates cost no render).
+  // Mirror draft presence for global handlers: typing never notifies
+  // subscribers after the empty <-> non-empty transition.
+  const hasDraft = text.length > 0 || chips.length > 0
   useEffect(() => {
-    useChatStore.setState({ composerDraftLen: text.length || chips.length })
-  }, [useChatStore, text, chips.length])
+    const next = hasDraft ? 1 : 0
+    if (Boolean(useChatStore.getState().composerDraftLen) !== hasDraft) {
+      useChatStore.setState({ composerDraftLen: next })
+    }
+  }, [useChatStore, hasDraft])
   // 立即发送确认拦截（若有未决提问或权限审批，需弹窗确认才抢占）
   const [interjectTarget, setInterjectTarget] = useState<{ id: string; scope: string; version?: number } | null>(null)
   // Keep focus in sync with store focusMode (Tab toggles on desktop) — but skip
@@ -171,6 +177,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
   // 选择/焦点/拖拽/键盘操作状态机 — composer/useQueueNav.ts ──
   const queueDisplay = useHostDisplay(access)
   const queueReadonly = disabled || !access.writable
+  const queueEditOpen = usePromptQueue(s => s.editIndex != null)
   const queueNav = useQueueNav({ readonly: queueReadonly })
   const {
     queue,
@@ -635,22 +642,32 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           disabled={disconnected}
         />
         {/* 排队消息正文的编辑弹窗（store 的 editIndex 打开它）。 */}
-        <QueueEditModal />
+        {queueEditOpen && (
+          <QueueEditModalDeferred onClose={() => usePromptQueue.getState().cancelEdit()}>
+            {({ QueueEditModal }) => <QueueEditModal />}
+          </QueueEditModalDeferred>
+        )}
         {/* 立即发送确认拦截弹窗（有未决提问或权限时二次确认） */}
-        <InterjectConfirmModal
-          open={interjectTarget?.scope === scope}
-          onClose={() => setInterjectTarget(null)}
-          onConfirm={() => {
-            const target = interjectTarget
-            setInterjectTarget(null)
-            if (target && target.scope === workspaceScope(useChatStore.getState()) &&
-              usePromptQueue.getState().queue.some(row => row.id === target.id && row.version === target.version)) {
-              void sendQueuedItem(target.id, true)
-            }
-          }}
-          hasQuestions={useChatStore.getState().xaiRequests.length > 0}
-          hasPermissions={useChatStore.getState().pending.length > 0}
-        />
+        {interjectTarget?.scope === scope && (
+          <InterjectConfirmModalDeferred onClose={() => setInterjectTarget(null)}>
+            {({ InterjectConfirmModal }) => (
+              <InterjectConfirmModal
+                open
+                onClose={() => setInterjectTarget(null)}
+                onConfirm={() => {
+                  const target = interjectTarget
+                  setInterjectTarget(null)
+                  if (target && target.scope === workspaceScope(useChatStore.getState()) &&
+                    usePromptQueue.getState().queue.some(row => row.id === target.id && row.version === target.version)) {
+                    void sendQueuedItem(target.id, true)
+                  }
+                }}
+                hasQuestions={useChatStore.getState().xaiRequests.length > 0}
+                hasPermissions={useChatStore.getState().pending.length > 0}
+              />
+            )}
+          </InterjectConfirmModalDeferred>
+        )}
         {escHintRow}
         {/* ── TUI follow-up suggestion chips (x.ai/follow_ups, follow_ups.rs) ──
           Turn-end suggestions rendered as a transient row between the

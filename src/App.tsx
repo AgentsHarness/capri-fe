@@ -28,20 +28,13 @@ import { McpElicitCard } from './components/approvals/McpElicitCard'
 import { FolderTrustCard } from './components/approvals/FolderTrustCard'
 import { DiffReviewModal } from './components/approvals/DiffReviewModal'
 import { HostSettingsRoute, SettingsHost } from './components/panels/settings/SettingsHost'
-import { ArchivePanel } from './components/session/ArchivePanel'
 import { deferredPanel } from './components/panels/DeferredPanel'
-import { BlockViewer } from './components/shell/BlockViewer'
-import { SessionBranches } from './components/session/SessionBranches'
-import { SessionActionDialog } from './components/session/SessionActionDialog'
-import { SessionInfoModal } from './components/session/SessionInfoModal'
-import { ContextModal } from './components/session/ContextModal'
-import { SessionUsageModal } from './components/session/SessionUsageModal'
-import { RewindPicker } from './components/session/RewindPicker'
-import { ContentSearchModal } from './components/session/ContentSearchModal'
-import { HostKeyModal } from './components/panels/host/HostKeyModal'
+import { BlockViewerHost } from './components/shell/BlockViewerHost'
+import { AppOverlays } from './components/shell/AppOverlays'
+import { HostKeyHost } from './components/panels/host/HostKeyHost'
 import { ToastStack } from './components/ui/ToastStack'
 import { GuestTopBar } from './components/shell/GuestTopBar'
-import { ShareGuestHost } from './components/panels/host/ShareGuestModal'
+import { ShareGuestHost } from './components/panels/host/ShareGuestHost'
 import { useScrollbackKeys } from './hooks/useScrollbackKeys'
 import { setPromptAccount } from './store/chat/localPrompts'
 import { usePromptQueue } from './store/promptQueue'
@@ -513,7 +506,7 @@ export function GuestShell({ onExit }: { onExit: () => void }) {
             同款挂载；无数据时它自己留底距占位。 */}
         <SessionStatsBar />
       </main>
-      <BlockViewer />
+      <BlockViewerHost />
       <ToastStack />
     </div>
   )
@@ -602,7 +595,7 @@ function ChatView({ role, onLogout, onEnterGuest, onSplit, onSwitchPane }: Shell
           <SessionStatsBar />
         </main>
       </div>
-      <BlockViewer />
+      <BlockViewerHost />
       {interactive && <QuestionModal />}
       {interactive && <FolderTrustCard />}
       {(interactive || readOnlyDiff) && <DiffReviewModal />}
@@ -611,18 +604,11 @@ function ChatView({ role, onLogout, onEnterGuest, onSplit, onSwitchPane }: Shell
       {gitOpen && <Git onClose={closeGit}>
         {({ GitPanel }) => <GitPanel open onClose={closeGit} />}
       </Git>}
-      <SessionActionDialog />
-      <ArchivePanel />
-      <SessionInfoModal />
-      <SessionBranches />
-      <ContextModal />
-      <SessionUsageModal />
-      <RewindPicker />
-      <ContentSearchModal />
+      <AppOverlays />
       <ToastStack />
       {/* 本机近路的第二把钥匙：只在 hub 登录后、选中了本机 host 且那台确实
           要钥匙时弹出（见 components/HostKeyModal.tsx）。 */}
-      <HostKeyModal />
+      <HostKeyHost />
       {/* 右键「分享只读链接」的单例宿主（访客壳不挂）。 */}
       <ShareGuestHost />
     </div>

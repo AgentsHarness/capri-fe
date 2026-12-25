@@ -26,8 +26,11 @@ export function usePreviewFile(read: ReadFile, immediate = false) {
         setFailed(true)
       })
       loading.add(request)
-      await request
-      loading.delete(request)
+      try {
+        await request
+      } finally {
+        loading.delete(request)
+      }
     }
     let observer: IntersectionObserver | undefined
     if (placeholder.current && typeof IntersectionObserver !== 'undefined' && !attempt && !immediate) {

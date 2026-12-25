@@ -7,7 +7,7 @@ import { activityAccess, activityScope } from '../../store/chat/activity'
 import { canUseImages } from '../../store/chat/modelCatalog'
 import { viewRuntime } from '../../store/chat/runtimes'
 import { fileToDataUrl } from '../composer/pasteChips'
-import { ModalShell } from '../panels/host/HostActions'
+import { ModalShell } from '../panels/host/ModalShell'
 import { InlineAction } from '../ui/InlineAction'
 
 export function SubagentMessage({ id, title, canMessage }: { id: string; title: string; canMessage?: boolean }) {

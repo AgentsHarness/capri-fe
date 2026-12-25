@@ -35,6 +35,10 @@ export default defineConfig({
               test: /node_modules[\\/](react|react-dom|scheduler|use-sync-external-store)[\\/]/,
             },
             {
+              name: 'lucide-vendor',
+              test: /node_modules[\\/]lucide-react[\\/]/,
+            },
+            {
               name: 'markdown-vendor',
               test: /node_modules[\\/](react-markdown|remark[^/]*|micromark[^/]*|mdast-util-[^/]*|hast-util-[^/]*|unist-util-[^/]*|unified|vfile[^/]*|comma-separated-tokens|property-information|space-separated-tokens|stringify-entities|parse-entities|character-entities|decode-named-character-reference|ccount|escape-string-regexp|is-plain-obj|trough|bail|devlop|trim-lines|zwitch|html-void-elements)[\\/]/,
             },

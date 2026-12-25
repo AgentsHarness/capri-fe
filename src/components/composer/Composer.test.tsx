@@ -916,7 +916,7 @@ describe('Composer 立即发送拦截确认', () => {
     fireEvent.click(sendNowBtn)
 
     // 弹出确认弹窗，transport.queueInterject 尚未被调用
-    expect(screen.getByRole('dialog', { name: '立即发送确认' })).not.toBeNull()
+    expect(await screen.findByRole('dialog', { name: '立即发送确认' })).not.toBeNull()
     expect(transport.queueInterject).not.toHaveBeenCalled()
 
     // 点击仍要立即发送

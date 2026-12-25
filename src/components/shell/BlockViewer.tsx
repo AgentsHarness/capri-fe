@@ -23,9 +23,21 @@ import { ViewerBody, ViewerCloseButton } from './BlockViewerBody'
 const BG_TASK_POLL_MS = 1500
 
 export function BlockViewer() {
-  const { surface, useChatStore } = usePane()
+  const { useChatStore } = usePane()
   const viewerId = useChatStore((s) => s.viewerEntryId)
   const taskView = useChatStore((s) => s.viewerTask)
+  if (!viewerId && !taskView) return null
+  return <BlockViewerContent viewerId={viewerId} taskView={taskView} />
+}
+
+function BlockViewerContent({
+  viewerId,
+  taskView,
+}: {
+  viewerId: string | null
+  taskView?: ReturnType<typeof usePane>['useChatStore'] extends { getState: () => { viewerTask?: infer T } } ? T : never
+}) {
+  const { surface, useChatStore } = usePane()
   const entries = useChatStore((s) => s.entries)
   const liveDelta = useChatStore((s) =>
     s.liveStream && s.liveStream.entryId === s.viewerEntryId ? s.liveStream.text : undefined,

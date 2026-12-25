@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useReducedMotion } from '../../hooks/useReducedMotion'
 import {
   advanceStreamTextView,
   EMPTY_STREAM_TEXT_VIEW,
@@ -38,35 +39,8 @@ function stableView(text: string): StreamTextView {
   }
 }
 
-/** prefers-reduced-motion：动画被 CSS 禁用时不要再用缓冲区拖慢正文。 */
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  )
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return
-    }
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const apply = () => setReduced(query.matches)
-    apply()
-    query.addEventListener?.('change', apply)
-    return () => query.removeEventListener?.('change', apply)
-  }, [])
-  return reduced
-}
-
 /**
  * 流式正文半透明淡入。
- *
- * 新到文本先进入短缓冲（scrollback/streamTextFade 的 pending 队列），
- * 每帧只释放少量字素：慢 token 逐字淡入，成段文本拆成连续的小片段，
- * 首包再大也不会整块闪出。高吞吐时淡入时长按释放量自动缩短，半透明
- * 尾巴控制在两三行以内。显示最多落后目标文本一个很短的窗口，
- * 队列排空后动画片段自动并回稳定文本。
  */
 export function SmoothStreamText({
   text,
@@ -79,20 +53,11 @@ export function SmoothStreamText({
   text: string
   enabled: boolean
   className?: string
-  /** 首次挂载的已有文本是否也淡入；弹窗打开时通常只让后续新增文字淡入。 */
   revealInitial?: boolean
-  /**
-   * 退出快照接手淡入进度的 key（思考收口时用 entry id）。给了就在挂载时
-   * 读取淡入缓存，并把后续视图写回；不给则行为不变。
-   */
   fadeKey?: string
-  /**
-   * 当前视图完全落定的时刻（streamClockNow 时钟）；没有动画时为 0。
-   * 退出快照据此把「收高度」排在最后一段淡入结束之后。
-   */
   onSettledAt?: (at: number) => void
 }) {
-  const reducedMotion = usePrefersReducedMotion()
+  const reducedMotion = useReducedMotion()
   const animate = enabled && !reducedMotion
   const [view, setView] = useState<StreamTextView>(() => {
     if (!animate) return stableView(text)

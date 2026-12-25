@@ -396,15 +396,16 @@ export const liveMixin = defineMixin({
       text = msg.data
     } else if (msg.data instanceof Blob) {
       // Compressed binary frame (flate/deflate-raw).
-      const buf = await msg.data.arrayBuffer()
-      if (gen !== this.gen || this.ws !== ws || ws.readyState !== WebSocket.OPEN) return
       if (typeof DecompressionStream === 'undefined') {
         warnNoDecompressionOnce()
         return
       }
       const ds = new DecompressionStream('deflate-raw')
-      const stream = new Blob([buf]).stream().pipeThrough(ds)
-      text = await new Response(stream).text()
+      const sourceStream =
+        typeof msg.data.stream === 'function'
+          ? msg.data.stream()
+          : new Blob([await msg.data.arrayBuffer()]).stream()
+      text = await new Response(sourceStream.pipeThrough(ds)).text()
       // The connection may have been replaced while decompressing — a
       // stale socket's events must not leak into the new generation.
       if (gen !== this.gen || this.ws !== ws) return
@@ -722,11 +723,39 @@ export const liveMixin = defineMixin({
     this.abortInflight()
     for (const ac of this.hubInflight) ac.abort()
     this.hubInflight.clear()
-    this.ws?.close()
-    this.ws = null
-    this.es?.close()
-    this.es = null
+    if (this.ws) {
+      this.ws.onopen = null
+      this.ws.onmessage = null
+      this.ws.onclose = null
+      this.ws.onerror = null
+      this.ws.close()
+      this.ws = null
+    }
+    if (this.es) {
+      this.es.onopen = null
+      this.es.onmessage = null
+      this.es.onerror = null
+      this.es.close()
+      this.es = null
+    }
+    this.wsMessageTail = Promise.resolve()
     this.sseHostId = null
     this.sseBase = ''
+  },
+
+  dispose(this: TransportCtx, disconnect = true) {
+    if (disconnect) this.disconnect()
+    this.seq.reset()
+    this.handlers.clear()
+    this.hostKeyHandlers.clear()
+    this.hubAuthHandlers.clear()
+    this.localRoutes.clear()
+    this.knownPorts.clear()
+    this.probeFailedAt.clear()
+    this.probeAuthRetryAt.clear()
+    this.askedKeyFor.clear()
+    this.hostRejected.clear()
+    this.probing.clear()
+    this.probingAuth.clear()
   },
 })

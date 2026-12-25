@@ -34,9 +34,11 @@ import { SessionListHeader } from '../session/SessionListHeader'
 import { SessionSearchBox } from '../session/SessionSearchBox'
 import { pickLayerError } from '../../lib/layerErr'
 import { LayerErrNotice } from './LayerErrNotice'
-import { SubscribersPanel } from '../panels/host/SubscribersPanel'
-import { MagpiePanel } from '../panels/host/MagpiePanel'
+import { deferredPanel } from '../panels/DeferredPanel'
 import { TopBarHostSwitcher } from './TopBarHostSwitcher'
+
+const SubscribersPanelDeferred = deferredPanel(() => import('../panels/host/SubscribersPanel'))
+const MagpiePanelDeferred = deferredPanel(() => import('../panels/host/MagpiePanel'))
 
 function SessionTitle() {
   const { useChatStore } = usePane()
@@ -219,8 +221,16 @@ export function TopBar({
             {feSubscribers ?? '—'}
           </button>
         )}
-        {subscribersOpen && <SubscribersPanel onClose={() => setSubscribersOpen(false)} />}
-        {magpieOpen && <MagpiePanel key={magpieHost} hostId={magpieHost} />}
+        {subscribersOpen && (
+          <SubscribersPanelDeferred onClose={() => setSubscribersOpen(false)}>
+            {({ SubscribersPanel }) => <SubscribersPanel onClose={() => setSubscribersOpen(false)} />}
+          </SubscribersPanelDeferred>
+        )}
+        {magpieOpen && (
+          <MagpiePanelDeferred onClose={() => closeOverlay('magpie')}>
+            {({ MagpiePanel }) => <MagpiePanel key={magpieHost} hostId={magpieHost} />}
+          </MagpiePanelDeferred>
+        )}
 
         {layerErr && !separateNoticeRow && (
           <LayerErrNotice

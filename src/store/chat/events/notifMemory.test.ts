@@ -232,3 +232,30 @@ describe('标题 / 摘要不再由记忆通知处理', () => {
     expect(state().sessions[0].lastTurnSummary).toBeUndefined()
   })
 })
+
+describe('session_recap 缓存上限', () => {
+  it('超过 32 个会话时按时间戳淘汰最旧记录', () => {
+    vi.useFakeTimers()
+    try {
+      const { set, get, state } = makeStore({ recapCache: {}, sessionId: 'active' })
+      for (let i = 0; i < 36; i++) {
+        vi.setSystemTime(1000 + i * 1000)
+        handleNotifMemory(
+          set,
+          get,
+          generic('session_recap', {}, `s${i}`) as unknown as WireEvent,
+          'session_recap',
+          { summary: `recap ${i}` },
+        )
+      }
+      const keys = Object.keys(state().recapCache)
+      expect(keys).toHaveLength(32)
+      expect(state().recapCache.s0).toBeUndefined()
+      expect(state().recapCache.s3).toBeUndefined()
+      expect(state().recapCache.s4?.text).toBe('recap 4')
+      expect(state().recapCache.s35?.text).toBe('recap 35')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

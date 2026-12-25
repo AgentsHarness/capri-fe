@@ -4,7 +4,8 @@
  */
 import { usePane } from '../../hooks/usePane'
 import type { ToolCall } from '../../api/types'
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, memo, useMemo, useState } from 'react'
+import { createModuleHook } from '../../hooks/useLazyModule'
 import { Check, Circle, X } from 'lucide-react'
 import {
   EXEC_FIRST,
@@ -32,10 +33,9 @@ import { AssistantLink } from '../ui/AssistantLink'
 import { OmittedToolBody } from './LiteToolFill'
 import { fmtBytes } from '../../format'
 import { Ansi } from '../ui/Ansi'
-import {
-  highlightCommand,
-  type CommandTone,
-} from '../../scrollback/highlightCommand'
+import type { CommandTone } from '../../scrollback/highlightCommand'
+
+const useHighlightCommand = createModuleHook(() => import('../../scrollback/highlightCommand'))
 
 /**
  * Full-viewer page size for long stdout / read / edit bodies.
@@ -61,8 +61,14 @@ const TONE_COLOR: Record<CommandTone, string> = {
 }
 
 function ShellCommand({ command }: { command: string }) {
+  const [mod] = useHighlightCommand(!!command)
   // Output streams re-render this row; the command string usually doesn't.
-  const spans = useMemo(() => highlightCommand(command), [command])
+  const spans = useMemo(() => mod?.highlightCommand(command), [mod, command])
+  if (!spans) {
+    return (
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-all text-gn-fg">{command}</span>
+    )
+  }
   return (
     <span className="min-w-0 flex-1 whitespace-pre-wrap break-all text-gn-fg">
       {spans.map((span, i) =>
@@ -124,24 +130,18 @@ type Props = {
   loadState?: 'loading' | 'error' | 'filled'
 }
 
-export function ToolDetail({
-  raw,
-  kindName,
-  full = false,
-  mergedRaws,
-  className,
-  bodyOmitted,
-  onLoad,
-  loadState,
+export const ToolDetail = memo(function ToolDetail({
+  raw, kindName, full = false, mergedRaws, className, bodyOmitted, onLoad, loadState,
 }: Props) {
-  const d = extractToolDetail(raw, kindName)
-  const images = toolImages(raw)
-  const note = toolResultNote(raw, images.length > 0)
+  const d = useMemo(() => extractToolDetail(raw, kindName), [raw, kindName])
+  const images = useMemo(() => toolImages(raw), [raw])
+  const note = useMemo(() => toolResultNote(raw, images.length > 0), [raw, images.length])
   const imageOnly = images.length > 0 && d.kind === 'generic' && detailIsEmpty(d)
   // Only edit rows merge (store-side rule); guard kind anyway.
-  const extras = (mergedRaws ?? [])
-    .map((r) => extractToolDetail(r, kindName))
-    .filter((x): x is Extract<Detail, { kind: 'edit' }> => x.kind === 'edit')
+  const extras = useMemo(
+    () => (mergedRaws ?? []).map((r) => extractToolDetail(r, kindName)).filter((x): x is Extract<Detail, { kind: 'edit' }> => x.kind === 'edit'),
+    [mergedRaws, kindName],
+  )
   // lite 只裁正文、不改行数：正文没补回来时「空」不代表没有内容，各分支的
   const omitted = bodyOmitted ?? toolBodyOmitted(raw)
   if (omitted && !images.length && detailIsEmpty(d) && extras.length === 0) {
@@ -165,7 +165,7 @@ export function ToolDetail({
       {note && <MetaLine><span className="break-all whitespace-pre-wrap">{note}</span></MetaLine>}
     </div>
   )
-}
+})
 
 function DetailBody({ d, full }: { d: Detail; full: boolean }) {
   switch (d.kind) {
@@ -256,13 +256,14 @@ function StdoutPanel({
   first: number
   last: number
 }) {
-  const raw = text.replace(/\n$/, '').split('\n')
-  const { lines } = full ? { lines: raw } : truncateLines(raw, first, last || 0)
-  // last=0 means head-only truncate
-  const display =
-    !full && last === 0 && raw.length > first
+  const display = useMemo(() => {
+    const raw = text.replace(/\n$/, '').split('\n')
+    const { lines } = full ? { lines: raw } : truncateLines(raw, first, last || 0)
+    // last=0 means head-only truncate
+    return !full && last === 0 && raw.length > first
       ? [...raw.slice(0, first), `… +${raw.length - first} lines`]
       : lines
+  }, [text, full, first, last])
   // Full view (viewer) with a very long output: page the rows instead of
   // mounting all of them at once.
   const [visible, setVisible] = useState(VIEWER_PAGE_LINES)
@@ -309,6 +310,22 @@ function ReadBody({
   // Full view (viewer) with a very long file: page the rows instead of
   // mounting all of them at once. Unconditional hook (early returns below).
   const [visible, setVisible] = useState(VIEWER_PAGE_LINES)
+  const { rows, gutterW } = useMemo(() => {
+    if (!d.content || d.media === 'image' || d.media === 'pdf' || d.error || d.workspacePath) {
+      return { rows: [] as Array<{ no?: number; text: string; ellipsis?: boolean }>, gutterW: 1 }
+    }
+    const base = d.lineStart ?? 1
+    const rawLines = d.content.replace(/\n$/, '').split('\n')
+    const total = rawLines.length
+    const w = String(base + Math.max(total - 1, 0)).length
+    if (!full && total > READ_FIRST + READ_LAST) {
+      const head: Array<{ no?: number; text: string; ellipsis?: boolean }> = rawLines.slice(0, READ_FIRST).map((text, i) => ({ no: base + i, text }))
+      const tailStart = total - READ_LAST
+      const tail: Array<{ no?: number; text: string; ellipsis?: boolean }> = rawLines.slice(tailStart).map((text, i) => ({ no: base + tailStart + i, text }))
+      return { rows: [...head, { text: `… +${total - READ_FIRST - READ_LAST} lines`, ellipsis: true }, ...tail], gutterW: w }
+    }
+    return { rows: rawLines.map((text, i): { no?: number; text: string; ellipsis?: boolean } => ({ no: base + i, text })), gutterW: w }
+  }, [d.content, d.media, d.error, d.workspacePath, d.lineStart, full])
   if (d.error) return <ErrorLine text={d.error} />
   if (d.workspacePath) {
     const href = encodeURIComponent(d.workspacePath)
@@ -333,29 +350,6 @@ function ReadBody({
   }
   // (N pages)/(pdf)/(empty) 同样只在行头后缀显示；正文没有可画的内容。
   if (d.media === 'pdf' || !d.content) return null
-
-  const base = d.lineStart ?? 1
-  const rawLines = d.content.replace(/\n$/, '').split('\n')
-  const total = rawLines.length
-  const gutterW = String(base + Math.max(total - 1, 0)).length
-
-  type Row = { no?: number; text: string; ellipsis?: boolean }
-  let rows: Row[]
-  if (!full && total > READ_FIRST + READ_LAST) {
-    const head = rawLines.slice(0, READ_FIRST).map((text, i) => ({
-      no: base + i,
-      text,
-    }))
-    const tailStart = total - READ_LAST
-    const tail = rawLines.slice(tailStart).map((text, i) => ({
-      no: base + tailStart + i,
-      text,
-    }))
-    const hidden = total - READ_FIRST - READ_LAST
-    rows = [...head, { text: `… +${hidden} lines`, ellipsis: true }, ...tail]
-  } else {
-    rows = rawLines.map((text, i) => ({ no: base + i, text }))
-  }
   const showMore = visible < rows.length
   const shown = showMore ? rows.slice(0, visible) : rows
 
