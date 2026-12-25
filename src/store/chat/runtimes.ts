@@ -21,7 +21,7 @@ export type RuntimeSelection = {
   modelImages?: boolean
   draftDirectories?: string[]
   pendingMode?: { scope: string; patch?: ModePatch; agentPreset?: AgentPresetOption }
-  runtimeModeSnapshot?: { scope: string; permission: string; plan?: boolean }
+  runtimeModeSnapshot?: { scope: string; permission: string; plan?: boolean; agentPreset?: string }
   modeWriting?: string
   runtimeModeRevision?: number
   modelWriting?: string

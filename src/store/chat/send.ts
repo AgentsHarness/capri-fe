@@ -54,7 +54,8 @@ async function applyPendingControls(get: () => ChatState, set: SetState, session
       const modes = await transport.setRuntimeMode(runtime, sessionId, patch)
       if (!current()) return false
       if ((patch.permission && modes.permission !== patch.permission) ||
-        (patch.plan != null && modes.plan !== patch.plan)) throw new Error('运行时未确认权限或计划模式')
+        (patch.plan != null && modes.plan !== patch.plan) ||
+        (patch.agentPreset && modes.agentPreset !== patch.agentPreset)) throw new Error('运行时未确认对话模式或权限')
       set({ pendingMode: undefined, runtimeModeSnapshot: runtimeModeSnapshot(get(), modes) })
       if (patch.permission) setAgentDefaults(state.hostId, runtime, { permission: patch.permission })
     }

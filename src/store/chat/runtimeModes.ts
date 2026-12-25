@@ -15,6 +15,8 @@ export function runtimeModeSnapshot(state: ChatState, raw: unknown) {
   return {
     scope: workspaceScope(state), permission: raw.permission,
     plan: 'plan' in raw && typeof raw.plan === 'boolean' ? raw.plan : undefined,
+    agentPreset: 'agentPreset' in raw && typeof raw.agentPreset === 'string' && raw.agentPreset.trim()
+      ? raw.agentPreset.trim() : undefined,
   }
 }
 
@@ -38,14 +40,17 @@ export function restoreRuntimeMode(get: () => ChatState, set: SetState, raw: unk
   }, () => { /* The menu can still query the runtime on demand. */ })
 }
 
-export function modeAccess(state: ChatState, options?: ModeOption[], patch?: ModePatch) {
+export function modeAccess(state: ChatState, options?: ModeOption[], patch?: ModePatch, agentPresets?: AgentPresetOption[]) {
   const access = commandAccess(state)
   const enabled = currentRuntime(state)?.capabilities.sessionModes === true && access.ready
   const read = enabled && !state.newSessionPending && !state.historyLoading
   const live = turnIsLive(state) || rosterSessionBusy(state, state.sessionId)
-  const livePermission = !!state.sessionId && patch?.plan === undefined &&
+  const livePermission = !!state.sessionId && patch?.plan === undefined && patch?.agentPreset === undefined &&
     options?.some(option => option.duringTurn && (!patch || option.value === patch.permission)) === true
-  const write = read && (!live || livePermission) && !state.modeWriting && !state.modelWriting &&
+  const liveAgentPreset = !!state.sessionId && patch?.plan === undefined && patch?.agentPreset !== undefined &&
+    (patch.permission === undefined || options?.some(option => option.duringTurn && option.value === patch.permission) === true) &&
+    agentPresets?.some(preset => preset.duringTurn && preset.id === patch.agentPreset) === true
+  const write = read && (!live || livePermission || liveAgentPreset) && !state.modeWriting && !state.modelWriting &&
     !state.compaction && !state.emptyWorktreeBusy && !state.historyLoadingMore
   const reason = write ? undefined
     : state.modeWriting ? '正在更新权限…'
@@ -57,15 +62,37 @@ export function modeAccess(state: ChatState, options?: ModeOption[], patch?: Mod
   return { enabled, read, write, reason, live }
 }
 
+export function agentModeAccess(state: ChatState, agentPresets?: AgentPresetOption[]) {
+  const access = commandAccess(state)
+  const enabled = currentRuntime(state)?.capabilities.sessionModes === true && access.ready
+  const read = enabled && !state.newSessionPending && !state.historyLoading
+  const live = turnIsLive(state) || rosterSessionBusy(state, state.sessionId)
+  const duringTurn = !!state.sessionId && agentPresets?.some(preset => preset.duringTurn) === true
+  const write = read && (!live || duringTurn) && !state.modeWriting && !state.modelWriting &&
+    !state.compaction && !state.emptyWorktreeBusy && !state.historyLoadingMore
+  const reason = write ? undefined
+    : state.modeWriting ? '正在更新模式…'
+    : state.modelWriting ? '正在切换模型…'
+    : state.newSessionPending ? '正在创建会话…'
+    : state.historyLoading || state.historyLoadingMore ? '历史加载完成后可切换模式'
+    : state.compaction ? '上下文压缩完成后可切换模式'
+    : '当前回合结束后可切换模式'
+  return { enabled, read, write, reason, live, duringTurn }
+}
+
 const readsFor = paneService(() => new Map<string, Promise<RuntimeModes>>())
 
 export function readRuntimeModes(state: ChatState) {
   const { transport } = paneOf(state)
   const reads = readsFor(state)
-  const key = JSON.stringify([workspaceScope(state), state.runtimeModeRevision, modeAccess(state).live])
+  const cwd = state.sessionId ? undefined : state.emptyCwd?.trim() || undefined
+  const key = JSON.stringify([workspaceScope(state), state.runtimeModeRevision, modeAccess(state).live, cwd])
   const pending = reads.get(key)
   if (pending) return pending
-  const read = transport.runtimeModes(viewRuntime(state), state.sessionId).finally(() => {
+  const read = (cwd
+    ? transport.runtimeModes(viewRuntime(state), state.sessionId, cwd)
+    : transport.runtimeModes(viewRuntime(state), state.sessionId)
+  ).finally(() => {
     if (reads.get(key) === read) reads.delete(key)
   })
   reads.set(key, read)
@@ -76,10 +103,19 @@ export function draftMode(state: ChatState) {
   if (state.pendingMode?.scope === workspaceScope(state)) return state.pendingMode
 }
 
+export function canSwitchAgentPreset(state: ChatState) {
+  const runtime = currentRuntime(state)
+  return runtime?.capabilities.agentPresetSwitch === true && runtime.capabilities.sessionModes === true
+}
+
 export function canChooseAgentPreset(state: ChatState) {
   const runtime = currentRuntime(state)
   return !state.sessionId && !state.guestIdentity && runtime?.capabilities.agentPresets === true &&
-    runtime.capabilities.sessionModes === true
+    runtime.capabilities.agentPresetSwitch !== true && runtime.capabilities.sessionModes === true
+}
+
+export function hasAgentModeControl(state: ChatState) {
+  return canSwitchAgentPreset(state) || canChooseAgentPreset(state)
 }
 
 export function selectAgentPreset(state: ChatState, scope: string, agentPreset: AgentPresetOption): Partial<ChatState> {
@@ -93,10 +129,10 @@ export function selectAgentPreset(state: ChatState, scope: string, agentPreset: 
 
 // A draft selection belongs to one empty workspace. A live selection only
 // becomes visible after the owning session has confirmed it.
-export async function changeRuntimeMode(get: () => ChatState, set: SetState, scope: string, patch: ModePatch, options?: ModeOption[], deferred = false) {
+export async function changeRuntimeMode(get: () => ChatState, set: SetState, scope: string, patch: ModePatch, options?: ModeOption[], deferred = false, agentPresets?: AgentPresetOption[]) {
   const { transport } = paneOf(get)
   const state = get()
-  if (workspaceScope(state) !== scope || !modeAccess(state, options, patch).write) return
+  if (workspaceScope(state) !== scope || !modeAccess(state, options, patch, agentPresets).write) return
   if (!state.sessionId || deferred || draftMode(state)) {
     const prior = draftMode(state)
     if (patch.plan !== undefined && prior?.agentPreset?.supportsPlan === false) return
@@ -108,7 +144,9 @@ export async function changeRuntimeMode(get: () => ChatState, set: SetState, sco
   set({ modeWriting: scope })
   try {
     const result = await transport.setRuntimeMode(viewRuntime(state), state.sessionId, patch)
-    if (workspaceScope(get()) !== scope || !modeAccess(get()).read) return
+    const now = get()
+    if (workspaceScope(now) !== scope || !modeAccess(now).read) return
+    if (result) set({ runtimeModeSnapshot: runtimeModeSnapshot(now, result) })
     if (patch.permission && result?.permission === patch.permission) {
       setAgentDefaults(state.hostId, viewRuntime(state), { permission: result.permission })
     }

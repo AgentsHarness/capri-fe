@@ -23,6 +23,28 @@ export function permissionPresetLabel(id: string, fallback = id) {
   }
 }
 
+const DSH_BUILTIN_PRESETS: Record<string, { name: string; description: string }> = {
+  standard: { name: '标准模式', description: '搜索、编辑文件和运行命令' },
+  chat: { name: '聊天模式', description: '日常问答、联网搜索和阅读链接' },
+  ptc: { name: 'PTC 模式', description: '通过代码批量调用工具、处理结果' },
+  minimal: { name: '极简模式', description: '使用持久终端和图片读取工具' },
+  cordis: { name: '创造模式', description: '为 DSH 编写插件、定制工具和提示词' },
+}
+
+export function agentPresetLabel(id: string | undefined, row?: { name?: string }) {
+  const name = row?.name?.trim()
+  if (name) return name
+  if (!id) return ''
+  if (id in DSH_BUILTIN_PRESETS) return DSH_BUILTIN_PRESETS[id].name
+  if (id === 'build') return 'Build'
+  if (id === 'plan') return 'Plan'
+  return id
+}
+
+export function agentPresetDescription(id: string, row?: { description?: string }) {
+  return row?.description?.trim() || DSH_BUILTIN_PRESETS[id]?.description || undefined
+}
+
 export interface ModeView {
   planMode?: boolean
   permissionMode?: string

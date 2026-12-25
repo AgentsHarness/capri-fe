@@ -189,7 +189,7 @@ export function handleSubagentEvent(
     // Codex and agy can run another turn on the same child thread. Only a fresh
     // registry transition may open a new row, never an older replay page.
     const resumed = current?.kind === 'subagent' && !current.running && !childSid &&
-      !historyReplayActive() && ['codex', 'agy'].includes(viewRuntime(state) ?? '')
+      !historyReplayActive() && ['codex', 'agy', 'opencode'].includes(viewRuntime(state) ?? '')
     // 已有行可能是两种来源：(1) 本会话 live/回放已建过（幂等，直接返回），
     // (2) 活动注册表先补出来的行——它只有注册表
     // 字段，回放到这里的 spawn 才是 persona / role / 模型元信息的来源，

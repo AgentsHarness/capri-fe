@@ -575,6 +575,11 @@
     border-radius: 9px;
   }
 
+  .gn-agent-mode {
+    order: -2;
+    max-width: min(35cqi, 140px);
+  }
+
   .gn-mode {
     order: -1;
     margin-right: auto;

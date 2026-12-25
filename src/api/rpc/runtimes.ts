@@ -58,7 +58,8 @@ function confirmedModes(raw: unknown, patch: ModePatch = {}): RuntimeModes {
   if (presets !== undefined && (!Array.isArray(presets) || presets.some(row =>
     typeof row?.id !== 'string' || !row.id.trim() || typeof row.supportsPlan !== 'boolean' ||
     (row.name !== undefined && typeof row.name !== 'string') ||
-    (row.description !== undefined && typeof row.description !== 'string')) ||
+    (row.description !== undefined && typeof row.description !== 'string') ||
+    (row.color !== undefined && typeof row.color !== 'string')) ||
     new Set(presets.map(row => row.id)).size !== presets.length)) throw new Error('对话模式列表格式错误')
   if (!token(modes?.permission) || !Array.isArray(modes.options) || !modes.options.length ||
       modes.options.some(o => !token(o?.value) || typeof o.name !== 'string' || !o.name.trim() ||
@@ -67,19 +68,21 @@ function confirmedModes(raw: unknown, patch: ModePatch = {}): RuntimeModes {
         (o.unrestricted !== undefined && typeof o.unrestricted !== 'boolean')) ||
       new Set(modes.options.map(o => o.value)).size !== modes.options.length ||
       (modes.plan !== undefined && typeof modes.plan !== 'boolean') ||
+      (modes.agentPreset !== undefined && typeof modes.agentPreset !== 'string') ||
       (patch.permission !== undefined && modes.permission !== patch.permission) ||
-      (patch.plan !== undefined && modes.plan !== patch.plan)) throw new Error('运行时未确认权限或计划模式')
+      (patch.plan !== undefined && modes.plan !== patch.plan) ||
+      (patch.agentPreset !== undefined && modes.agentPreset !== patch.agentPreset)) throw new Error('运行时未确认对话模式或权限')
   return modes
 }
 
 export const runtimesRpc = {
-  async runtimeModes(this: TransportCore, runtimeId: string, sessionId?: string) {
-    const body = { runtimeId, sessionId } satisfies RuntimeModesRequest
+  async runtimeModes(this: TransportCore, runtimeId: string, sessionId?: string, cwd?: string) {
+    const body = { runtimeId, sessionId, ...(cwd ? { cwd } : {}) } satisfies RuntimeModesRequest
     return confirmedModes(await postResult(this, SESSION_PATH.RuntimeModes, body))
   },
 
   async setRuntimeMode(this: TransportCore, runtimeId: string, sessionId: string, patch: ModePatch) {
-    const body = { runtimeId, sessionId, permission: patch.permission, plan: patch.plan } satisfies SetRuntimeModeRequest
+    const body = { runtimeId, sessionId, permission: patch.permission, plan: patch.plan, agentPreset: patch.agentPreset } satisfies SetRuntimeModeRequest
     return confirmedModes(await postResult(this, SESSION_PATH.SetRuntimeMode, body, { idempotencyKey: newIdempotencyKey() }), patch)
   },
 

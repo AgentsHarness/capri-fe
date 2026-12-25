@@ -214,3 +214,31 @@ export const agyCatalogRpc = {
     return parseHooks(await postResult(this, SESSION_PATH.AGYHooks, { ...target, runtimeId: 'agy' }))
   },
 }
+
+export const opencodeCatalogRpc = {
+  changeMcp: mcpToggle('opencode', SESSION_PATH.OpenCodeMcpManage),
+
+  async mcpList(this: TransportCore, target: Target) {
+    return servers(await postResult(this, SESSION_PATH.OpenCodeMcp, { ...target, runtimeId: 'opencode' }))
+  },
+
+  async pluginsList(this: TransportCore, target: Target) {
+    return plugins(await postResult(this, SESSION_PATH.OpenCodePlugins, { ...target, runtimeId: 'opencode' }))
+  },
+
+  async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
+    const rows = namedRows(await postResult(this, SESSION_PATH.OpenCodeSkills, { ...target, runtimeId: 'opencode' }))
+    return publicCommands(rows).filter(row => row.source === 'skill').map(({ name, id, scope, description, enabled }) => ({
+      name, id, scope, description, enabled, userInvocable: true,
+    }))
+  },
+
+  async agentsList(this: TransportCore, target: Target): Promise<AgentRow[]> {
+    const rows = namedRows(await postResult(this, SESSION_PATH.OpenCodeAgents, { ...target, runtimeId: 'opencode' }))
+    return rows.map(row => ({
+      name: row.name, scope: text(row.scope) ?? 'primary', description: text(row.description) ?? '',
+      active: row.active === true, isDefault: row.isDefault === true, enabled: row.enabled === true,
+      tools: [], toolsDeclared: false, model: '', promptMode: '', builtin: false, disallowedTools: [], skills: [],
+    }))
+  },
+}

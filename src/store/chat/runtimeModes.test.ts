@@ -263,6 +263,60 @@ it('restores the current mode on reconnect and rejects a stale state response af
   expect(get().runtimeModeSnapshot).toEqual({ scope: workspaceScope(get()), permission: 'workspace-write', plan: true })
 })
 
+it('supports live agentPresetSwitch on drafts, cold sessions, live sessions, and blocks it during busy turns', async () => {
+  const oc = { id: 'opencode', name: 'OpenCode', available: true, capabilities: { ...caps, agentPresets: true, agentPresetSwitch: true } }
+  const ocModes = {
+    permission: 'default',
+    agentPreset: 'reviewer',
+    options: [
+      { value: 'default', name: 'Default', duringTurn: true },
+      { value: 'full-access', name: 'Full Access', duringTurn: true, unrestricted: true },
+    ],
+    agentPresets: [
+      { id: 'build', name: 'Build', supportsPlan: false },
+      { id: 'plan', name: 'Plan', supportsPlan: false },
+      { id: 'reviewer', name: 'Reviewer', color: '#22c55e', supportsPlan: false },
+    ],
+  }
+  set({ runtimeChoice: 'opencode', runtimes: [oc], emptyCwd: '/repo', sessionId: undefined, pendingMode: undefined })
+  const scope = workspaceScope(get())
+  vi.mocked(transport.runtimeModes).mockResolvedValue(ocModes)
+  vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'oc1', runtimeId: 'opencode', cwd: '/repo', modes: { permission: 'default', agentPreset: 'reviewer' } })
+  await changeRuntimeMode(get, set, scope, { agentPreset: 'reviewer' })
+  await get().send('hello')
+  expect(transport.newSession).toHaveBeenCalledWith(expect.objectContaining({
+    runtimeId: 'opencode', cwd: '/repo', runtimeMode: { agentPreset: 'reviewer' },
+  }))
+  expect(get().runtimeModeSnapshot).toEqual({ scope: workspaceScope(get()), permission: 'default', agentPreset: 'reviewer' })
+
+  // Live switch updates runtimeModeSnapshot once the turn is idle.
+  set({ conn: 'ready', turnStartedAt: undefined })
+  const liveScope = workspaceScope(get())
+  vi.mocked(transport.setRuntimeMode).mockResolvedValueOnce({ ...ocModes, agentPreset: 'plan' })
+  await changeRuntimeMode(get, set, liveScope, { agentPreset: 'plan' }, ocModes.options)
+  expect(transport.setRuntimeMode).toHaveBeenCalledWith('opencode', 'oc1', { agentPreset: 'plan' })
+  expect(get().runtimeModeSnapshot?.agentPreset).toBe('plan')
+
+  // Busy turn blocks agentPreset switch when presets lack duringTurn,
+  // while allowing it when the runtime marks presets with duringTurn: true.
+  set({ conn: 'busy' })
+  vi.mocked(transport.setRuntimeMode).mockClear()
+  await changeRuntimeMode(get, set, liveScope, { agentPreset: 'build' }, ocModes.options, false, ocModes.agentPresets)
+  expect(transport.setRuntimeMode).not.toHaveBeenCalled()
+  const livePresets = ocModes.agentPresets.map(p => ({ ...p, duringTurn: true }))
+  vi.mocked(transport.setRuntimeMode).mockResolvedValueOnce({ ...ocModes, agentPreset: 'build', agentPresets: livePresets })
+  await changeRuntimeMode(get, set, liveScope, { agentPreset: 'build' }, ocModes.options, false, livePresets)
+  expect(transport.setRuntimeMode).toHaveBeenCalledWith('opencode', 'oc1', { agentPreset: 'build' })
+  expect(get().runtimeModeSnapshot?.agentPreset).toBe('build')
+  vi.mocked(transport.setRuntimeMode).mockResolvedValueOnce({ ...ocModes, permission: 'full-access', agentPreset: 'build', agentPresets: livePresets })
+  await changeRuntimeMode(get, set, liveScope, { permission: 'full-access' }, ocModes.options, false, livePresets)
+  expect(transport.setRuntimeMode).toHaveBeenCalledWith('opencode', 'oc1', { permission: 'full-access' })
+
+  // External modes_update event refreshes agentPreset.
+  handleExtMiscEvent(set, get, { type: 'modes_update', sessionId: 'oc1', modes: { permission: 'default', agentPreset: 'build' } })
+  expect(get().runtimeModeSnapshot).toEqual({ scope: liveScope, permission: 'default', agentPreset: 'build' })
+})
+
 it('ignores a late live reply, locks writes and handles only owner announcements', async () => {
   set({ sessionId: 's', runtimeModeRevision: 0 })
   const scope = workspaceScope(get())

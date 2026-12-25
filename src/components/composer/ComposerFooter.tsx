@@ -13,6 +13,7 @@ import { useFittedModeLabel } from './useFittedModeLabel'
 import { useMinWidth } from '../../hooks/useMinWidth'
 import { hostDisplayScope, useHostDisplay } from '../../hooks/useHostDisplay'
 import { ModeMenu } from './ModeMenu'
+import { AgentModeMenu } from './AgentModeMenu'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 
 export function SessionInUseNotice({ mode }: { mode?: string }) {
@@ -67,9 +68,17 @@ export function ComposerFooter({
   const conn = useChatStore((s) => s.conn)
   const runtimeId = useChatStore(viewRuntime)
   const disabled = useChatStore(hostDisconnected) || guest
-  const { showModes, currentModeLabel, currentModeShortLabel, inPlan, native } = useHostDisplay({
+  const {
+    showModes, currentModeLabel, currentModeShortLabel, inPlan, native,
+    showAgentMode, currentAgentLabel, currentAgentColor, agentIsPlan, isDefaultAgent,
+  } = useHostDisplay({
     showModes: useChatStore(canCycleMode) || modeMenu.native,
     currentModeLabel: fullLabel, currentModeShortLabel: shortLabel, inPlan: plan, native: modeMenu.native,
+    showAgentMode: modeMenu.showAgentMode,
+    currentAgentLabel: modeMenu.currentAgentLabel,
+    currentAgentColor: modeMenu.currentAgentColor,
+    agentIsPlan: modeMenu.agentIsPlan,
+    isDefaultAgent: modeMenu.isDefaultAgent,
   })
   const sessionId = useChatStore((state) => state.sessionId)
   const scope = useChatStore(hostDisplayScope)
@@ -90,12 +99,19 @@ export function ComposerFooter({
     ? 'var(--color-gn-gray)'
     : 'color-mix(in srgb, var(--color-gn-gray) 50%, var(--color-gn-bg-base))'
 
-  // Mode button color: orange for plan, cyan for active auto/always, captionColor for normal
+  // Mode button color: orange for plan, cyan for active non-default perms, captionColor for normal/default
   const modeColor = inPlan
     ? 'var(--color-gn-orange)'
-    : currentModeLabel !== 'normal'
+    : currentModeLabel !== 'normal' && currentModeLabel !== 'default'
       ? 'var(--color-gn-cyan)'
       : captionColor
+  const agentModeColor = agentIsPlan
+    ? 'var(--color-gn-orange)'
+    : isDefaultAgent
+      ? captionColor
+      : currentAgentColor
+        ? 'var(--color-gn-fg)'
+        : 'var(--color-gn-cyan)'
 
   /**
    * 模型槽拆成「名字」与「思考强度」两段渲染：槽宽有上限时只截断名字，
@@ -136,7 +152,7 @@ export function ComposerFooter({
   const modeFullProbeRef = useRef<HTMLSpanElement | null>(null)
   const modeShortProbeRef = useRef<HTMLSpanElement | null>(null)
   const modelNameRef = useRef<HTMLSpanElement | null>(null)
-  const footerContentKey = [showModes, runtimeId, modelLabel, ...otherFlags.map((f) => f.text)].join(
+  const footerContentKey = [showModes, showAgentMode, currentAgentLabel, runtimeId, modelLabel, ...otherFlags.map((f) => f.text)].join(
     '\u0001',
   )
   const fittedModeLabel = useFittedModeLabel({
@@ -186,16 +202,59 @@ export function ComposerFooter({
                 放不下时才由 flex 收缩、名字 span 才截断。effort 后缀保持
                 shrink-0，永远完整显示。 */}
             <RuntimeControls key={scope} runtimeId={runtimeId} sessionId={sessionId} guest={guest}
-              inline={{ nameRef: modelNameRef, color: captionColor, caption: native ? '' : modelCaption.base, closeMode: () => setModeOpen(false) }} />
+              inline={{
+                nameRef: modelNameRef, color: captionColor, caption: native ? '' : modelCaption.base,
+                closeMode: () => { setModeOpen(false); modeMenu.setAgentOpen(false) },
+              }} />
 
             {/* 上下文用量读数（used/size）已移除：TUI 只在顶栏 context_bar 显示，
                 composer 这行只留模型名与模式名，避免与顶栏芯片重复。 */}
 
+            {showAgentMode && (
+              <span ref={modeMenu.agentRef} className="gn-agent-mode relative z-30 inline-flex shrink-0 items-center max-sm:order-first">
+                {!codex && (
+                  <span style={{ color: sepColor }} className="px-1 max-sm:hidden">
+                    {Glyphs.middleDot}
+                  </span>
+                )}
+                <button
+                  ref={modeMenu.agentBtnRef}
+                  type="button"
+                  disabled={disabled}
+                  aria-haspopup="dialog"
+                  aria-expanded={modeMenu.agentOpen}
+                  onClick={() => {
+                    if (disabled) return
+                    if (!modeMenu.agentOpen && modeMenu.error) return modeMenu.retryAgent()
+                    modeMenu.setAgentOpen((v) => !v)
+                  }}
+                  className="pointer-events-auto inline-flex max-w-[140px] cursor-pointer items-center gap-1 rounded px-0.5 transition-colors hover:bg-gn-bg-highlight disabled:cursor-default disabled:hover:bg-transparent"
+                  style={{ color: agentModeColor }}
+                  title={modeMenu.error || (
+                    guest
+                      ? `当前模式: ${currentAgentLabel} · 访客只读`
+                      : `当前模式: ${currentAgentLabel} · 点击切换模式`
+                  )}
+                >
+                  {currentAgentColor && (
+                    <span
+                      aria-hidden
+                      className="size-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: currentAgentColor }}
+                    />
+                  )}
+                  <span className="truncate">{currentAgentLabel}</span>
+                </button>
+                {!disabled && modeMenu.agentOpen && modeMenu.agentMenuPos && (
+                  <AgentModeMenu pos={modeMenu.agentMenuPos} menu={modeMenu} />
+                )}
+              </span>
+            )}
 
             {/* 模式按钮（点击弹出弹窗，在弹窗内提供 Plan 独立开关与权限模式切换） */}
-            <span ref={modeRef} className="gn-mode relative z-30 inline-flex shrink-0 items-center max-sm:order-first max-sm:mr-auto">
+            <span ref={modeRef} className={`gn-mode relative z-30 inline-flex shrink-0 items-center max-sm:mr-auto ${showAgentMode ? 'max-sm:order-first' : 'max-sm:order-first'}`}>
               {!codex && (
-                <span style={{ color: sepColor }} className="px-1 max-sm:hidden">
+                <span style={{ color: sepColor }} className={showAgentMode ? 'px-1' : 'px-1 max-sm:hidden'}>
                   {Glyphs.middleDot}
                 </span>
               )}

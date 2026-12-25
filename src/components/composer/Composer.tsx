@@ -520,7 +520,11 @@ export function Composer({ guest = false }: { guest?: boolean }) {
 
   const onKeyDown = useComposerKeydown({
     guest,
-    onRuntimeMode: modeMenu.native && (!modeMenu.disabled || modeMenu.planDisabled) ? () => {
+    onRuntimeMode: modeMenu.agentSwitch && (!modeMenu.agentDisabled || modeMenu.error || modeMenu.agentPresets.length > 0) ? () => {
+      if (modeMenu.error) modeMenu.retryAgent()
+      else if (!modeMenu.agentDisabled && modeMenu.agentPresets.length > 1) modeMenu.cycleAgent()
+      else modeMenu.setAgentOpen(open => !open)
+    } : modeMenu.native && (!modeMenu.disabled || modeMenu.planDisabled) ? () => {
       if (modeMenu.error) modeMenu.retry()
       else if (modeMenu.hasPlan && !modeMenu.planDisabled) modeMenu.togglePlan()
       else setModeOpen(open => !open)
@@ -681,7 +685,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           isTouch={isTouch}
           promptFocused={promptFocused}
           borderColor={
-            inPlan
+            inPlan || modeMenu.agentIsPlan
               ? promptFocused
                 ? 'var(--color-gn-orange)'
                 : 'color-mix(in srgb, var(--color-gn-orange) 85%, transparent)'

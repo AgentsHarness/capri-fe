@@ -526,6 +526,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         pushToast('当前运行时无法确认所选权限')
         return
       }
+      if (runtimeMode?.agentPreset && currentRuntime(target)?.capabilities.agentPresetSwitch !== true) {
+        pushToast('当前运行时无法确认所选对话模式')
+        return
+      }
       if (!selectedPermission && permission && runtimeMode) {
         const modes = await transport.runtimeModes(runtimeId)
         if (workspaceScope(get()) !== creationScope) return

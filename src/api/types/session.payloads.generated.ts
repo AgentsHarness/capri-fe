@@ -103,7 +103,9 @@ export type AgentPresetOption = {
   id: string
   name?: string
   description?: string
+  color?: string
   supportsPlan: boolean
+  duringTurn?: boolean
 }
 
 export type ArchiveChange = Target & {
@@ -207,6 +209,12 @@ export type CompactRequest = {
 
 export type ContentBlock = Record<string, unknown>
 
+export type ContextCategory = {
+  label: string
+  tokens: number
+  detail?: string
+}
+
 export type ContextDetail = {
   used: number | null
   total: number
@@ -216,6 +224,8 @@ export type ContextDetail = {
   toolCallCount: number
   messageCount?: number
   compactionCount?: number
+  autoCompactThresholdPercent?: number
+  usageCategories?: ContextCategory[]
 }
 
 export type ContextUsage = {
@@ -390,6 +400,7 @@ export type ModeOption = {
 export type ModePatch = {
   permission?: string
   plan?: boolean
+  agentPreset?: string
 }
 
 export type ModelCatalog = {
@@ -563,6 +574,7 @@ export type RuntimeModes = {
 export type RuntimeModesRequest = {
   runtimeId: string
   sessionId?: string
+  cwd?: string
 }
 
 export type SessionBtw = {

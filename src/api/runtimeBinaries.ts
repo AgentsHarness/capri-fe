@@ -6,6 +6,7 @@ export const runtimeBinaries = [
   { id: 'codex', name: 'Codex' },
   { id: 'dsh', name: 'DSH' },
   { id: 'grok', name: 'Grok Build' },
+  { id: 'opencode', name: 'OpenCode' },
   { id: 'pi', name: 'Pi' },
 ] as const
 

@@ -12,6 +12,7 @@ import { agyFeatures } from './providers/agy'
 import { dshFeatures } from './providers/dsh'
 import { codexCatalogs } from './providers/codexCatalogs'
 import { grokFeatures } from './providers/grok'
+import { opencodeFeatures } from './providers/opencode'
 import { piFeatures } from './providers/pi'
 
 export type SessionSearchHit = {
@@ -127,6 +128,7 @@ const providersFor = paneService(({ transport }) => new Map<string, RuntimeFeatu
   ['codex', codexCatalogs(transport)],
   ['dsh', dshFeatures(transport)],
   ['grok', grokFeatures(transport)],
+  ['opencode', opencodeFeatures(transport)],
   ['pi', piFeatures(transport)],
 ]))
 

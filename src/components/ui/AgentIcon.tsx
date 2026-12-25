@@ -1,5 +1,5 @@
 import { Bot } from 'lucide-react'
-import { codex, deepseek, grok, pi } from '../../assets/agents/paths'
+import { codex, deepseek, grok, opencode, pi } from '../../assets/agents/paths'
 
 const marks = new Map([
   ['agy', { name: 'Antigravity CLI', scale: 1, glyph: <path d="M1 18C7 18 6 4 12 4s5 14 11 14v2c-7 0-8-9-11-9s-4 9-11 9Z" /> }],
@@ -9,6 +9,7 @@ const marks = new Map([
     name: 'Grok Build', scale: 1.1,
     glyph: <path d={grok} stroke="currentColor" strokeWidth={0.6} strokeLinejoin="round" />,
   }],
+  ['opencode', { name: 'OpenCode', scale: 0.9, glyph: <path d={opencode} /> }],
   ['pi', { name: 'Pi', scale: 0.84, glyph: <path d={pi} shapeRendering="crispEdges" /> }],
 ])
 

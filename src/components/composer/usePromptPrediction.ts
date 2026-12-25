@@ -13,7 +13,7 @@ export function usePromptPrediction(guest: boolean) {
   const prediction = useChatStore(s => s.lastCompletedTurn?.prediction)
   const scope = useChatStore(s => {
     if (!s.lastCompletedTurn?.prediction || nativeBusy(s, native.predictPrompt)) return
-    if (s.runtimeModeSnapshot?.scope === workspaceScope(s) && s.runtimeModeSnapshot.plan) return
+    if (s.runtimeModeSnapshot?.scope === workspaceScope(s) && (s.runtimeModeSnapshot.plan || s.runtimeModeSnapshot.agentPreset === 'plan')) return
     return nativeScope(s, native.predictPrompt)
   })
 

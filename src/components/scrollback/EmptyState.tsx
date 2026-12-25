@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Folder, FolderOpen, FolderPlus, GitFork, Laptop, X } from 'lucide-react'
 import { baseCwd } from '../../format'
 import { chooseRuntime, currentRuntime, hostDisconnected, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
-import { canChooseAgentPreset } from '../../store/chat/runtimeModes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
 import { repoNameFromCwd } from '../../store/historyGroups'
@@ -12,7 +11,6 @@ import { recentWorkspaceDirs } from '../../store/workspaceDirs'
 import { AgentIcon } from '../ui/AgentIcon'
 import { ChipDropdown } from '../ui/ChipDropdown'
 import { DirectoryPickerModal } from './DirectoryPickerModal'
-import { DraftAgentPreset } from './DraftAgentPreset'
 import { useWorktreeGate } from './useWorktreeGate'
 
 /** 两个入口共用一份草稿。切换 Agent 只更新草稿，发送时才创建会话。 */
@@ -24,7 +22,6 @@ export function DraftHeading() {
     runtimeId: useChatStore(newRuntime), runtimes: useChatStore(hostRuntimes),
   })
   const locked = useChatStore(s => hostDisconnected(s) || s.emptyWorktreeBusy || s.newSessionPending)
-  const showPresets = useHostDisplay(useChatStore(canChooseAgentPreset))
   const agents = runtimes?.filter(item => item.available)
   return (
     <div className="gn-draft-heading flex flex-auto flex-col items-center justify-center gap-5 px-4 py-5 text-center font-ui sm:gap-6">
@@ -55,7 +52,6 @@ export function DraftHeading() {
         {!agents?.length && <span className="text-sm text-gn-muted">{agents ? '暂无可用 Agent' : '正在连接 Host…'}</span>}
       </div>
       <DirectoryMenu key={scope} heading />
-      {showPresets && <DraftAgentPreset key={'preset-' + scope} disabled={locked} />}
       {agents?.some(item => item.id === runtimeId && item.capabilities.permissions === false) && (
         <p className="text-xs text-gn-muted">当前 Agent 未启用工具审批</p>
       )}

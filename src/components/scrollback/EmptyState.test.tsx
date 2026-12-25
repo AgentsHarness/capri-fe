@@ -127,60 +127,20 @@ describe('EmptyStatePicker', () => {
     })
   })
 
-  it('按需读取 DSH 原生模式，选中自定义模式后切换 Agent 会清掉草稿选择', async () => {
+  it('DraftHeading 不再重复渲染 DSH 模式按钮，切换 Agent 仍清掉草稿选择', () => {
     useChatStore.setState({
       runtimes: [
         { id: 'dsh', name: 'DSH', available: true, capabilities: { agentPresets: true, sessionModes: true } },
         { id: 'pi', name: 'Pi', available: true, capabilities: {} },
       ],
-      runtimeChoice: 'dsh', sessionId: undefined, pendingMode: undefined,
-    })
-    vi.mocked(transport.runtimeModes).mockResolvedValueOnce({
-      permission: 'auto', options: [{ value: 'auto', name: 'Auto' }], agentPreset: 'standard',
-      agentPresets: [{ id: 'standard', supportsPlan: true }, { id: 'mine', name: 'My preset', supportsPlan: false }],
+      runtimeChoice: 'dsh', sessionId: undefined,
+      pendingMode: { scope: 's', agentPreset: { id: 'mine', name: 'My preset', supportsPlan: false } },
     })
     render(<DraftHeading />)
+    expect(screen.queryByRole('button', { name: /对话模式|选择模式/ })).toBeNull()
     expect(transport.runtimeModes).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '选择对话模式' }))
-    expect(await screen.findByRole('menuitemradio', { checked: true })).toBeVisible()
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'My preset', checked: false }))
-    expect(useChatStore.getState().pendingMode?.agentPreset?.id).toBe('mine')
     fireEvent.click(screen.getByRole('button', { name: 'Pi' }))
     expect(useChatStore.getState().pendingMode).toBeUndefined()
-    expect(screen.queryByRole('button', { name: /对话模式/ })).toBeNull()
-  })
-
-  it('模式读取失败后重开会清掉旧错误，快速开关复用请求，刷新期间保留已有选项', async () => {
-    useChatStore.setState({
-      runtimes: [{ id: 'dsh', name: 'DSH', available: true, capabilities: { agentPresets: true, sessionModes: true } }],
-      runtimeChoice: 'dsh', sessionId: undefined, pendingMode: undefined,
-    })
-    const modes = {
-      permission: 'auto', options: [{ value: 'auto', name: 'Auto' }],
-      agentPresets: [{ id: 'mine', name: 'My preset', supportsPlan: false }],
-    }
-    let finish!: (value: typeof modes) => void
-    const pending = new Promise<typeof modes>(resolve => { finish = resolve })
-    const read = vi.mocked(transport.runtimeModes).mockReset()
-      .mockRejectedValueOnce(new DOMException('signal timed out', 'TimeoutError'))
-      .mockReturnValueOnce(pending)
-      .mockResolvedValueOnce({ ...modes, agentPresets: [{ id: 'new', name: 'Updated', supportsPlan: true }] })
-    render(<DraftHeading />)
-    const toggle = screen.getByRole('button', { name: '选择对话模式' })
-    fireEvent.click(toggle)
-    expect(await screen.findByRole('alert')).toHaveTextContent('超时')
-    fireEvent.click(toggle)
-    fireEvent.click(toggle)
-    expect(screen.queryByRole('alert')).toBeNull()
-    expect(screen.getByRole('status')).toBeVisible()
-    fireEvent.click(toggle)
-    fireEvent.click(toggle)
-    expect(read).toHaveBeenCalledTimes(2)
-    await act(async () => finish(modes))
-    fireEvent.click(toggle)
-    fireEvent.click(toggle)
-    expect(screen.getByRole('menuitemradio', { name: 'My preset' })).toBeVisible()
-    expect(await screen.findByRole('menuitemradio', { name: 'Updated' })).toBeVisible()
   })
 
   it('没有已知目录 → 触发器直接打开浏览弹窗（不弹只有一个选项的下拉）', () => {
