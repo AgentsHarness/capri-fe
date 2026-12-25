@@ -292,6 +292,7 @@ export async function loadHistory(
       goalState: undefined,
       goalReceivedAt: undefined,
       workflowRuns: {},
+      sessionInbox: [],
       scheduledTasks: [],
     })
     // goalSnapAt 是快照的保守时间锚：加载窗口里到达的 live goal_updated

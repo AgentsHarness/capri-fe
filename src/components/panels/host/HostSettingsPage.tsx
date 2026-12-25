@@ -638,6 +638,20 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
                 className="h-4 w-4 rounded accent-gn-cyan cursor-pointer"
               />
             </label>
+            <label className="flex items-center justify-between cursor-pointer">
+              <div className="space-y-0.5">
+                <span className="text-gn-fg">优先使用 QUIC 连接 Hub</span>
+                <p className="text-gn-muted">
+                  开启后优先尝试 QUIC，不可用时自动回退 WebSocket。
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={config.hub_quic ?? false}
+                onChange={(e) => setConfig({ ...config, hub_quic: e.target.checked })}
+                className="h-4 w-4 rounded accent-gn-cyan cursor-pointer"
+              />
+            </label>
           </div>
           <p className="text-[11px] text-gn-muted leading-relaxed">
             地址留空时使用系统网络设置里的代理；系统未开代理则直连。两个开关相互独立。

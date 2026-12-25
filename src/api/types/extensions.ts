@@ -85,16 +85,75 @@ export type ExtensionHook = {
   disabled?: boolean
   /** Managed-policy enforced — disable refused (TUI `[policy]` badge). */
   pinned?: boolean
+  canToggle?: boolean
 }
 
-/** Grok plugin registry entry. */
+/** Runtime plugin registry entry. */
 export type ExtensionPlugin = {
+  id?: string
   name: string
   description?: string
   status?: string
   version?: string
   source?: string
   enabled?: boolean
+  canToggle?: boolean
+  updateTarget?: string
+  outdated?: boolean
+}
+
+export type InboxItem = {
+  id: string
+  type: string
+  delivery: 'steer' | 'queue'
+  text: string
+  imageCount?: number
+  promptId?: string
+  createdAt?: number
+}
+
+export type RuntimeSettingItem = {
+  key: string
+  label: string
+  value: string | number | boolean
+}
+
+export type RuntimeSettingsSection = {
+  title: string
+  items: RuntimeSettingItem[]
+}
+
+export type RuntimeSettingsData = {
+  readonly: boolean
+  source?: string
+  sections: RuntimeSettingsSection[]
+}
+
+export type SessionDiffFile = {
+  path: string
+  patch: string
+  additions: number
+  deletions: number
+  status?: string
+}
+
+export type PermissionRule = {
+  action: string
+  resource: string
+  effect: string
+}
+
+export type SavedPermission = {
+  id: string
+  action: string
+  resource: string
+  createdAt?: number
+  updatedAt?: number
+}
+
+export type RuntimePermissionsData = {
+  sessionRules: PermissionRule[]
+  saved: SavedPermission[]
 }
 
 /** Grok skill registry entry (path = SKILL.md location). */

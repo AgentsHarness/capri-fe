@@ -20,6 +20,7 @@ export interface HostConfig extends RuntimeConfig {
   no_proxy?: string
   agent_proxy?: boolean
   hub_proxy?: boolean
+  hub_quic?: boolean
   start_host_on_launch?: boolean
   start_at_login?: boolean
   keep_awake?: boolean

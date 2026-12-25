@@ -63,7 +63,8 @@ export function QueueStrip({
   readonly = false,
   disabled = false,
 }: QueueStripProps) {
-  const { usePromptQueue } = usePane()
+  const { useChatStore, usePromptQueue } = usePane()
+  const sessionInbox = useChatStore(s => s.sessionInbox)
   const codex = useCodexTheme()
   // 行内 `[image N]` 标记点开的全屏预览（null = 关闭）。
   const [preview, setPreview] = useState<{ images: InlineImage[]; index: number } | null>(
@@ -84,7 +85,9 @@ export function QueueStrip({
     onQueueGripPointerUp,
   } = nav
   const ready = useHostDisplay(usePromptQueue(s => s.snapshotReady))
-  if (queue.length === 0 || !queuePanelOpen) return null
+  const inboxPromptIds = new Set((sessionInbox ?? []).map(item => item.promptId).filter((id): id is string => !!id))
+  const visibleRows = queue.map((q, i) => ({ q, i })).filter(({ q }) => !inboxPromptIds.has(q.id))
+  if (visibleRows.length === 0 || !queuePanelOpen) return null
   const canReorder = !disabled && !readonly && !queue.some(row => row.optimistic || row.degraded || row.uncertain || row.pending)
   return (
     <div
@@ -98,7 +101,7 @@ export function QueueStrip({
     >
       {/* 行距固定 gap-1：条目变多时滚动，不压缩行间距；启用 touch-pan-y 优化触屏手势 */}
       <div className="gn-no-scrollbar flex max-h-40 flex-col gap-1 overflow-y-auto touch-pan-y overscroll-contain">
-        {queue.map((q: QueuedPrompt, i: number) => {
+        {visibleRows.map(({ q, i }: { q: QueuedPrompt; i: number }) => {
           const locked = readonly || queueRowLocked(q)
           const actions = rowActions(q, access, ready)
           const draggable = !locked && canReorder && actions.reorder

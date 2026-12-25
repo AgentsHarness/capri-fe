@@ -117,6 +117,7 @@ export function resetSessionState(
     goalState: undefined,
     goalReceivedAt: undefined,
     workflowRuns: {},
+    sessionInbox: [],
     historySessionId: undefined,
     historyCwd: undefined,
     historyTotalCount: undefined,

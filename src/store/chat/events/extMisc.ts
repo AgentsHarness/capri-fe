@@ -288,6 +288,24 @@ export function handleExtMiscEvent(
       case 'commands_update':
         applyCommandUpdate(get(), set, ev)
         break
+      case 'inbox_changed': {
+        if (ev.sessionId && ev.sessionId !== get().sessionId) break
+        const raw = Array.isArray(ev.items) ? ev.items : []
+        const items = raw.filter(
+          (item): item is NonNullable<typeof ev.items>[number] =>
+            !!item && typeof item === 'object' && typeof item.id === 'string' && item.id.length > 0,
+        ).map(item => ({
+          id: item.id,
+          type: typeof item.type === 'string' && item.type ? item.type : 'user',
+          delivery: item.delivery === 'queue' ? 'queue' as const : 'steer' as const,
+          text: typeof item.text === 'string' ? item.text : '',
+          ...(typeof item.imageCount === 'number' && item.imageCount > 0 ? { imageCount: item.imageCount } : {}),
+          ...(typeof item.promptId === 'string' && item.promptId ? { promptId: item.promptId } : {}),
+          ...(typeof item.createdAt === 'number' ? { createdAt: item.createdAt } : {}),
+        }))
+        set({ sessionInbox: items })
+        break
+      }
       case 'announcements_update': {
         // x.ai/announcements/update: { gen, announcements: [{id?, title?,
         // message?, severity?, cta?, …}] } — surface each as a status line so

@@ -2,17 +2,16 @@ import { paneService, type PaneOwner } from '../paneScope'
 import type { AgentSkill, ContentBlock } from '../../api/types'
 import type { DSHTeamChange, DSHTeamState, Target } from '../../api/types/session.payloads.generated'
 import type {
-  AgentRow, CustomModelConfig, CustomModelFilters, ExtensionHook, MemoryForgetResult,
-  MemoryToggleResult, PersonaRow, WorkflowInfo,
+  AgentRow, CustomModelConfig, CustomModelFilters, ExtensionHook, InboxItem, MemoryForgetResult,
+  MemoryToggleResult, PersonaRow, RuntimePermissionsData, RuntimeSettingsData, SessionDiffFile, WorkflowInfo,
 } from '../../api/types/extensions'
 import type { ExtensionsPayload, McpListServer, SettingsPatch, SettingsPayload } from '../../api/transport'
 import type { MemoryCommandOutcome, MemoryListing } from '../../lib/memory'
 import type { Extension } from './extensions'
-import { agyFeatures } from './providers/agy'
+import { genericCatalogFeatures } from './providers/catalog'
 import { dshFeatures } from './providers/dsh'
 import { codexCatalogs } from './providers/codexCatalogs'
 import { grokFeatures } from './providers/grok'
-import { opencodeFeatures } from './providers/opencode'
 import { piFeatures } from './providers/pi'
 
 export type SessionSearchHit = {
@@ -107,7 +106,22 @@ export type RuntimeFeatures = {
   manageHooks?: Slot & { change: (sessionId: string, hook?: ExtensionHook) => Promise<unknown> }
   managePlugins?: Slot & {
     idle?: boolean
-    toggle: (params: { sessionId: string; name: string; enabled: boolean; cwd?: string }) => Promise<unknown>
+    toggle?: (params: { sessionId: string; name: string; id?: string; enabled: boolean; cwd?: string }) => Promise<unknown>
+    checkUpdates?: (params: { sessionId: string; cwd?: string }) => Promise<ExtensionsPayload>
+    update?: (params: { sessionId: string; cwd?: string; targets: string[] }) => Promise<unknown>
+  }
+  inbox?: Slot & { list: (sessionId: string, cwd?: string) => Promise<InboxItem[]> }
+  manageInbox?: Slot & {
+    setDelivery: (sessionId: string, id: string, delivery: 'steer' | 'queue', cwd?: string) => Promise<unknown>
+    cancel: (sessionId: string, id: string, cwd?: string) => Promise<unknown>
+  }
+  runtimeSettings?: Slot & { read: () => Promise<RuntimeSettingsData> }
+  changes?: Slot & { load: (sessionId: string, cwd?: string) => Promise<SessionDiffFile[]> }
+  permissions?: Slot & { list: (sessionId: string, cwd?: string) => Promise<RuntimePermissionsData> }
+  managePermissions?: Slot & {
+    remove: (sessionId: string, id: string, cwd?: string) => Promise<unknown>
+    update?: (sessionId: string, id: string, patch: { ruleAction?: string; resource?: string }, cwd?: string) => Promise<unknown>
+    clearSession: (sessionId: string, cwd?: string) => Promise<unknown>
   }
   skillInput?: Slot & {
     commandPrefix?: string
@@ -123,15 +137,26 @@ export type RuntimeFeatures = {
   }
 }
 
-const providersFor = paneService(({ transport }) => new Map<string, RuntimeFeatures>([
-  ['agy', agyFeatures(transport)],
-  ['codex', codexCatalogs(transport)],
-  ['dsh', dshFeatures(transport)],
-  ['grok', grokFeatures(transport)],
-  ['opencode', opencodeFeatures(transport)],
-  ['pi', piFeatures(transport)],
-]))
+const featuresFor = paneService(({ transport }) => {
+  const overrides = new Map<string, RuntimeFeatures>([
+    ['codex', codexCatalogs(transport)],
+    ['dsh', dshFeatures(transport)],
+    ['grok', grokFeatures(transport)],
+    ['pi', piFeatures(transport)],
+  ])
+  const cache = new Map<string, RuntimeFeatures>()
+  return (id: string) => {
+    const existing = cache.get(id)
+    if (existing) return existing
+    const override = overrides.get(id)
+    const features: RuntimeFeatures = override
+      ? { ...genericCatalogFeatures(transport, id), ...override }
+      : genericCatalogFeatures(transport, id)
+    cache.set(id, features)
+    return features
+  }
+})
 
 export function runtimeFeatures(id?: string, owner?: PaneOwner) {
-  return id ? providersFor(owner).get(id) : undefined
+  return id ? featuresFor(owner)(id) : undefined
 }

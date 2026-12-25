@@ -28,6 +28,7 @@ export function saveNeedsRestart(before: HostConfig, after: HostConfig): boolean
     (before.no_proxy ?? '') !== (after.no_proxy ?? '') ||
     (before.agent_proxy ?? true) !== (after.agent_proxy ?? true) ||
     (before.hub_proxy ?? true) !== (after.hub_proxy ?? true) ||
+    (before.hub_quic ?? false) !== (after.hub_quic ?? false) ||
     runtimeKeys.some(key => (before[key] ?? '') !== (after[key] ?? ''))
   )
 }
@@ -45,6 +46,7 @@ export function configFingerprint(c: HostConfig): string {
     c.no_proxy ?? '',
     c.agent_proxy ?? true,
     c.hub_proxy ?? true,
+    c.hub_quic ?? false,
     c.start_host_on_launch ?? true,
     c.start_at_login ?? false,
     c.keep_awake ?? false,

@@ -1,11 +1,13 @@
 import { usePane } from '../../hooks/usePane'
-import { useCallback, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AgentPresetOption } from '../../api/types/session.payloads.generated'
 import { useWorkspaceMenu } from './useWorkspaceMenu'
 import { useRuntimeModes } from './useRuntimeModes'
 import { draftPermissionControl } from '../../store/chat/commandAccess'
+import { feature } from '../../store/chat/extensions'
 import { selectAgentPreset } from '../../store/chat/runtimeModes'
-import { workspaceScope } from '../../store/chat/workspace'
+import { viewRuntime } from '../../store/chat/runtimes'
+import { workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import { useCodexTheme } from '../../store/theme'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
 import {
@@ -72,7 +74,7 @@ export const PERMISSION_OPTIONS: PermOption[] = [
  * Plan 模式作为独立开关（可与任意权限叠加），权限模式为单选项。
  */
 export function useModeMenu() {
-  const { useChatStore } = usePane()
+  const { pushToast, useChatStore } = usePane()
   const codex = useCodexTheme()
   const [modeOpen, setModeOpenRaw] = useWorkspaceMenu()
   const [agentOpen, setAgentOpenRaw] = useWorkspaceMenu()
@@ -103,6 +105,31 @@ export function useModeMenu() {
   const agentBtnRef = useRef<HTMLButtonElement>(null)
 
   const grokDraft = useChatStore(s => !!draftPermissionControl(s))
+  const grokAgentDraft = useChatStore(s => !s.sessionId && !s.guestIdentity && viewRuntime(s) === 'grok' && !!feature(s, 'agents') && !!feature(s, 'manageAgents'))
+  const grokAgentsFeature = useChatStore(s => feature(s, 'agents'))
+  const grokManageAgents = useChatStore(s => feature(s, 'manageAgents'))
+  const grokCwd = useChatStore(workspaceCwd)
+  const [grokState, setGrokState] = useState<{ scope: string; presets: AgentPresetOption[]; active: string; error?: string; loading?: boolean }>()
+  const [grokWriting, setGrokWriting] = useState(false)
+  const [grokRetry, setGrokRetry] = useState(0)
+
+  useEffect(() => {
+    if (!grokAgentDraft || !grokAgentsFeature || !agentOpen) return
+    let alive = true
+    setGrokState(prev => prev?.scope === scope ? { ...prev, loading: true, error: undefined } : { scope, presets: [], active: 'grok-build', loading: true })
+    grokAgentsFeature.list(grokCwd).then(rows => {
+      if (!alive) return
+      const presets = rows
+        .filter(r => r.enabled && r.scope !== 'plugin')
+        .map(r => ({ id: r.name, name: r.name, description: r.description || undefined, supportsPlan: true }))
+      const active = rows.find(r => r.isDefault)?.name || 'grok-build'
+      setGrokState({ scope, presets, active })
+    }).catch(err => {
+      if (!alive) return
+      setGrokState({ scope, presets: [], active: 'grok-build', error: err instanceof Error ? err.message : String(err) })
+    })
+    return () => { alive = false }
+  }, [grokAgentDraft, grokAgentsFeature, grokCwd, scope, agentOpen, grokRetry])
   const mode = { planMode: runtime.selection?.plan ?? planMode, permissionMode: runtime.draftPermission ?? permissionMode }
   const planOn = inPlan(mode)
   const currentPermId = permissionModeId(permissionOf(mode))
@@ -148,30 +175,54 @@ export function useModeMenu() {
     else void togglePlanMode()
   }
 
-  const showAgentMode = runtime.agentSwitch || runtime.agentDraft
-  const agentPresets = runtime.state?.agentPresets ?? []
+  const grokCurrent = grokAgentDraft && grokState?.scope === scope ? grokState : undefined
+  const showAgentMode = runtime.agentSwitch || runtime.agentDraft || grokAgentDraft
+  const agentPresets = grokAgentDraft ? (grokCurrent?.presets ?? []) : (runtime.state?.agentPresets ?? [])
   const draftPreset = runtime.draft?.agentPreset
-  const currentAgentId = runtime.agentSwitch
-    ? runtime.selection?.agentPreset
-    : (draftPreset?.id ?? runtime.state?.agentPreset)
+  const currentAgentId = grokAgentDraft
+    ? (grokCurrent?.active ?? 'grok-build')
+    : runtime.agentSwitch
+      ? runtime.selection?.agentPreset
+      : (draftPreset?.id ?? runtime.state?.agentPreset)
   const matchedPreset = agentPresets.find(preset => preset.id === currentAgentId)
     ?? (draftPreset?.id === currentAgentId ? draftPreset : undefined)
   const currentAgentLabel = agentPresetLabel(currentAgentId, matchedPreset)
-    || (runtime.error ? '模式 · 重试' : runtime.deferred ? '选择模式' : '读取模式…')
+    || ((grokAgentDraft ? grokCurrent?.error : runtime.error) ? '模式 · 重试' : runtime.deferred ? '选择模式' : '读取模式…')
   const currentAgentColor = matchedPreset?.color && /^#[0-9a-fA-F]{6}$/.test(matchedPreset.color)
     ? matchedPreset.color
     : undefined
-  const isDefaultAgent = !currentAgentId || currentAgentId === 'build' || currentAgentId === 'standard'
+  const isDefaultAgent = !currentAgentId || currentAgentId === 'build' || currentAgentId === 'standard' || currentAgentId === 'grok-build'
   const agentIsPlan = runtime.agentSwitch && currentAgentId === 'plan'
   const draftPlanOn = runtime.agentDraft && !!runtime.draft?.patch?.plan
-  const agentDisabled = runtime.writing || (runtime.enabled && (!runtime.agentWrite || (agentOpen && !runtime.state)))
-  const agentEmpty = !runtime.error && !!runtime.state && agentPresets.length === 0
-  const agentNotice = runtime.enabled
-    ? runtime.agentReason ?? (!runtime.state ? '读取模式…' : undefined)
-    : undefined
+  const agentDisabled = grokAgentDraft
+    ? grokWriting
+    : runtime.writing || (runtime.enabled && (!runtime.agentWrite || (agentOpen && !runtime.state)))
+  const agentEmpty = grokAgentDraft
+    ? (!grokCurrent?.loading && !grokCurrent?.error && !!grokCurrent && agentPresets.length === 0)
+    : (!runtime.error && !!runtime.state && agentPresets.length === 0)
+  const agentNotice = grokAgentDraft
+    ? (grokCurrent?.loading && !agentPresets.length ? '读取模式…' : undefined)
+    : runtime.enabled
+      ? runtime.agentReason ?? (!runtime.state ? '读取模式…' : undefined)
+      : undefined
 
   const switchAgent = (option: AgentPresetOption) => {
     setAgentOpen(false)
+    if (grokAgentDraft) {
+      if (!grokManageAgents || option.id === currentAgentId || grokWriting) return
+      const nextDefault = option.id === 'grok-build' ? '' : option.id
+      setGrokWriting(true)
+      setGrokState(prev => prev?.scope === scope ? { ...prev, active: option.id } : prev)
+      void grokManageAgents.setDefault(nextDefault).then(() => {
+        setGrokRetry(n => n + 1)
+      }).catch(err => {
+        setGrokRetry(n => n + 1)
+        pushToast(err instanceof Error ? err.message : '切换模式失败')
+      }).finally(() => {
+        setGrokWriting(false)
+      })
+      return
+    }
     if (runtime.agentSwitch) {
       if (option.id !== currentAgentId) void runtime.apply({ agentPreset: option.id })
     } else if (runtime.agentDraft) {
@@ -226,7 +277,12 @@ export function useModeMenu() {
     live: runtime.live,
     switchAgent,
     cycleAgent,
-    retryAgent: () => { setAgentOpen(true); runtime.retry() },
+    retryAgent: () => {
+      setAgentOpen(true)
+      if (grokAgentDraft) setGrokRetry(n => n + 1)
+      else runtime.retry()
+    },
+    agentError: grokAgentDraft ? grokCurrent?.error : runtime.error,
     native: runtime.enabled || grokDraft,
     restoredLabel: selected ? caption : undefined,
     error: runtime.error,

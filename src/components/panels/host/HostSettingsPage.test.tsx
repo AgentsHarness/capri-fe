@@ -148,6 +148,12 @@ describe('Host 设置保存', () => {
     expect(saveNeedsRestart({}, { hub_proxy: true })).toBe(false)
   })
 
+  it('QUIC 默认关闭，切换后要求重启', () => {
+    expect(saveNeedsRestart({}, { hub_quic: false })).toBe(false)
+    expect(saveNeedsRestart({}, { hub_quic: true })).toBe(true)
+    expect(saveNeedsRestart({ hub_quic: true }, { hub_quic: false })).toBe(true)
+  })
+
   it('不写协议的地址和已存的 https 地址算同一个 Hub', () => {
     expect(normalizeHubURL('hub.example.com')).toBe('https://hub.example.com')
     expect(credentialMatchesField('hub.example.com', 'https://hub.example.com')).toBe(true)

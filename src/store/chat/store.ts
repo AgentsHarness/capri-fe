@@ -154,6 +154,7 @@ export const chatFor = paneService(pane => {
       followUpsResponseId: undefined,
       models: [],
       workflowRuns: {},
+      sessionInbox: [],
       selectedWorkflowRunId: undefined,
       setSelectedWorkflowRunId: (id) => set({ selectedWorkflowRunId: id }),
       goalReceivedAt: undefined,

@@ -1,6 +1,6 @@
 import { connectedRuntime } from '../../../test/runtime'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
 
@@ -234,13 +234,13 @@ describe('ExtensionsModal', () => {
     })
     const pluginsToggle = vi.fn().mockResolvedValue({ ok: true })
     const agyMockFeatures = {
-      plugins: { key: 'agy.plugins', load: (sessionId: string, cwd?: string) => pluginsLoad(sessionId, cwd) },
-      managePlugins: { key: 'agy.plugins', manage: true, toggle: (params: unknown) => pluginsToggle(params) },
+      plugins: { key: 'catalog.plugins', load: (sessionId: string, cwd?: string) => pluginsLoad(sessionId, cwd) },
+      managePlugins: { key: 'catalog.plugins', manage: true, toggle: (params: unknown) => pluginsToggle(params) },
     }
     featureOverride.current = (id?: string) => (id === 'agy' ? agyMockFeatures : undefined)
     useChatStore.setState({
       hooksVersion: 0, catalogs: undefined, conn: 'ready', sessionId: 'sess-1',
-      ...connectedRuntime('agy', { 'agy.plugins': true, 'agy.plugins.manage': true }),
+      ...connectedRuntime('agy', { 'catalog.plugins': true, 'catalog.plugins.manage': true }),
       cwd: '/repo',
       statusText: '',
     })
@@ -453,5 +453,81 @@ describe('ExtensionsModal', () => {
     const overlay = screen.getByRole('dialog', { name: 'extensions' })
     fireEvent.mouseDown(overlay)
     expect(useUiStore.getState().overlay).toBeNull()
+  })
+
+  it('plugins tab：不可启停插件隐藏开关，支持检查更新与更新', async () => {
+    const pluginsLoad = vi.fn().mockResolvedValue({
+      plugins: [
+        { name: 'pkg-a', source: 'package', enabled: true, canToggle: false, version: '1.0.0' },
+      ],
+      hooks: [],
+      skills: [],
+    })
+    const checkUpdates = vi.fn().mockResolvedValue({
+      plugins: [
+        { name: 'pkg-a', source: 'package', enabled: true, canToggle: false, version: '1.0.0', outdated: true, updateTarget: 'pkg-a' },
+      ],
+      hooks: [],
+      skills: [],
+    })
+    const update = vi.fn().mockResolvedValue({ ok: true })
+    const opencodeFeatures = {
+      plugins: { key: 'catalog.plugins', load: pluginsLoad },
+      managePlugins: { key: 'catalog.plugins', manage: true, checkUpdates, update },
+    }
+    featureOverride.current = (id?: string) => (id === 'opencode' ? opencodeFeatures : undefined)
+    useChatStore.setState({
+      hooksVersion: 0, catalogs: undefined, conn: 'ready', sessionId: 'sess-1',
+      ...connectedRuntime('opencode', { 'catalog.plugins': true, 'catalog.plugins.manage': true }),
+      cwd: '/repo', statusText: '',
+    })
+    useUiStore.setState({ overlay: { kind: 'extensions', tab: 'plugins' } })
+
+    render(<ExtensionsModal />)
+    expect(await screen.findByText('pkg-a')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '启用' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '停用' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '检查更新' }))
+    expect(await screen.findByRole('button', { name: '更新' })).toBeVisible()
+    expect(checkUpdates).toHaveBeenCalledWith({ sessionId: 'sess-1', cwd: '/repo' })
+    fireEvent.click(screen.getByRole('button', { name: '更新' }))
+    expect(update).toHaveBeenCalledWith({ sessionId: 'sess-1', cwd: '/repo', targets: ['pkg-a'] })
+  })
+
+  it('Pi 插件通过 id 切换开关；canToggle=false 的 hook 不显示开关按钮', async () => {
+    const pluginsLoad = vi.fn().mockResolvedValue({
+      plugins: [{ id: '/ext/demo.ts', name: 'demo.ts', enabled: true, canToggle: true }],
+      hooks: [],
+      skills: [],
+    })
+    const togglePlugin = vi.fn().mockResolvedValue({ enabled: false })
+    const hooksLoad = vi.fn().mockResolvedValue({
+      hooks: [
+        { name: 'global/local', event: 'PreInvocation', command: './a.sh', disabled: false, canToggle: true },
+        { name: 'plugin/kit/hook', event: 'Stop', command: './b.sh', disabled: false, canToggle: false },
+      ],
+    })
+    const piTestFeatures = {
+      plugins: { key: 'pi.plugins', session: true, load: pluginsLoad },
+      managePlugins: { key: 'pi.packages', session: true, manage: true, idle: true, toggle: togglePlugin },
+      hooks: { key: 'catalog.hooks', session: true, load: hooksLoad },
+      manageHooks: { key: 'catalog.hooks', session: true, manage: true, change: vi.fn() },
+    }
+    featureOverride.current = (id?: string) => (id === 'pi' ? piTestFeatures : undefined)
+    useChatStore.setState({
+      hooksVersion: 0, catalogs: undefined, conn: 'ready', sessionId: 'sess-1',
+      ...connectedRuntime('pi', { 'pi.plugins': true, 'pi.packages': true, 'pi.packages.manage': true, 'catalog.hooks': true, 'catalog.hooks.manage': true }),
+      cwd: '/repo', statusText: '',
+    })
+    useUiStore.setState({ overlay: { kind: 'extensions', tab: 'plugins' } })
+    render(<ExtensionsModal />)
+    expect(await screen.findByText('demo.ts')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '停用' }))
+    await waitFor(() => {
+      expect(togglePlugin).toHaveBeenCalledWith({ sessionId: 'sess-1', cwd: '/repo', name: 'demo.ts', id: '/ext/demo.ts', enabled: false })
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'hooks' }))
+    expect(await screen.findByText('plugin/kit/hook')).toBeVisible()
+    expect(screen.getAllByRole('button', { name: '停用' })).toHaveLength(1)
   })
 })

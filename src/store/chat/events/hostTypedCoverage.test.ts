@@ -20,7 +20,7 @@ const direct = new Set<string>([
   'session_interjection', 'sessions_changed', 'session_rewound',
   'session_load_started', 'session_load_finished',
   'client_request', 'client_request_resolved', 'scheduled_task_inject_prompt',
-  'model', 'models_update', 'queue_changed', 'permissions_reset', 'git_head_changed',
+  'model', 'models_update', 'queue_changed', 'inbox_changed', 'permissions_reset', 'git_head_changed',
   'mcp_server_status', 'mcp_tools_changed', 'mcp_servers_updated',
   'mcp_init_progress', 'announcements_update', 'search_fuzzy_status',
   'prompt_complete', 'turn_completed',

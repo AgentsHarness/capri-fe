@@ -249,8 +249,10 @@ export type AgentSkill = {
   userInvocable?: boolean
   name: string
   enabled?: boolean
+  canToggle?: boolean
   scope?: string
   description?: string
+  content?: string
 }
 
 /**

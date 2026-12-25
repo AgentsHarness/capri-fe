@@ -22,9 +22,9 @@ export function AgentModeMenu({ pos, menu }: AgentModeMenuProps) {
         width: pos.width,
       }}
     >
-      {menu.error || menu.agentEmpty ? (
+      {menu.agentError || menu.agentEmpty ? (
         <div className="flex items-center gap-2 px-3 py-2 text-xs">
-          <span role="alert" className="min-w-0 flex-1 break-words text-gn-muted">{menu.error || '没有可用的对话模式'}</span>
+          <span role="alert" className="min-w-0 flex-1 break-words text-gn-muted">{menu.agentError || '没有可用的对话模式'}</span>
           <button
             type="button"
             className="shrink-0 rounded px-2 py-1 text-gn-cyan hover:bg-gn-bg-highlight"

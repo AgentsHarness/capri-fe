@@ -46,6 +46,7 @@ import { EmptyStatePicker } from '../scrollback/EmptyState'
 import { ComposerPrompt } from './ComposerPrompt'
 import { ModeSwitchBanner } from './ModeSwitchBanner'
 import { CodexQueue } from './CodexQueue'
+import { SessionInbox } from './SessionInbox'
 import { QueueStrip } from './QueueStrip'
 import { QueueEditModal } from './QueueEditModal'
 import { InterjectConfirmModal } from './InterjectConfirmModal'
@@ -611,6 +612,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
             挂载——正文与附图可见，发送/编辑/删除/拖拽/队首模式都收起
             （顶栏 +N 芯片照常展开/收起这一块）。 */}
         {!guest && <CodexQueue />}
+        <SessionInbox readonly={guest} />
         <QueueStrip
           nav={queueNav}
           access={queueDisplay}

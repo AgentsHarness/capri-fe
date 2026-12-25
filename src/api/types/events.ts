@@ -3,6 +3,7 @@ import type {
 } from './session.payloads.generated'
 import type { HostInfo } from './sessions'
 import type { HubPrefsDoc } from './core'
+import type { InboxItem } from './extensions'
 import type { ToolCall } from './tools'
 
 // A capability missing from a partial handshake is opt-in and stays disabled.
@@ -286,6 +287,11 @@ type ExplicitEvent =
       cwd?: string
       commands: Command[]
       sessionId?: string
+    }
+  | {
+      type: 'inbox_changed'
+      sessionId?: string
+      items?: InboxItem[]
     }
   | {
       type: 'session_info'

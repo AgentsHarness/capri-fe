@@ -17,6 +17,7 @@ export function SkillItem({ s, busy, onToggle }: {
   const { sendPrompt } = sharedFor(paneScope)
   const { matchSlash } = commandsFor(paneScope)
   const [open, setOpen] = useState(false)
+  const [showContent, setShowContent] = useState(false)
   const [args, setArgs] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string>()
@@ -87,12 +88,17 @@ export function SkillItem({ s, busy, onToggle }: {
           {s.description && <p className="mt-1 break-words text-[11px] text-gn-muted">{s.description}</p>}
         </div>
         <div className="flex shrink-0 flex-col items-end sm:flex-row">
+          {s.content && (
+            <button type="button" aria-expanded={showContent}
+              className="rounded px-2 py-1.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
+              onClick={() => setShowContent(v => !v)}>{showContent ? '收起' : '详情'}</button>
+          )}
           {invocable && (
             <button type="button" aria-expanded={open} disabled={pending || !!busy}
               className="rounded px-2 py-1.5 text-[11px] text-gn-cyan hover:bg-gn-bg-highlight disabled:opacity-50"
               onClick={() => setOpen(!open)}>{open ? '收起' : '使用'}</button>
           )}
-          {manage && (
+          {manage && s.canToggle !== false && (
             <button type="button" onClick={() => onToggle(s)} disabled={!!busy || pending || (manage.idle && !idle)}
               className="shrink-0 rounded px-2 py-1.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:opacity-50">
               {busy === (s.id ?? s.name) ? <Spinner size={10} /> : null}
@@ -101,6 +107,11 @@ export function SkillItem({ s, busy, onToggle }: {
           )}
         </div>
       </div>
+      {s.content && showContent && (
+        <pre className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded border border-gn-prompt-border/70 bg-gn-bg-dark px-2 py-1.5 font-mono text-[11px] leading-snug text-gn-fg2">
+          {s.content}
+        </pre>
+      )}
       {invocable && open && (
         <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); void invoke() }}>
           <input className="min-w-0 flex-1 rounded border border-gn-prompt-border bg-gn-bg-dark px-2 py-1.5 text-[12px] text-gn-fg"

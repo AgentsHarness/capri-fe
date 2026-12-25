@@ -597,4 +597,20 @@ describe('Agent settings scope', () => {
     expect(screen.queryByRole('tab', { name: 'Agent 设置' })).toBeNull()
     expect(tab('通用设置')).toHaveAttribute('aria-selected', 'true')
   })
+
+  it('只读 catalog.settings 展示分组与开启/关闭标签', async () => {
+    const agy = runtimeInfo('agy', { 'catalog.settings': true })
+    const catalogRead = vi.fn().mockResolvedValue({
+      readonly: true,
+      source: '~/.gemini/config/config.json',
+      sections: [{ title: '权限与沙箱', items: [{ key: 'enableTerminalSandbox', label: '终端沙箱', value: true }] }],
+    })
+    Object.assign(transport.providers, { catalog: { settingsRead: catalogRead } })
+    useChatStore.setState({ runtimes: [agy], runtimeChoice: 'agy', sessionId: undefined })
+    await openAt('Agent 设置')
+    await waitFor(() => expect(screen.getByText('~/.gemini/config/config.json')).toBeTruthy())
+    expect(screen.getByText('只读')).toBeTruthy()
+    expect(screen.getByText('终端沙箱')).toBeTruthy()
+    expect(screen.getByText('开启')).toBeTruthy()
+  })
 })

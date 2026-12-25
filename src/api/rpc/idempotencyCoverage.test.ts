@@ -19,14 +19,16 @@ import type { TransportCore } from '../transport'
 const READ_ONLY = new Set([
   '/api/extensions/pi/session/read',
   '/api/extensions/pi/mcp/list',
-  '/api/extensions/agy/mcp/list',
-  '/api/extensions/agy/plugins/list',
-  '/api/extensions/agy/skills/list',
-  '/api/extensions/agy/hooks/list',
-  '/api/extensions/opencode/mcp/list',
-  '/api/extensions/opencode/plugins/list',
-  '/api/extensions/opencode/skills/list',
-  '/api/extensions/opencode/agents/list',
+  '/api/session/catalog/mcp/list',
+  '/api/session/catalog/plugins/list',
+  '/api/session/catalog/skills/list',
+  '/api/session/catalog/agents/list',
+  '/api/session/catalog/hooks/list',
+  '/api/session/catalog/workflows/list',
+  '/api/session/catalog/changes',
+  '/api/session/catalog/permissions/list',
+  '/api/session/catalog/inbox/list',
+  '/api/session/catalog/settings/read',
   '/api/extensions/pi/skills/list',
   '/api/extensions/grok/fs/read-file',
   '/api/extensions/dsh/share/read',
@@ -121,9 +123,13 @@ const MUTATIONS = new Set([
   '/api/extensions/dsh/share/manage',
   '/api/extensions/grok/terminal/manage',
   '/api/extensions/pi/mcp/manage',
-  '/api/extensions/agy/mcp/manage',
-  '/api/extensions/agy/plugins/manage',
-  '/api/extensions/opencode/mcp/manage',
+  '/api/extensions/pi/packages/manage',
+  '/api/session/catalog/mcp/manage',
+  '/api/session/catalog/plugins/manage',
+  '/api/session/catalog/skills/manage',
+  '/api/session/catalog/hooks/manage',
+  '/api/session/catalog/permissions/manage',
+  '/api/session/catalog/inbox/manage',
   '/api/extensions/pi/session/abort-retry',
   '/api/extensions/dsh/schedule/manage',
   '/api/extensions/dsh/sidechat/manage',
@@ -334,7 +340,7 @@ describe('RPC mutation 幂等键静态覆盖', () => {
       if (!('native' in client)) throw new Error(`Missing native handler for ${action.key}`)
       await client.native(action, target, {})
     }
-    for (const provider of [clients.agy, clients.codex, clients.dsh, clients.opencode, clients.pi]) {
+    for (const provider of [clients.catalog, clients.codex, clients.dsh, clients.pi]) {
       await provider.changeMcp(target, { action: 'toggle', name: 'fixture', enabled: false })
     }
     expect([...MUTATIONS].filter((p) => !keyed.has(p))).toEqual([])

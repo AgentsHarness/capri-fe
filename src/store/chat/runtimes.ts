@@ -129,7 +129,7 @@ export function queueCapabilities(state: RuntimeView) {
 const requires: Partial<Record<ExtensionKey, Capability>> = EXTENSION_REQUIRES
 
 export function extensionGranted(info: RuntimeInfo | undefined, key: ExtensionKey): boolean {
-  if (!info || (!key.startsWith('host.') && !key.startsWith(`${info.id}.`))) return false
+  if (!info || (!key.startsWith('host.') && !key.startsWith('catalog.') && !key.startsWith(`${info.id}.`))) return false
   const base = requires[key]
   return info.capabilities[key] === true && (!base || info.capabilities[base] === true)
 }

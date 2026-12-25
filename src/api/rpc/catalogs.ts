@@ -1,6 +1,6 @@
 import { newIdempotencyKey } from '../idempotency'
 import type { ExtensionsPayload, McpListServer, McpResourceInfo, TransportCore } from '../transport'
-import type { AgentRow, ExtensionHook, WorkflowInfo } from '../types/extensions'
+import type { AgentRow, ExtensionHook, InboxItem, PermissionRule, RuntimePermissionsData, RuntimeSettingsData, SavedPermission, SessionDiffFile, WorkflowInfo } from '../types/extensions'
 import { SESSION_PATH } from '../types/session.generated'
 import type { Target } from '../types/session.payloads.generated'
 import type { AgentSkill } from '../types/sessions'
@@ -39,6 +39,7 @@ function parseHooks(raw: unknown) {
     command: text(row.command), source: text(row.source), trustStatus: text(row.trustStatus), pluginId: text(row.pluginId),
     timeoutMs: typeof row.timeoutMs === 'number' ? row.timeoutMs : undefined,
     disabled: row.disabled === true, pinned: row.pinned === true,
+    canToggle: typeof row.canToggle === 'boolean' ? row.canToggle : undefined,
   }))
   return { hooks, loadErrors: Array.isArray(raw.loadErrors) ? raw.loadErrors.filter(error => typeof error === 'string') : undefined }
 }
@@ -46,8 +47,12 @@ function parseHooks(raw: unknown) {
 function plugins(raw: unknown): ExtensionsPayload {
   return {
     plugins: namedRows(raw).map(item => ({
+      id: text(item.id),
       name: item.name, source: text(item.source), enabled: typeof item.enabled === 'boolean' ? item.enabled : undefined,
       description: text(item.description), status: text(item.status), version: text(item.version),
+      canToggle: typeof item.canToggle === 'boolean' ? item.canToggle : undefined,
+      updateTarget: text(item.updateTarget),
+      outdated: item.outdated === true,
     })),
     hooks: [], skills: [],
   }
@@ -178,67 +183,250 @@ export const piCatalogRpc = {
   },
 
   async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
-    const rows = namedRows(await postResult(this, SESSION_PATH.PiSkills, { ...target, runtimeId: 'pi' }))
-    return publicCommands(rows).filter(row => row.source === 'skill').map(({ name, scope, description, enabled }) => ({
-      name, scope, description, enabled, userInvocable: true,
-    }))
+    const rawRows = namedRows(await postResult(this, SESSION_PATH.PiSkills, { ...target, runtimeId: 'pi' }))
+    const extraByKey = new Map<string, { content?: string; canToggle?: boolean }>()
+    for (const row of rawRows) {
+      const key = text(row.id) ?? row.name
+      extraByKey.set(key, {
+        content: text(row.content),
+        canToggle: typeof row.canToggle === 'boolean' ? row.canToggle : undefined,
+      })
+    }
+    return publicCommands(rawRows).filter(row => row.source === 'skill').map(({ name, id, scope, description, enabled }) => {
+      const extra = extraByKey.get(id ?? name)
+      return {
+        name, id, scope, description, enabled, userInvocable: true,
+        content: extra?.content,
+        canToggle: extra?.canToggle,
+      }
+    })
+  },
+
+  async toggleSkill(this: TransportCore, params: Target & { name: string; enabled: boolean; id?: string }) {
+    const result = await postResult(this, SESSION_PATH.PiPackagesManage, {
+      action: 'toggle', kind: 'skills', path: params.id, name: params.name, enabled: params.enabled,
+      reload: true, sessionId: params.sessionId, cwd: params.cwd, runtimeId: 'pi',
+    }, { idempotencyKey: newIdempotencyKey() })
+    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('Pi 未确认技能启用状态')
+  },
+
+  async togglePlugin(this: TransportCore, params: Target & { name: string; enabled: boolean; id?: string }) {
+    const result = await postResult(this, SESSION_PATH.PiPackagesManage, {
+      action: 'toggle', kind: 'extensions', path: params.id, name: params.name, enabled: params.enabled,
+      reload: true, sessionId: params.sessionId, cwd: params.cwd, runtimeId: 'pi',
+    }, { idempotencyKey: newIdempotencyKey() })
+    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('Pi 未确认插件启用状态')
   },
 }
 
-export const agyCatalogRpc = {
-  changeMcp: mcpToggle('agy', SESSION_PATH.AGYMcpManage),
-
-  async mcpList(this: TransportCore, target: Target) {
-    return servers(await postResult(this, SESSION_PATH.AGYMcp, { ...target, runtimeId: 'agy' }))
+export const catalogRpc = {
+  async changeMcp(this: TransportCore, target: (Target & { runtimeId?: string }) | undefined, change: McpChange) {
+    if (!target?.sessionId) throw new Error('请先打开会话')
+    return postResult(this, SESSION_PATH.CatalogMcpManage, { ...change, ...target }, { idempotencyKey: newIdempotencyKey() })
   },
 
-  async pluginsList(this: TransportCore, target: Target) {
-    return plugins(await postResult(this, SESSION_PATH.AGYPlugins, { ...target, runtimeId: 'agy' }))
+  async mcpList(this: TransportCore, target: Target & { runtimeId?: string }) {
+    return servers(await postResult(this, SESSION_PATH.CatalogMcp, target))
   },
 
-  async togglePlugin(this: TransportCore, params: Target & { name: string; enabled: boolean }) {
-    const result = await postResult(this, SESSION_PATH.AGYPluginsManage, { action: 'toggle', ...params, runtimeId: 'agy' }, {
+  async pluginsList(this: TransportCore, target: Target & { runtimeId?: string }) {
+    return plugins(await postResult(this, SESSION_PATH.CatalogPlugins, target))
+  },
+
+  async togglePlugin(this: TransportCore, params: Target & { runtimeId?: string; name: string; enabled: boolean }) {
+    const result = await postResult(this, SESSION_PATH.CatalogPluginsManage, { action: 'toggle', ...params }, {
       idempotencyKey: newIdempotencyKey(),
     })
-    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('Antigravity CLI 未确认插件启用状态')
+    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('未确认插件启用状态')
   },
 
-  async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
-    const rows = namedRows(await postResult(this, SESSION_PATH.AGYSkills, { ...target, runtimeId: 'agy' }))
-    return publicCommands(rows).filter(row => row.source === 'skill').map(({ name, scope, description, enabled }) => ({
-      name, scope, description, enabled,
+  async checkPluginUpdates(this: TransportCore, target: Target & { runtimeId?: string }) {
+    return plugins(await postResult(this, SESSION_PATH.CatalogPluginsManage, { action: 'check', ...target }, {
+      idempotencyKey: newIdempotencyKey(),
     }))
   },
 
-  async hooksList(this: TransportCore, target: Target) {
-    return parseHooks(await postResult(this, SESSION_PATH.AGYHooks, { ...target, runtimeId: 'agy' }))
-  },
-}
-
-export const opencodeCatalogRpc = {
-  changeMcp: mcpToggle('opencode', SESSION_PATH.OpenCodeMcpManage),
-
-  async mcpList(this: TransportCore, target: Target) {
-    return servers(await postResult(this, SESSION_PATH.OpenCodeMcp, { ...target, runtimeId: 'opencode' }))
+  async updatePlugins(this: TransportCore, params: Target & { runtimeId?: string; targets: string[] }) {
+    return postResult(this, SESSION_PATH.CatalogPluginsManage, { action: 'update', ...params }, {
+      idempotencyKey: newIdempotencyKey(),
+    })
   },
 
-  async pluginsList(this: TransportCore, target: Target) {
-    return plugins(await postResult(this, SESSION_PATH.OpenCodePlugins, { ...target, runtimeId: 'opencode' }))
-  },
-
-  async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
-    const rows = namedRows(await postResult(this, SESSION_PATH.OpenCodeSkills, { ...target, runtimeId: 'opencode' }))
-    return publicCommands(rows).filter(row => row.source === 'skill').map(({ name, id, scope, description, enabled }) => ({
+  async skillsList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<AgentSkill[]> {
+    const rawRows = namedRows(await postResult(this, SESSION_PATH.CatalogSkills, target))
+    const contentByKey = new Map<string, string>()
+    for (const row of rawRows) {
+      const content = text(row.content)
+      if (!content) continue
+      const key = text(row.id) ?? row.name
+      contentByKey.set(key, content)
+    }
+    return publicCommands(rawRows).filter(row => row.source === 'skill').map(({ name, id, scope, description, enabled }) => ({
       name, id, scope, description, enabled, userInvocable: true,
+      content: contentByKey.get(id ?? name),
     }))
   },
 
-  async agentsList(this: TransportCore, target: Target): Promise<AgentRow[]> {
-    const rows = namedRows(await postResult(this, SESSION_PATH.OpenCodeAgents, { ...target, runtimeId: 'opencode' }))
+  async toggleSkill(this: TransportCore, params: Target & { runtimeId?: string; name: string; enabled: boolean; id?: string }) {
+    const result = await postResult(this, SESSION_PATH.CatalogSkillsManage, params, {
+      idempotencyKey: newIdempotencyKey(),
+    })
+    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('未确认技能启用状态')
+  },
+
+  async agentsList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<AgentRow[]> {
+    const rows = namedRows(await postResult(this, SESSION_PATH.CatalogAgents, target))
+    const strList = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
     return rows.map(row => ({
       name: row.name, scope: text(row.scope) ?? 'primary', description: text(row.description) ?? '',
       active: row.active === true, isDefault: row.isDefault === true, enabled: row.enabled === true,
-      tools: [], toolsDeclared: false, model: '', promptMode: '', builtin: false, disallowedTools: [], skills: [],
+      tools: strList(row.tools), toolsDeclared: row.toolsDeclared === true,
+      model: text(row.model) ?? '', effort: text(row.effort),
+      promptMode: text(row.promptMode) ?? '',
+      promptBody: text(row.promptBody),
+      promptTruncated: row.promptTruncated === true,
+      builtin: row.builtin === true, disallowedTools: strList(row.disallowedTools), skills: strList(row.skills),
+      path: text(row.path),
     }))
+  },
+
+  async sessionChanges(this: TransportCore, target: Target & { runtimeId?: string }): Promise<SessionDiffFile[]> {
+    const raw = await postResult(this, SESSION_PATH.CatalogChanges, target)
+    if (!isJsonObject(raw) || !Array.isArray(raw.files)) return []
+    const out: SessionDiffFile[] = []
+    for (const item of raw.files) {
+      if (!isJsonObject(item)) continue
+      const path = text(item.path)
+      const patch = text(item.patch)
+      if (!path || !patch) continue
+      out.push({
+        path,
+        patch,
+        additions: typeof item.additions === 'number' ? item.additions : 0,
+        deletions: typeof item.deletions === 'number' ? item.deletions : 0,
+        status: text(item.status),
+      })
+    }
+    return out
+  },
+
+  async permissionsList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<RuntimePermissionsData> {
+    const raw = await postResult(this, SESSION_PATH.CatalogPermissions, target)
+    if (!isJsonObject(raw)) return { sessionRules: [], saved: [] }
+    const sessionRules: PermissionRule[] = []
+    if (Array.isArray(raw.sessionRules)) {
+      for (const item of raw.sessionRules) {
+        if (!isJsonObject(item)) continue
+        const action = text(item.action)
+        const resource = text(item.resource)
+        const effect = text(item.effect)
+        if (action && resource && effect) sessionRules.push({ action, resource, effect })
+      }
+    }
+    const saved: SavedPermission[] = []
+    if (Array.isArray(raw.saved)) {
+      for (const item of raw.saved) {
+        if (!isJsonObject(item)) continue
+        const id = text(item.id)
+        const action = text(item.action)
+        const resource = text(item.resource)
+        if (!id || !action || !resource) continue
+        saved.push({
+          id, action, resource,
+          createdAt: typeof item.createdAt === 'number' ? item.createdAt : undefined,
+          updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : undefined,
+        })
+      }
+    }
+    return { sessionRules, saved }
+  },
+
+  async managePermissions(
+    this: TransportCore,
+    target: Target & { runtimeId?: string },
+    change: { action: 'remove'; id: string } | { action: 'update'; id: string; ruleAction?: string; resource?: string } | { action: 'clearSession' },
+  ) {
+    return postResult(this, SESSION_PATH.CatalogPermissionsManage, { ...change, ...target }, {
+      idempotencyKey: newIdempotencyKey(),
+    })
+  },
+
+  async hooksList(this: TransportCore, target: Target & { runtimeId?: string }) {
+    return parseHooks(await postResult(this, SESSION_PATH.CatalogHooks, target))
+  },
+
+  async changeHook(this: TransportCore, sessionId: string, hook?: ExtensionHook, runtimeId?: string) {
+    const change = hook ? { action: 'toggle', name: hook.name, enabled: hook.disabled === true } : { action: 'reload' }
+    return postResult(this, SESSION_PATH.CatalogHooksManage, { sessionId, runtimeId, ...change }, {
+      idempotencyKey: newIdempotencyKey(),
+    })
+  },
+
+  async inboxList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<InboxItem[]> {
+    const raw = await postResult(this, SESSION_PATH.CatalogInbox, target)
+    if (!Array.isArray(raw)) return []
+    const out: InboxItem[] = []
+    for (const item of raw) {
+      if (!isJsonObject(item)) continue
+      const id = text(item.id)
+      if (!id) continue
+      out.push({
+        id,
+        type: text(item.type) ?? 'user',
+        delivery: item.delivery === 'queue' ? 'queue' : 'steer',
+        text: typeof item.text === 'string' ? item.text : '',
+        imageCount: typeof item.imageCount === 'number' ? item.imageCount : undefined,
+        promptId: text(item.promptId),
+        createdAt: typeof item.createdAt === 'number' ? item.createdAt : undefined,
+      })
+    }
+    return out
+  },
+
+  async inboxSetDelivery(this: TransportCore, target: Target & { runtimeId?: string }, id: string, delivery: 'steer' | 'queue') {
+    return postResult(this, SESSION_PATH.CatalogInboxManage, { ...target, action: 'delivery', id, delivery }, {
+      idempotencyKey: newIdempotencyKey(),
+    })
+  },
+
+  async inboxCancel(this: TransportCore, target: Target & { runtimeId?: string }, id: string) {
+    return postResult(this, SESSION_PATH.CatalogInboxManage, { ...target, action: 'cancel', id }, {
+      idempotencyKey: newIdempotencyKey(),
+    })
+  },
+
+  async settingsRead(this: TransportCore, target: { runtimeId: string; sessionId?: string; cwd?: string }): Promise<RuntimeSettingsData> {
+    const raw = await postResult(this, SESSION_PATH.CatalogSettings, target)
+    if (!isJsonObject(raw)) return { readonly: true, sections: [] }
+    const sections: RuntimeSettingsData['sections'] = []
+    if (Array.isArray(raw.sections)) {
+      for (const sec of raw.sections) {
+        if (!isJsonObject(sec) || !Array.isArray(sec.items)) continue
+        const items: RuntimeSettingsData['sections'][number]['items'] = []
+        for (const it of sec.items) {
+          if (!isJsonObject(it)) continue
+          const key = text(it.key)
+          if (!key) continue
+          const val = it.value
+          if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+            items.push({ key, label: text(it.label) ?? key, value: val })
+          }
+        }
+        if (items.length) sections.push({ title: text(sec.title) ?? '', items })
+      }
+    }
+    return { readonly: raw.readonly !== false, source: text(raw.source), sections }
+  },
+
+  async workflowsList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<WorkflowInfo[]> {
+    const rows = namedRows(await postResult(this, SESSION_PATH.CatalogWorkflows, target))
+    return rows.map(row => {
+      if (!text(row.runId) || !Array.isArray(row.members)) throw new Error('工作流记录格式错误')
+      const members = row.members.map(member => {
+        if (!isJsonObject(member) || typeof member.label !== 'string') throw new Error('工作流成员格式错误')
+        return { label: member.label, phase: text(member.phase), outcome: text(member.outcome) }
+      })
+      return { name: row.name, runId: text(row.runId), source: text(row.status) ?? '未结束', members, description: '' }
+    })
   },
 }

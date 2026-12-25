@@ -683,6 +683,7 @@ export interface ChatGoalWorkflowState {
   goalClear: () => void
   /** Workflow runs keyed by run_id (TUI workflows pane). */
   workflowRuns: Record<string, WorkflowRun>
+  sessionInbox: import('../../api/types/extensions').InboxItem[]
   /**
    * Run shown in the /workflows detail view (TUI detail_run_id). Undefined
    * keeps the panel on the run list; Esc in the detail returns to it.

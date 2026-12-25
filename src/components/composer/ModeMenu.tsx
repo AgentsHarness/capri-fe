@@ -1,5 +1,10 @@
+import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
+import type { RuntimePermissionsData } from '../../api/types/extensions'
+import { usePane } from '../../hooks/usePane'
+import { feature } from '../../store/chat/extensions'
+import { workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import { useCodexTheme } from '../../store/theme'
-import { useState } from 'react'
 import { PERMISSION_OPTIONS, type useModeMenu } from './useModeMenu'
 
 type ModeMenuProps = {
@@ -9,12 +14,68 @@ type ModeMenuProps = {
 
 /**
  * 运行模式与权限菜单弹出层（composer 底部右下角）。
- * 分为 MODE（Plan 独立开关）与 PERMISSION（权限单选）两组，行样式与交互完全统一。
+ * 分为 MODE（Plan 独立开关）、PERMISSION（权限单选）与按需显示的 规则 列表。
  */
 export function ModeMenu({ pos, menu }: ModeMenuProps) {
   const codex = useCodexTheme()
+  const { pushToast, useChatStore } = usePane()
   const [confirm, setConfirm] = useState<string>()
   const { currentPermId, inPlan, switchPerm, togglePlan } = menu
+  const sessionId = useChatStore(s => s.sessionId)
+  const cwd = useChatStore(workspaceCwd)
+  const scope = useChatStore(workspaceScope)
+  const permsFeature = useChatStore(s => feature(s, 'permissions'))
+  const managePerms = useChatStore(s => feature(s, 'managePermissions'))
+  const [rules, setRules] = useState<RuntimePermissionsData>()
+  const [rulesBusy, setRulesBusy] = useState<string>()
+  const [rulesError, setRulesError] = useState<string>()
+
+  useEffect(() => {
+    if (!permsFeature || !sessionId) {
+      setRules(undefined)
+      setRulesError(undefined)
+      return
+    }
+    let active = true
+    setRulesError(undefined)
+    permsFeature.list(sessionId, cwd).then(data => {
+      if (active) setRules(data)
+    }).catch(err => {
+      if (active) setRulesError(err instanceof Error ? err.message : String(err))
+    })
+    return () => { active = false }
+  }, [permsFeature, sessionId, cwd, scope, currentPermId])
+
+  const customRules = (rules?.sessionRules ?? []).filter(r => !(r.action === '*' && r.resource === '*'))
+  const savedRules = rules?.saved ?? []
+  const showRules = !!permsFeature && !!sessionId && (!!rulesError || customRules.length > 0 || savedRules.length > 0)
+
+  const clearSessionRules = async () => {
+    if (!managePerms || !sessionId || rulesBusy) return
+    setRulesBusy('clear')
+    try {
+      await managePerms.clearSession(sessionId, cwd)
+      setRules(prev => prev ? { ...prev, sessionRules: [] } : prev)
+      menu.retry()
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '重置规则失败')
+    } finally {
+      setRulesBusy(undefined)
+    }
+  }
+
+  const removeSavedRule = async (id: string) => {
+    if (!managePerms || !sessionId || rulesBusy) return
+    setRulesBusy(id)
+    try {
+      await managePerms.remove(sessionId, id, cwd)
+      setRules(prev => prev ? { ...prev, saved: prev.saved.filter(item => item.id !== id) } : prev)
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : '删除规则失败')
+    } finally {
+      setRulesBusy(undefined)
+    }
+  }
 
   return (
     <div
@@ -118,6 +179,50 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
             </button>
           )
         })}
+      </div>
+      </>}
+      {showRules && <>
+      <div className="flex shrink-0 items-center justify-between border-t border-b border-gn-prompt-border/40 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-gn-muted">
+        <span>规则</span>
+        {customRules.length > 0 && managePerms && (
+          <button
+            type="button"
+            disabled={!!rulesBusy}
+            onClick={() => void clearSessionRules()}
+            className="rounded px-1.5 py-0.5 text-[10px] font-normal normal-case tracking-normal text-gn-cyan hover:bg-gn-bg-highlight disabled:opacity-50"
+          >
+            重置
+          </button>
+        )}
+      </div>
+      <div className="max-h-36 overflow-y-auto overscroll-contain">
+        {rulesError && (
+          <div role="alert" className="px-3 py-2 text-[11px] text-gn-red">{rulesError}</div>
+        )}
+        {customRules.map((rule, idx) => (
+          <div key={`${rule.effect}:${rule.action}:${rule.resource}:${idx}`} className="flex items-center gap-2 border-b border-gn-prompt-border/30 px-3 py-1.5 text-[11px] last:border-b-0">
+            <span className="shrink-0 font-mono text-gn-orange">{rule.effect}</span>
+            <span className="shrink-0 text-gn-fg2">{rule.action}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-gn-muted" title={rule.resource}>{rule.resource}</span>
+          </div>
+        ))}
+        {savedRules.map(rule => (
+          <div key={rule.id} className="flex items-center gap-2 border-b border-gn-prompt-border/30 px-3 py-1.5 text-[11px] last:border-b-0">
+            <span className="shrink-0 text-gn-fg2">{rule.action}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-gn-muted" title={rule.resource}>{rule.resource}</span>
+            {managePerms && (
+              <button
+                type="button"
+                aria-label={`删除规则 ${rule.action} ${rule.resource}`}
+                disabled={!!rulesBusy}
+                onClick={() => void removeSavedRule(rule.id)}
+                className="shrink-0 rounded p-0.5 text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-red disabled:opacity-50"
+              >
+                <X size={12} aria-hidden />
+              </button>
+            )}
+          </div>
+        ))}
       </div>
       </>}
     </div>

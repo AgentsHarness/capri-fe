@@ -100,6 +100,21 @@ it('standard commands and exact matches are independent of the driver name', () 
   expect(menus[0]).toEqual(menus[1])
 })
 
+it('resolves generic catalog.* features automatically for any runtime without vendor wiring', () => {
+  session('future-agent', {
+    'catalog.mcp': true,
+    'catalog.mcp.manage': true,
+    'catalog.plugins': true,
+    'catalog.skills': true,
+    'catalog.agents': true,
+  })
+  expect(feature(get(), 'mcp')).toBeDefined()
+  expect(feature(get(), 'manageMcp')).toBeDefined()
+  expect(feature(get(), 'plugins')).toBeDefined()
+  expect(feature(get(), 'skills')).toBeDefined()
+  expect(feature(get(), 'agents')).toBeDefined()
+})
+
 it('requires explicit opt-in and all provider dependencies', () => {
   session('grok', {})
   expect(extension(get(), 'grok.memory')).toBe(false)

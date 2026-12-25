@@ -1,20 +1,63 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { native } from '../../../api/rpc/native'
+import type { SessionDiffFile } from '../../../api/types/extensions'
 import { useNativeRead } from '../../../hooks/useNativeRead'
+import { usePane } from '../../../hooks/usePane'
 import { parseUnifiedDiffBlocks } from '../../../lib/gitPanel'
+import { extensionScope, feature } from '../../../store/chat/extensions'
+import { workspaceCwd } from '../../../store/chat/workspace'
 import { DiffRowView } from './GitDiffRows'
 
 type Hunk = { path: string; patch: string; source?: { type?: string } }
 const params = { source: 'agent' }
 
-// Derive counts from the same filtered hunks. File totals can also include
-// edits made by the user or another session in the same worktree.
+// Derive counts from the same filtered hunks (Grok) or structured session diff
+// (catalog.changes, e.g. OpenCode).
 export function useSessionChanges() {
-  const { data, refresh } = useNativeRead<{ hunks: Hunk[] }>(native.hunks, params)
+  const { useChatStore } = usePane()
+  const { data: grokData, refresh: refreshGrok } = useNativeRead<{ hunks: Hunk[] }>(native.hunks, params)
+  const changesFeature = useChatStore(s => feature(s, 'changes'))
+  const sessionId = useChatStore(s => s.sessionId)
+  const cwd = useChatStore(workspaceCwd)
+  const scope = useChatStore(extensionScope)
+  const [catalogFiles, setCatalogFiles] = useState<SessionDiffFile[]>([])
+  const [tick, setTick] = useState(0)
   const [selected, setSelected] = useState(false)
+
+  useEffect(() => {
+    if (!changesFeature || !sessionId) {
+      setCatalogFiles([])
+      return
+    }
+    let cancelled = false
+    changesFeature.load(sessionId, cwd).then(items => {
+      if (!cancelled) setCatalogFiles(items)
+    }).catch(() => {
+      if (!cancelled) setCatalogFiles([])
+    })
+    return () => { cancelled = true }
+  }, [changesFeature, sessionId, cwd, scope, tick])
+
+  const refresh = useCallback(() => {
+    refreshGrok()
+    setTick(n => n + 1)
+  }, [refreshGrok])
+
   const files = useMemo(() => {
+    if (changesFeature && sessionId) {
+      return catalogFiles.map(file => {
+        const blocks = parseUnifiedDiffBlocks(file.patch)
+        const lines = blocks.flatMap(block => block.rows)
+        return {
+          path: file.path,
+          blocks,
+          added: file.additions || lines.filter(row => row.kind === 'insert').length,
+          removed: file.deletions || lines.filter(row => row.kind === 'delete').length,
+        }
+      })
+    }
     const patches = new Map<string, string[]>()
-    for (const hunk of data?.hunks ?? []) {
+    for (const hunk of grokData?.hunks ?? []) {
       if (hunk.source?.type !== 'agent' || !hunk.path || !hunk.patch) continue
       const list = patches.get(hunk.path) ?? []
       list.push(hunk.patch)
@@ -25,7 +68,7 @@ export function useSessionChanges() {
       const lines = blocks.flatMap(block => block.rows)
       return { path, blocks, added: lines.filter(row => row.kind === 'insert').length, removed: lines.filter(row => row.kind === 'delete').length }
     })
-  }, [data])
+  }, [changesFeature, sessionId, catalogFiles, grokData])
   const added = files.reduce((total, file) => total + file.added, 0)
   const removed = files.reduce((total, file) => total + file.removed, 0)
   const active = selected && files.length > 0

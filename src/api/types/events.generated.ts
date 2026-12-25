@@ -49,6 +49,7 @@ export const HOST_EVENT_TRAITS = {
   "image": {"droppable":false,"trimmable":true,"terminal":false,"sessionScoped":true,"turnTerminal":false,"hubCritical":false,"forwardUpdate":false,"render":"typed"},
   "image_compressed": {"droppable":false,"trimmable":false,"terminal":false,"sessionScoped":true,"turnTerminal":false,"hubCritical":false,"forwardUpdate":true,"render":"typed"},
   "image_dropped": {"droppable":false,"trimmable":false,"terminal":false,"sessionScoped":true,"turnTerminal":false,"hubCritical":false,"forwardUpdate":true,"render":"typed"},
+  "inbox_changed": {"droppable":false,"trimmable":false,"terminal":false,"sessionScoped":true,"turnTerminal":false,"hubCritical":false,"forwardUpdate":false,"render":"typed"},
   "interaction_resolved": {"droppable":false,"trimmable":false,"terminal":false,"sessionScoped":true,"turnTerminal":false,"hubCritical":false,"forwardUpdate":true,"render":"typed"},
   "last_turn_summary": {"droppable":false,"trimmable":false,"terminal":false,"sessionScoped":true,"turnTerminal":false,"hubCritical":false,"forwardUpdate":true,"render":"typed"},
   "leader_reconnected": {"droppable":false,"trimmable":false,"terminal":false,"sessionScoped":true,"turnTerminal":false,"hubCritical":false,"forwardUpdate":false,"render":"ignored"},

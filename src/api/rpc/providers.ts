@@ -1,6 +1,6 @@
 import type { TransportCore } from '../transport'
 import { dshRpc } from './dsh'
-import { agyCatalogRpc, codexCatalogRpc, dshCatalogRpc, opencodeCatalogRpc, piCatalogRpc } from './catalogs'
+import { catalogRpc, codexCatalogRpc, dshCatalogRpc, piCatalogRpc } from './catalogs'
 import { actionsRpc } from './grok/actions'
 import { agentsRpc } from './grok/agents'
 import { memoryRpc } from './grok/memory'
@@ -30,9 +30,8 @@ function bindRpc<T extends Record<string, (this: TransportCore, ...args: never[]
 export function providerClients(core: TransportCore) {
   return {
     grok: bindRpc(core, grokRpc),
-    agy: bindRpc(core, { ...agyCatalogRpc }),
+    catalog: bindRpc(core, catalogRpc),
     dsh: bindRpc(core, { ...dshRpc, ...dshCatalogRpc, native: nativeRpc('dsh') }),
-    opencode: bindRpc(core, { ...opencodeCatalogRpc }),
     pi: bindRpc(core, { ...piCatalogRpc, native: nativeRpc('pi') }),
     codex: bindRpc(core, { ...codexCatalogRpc, native: nativeRpc('codex') }),
   }

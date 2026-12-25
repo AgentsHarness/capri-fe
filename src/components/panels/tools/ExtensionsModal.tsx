@@ -242,6 +242,8 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
   const entry = useChatStore((s) => catalog(s, tab))
   const tabs = useChatStore(s => TABS.filter(t => canManageExtensions(s, t.id)).map(t => t.id).join(','))
   const writable = useChatStore(s => !!feature(s, 'manageHooks'))
+  const managePlugins = useChatStore(s => feature(s, 'managePlugins'))
+  const canCheckPlugins = !!managePlugins?.checkUpdates
   const hooksMeta = useChatStore((s) => catalog(s, 'hooks')?.data)
   const skills = useChatStore((s) => catalog(s, 'skills')?.data)
   const workflows = useChatStore((s) => catalog(s, 'workflows')?.data)
@@ -306,15 +308,15 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
   const togglePlugin = async (plugin: ExtensionPlugin) => {
     const authorized = currentFeature(get, 'managePlugins', scope)
     const plugins = authorized()
-    if (!plugins || (plugins.idle && !commandAccess(get()).idle) || !catalog(get(), 'plugins')?.data?.plugins.includes(plugin)) return
+    if (!plugins?.toggle || plugin.canToggle === false || (plugins.idle && !commandAccess(get()).idle) || !catalog(get(), 'plugins')?.data?.plugins.includes(plugin)) return
     const { sessionId, cwd } = get()
     if (!current() || pluginBusyName || plugin.enabled === undefined) return
-    setPluginBusyName(plugin.name)
+    setPluginBusyName(plugin.id ?? plugin.name)
     setPluginError(undefined)
     const enabled = plugin.enabled === false
     let failure: string | undefined
     try {
-      await plugins.toggle({ sessionId: sessionId ?? '', cwd, name: plugin.name, enabled })
+      await plugins.toggle({ sessionId: sessionId ?? '', cwd, name: plugin.name, enabled, ...(plugin.id && { id: plugin.id }) })
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e)
     }
@@ -322,11 +324,55 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
     invalidateCatalogs(set, 'plugins', 'commands', 'skills', 'hooks', 'workflows')
     await readCatalog(get, set, 'plugins')
     if (!authorized()) return
-    const row = catalog(get(), 'plugins')?.data?.plugins.find((item) => item.name === plugin.name)
+    const row = catalog(get(), 'plugins')?.data?.plugins.find((item) => plugin.id ? item.id === plugin.id : item.name === plugin.name)
     if (failure && row?.enabled !== enabled) {
       setPluginError(`${plugin.name}: ${failure}`)
     } else set({ statusText: `已${enabled ? '启用' : '禁用'}插件 ${plugin.name}` })
     setPluginBusyName(undefined)
+  }
+
+  const checkPlugins = async () => {
+    const authorized = currentFeature(get, 'managePlugins', scope)
+    const plugins = authorized()
+    if (!plugins?.checkUpdates || pluginBusyName || loading) return
+    const { sessionId, cwd } = get()
+    setPluginBusyName('__check__')
+    setPluginError(undefined)
+    try {
+      const checked = await plugins.checkUpdates({ sessionId: sessionId ?? '', cwd })
+      if (!authorized()) return
+      set(state => {
+        const entry = state.catalogs?.plugins
+        if (!entry) return {}
+        return { catalogs: { ...state.catalogs, plugins: { ...entry, data: checked, loaded: true } } }
+      })
+      const count = checked.plugins.filter(p => p.outdated).length
+      set({ statusText: count > 0 ? `发现 ${count} 个可更新插件` : '所有插件均为最新' })
+    } catch (e) {
+      if (authorized()) setPluginError(e instanceof Error ? e.message : String(e))
+    } finally {
+      if (authorized()) setPluginBusyName(undefined)
+    }
+  }
+
+  const updatePlugin = async (plugin: ExtensionPlugin) => {
+    const authorized = currentFeature(get, 'managePlugins', scope)
+    const plugins = authorized()
+    if (!plugins?.update || !plugin.updateTarget || pluginBusyName) return
+    const { sessionId, cwd } = get()
+    setPluginBusyName(plugin.name)
+    setPluginError(undefined)
+    try {
+      await plugins.update({ sessionId: sessionId ?? '', cwd, targets: [plugin.updateTarget] })
+      if (!authorized()) return
+      invalidateCatalogs(set, 'plugins', 'commands', 'skills', 'hooks', 'workflows')
+      await readCatalog(get, set, 'plugins')
+      if (authorized()) set({ statusText: `已更新插件 ${plugin.name}` })
+    } catch (e) {
+      if (authorized()) setPluginError(`${plugin.name}: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      if (authorized()) setPluginBusyName(undefined)
+    }
   }
 
   const reloadBusy = hookBusyName === 'reload'
@@ -431,6 +477,17 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
                 {codex ? FILTER_NAMES[f.id] : f.label}
               </button>
             ))}
+            {tab === 'plugins' && canCheckPlugins ? (
+              <button
+                type="button"
+                onClick={() => void checkPlugins()}
+                disabled={!!pluginBusyName || loading || !!error}
+                className="ml-auto inline-flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[11px] text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {pluginBusyName === '__check__' ? <Spinner size={10} /> : null}
+                检查更新
+              </button>
+            ) : null}
             {tab === 'hooks' && writable ? (
               <span className="ml-auto flex min-w-0 items-center gap-2">
                 {reloadError ? (
@@ -485,6 +542,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
               error={pluginError}
               busyName={pluginBusyName}
               onToggle={(p) => void togglePlugin(p)}
+              onUpdate={(p) => void updatePlugin(p)}
             />
           ) : (
             <SkillsTab
@@ -547,7 +605,7 @@ function HookItem({
           </div>
         ) : null}
       </div>
-      {manageHooks && <button
+      {manageHooks && h.canToggle !== false && <button
         type="button"
         onClick={() => onToggle(h)}
         disabled={!manageHooks || busy || h.pinned === true}
@@ -644,12 +702,14 @@ function PluginsTab({
   error,
   busyName,
   onToggle,
+  onUpdate,
 }: {
   data?: ExtensionsPayload
   filter: StatusFilter
   error?: string
   busyName?: string
   onToggle: (p: ExtensionPlugin) => void
+  onUpdate?: (p: ExtensionPlugin) => void
 }) {
   const all = data?.plugins ?? []
   // Group by source (TUI plugin origin groups); within group A-Z.
@@ -686,12 +746,12 @@ function PluginsTab({
             />
             {!collapsed.has(g.key) &&
               g.items.map((p) => (
-                <PluginItem key={p.name} p={p} busy={busyName} onToggle={onToggle} />
+                <PluginItem key={p.name} p={p} busy={busyName} onToggle={onToggle} onUpdate={onUpdate} />
               ))}
           </div>
         ))
       ) : (
-        flat.map((p) => <PluginItem key={p.name} p={p} busy={busyName} onToggle={onToggle} />)
+        flat.map((p) => <PluginItem key={p.name} p={p} busy={busyName} onToggle={onToggle} onUpdate={onUpdate} />)
       )}
     </>
   )

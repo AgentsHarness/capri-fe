@@ -9,9 +9,17 @@ export function piFeatures(transport: Transport): RuntimeFeatures {
       key: 'pi.plugins', session: true,
       load: (sessionId, cwd) => transport.providers.pi.pluginsList({ sessionId, cwd }),
     },
+    managePlugins: {
+      key: 'pi.packages', session: true, manage: true, idle: true, workspaceWrite: true,
+      toggle: params => transport.providers.pi.togglePlugin(params),
+    },
     skills: {
       key: 'pi.skills', session: true,
       load: (sessionId, cwd) => transport.providers.pi.skillsList({ sessionId, cwd }),
+    },
+    manageSkills: {
+      key: 'pi.packages', session: true, manage: true, idle: true, workspaceWrite: true,
+      toggle: params => transport.providers.pi.toggleSkill(params),
     },
     skillInput: { key: 'pi.skills', session: true, commandPrefix: 'skill:' },
   }
