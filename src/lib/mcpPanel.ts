@@ -29,6 +29,7 @@ export function serverGroup(row: McpRow) {
 export function serverLabel(row: McpRow): string {
   const status = rowStatus(row)
   if (status === 'disabled') return '已禁用'
+  if (status === 'configured') return '已配置'
   if (status === 'setup_required' || status === 'setuprequired') return '需要配置'
   if (!status) return '状态未知'
   const labels = { ok: '已连接', error: '连接异常', pending: '连接中', auth: '需要认证', unknown: '未连接' }

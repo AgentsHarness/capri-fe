@@ -180,7 +180,7 @@ describe('session activity', () => {
 
 
 describe('activity freshness and replay', () => {
-  it.each(['codex', 'dsh'])('restores a live %s result when reconnection missed the spawn', runtimeId => {
+  it.each(['codex', 'dsh', 'agy'])('restores a live %s result when reconnection missed the spawn', runtimeId => {
     set({ sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId }], runtimes: [{ ...catalog, id: runtimeId }] })
     const finish = { parentSessionId: 'opaque', subagentId: 'returned', startedAtEpochMs: 100,
       description: 'Reviewer', status: 'completed', output: 'Recovered result' }
@@ -194,9 +194,10 @@ describe('activity freshness and replay', () => {
     ])
   })
 
-  it('opens a new active turn for a resumed Codex child, preserving the finished turn across replay', () => {
-    set({ sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId: 'codex' }], runtimes: [{ ...catalog, id: 'codex' }] })
-    const child = { subagentId: 'reply', parentSessionId: 'opaque', canMessage: true }
+  it.each(['codex', 'agy'])('opens a new live turn for a resumed %s child, preserving the finished turn across replay', runtimeId => {
+    set({ sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId }], runtimes: [{ ...catalog, id: runtimeId }] })
+    const canMessage = runtimeId === 'codex'
+    const child = { subagentId: 'reply', parentSessionId: 'opaque', canMessage }
     handleSubagentEvent(get, set, 'subagent_spawned', child)
     handleSubagentEvent(get, set, 'subagent_finished', { ...child, status: 'cancelled' })
     runtime.historyReplayDepth++
@@ -205,7 +206,7 @@ describe('activity freshness and replay', () => {
     expect(get().entries).toMatchObject([{ status: 'cancelled', running: false }])
     handleSubagentEvent(get, set, 'subagent_spawned', child)
     handleSubagentEvent(get, set, 'subagent_spawned', child)
-    expect(get().entries).toMatchObject([{ status: 'cancelled' }, { running: true, canMessage: true }])
+    expect(get().entries).toMatchObject([{ status: 'cancelled' }, { running: true, canMessage }])
     handleSubagentEvent(get, set, 'subagent_finished', { ...child, status: 'completed' })
     expect(get().entries).toMatchObject([{ status: 'cancelled' }, { status: 'completed', running: false }])
   })

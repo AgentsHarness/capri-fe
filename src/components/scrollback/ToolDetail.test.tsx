@@ -165,6 +165,44 @@ describe('ToolDetail — read', () => {
     expect(c4.textContent).not.toContain('pages')
   })
 
+  it('agy read_file 返回二进制图片占位文字时按工作区图片加载渲染', async () => {
+    const initial = useChatStore.getState()
+    const path = '/Users/benin/.gemini/antigravity-cli/brain/s1/scratch/rendered_page_1.png'
+    const raw = {
+      kind: 'read',
+      runtimeId: 'agy',
+      name: 'read_file',
+      status: 'completed',
+      title: 'File ../.gemini/antigravity-cli/brain/s1/scratch/rendered_page_1.png',
+      locations: [{ path }],
+      rawInput: { Path: path, ImageOptions: { MediaResolution: 'high' } },
+      rawOutput: 'Showing binary file of type image/png (MediaResolution=high)',
+      content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/png (MediaResolution=high)' } }],
+    }
+    useChatStore.setState({
+      hostId: 'h1', selectedHostId: 'h1', runtimeHost: 'h1', sessionId: 's1', cwd: '/project',
+      workspace: { version: 1, filePreview: true, dirs: true, pathSearch: true, contentSearch: true,
+        mkdir: false, gitRead: false, gitWrite: false, gitSync: false, worktree: false },
+    })
+    vi.stubGlobal('IntersectionObserver', undefined)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:agy-image')
+    const read = vi.spyOn(transport, 'workspaceFile').mockResolvedValue(new Blob(['png'], { type: 'image/png' }))
+    try {
+      const view = render(<ToolDetail raw={raw} />)
+      expect((await screen.findByRole('img')).getAttribute('src')).toBe('blob:agy-image')
+      expect(view.container.textContent).not.toContain('Showing binary file')
+      expect(read).toHaveBeenCalledExactlyOnceWith(
+        { hostId: 'h1', sessionId: 's1', cwd: '/project', path, imageOnly: true },
+        expect.any(AbortSignal),
+      )
+    } finally {
+      cleanup()
+      useChatStore.setState(initial, true)
+      vi.restoreAllMocks()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('Codex imageView 只返回路径时读取当前会话图片，内嵌和裁剪中的结果不读磁盘', async () => {
     const initial = useChatStore.getState()
     const path = '/tmp/out #1%.png'

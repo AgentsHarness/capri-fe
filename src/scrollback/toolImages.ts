@@ -21,6 +21,14 @@ export function toolImages(raw: ToolCall) {
   return images
 }
 
+const AGY_IMAGE_NOTICE = /^Showing binary file of type (image\/(?:png|jpeg|webp|gif|bmp|svg\+xml))(?:\s*\([^)\r\n]*\))?\s*$/i
+
+/** agy's read_file returns a text notice instead of image bytes. */
+export function agyReadImageMime(raw: ToolCall, content?: string): string | undefined {
+  if (raw.runtimeId !== 'agy' || !content) return undefined
+  return AGY_IMAGE_NOTICE.exec(content.trim())?.[1].toLowerCase()
+}
+
 /**
  * Turn read-tool image content (data URI or bare base64) into a usable
  * <img> src; undefined when the content is not image-shaped (→ the

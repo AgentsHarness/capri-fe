@@ -27,6 +27,7 @@ export const native = {
   monitors: { key: 'codex.files', path: SESSION_PATH.CodexFiles, action: 'monitors' },
   stopMonitor: { key: 'codex.files', path: SESSION_PATH.CodexProcessWatch, action: 'stop', write: true, live: true },
   samples: { key: 'codex.turns', path: SESSION_PATH.CodexTurns, action: 'samples' },
+  predictPrompt: { key: 'codex.turns.manage', path: SESSION_PATH.CodexTurnsManage, action: 'prediction', write: true },
   stopSample: { key: 'codex.turns.manage', path: SESSION_PATH.CodexSample, action: 'cancel', write: true, live: true },
   calls: { key: 'codex.realtime', path: SESSION_PATH.CodexRealtime, action: 'streams' },
   endCall: { key: 'codex.realtime.manage', path: SESSION_PATH.CodexRealtimeManage, action: 'stop', write: true, live: true },

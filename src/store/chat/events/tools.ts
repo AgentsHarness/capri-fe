@@ -1,5 +1,5 @@
 import { applyUsage } from '../metrics'
-import type { AcpEvent, ScrollEntry } from '../../../api/types'
+import type { AcpEvent, ScrollEntry, ToolCall } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { nid } from '../ids'
 import { collapsedEditBlocks } from '../modePersist'
@@ -10,6 +10,7 @@ import { planTodos, toolVerb } from '../format'
 import { preserveCommandResult } from '../commandTasks'
 import {
   toolsFor,
+  agySteps,
   absorbBashOutputIntoBgTask,
   absorbTaskOutputIntoBgTask,
   extractTarget,
@@ -28,14 +29,52 @@ import { busyPlausibleForView } from '../turnStatus'
 import { liteAfterLiveBody } from '../historyFill'
 import { globalsFor } from '../globals'
 
+function todoPatch(entries: unknown) {
+  const { items, counts } = planTodos(entries)
+  return { todos: items, todoCounts: counts }
+}
+
 export function handleToolEvent(
   set: SetState,
   get: () => ChatState,
   ev: AcpEvent,
   draftToolIndex?: ChatState['toolIndex'],
 ): boolean {
-  const { suppressedToolIds } = toolsFor(get)
+  const { suppressedToolIds, pendingStepCalls } = toolsFor(get)
   const { historyReplayActive } = globalsFor(get)
+
+  function handleSteps(tc: ToolCall, toolCallId: string | undefined, sealed?: ReturnType<typeof sealThought>) {
+    const steps = agySteps(tc)
+    if (!steps) return false
+    const patch: Partial<ChatState> = sealed ? { ...sealed, currentStreamStartMs: undefined } : {}
+    const entryId = toolCallId && get().toolIndex[toolCallId]
+    let status = tc.status
+    if (toolCallId && entryId) {
+      // Arguments may arrive late, or a newer history page may already have
+      // rendered the ID-only completion before we load the original call.
+      const entries = sealed?.entries ?? get().entries
+      if (sealed && get().historyLoadingMore) {
+        const existing = entries.find(e => e.id === entryId)
+        if (existing?.kind === 'tool' && existing.raw?.status) status = existing.raw.status
+        if (status === 'failed') return true
+      }
+      const { [toolCallId]: _drop, ...toolIndex } = get().toolIndex
+      patch.toolIndex = toolIndex
+      patch.entries = entries.filter(e => e.id !== entryId)
+    }
+    if (toolCallId && (status === 'pending' || status === 'in_progress')) {
+      pendingStepCalls.set(toolCallId, tc)
+    } else {
+      if (toolCallId) {
+        pendingStepCalls.delete(toolCallId)
+        suppressedToolIds.add(toolCallId)
+      }
+      Object.assign(patch, todoPatch(steps))
+    }
+    set(patch)
+    return true
+  }
+
   switch (ev.type) {
       case 'tool_call': {
         // 多会话广播（host withSid 约定）：非当前会话忽略。
@@ -56,6 +95,7 @@ export function handleToolEvent(
           absorbTaskOutputIntoBgTask(get, set, tc)
           break
         }
+        if (handleSteps(tc, toolCallId, sealed)) break
         if (shouldSuppressToolFromScrollback(tc)) {
           if (toolCallId) suppressedToolIds.add(toolCallId)
           absorbTaskOutputIntoBgTask(get, set, tc)
@@ -199,11 +239,14 @@ export function handleToolEvent(
       case 'tool_call_update': {
         // 多会话广播（host withSid 约定）：非当前会话忽略。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
-        const tc = ev.toolCallUpdate || {}
-        const toolCallId = toolCallIdOf(tc)
+        const update = ev.toolCallUpdate || {}
+        const toolCallId = toolCallIdOf(update)
         // 空 id 由 host 打上 synth:call:<ts>:<k> 后再到这里；没打上就丢弃，
         // 不再做匿名猜谜（歧义时错配正文比转圈更糟）。
         if (!toolCallId) break
+        const pending = pendingStepCalls.get(toolCallId)
+        const tc = pending ? mergeToolCall(pending, update) : update
+        if (pending) pendingStepCalls.delete(toolCallId)
         if (suppressedToolIds.has(toolCallId)) {
           // Final TaskOutput / Bash stream — fold log into bg_task.
           absorbTaskOutputIntoBgTask(get, set, tc)
@@ -215,6 +258,7 @@ export function handleToolEvent(
         const index = entryId ? entries.findLastIndex(e => e.id === entryId) : -1
         const existing = entries[index]
         const combined = existing?.kind === 'tool' ? mergeToolCall(existing.raw || {}, tc) : tc
+        if (handleSteps(combined, toolCallId)) break
         // Late classification: raw_input arrives on update (is_background,
         // variant=TaskOutput, …). Demote any flash row and suppress further
         // updates — stdout belongs on the bg_task block (dblclick viewer).
@@ -339,7 +383,6 @@ export function handleToolEvent(
         // Plan updates are the todo source (TUI todo pane + status-bar
         // badge). Matches the TUI: plan entries never land in the
         // scrollback — the TopBar TodoChip is the single display surface.
-        const { items, counts } = planTodos(ev.entries)
         const planFlag = (ev as unknown as { planMode?: unknown }).planMode
         // Plan can arrive mid-stream: seal assistant (merge live text +
         // streaming:false) before the openAssistantId pointer drops.
@@ -347,8 +390,7 @@ export function handleToolEvent(
         set({
           ...sealedAsst,
           currentStreamStartMs: undefined,
-          todoCounts: counts,
-          todos: items,
+          ...todoPatch(ev.entries),
           // Some hosts piggyback the plan-mode flag on the plan event —
           // apply it when present, otherwise keep the local value.
           ...(typeof planFlag === 'boolean' ? { planMode: planFlag } : {}),

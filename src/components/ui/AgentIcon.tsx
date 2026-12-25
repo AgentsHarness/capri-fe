@@ -2,6 +2,7 @@ import { Bot } from 'lucide-react'
 import { codex, deepseek, grok, pi } from '../../assets/agents/paths'
 
 const marks = new Map([
+  ['agy', { name: 'Antigravity CLI', scale: 1, glyph: <path d="M1 18C7 18 6 4 12 4s5 14 11 14v2c-7 0-8-9-11-9s-4 9-11 9Z" /> }],
   ['codex', { name: 'Codex', scale: 0.9, glyph: <path d={codex} /> }],
   ['dsh', { name: 'DeepSeek Harness', scale: 1.1, glyph: <path d={deepseek} /> }],
   ['grok', {

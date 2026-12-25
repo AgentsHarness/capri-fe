@@ -9,6 +9,7 @@ import { Accents } from '../../../theme/accents'
 import { toolHeader } from '../../../theme/glyphs'
 import { AnimatedCollapse } from '../../ui/AnimatedCollapse'
 import { ToolDetail } from '../ToolDetail'
+import { AgyQuestionDraft } from './AgyQuestionDraft'
 import { Bullet, EntryShell } from '../EntryShell'
 import { LiteToolFill } from '../LiteToolFill'
 import { toolEntryLitePending, toolEntryNeedsFill } from '../../../store/chat/historyFill'
@@ -79,8 +80,8 @@ export function ToolEntry({
   const head = bare ? '' : headerExtra?.head
   const suffix = headerExtra?.suffix
   const image = !chrome.inMini && generatedImage(e.raw)
-  return (
-    <EntryShell {...shell}>
+  const body = (
+    <>
       <HeaderWithView
         className={rowBtn}
         title="click fold · 查看 / enter view"
@@ -184,6 +185,12 @@ export function ToolEntry({
         ) : null}
       </AnimatedCollapse>
       {image && <GeneratedImage image={image} />}
+    </>
+  )
+  const question = failed && !chrome.inMini && !chrome.readonly && e.raw?.runtimeId === 'agy' && e.raw.name === 'ask_question'
+  return (
+    <EntryShell {...shell}>
+      {question ? <AgyQuestionDraft key={e.id} entry={e}>{body}</AgyQuestionDraft> : body}
     </EntryShell>
   )
 }

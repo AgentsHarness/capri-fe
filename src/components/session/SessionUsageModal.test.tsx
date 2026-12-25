@@ -126,6 +126,17 @@ describe('SessionUsageModal', () => {
     ).toBeInTheDocument()
   })
 
+  it('agy 历史用量保留总输出并省略缺失的推理明细', async () => {
+    useChatStore.setState({
+      ...connectedRuntime('agy', { sessionUsage: true }),
+      sessions: [{ sessionId: 'sess-42', runtimeId: 'agy' }],
+    })
+    usageMock.mockResolvedValue({ outputTokens: 790, reasoningTokens: 0, totalTokens: 12482 })
+    render(<SessionUsageModal />)
+    expect(await screen.findByText('790')).toBeVisible()
+    expect(screen.queryByText(/0 reasoning/)).toBeNull()
+  })
+
   it('多模型 → by model 行', async () => {
     usageMock.mockResolvedValue({
       inputTokens: 150,

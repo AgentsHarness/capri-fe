@@ -4,11 +4,12 @@ import { ChevronRight } from 'lucide-react'
 import type { RuntimeInfo } from '../../../api/rpc/runtimes'
 import { extensionScope, feature, settingsView } from '../../../store/chat/extensions'
 import { currentRuntime } from '../../../store/chat/runtimes'
+import { useFePrefs } from '../../../store/historyPins'
 import { CustomModelsPanel } from '../models/CustomModelsPanel'
 import { AgentIcon } from '../../ui/AgentIcon'
 import { ModelSettingsTarget } from '../models/useModelAccess'
 import { NativeSettings } from './NativeSettings'
-import { SettingRow, settingSelectClass } from './SettingsRows'
+import { SettingRow, settingSelectClass, ToggleTabs } from './SettingsRows'
 
 export function AgentSettings({ agents, selectedId, onSelect }: {
   agents: RuntimeInfo[]
@@ -46,14 +47,22 @@ function AgentPreferences({ scope, runtimeId }: Target) {
   const view = settingsView(useChatStore.getState(), runtimeId)
   const customModels = !!feature(view, 'models')
   const native = !!feature(view, 'settings')
+  const codex = runtimeId === 'codex'
+  const prediction = useFePrefs(s => s.fePrefs.codexPrediction !== false)
+  const setFePrefs = useFePrefs(s => s.setFePrefs)
   const [customOpen, setCustomOpen] = useState(false)
   const modelTarget = useMemo(() => ({ runtimeId }), [runtimeId])
 
-  if (!native && !customModels) {
+  if (!codex && !native && !customModels) {
     return <div className="px-4 py-5 text-center text-[12px] text-gn-muted">此 Agent 暂无可配置的选项</div>
   }
   return (
     <>
+      {codex && (
+        <SettingRow label="Codex 输入预测" hint="每次预测会额外请求一次模型。按 Tab、→ 或 Enter 填入草稿。">
+          <ToggleTabs on={prediction} title="Codex 输入预测" onClick={() => setFePrefs({ codexPrediction: !prediction })} />
+        </SettingRow>
+      )}
       {native && <NativeSettings runtimeId={runtimeId} scope={scope} />}
       {customModels && (
         <div className="border-t border-gn-prompt-border/50">

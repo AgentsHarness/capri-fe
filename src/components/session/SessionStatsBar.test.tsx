@@ -71,6 +71,13 @@ describe('SessionStatsBar', () => {
     expect(container.textContent).toContain('输入 1.7M tok · 输出 24K tok')
   })
 
+  it('首 token 不足一秒时显示毫秒，未记录模型耗时则省略', () => {
+    setStats({ turns: 1, firstTokenAvgMs: 186 })
+    const { container } = render(<SessionStatsBar />)
+    expect(container.textContent).toContain('首 token 平均 186 ms')
+    expect(container.querySelector('.gn-stats')?.getAttribute('title')).not.toContain('LLM 总耗时')
+  })
+
   it('耗时/吞吐缺失 → 对应分段隐藏', () => {
     setStats({ turns: 1, steps: 2, inputTokens: 100, outputTokens: 200 })
     const { container } = render(<SessionStatsBar />)

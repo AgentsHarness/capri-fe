@@ -98,6 +98,7 @@ export type FePrefs = {
   groupHoldMs: number
   toolDensityRank?: number
   pageFlipOnSend?: boolean
+  codexPrediction?: boolean
   mobilePaneSwitcher?: boolean
   steerFollowUps?: boolean
   questionTimeoutEnabled?: boolean
@@ -133,6 +134,7 @@ function project(entries: PrefsEntries): PrefsView {
     fePrefs: {
       toolDensityRank: typeof toolDensityRank === 'number' ? toolDensityRank : undefined,
       pageFlipOnSend: pageFlipOnSend !== false,
+      codexPrediction: v.fePrefs.codexPrediction !== false,
       mobilePaneSwitcher: v.fePrefs.mobilePaneSwitcher === true,
       steerFollowUps: typeof steerFollowUps === 'boolean' ? steerFollowUps : undefined,
       questionTimeoutEnabled: typeof questionTimeoutEnabled === 'boolean' ? questionTimeoutEnabled : undefined,

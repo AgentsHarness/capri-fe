@@ -329,6 +329,7 @@ describe('本地置顶/待办', () => {
       thoughtLines: 4,
       groupHoldMs: 1000,
       pageFlipOnSend: true,
+      codexPrediction: true,
       mobilePaneSwitcher: false,
     })
     expect(liveKeys(localEntries())).toEqual([feKey('liteReplay')])

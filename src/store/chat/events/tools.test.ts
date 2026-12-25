@@ -54,10 +54,76 @@ function makeStore(seed?: Partial<ChatState>) {
     Object.assign(state, patch)
   }) as SetState
   const feed = (ev: AcpEvent) => handleToolEvent(set, () => state, ev)
+  state.handleEvent = feed
   return { state, feed, tool: (i = 0) => state.entries.filter((e) => e.kind === 'tool')[i] }
 }
 
 beforeEach(() => clearSuppressedTools())
+
+describe('agy update_steps', () => {
+  const call = {
+    runtimeId: 'agy', name: 'update_steps', title: 'Run update_steps', toolCallId: 'steps',
+    status: 'completed',
+    rawInput: { steps: [
+      { title: '读配置', status: 'done' },
+      { title: '构建', status: 'in_progress' },
+      { title: '测试', status: 'in_progress' },
+      { title: '发布', status: 'pending' },
+    ] },
+  }
+
+  it('分阶段调用成功时整表替换，支持并行步骤和显式清空', () => {
+    const { state, feed } = makeStore()
+    feed({ type: 'tool_call', toolCall: { ...call, status: 'in_progress' } })
+    expect(state.entries).toHaveLength(0)
+    feed({ type: 'tool_call_update', toolCallUpdate: { toolCallId: 'steps', status: 'completed' } })
+    expect(state.todoCounts).toEqual({ total: 4, completed: 1, inProgress: 2, pending: 1 })
+    expect(state.todos).toMatchObject([
+      { content: '读配置', status: 'completed' },
+      { content: '构建', status: 'in_progress' },
+      { content: '测试', status: 'in_progress' },
+      { content: '发布', status: 'pending' },
+    ])
+    feed({ type: 'tool_call', toolCall: { ...call, toolCallId: 'reset', rawInput: { steps: [] } } })
+    expect(state.todos).toEqual([])
+    expect(state.todoCounts).toBeUndefined()
+    expect(state.entries).toHaveLength(0)
+  })
+
+  it('参数后到时移除临时工具行，失败的调用保留错误并沿用上次进度', () => {
+    const { state, feed, tool } = makeStore()
+    feed({ type: 'tool_call', toolCall: { ...call, rawInput: undefined, status: 'pending' } })
+    feed({ type: 'tool_call_update', toolCallUpdate: {
+      toolCallId: 'steps', status: 'completed', rawInput: call.rawInput,
+    } })
+    expect(state.toolIndex).toEqual({})
+    expect(state.entries).toHaveLength(0)
+    feed({ type: 'tool_call', toolCall: { ...call, toolCallId: 'bad', status: 'pending', rawInput: { steps: [] } } })
+    feed({ type: 'tool_call_update', toolCallUpdate: { toolCallId: 'bad', status: 'failed', rawOutput: 'denied' } })
+    expect(tool()).toMatchObject({ status: 'failed', raw: { rawOutput: 'denied' } })
+    expect(state.todoCounts?.total).toBe(4)
+  })
+
+  it('忽略其他会话，保留同名非 agy 工具和格式异常的调用', () => {
+    const { state, feed } = makeStore()
+    feed({ type: 'tool_call', sessionId: 'other', toolCall: call })
+    feed({ type: 'tool_call', toolCall: { ...call, runtimeId: 'pi' } })
+    feed({ type: 'tool_call', toolCall: { ...call, toolCallId: 'bad', rawInput: { steps: [{}] } } })
+    expect(state.todos).toBeUndefined()
+    expect(state.entries).toHaveLength(2)
+  })
+
+  it('分页先读到完成事件时，上一页的调用参数仍能恢复待办并收回占位行', () => {
+    const { state, feed } = makeStore()
+    feed({ type: 'tool_call_update', toolCallUpdate: { toolCallId: 'steps', status: 'completed' } })
+    expect(state.entries).toHaveLength(1)
+    state.historyLoadingMore = true
+    feed({ type: 'tool_call', toolCall: { ...call, status: 'in_progress' } })
+    expect(state.todoCounts?.total).toBe(4)
+    expect(state.entries).toHaveLength(0)
+    expect(state.toolIndex).toEqual({})
+  })
+})
 
 describe('usage 事件的会话归属', () => {
   // 回合末的收尾 chunk 常晚于 turn_completed：busy 已清，若此时丢掉带

@@ -1,5 +1,6 @@
 import { ModalHeader } from '../ui/ModalHeader'
 import { usePane } from '../../hooks/usePane'
+import { viewRuntime } from '../../store/chat/runtimes'
 import { useCodexTheme } from '../../store/theme'
 import { useMetricScope, useMetricRead } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -139,7 +140,10 @@ export function SessionUsageModal() {
 function SessionUsageBody({ data }: { data: SessionUsageData }) {
   const codex = useCodexTheme()
   const cached = data.cachedReadTokens
-  const reasoning = data.reasoningTokens
+  const { useChatStore } = usePane()
+  // agy includes reasoning in output but omits the breakdown in saved transcripts.
+  const agy = useChatStore(s => viewRuntime(s) === 'agy')
+  const reasoning = agy && data.reasoningTokens === 0 ? undefined : data.reasoningTokens
   const models = data.modelUsage ? Object.entries(data.modelUsage) : []
   const rows: Array<{ label: string; value: string }> = [
     {

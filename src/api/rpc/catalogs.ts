@@ -32,6 +32,17 @@ function text(value: unknown) {
   return typeof value === 'string' && value ? value : undefined
 }
 
+function parseHooks(raw: unknown) {
+  if (!isJsonObject(raw)) throw new Error('Hooks 目录格式错误')
+  const hooks: ExtensionHook[] = namedRows(raw.hooks).map(row => ({
+    name: row.name, event: text(row.event), handlerType: text(row.handlerType), matcher: text(row.matcher),
+    command: text(row.command), source: text(row.source), trustStatus: text(row.trustStatus), pluginId: text(row.pluginId),
+    timeoutMs: typeof row.timeoutMs === 'number' ? row.timeoutMs : undefined,
+    disabled: row.disabled === true, pinned: row.pinned === true,
+  }))
+  return { hooks, loadErrors: Array.isArray(raw.loadErrors) ? raw.loadErrors.filter(error => typeof error === 'string') : undefined }
+}
+
 function plugins(raw: unknown): ExtensionsPayload {
   return {
     plugins: namedRows(raw).map(item => ({
@@ -109,15 +120,7 @@ export const codexCatalogRpc = {
   },
 
   async hooksList(this: TransportCore, target: Target) {
-    const raw = await postResult(this, SESSION_PATH.CodexHooks, { ...target, runtimeId: 'codex' })
-    if (!isJsonObject(raw)) throw new Error('Hooks 目录格式错误')
-    const hooks: ExtensionHook[] = namedRows(raw.hooks).map(row => ({
-      name: row.name, event: text(row.event), handlerType: text(row.handlerType), matcher: text(row.matcher),
-      command: text(row.command), source: text(row.source), trustStatus: text(row.trustStatus), pluginId: text(row.pluginId),
-      timeoutMs: typeof row.timeoutMs === 'number' ? row.timeoutMs : undefined,
-      disabled: row.disabled === true, pinned: row.pinned === true,
-    }))
-    return { hooks, loadErrors: Array.isArray(raw.loadErrors) ? raw.loadErrors.filter(error => typeof error === 'string') : undefined }
+    return parseHooks(await postResult(this, SESSION_PATH.CodexHooks, { ...target, runtimeId: 'codex' }))
   },
 
   async pluginsList(this: TransportCore, target: Target) {
@@ -179,5 +182,35 @@ export const piCatalogRpc = {
     return publicCommands(rows).filter(row => row.source === 'skill').map(({ name, scope, description, enabled }) => ({
       name, scope, description, enabled, userInvocable: true,
     }))
+  },
+}
+
+export const agyCatalogRpc = {
+  changeMcp: mcpToggle('agy', SESSION_PATH.AGYMcpManage),
+
+  async mcpList(this: TransportCore, target: Target) {
+    return servers(await postResult(this, SESSION_PATH.AGYMcp, { ...target, runtimeId: 'agy' }))
+  },
+
+  async pluginsList(this: TransportCore, target: Target) {
+    return plugins(await postResult(this, SESSION_PATH.AGYPlugins, { ...target, runtimeId: 'agy' }))
+  },
+
+  async togglePlugin(this: TransportCore, params: Target & { name: string; enabled: boolean }) {
+    const result = await postResult(this, SESSION_PATH.AGYPluginsManage, { action: 'toggle', ...params, runtimeId: 'agy' }, {
+      idempotencyKey: newIdempotencyKey(),
+    })
+    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('Antigravity CLI 未确认插件启用状态')
+  },
+
+  async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
+    const rows = namedRows(await postResult(this, SESSION_PATH.AGYSkills, { ...target, runtimeId: 'agy' }))
+    return publicCommands(rows).filter(row => row.source === 'skill').map(({ name, scope, description, enabled }) => ({
+      name, scope, description, enabled,
+    }))
+  },
+
+  async hooksList(this: TransportCore, target: Target) {
+    return parseHooks(await postResult(this, SESSION_PATH.AGYHooks, { ...target, runtimeId: 'agy' }))
   },
 }

@@ -305,7 +305,11 @@ export async function continueSession(
           // manually (双 Enter / [发送现在]) — no auto-send on resume.
           // The queue count is shown in the status line as a hint only.
           const queued = usePromptQueue.getState().queue.length
+          const turn = get().lastCompletedTurn
+          const sourceTurnId = loaded.predictionTurnId
+          const catchUp = loaded.runtimeId === 'codex' && sourceTurnId && !queued && turn && !turn.prediction
           set({
+            ...(catchUp ? { lastCompletedTurn: { ...turn, prediction: { sourceTurnId, catchUp: true } } } : {}),
             historyLoading: false,
             statusText: queued > 0
               ? `已切换到会话 ${sessionId.slice(0, 8)}，${queued} 条排队消息（双 Enter 发送）`

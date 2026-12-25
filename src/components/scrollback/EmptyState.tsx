@@ -1,8 +1,8 @@
 import { usePane } from '../../hooks/usePane'
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, Folder, FolderOpen, FolderPlus, GitFork, Laptop } from 'lucide-react'
+import { Check, ChevronDown, Folder, FolderOpen, FolderPlus, GitFork, Laptop, X } from 'lucide-react'
 import { baseCwd } from '../../format'
-import { chooseRuntime, hostDisconnected, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
+import { chooseRuntime, currentRuntime, hostDisconnected, hostRuntimes, newRuntime } from '../../store/chat/runtimes'
 import { canChooseAgentPreset } from '../../store/chat/runtimeModes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { workspaceCan, workspaceScope } from '../../store/chat/workspace'
@@ -68,6 +68,8 @@ export function EmptyStatePicker() {
   const { useChatStore } = usePane()
   const host = useChatStore(s => s.hostName || s.hostId || s.selectedHostId || 'Host')
   const scope = useChatStore(workspaceScope)
+  const additional = useHostDisplay(useChatStore(s => !!s.emptyCwd && workspaceCan(s, 'dirs') &&
+    currentRuntime(s)?.capabilities.additionalDirectories === true))
   const worktree = useHostDisplay(useChatStore(s => !!s.emptyCwd?.trim() && workspaceCan(s, 'worktree')))
   return (
     <div className="gn-draft-workspace flex flex-wrap items-center gap-x-2 py-1 font-ui text-gn-fg2">
@@ -78,9 +80,43 @@ export function EmptyStatePicker() {
       <div className="flex min-w-0 flex-1">
         <DirectoryMenu key={scope} />
       </div>
+      {additional && <AdditionalDirectories key={'dirs-' + scope} />}
       {worktree && <DraftWorktree />}
     </div>
   )
+}
+
+function AdditionalDirectories() {
+  const { useChatStore } = usePane()
+  const scope = useChatStore(workspaceScope)
+  const cwd = useChatStore(s => s.emptyCwd)
+  const dirs = useChatStore(s => s.draftDirectories) ?? []
+  const locked = useChatStore(s => hostDisconnected(s) || s.emptyWorktreeBusy || s.newSessionPending)
+  const canCreate = useChatStore(s => workspaceCan(s, 'mkdir'))
+  const [open, setOpen] = useState(false)
+  const add = (dir: string) => {
+    const state = useChatStore.getState()
+    if (workspaceScope(state) !== scope || state.newSessionPending || state.emptyWorktreeBusy || dir === cwd || dirs.includes(dir)) return
+    useChatStore.setState({ draftDirectories: [...dirs, dir] })
+  }
+  return <>
+    {dirs.map(dir => (
+      <button key={dir} type="button" disabled={locked} title={dir} aria-label={`移除附加目录 ${dir}`}
+        className="inline-flex min-h-8 min-w-0 max-w-[40%] items-center gap-1 rounded-lg px-1.5 hover:bg-gn-bg-highlight"
+        onClick={() => useChatStore.setState({ draftDirectories: dirs.filter(item => item !== dir) })}>
+        <Folder size={14} className="shrink-0" aria-hidden />
+        <span className="truncate">{baseCwd(dir)}</span>
+        <X size={12} className="shrink-0 text-gn-muted" aria-hidden />
+      </button>
+    ))}
+    <button type="button" title="添加附加目录" aria-label="添加附加目录" aria-haspopup="dialog" disabled={locked}
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg hover:bg-gn-bg-highlight disabled:opacity-60"
+      onClick={() => setOpen(true)}>
+      <FolderPlus size={16} aria-hidden />
+    </button>
+    <DirectoryPickerModal open={open && !locked} title="添加附加目录" initial={cwd} canCreate={canCreate}
+      onClose={() => setOpen(false)} onPick={add} />
+  </>
 }
 
 /** 标题中的目录名与输入框上的文件夹都能打开最近目录或浏览 Host。 */

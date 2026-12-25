@@ -290,7 +290,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
           ...(generation === runtime.sessionSwitchGen ? merge(status.pendingRequests) : {}),
           deviceAgent: status.agentDisplay,
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, modelWriting: undefined, modelCatalogScope: undefined, modelDeferred: undefined,
-          ...(catalog.runtimeChoice !== get().runtimeChoice ? { pendingMode: undefined, modeWriting: undefined, pendingModel: undefined } : {}),
+          ...(catalog.runtimeChoice !== get().runtimeChoice ? { draftDirectories: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined } : {}),
           workspace: status.workspace, workspaceEpoch: (s.workspaceEpoch ?? 0) + 1 })
         if (detached) return
         if (status.bootError) get().setLayerError('host', { level: 'error', message: status.bootError, at: Date.now() })
@@ -440,6 +440,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       // 空状态工作目录按 host 隔离：切换到哪个 host 就显示哪个 host
       // 自己选过的目录（未选则等待用户选择），绝不沿用别的
       // host 的路径。
+      draftDirectories: undefined,
       emptyCwd: emptyCwdByHost[hostId] ?? undefined,
       emptyCwdByHost,
       ...(!get().selectedHostId ? initialPaneView(target, hostId) : {}),

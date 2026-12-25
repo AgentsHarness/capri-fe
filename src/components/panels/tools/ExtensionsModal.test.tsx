@@ -5,7 +5,7 @@ import { useChatStore } from '../../../store/chat'
 import { useUiStore } from '../../../store/ui'
 
 // transport 直连 host：单测里全部换成可控 mock。
-const { transportMock } = vi.hoisted(() => ({
+const { transportMock, featureOverride } = vi.hoisted(() => ({
   transportMock: {
     extensions: vi.fn(),
     hooksList: vi.fn(),
@@ -16,8 +16,17 @@ const { transportMock } = vi.hoisted(() => ({
     // historyPins 等模块加载期注册 onEvent 回调
     onEvent: vi.fn(() => () => {}),
   },
+  featureOverride: { current: undefined as ((id?: string) => unknown) | undefined },
 }))
 vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
+vi.mock('../../../store/chat/runtimeFeatures', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../store/chat/runtimeFeatures')>()
+  return {
+    ...actual,
+    runtimeFeatures: (id?: string, owner?: Parameters<typeof actual.runtimeFeatures>[1]) =>
+      (featureOverride.current?.(id) as ReturnType<typeof actual.runtimeFeatures>) ?? actual.runtimeFeatures(id, owner),
+  }
+})
 
 import { ExtensionsModal } from './ExtensionsModal'
 
@@ -84,6 +93,7 @@ function clickText(text: string) {
 
 describe('ExtensionsModal', () => {
   beforeEach(() => {
+    featureOverride.current = undefined
     transportMock.extensions.mockReset().mockResolvedValue(payload)
     transportMock.hooksList.mockReset().mockResolvedValue(liveHooks)
     transportMock.hooksAction.mockReset().mockResolvedValue({})
@@ -207,6 +217,75 @@ describe('ExtensionsModal', () => {
     expect(await screen.findByText('plug')).not.toBeNull()
     // source 出现在组头 + 插件行
     expect(screen.getAllByText('github.com/x').length).toBeGreaterThan(0)
+    // 无 managePlugins 权限时不渲染启停按钮
+    expect(screen.queryByRole('button', { name: '启用' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '停用' })).toBeNull()
+  })
+
+  it('plugins tab：授予 managePlugins 时支持启停并刷新目录', async () => {
+    const pluginsLoad = vi.fn().mockResolvedValue({
+      plugins: [
+        { name: 'kit-off', source: 'project', enabled: false, version: '1.0.0' },
+        { name: 'kit-on', source: 'global', enabled: true },
+        { name: 'kit-unknown', source: 'builtin' },
+      ],
+      hooks: [],
+      skills: [],
+    })
+    const pluginsToggle = vi.fn().mockResolvedValue({ ok: true })
+    const agyMockFeatures = {
+      plugins: { key: 'agy.plugins', load: (sessionId: string, cwd?: string) => pluginsLoad(sessionId, cwd) },
+      managePlugins: { key: 'agy.plugins', manage: true, toggle: (params: unknown) => pluginsToggle(params) },
+    }
+    featureOverride.current = (id?: string) => (id === 'agy' ? agyMockFeatures : undefined)
+    useChatStore.setState({
+      hooksVersion: 0, catalogs: undefined, conn: 'ready', sessionId: 'sess-1',
+      ...connectedRuntime('agy', { 'agy.plugins': true, 'agy.plugins.manage': true }),
+      cwd: '/repo',
+      statusText: '',
+    })
+    useUiStore.setState({ overlay: { kind: 'extensions', tab: 'plugins' } })
+
+    render(<ExtensionsModal />)
+    expect(await screen.findByText('kit-off')).not.toBeNull()
+    expect(screen.getByRole('button', { name: '启用' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '停用' })).toBeEnabled()
+    // enabled 未知的条目不渲染启停按钮
+    expect(screen.getAllByRole('button', { name: /启用|停用/ })).toHaveLength(2)
+
+    pluginsLoad.mockResolvedValueOnce({
+      plugins: [
+        { name: 'kit-off', source: 'project', enabled: true, version: '1.0.0' },
+        { name: 'kit-on', source: 'global', enabled: true },
+        { name: 'kit-unknown', source: 'builtin' },
+      ],
+      hooks: [],
+      skills: [],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '启用' }))
+    expect(pluginsToggle).toHaveBeenCalledWith({
+      sessionId: 'sess-1',
+      cwd: '/repo',
+      name: 'kit-off',
+      enabled: true,
+    })
+    await act(async () => {})
+    expect(pluginsLoad).toHaveBeenCalledTimes(2)
+    expect(useChatStore.getState().statusText).toBe('已启用插件 kit-off')
+    expect(screen.getAllByRole('button', { name: '停用' })).toHaveLength(2)
+
+    pluginsToggle.mockRejectedValueOnce(new Error('cli failed'))
+    pluginsLoad.mockResolvedValueOnce({
+      plugins: [
+        { name: 'kit-off', source: 'project', enabled: true, version: '1.0.0' },
+        { name: 'kit-on', source: 'global', enabled: true },
+        { name: 'kit-unknown', source: 'builtin' },
+      ],
+      hooks: [],
+      skills: [],
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: '停用' })[0])
+    expect(await screen.findByText('kit-on: cli failed')).toBeInTheDocument()
   })
 
   it('skills tab：启停后刷新对应会话的 agent 注册表', async () => {

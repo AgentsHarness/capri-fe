@@ -149,12 +149,16 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const current: Category = cats.find((c) => c.key === active) ?? cats[0]
 
   const filter = query.trim().toLowerCase()
+  const matchesPrediction = filter !== '' && 'codex输入预测'.includes(filter.replaceAll(' ', '')) &&
+    agents.some(agent => agent.id === 'codex')
   const visibleCats = cats.filter(({ key, label }) => {
     const details = categoryDetails[key]
+    if (key === 'agent' && matchesPrediction) return true
     if (key === 'display' && THEMES.some(theme => theme.name.toLowerCase().includes(filter))) return true
     return [label, details.description, details.keywords].some(text => text.toLowerCase().includes(filter))
   })
   const activate = (key: CategoryKey) => {
+    if (key === 'agent' && matchesPrediction) setAgentId('codex')
     if (active === 'capri') setKeepCapriMounted(true)
     setActive(key)
   }

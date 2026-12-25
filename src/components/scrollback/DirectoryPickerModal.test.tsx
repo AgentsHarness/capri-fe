@@ -314,6 +314,19 @@ describe('DirectoryPickerModal', () => {
     expect(onClose).toHaveBeenCalledTimes(3)
   })
 
+  it('首次读取期间粘贴的附加目录会保留并在选择时验证', async () => {
+    let resolveList: ((v: ListLocalDirsResult) => void) | undefined
+    listMock.mockImplementationOnce(() => new Promise(resolve => { resolveList = resolve }))
+      .mockResolvedValueOnce(listed('/docs'))
+    renderModal('/repo')
+    fireEvent.change(draftInput(), { target: { value: '/docs' } })
+    resolveList?.(listed('/repo'))
+    await screen.findByText('此目录没有子目录')
+    expect(draftInput().value).toBe('/docs')
+    fireEvent.click(screen.getByRole('button', { name: '选择此目录' }))
+    await waitFor(() => expect(onPick).toHaveBeenCalledWith('/docs'))
+  })
+
   it('空目录 / 读取中 各自的状态文案', async () => {
     let resolveList: ((v: ListLocalDirsResult) => void) | undefined
     listMock.mockImplementation(

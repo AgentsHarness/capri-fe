@@ -46,6 +46,7 @@ export function finalizeTurn(
   get: () => ChatState,
   stopReason: string | undefined,
   wireElapsedMs?: number,
+  predictionTurnId?: string,
 ): void {
   const { flushStreamBuf } = streamFor(get)
   // 流式缓冲先落库：收口前的最后一段思考文本不能丢（兜底定时器路径
@@ -104,12 +105,12 @@ export function finalizeTurn(
       // 重写会抹掉已盖的 turnStartMs/streamStartMs，随后
       // rejectClosedTurnAgentOutput 会把下一个自动唤醒轮的 thought/正文
       // 当成"上一回合的迟到输出"整轮丢掉（只剩工具行和标记）。
-      lastCompletedTurn: completedTurnStamp(
-        s.lastCompletedTurn,
-        turnStart,
-        s.currentStreamStartMs,
-        Date.now(),
-      ),
+      lastCompletedTurn: {
+        ...completedTurnStamp(s.lastCompletedTurn, turnStart, s.currentStreamStartMs, Date.now()),
+        // The trailing done event closes the same turn a second time.
+        prediction: !wasLive ? s.lastCompletedTurn?.prediction
+          : predictionTurnId && !bashTurn && hasOutput ? { sourceTurnId: predictionTurnId } : undefined,
+      },
       turnStartedAt: undefined,
       currentPromptId: undefined,
       promptAcceptedAt: undefined,

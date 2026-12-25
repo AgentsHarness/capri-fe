@@ -8,6 +8,7 @@ import type {
 import type { ExtensionsPayload, McpListServer, SettingsPatch, SettingsPayload } from '../../api/transport'
 import type { MemoryCommandOutcome, MemoryListing } from '../../lib/memory'
 import type { Extension } from './extensions'
+import { agyFeatures } from './providers/agy'
 import { dshFeatures } from './providers/dsh'
 import { codexCatalogs } from './providers/codexCatalogs'
 import { grokFeatures } from './providers/grok'
@@ -103,6 +104,10 @@ export type RuntimeFeatures = {
   team?: Slot & { read: (target: Target) => Promise<DSHTeamState> }
   manageTeam?: Slot & { update: (target: Target, change: DSHTeamChange, key?: string) => Promise<DSHTeamState> }
   manageHooks?: Slot & { change: (sessionId: string, hook?: ExtensionHook) => Promise<unknown> }
+  managePlugins?: Slot & {
+    idle?: boolean
+    toggle: (params: { sessionId: string; name: string; enabled: boolean; cwd?: string }) => Promise<unknown>
+  }
   skillInput?: Slot & {
     commandPrefix?: string
     // Without a native block encoder, resolve the exact registered skill command.
@@ -118,6 +123,7 @@ export type RuntimeFeatures = {
 }
 
 const providersFor = paneService(({ transport }) => new Map<string, RuntimeFeatures>([
+  ['agy', agyFeatures(transport)],
   ['codex', codexCatalogs(transport)],
   ['dsh', dshFeatures(transport)],
   ['grok', grokFeatures(transport)],

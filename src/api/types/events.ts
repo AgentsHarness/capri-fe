@@ -178,6 +178,7 @@ type ExplicitEvent =
   | {
       type: 'turn_completed'
       sessionId?: string
+      predictionTurnId?: string
       /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
       msgSeq?: number
       /** Relayed x.ai update (host shape — stop_reason / agent_result / usage). */

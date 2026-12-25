@@ -19,6 +19,10 @@ import type { TransportCore } from '../transport'
 const READ_ONLY = new Set([
   '/api/extensions/pi/session/read',
   '/api/extensions/pi/mcp/list',
+  '/api/extensions/agy/mcp/list',
+  '/api/extensions/agy/plugins/list',
+  '/api/extensions/agy/skills/list',
+  '/api/extensions/agy/hooks/list',
   '/api/extensions/pi/skills/list',
   '/api/extensions/grok/fs/read-file',
   '/api/extensions/dsh/share/read',
@@ -113,6 +117,8 @@ const MUTATIONS = new Set([
   '/api/extensions/dsh/share/manage',
   '/api/extensions/grok/terminal/manage',
   '/api/extensions/pi/mcp/manage',
+  '/api/extensions/agy/mcp/manage',
+  '/api/extensions/agy/plugins/manage',
   '/api/extensions/pi/session/abort-retry',
   '/api/extensions/dsh/schedule/manage',
   '/api/extensions/dsh/sidechat/manage',
@@ -121,6 +127,7 @@ const MUTATIONS = new Set([
   '/api/extensions/codex/processes/input',
   '/api/extensions/codex/realtime/manage',
   '/api/extensions/codex/turns/sample',
+  '/api/extensions/codex/turns/manage',
   '/api/extensions/codex/hooks/manage',
   '/api/extensions/codex/mcp/manage',
   '/api/extensions/codex/memory/manage',
@@ -318,9 +325,11 @@ describe('RPC mutation 幂等键静态覆盖', () => {
     } as TransportCore)
     for (const action of Object.values(native)) {
       const provider = action.key.split('.')[0] as keyof typeof clients
-      await clients[provider].native(action, target, {})
+      const client = clients[provider]
+      if (!('native' in client)) throw new Error(`Missing native handler for ${action.key}`)
+      await client.native(action, target, {})
     }
-    for (const provider of [clients.codex, clients.dsh, clients.pi]) {
+    for (const provider of [clients.agy, clients.codex, clients.dsh, clients.pi]) {
       await provider.changeMcp(target, { action: 'toggle', name: 'fixture', enabled: false })
     }
     expect([...MUTATIONS].filter((p) => !keyed.has(p))).toEqual([])

@@ -8,7 +8,7 @@ import { busyPlausibleForView, wireElapsedMs } from '../turnStatus'
 import { turnFailureMarkerSuppressed } from '../turnLifecycle'
 import { modelLabel } from '../model'
 import { appendEntry, showModelSwitch } from '../entries'
-import { applyFollowUps } from '../followUps'
+import { applyFollowUps, applyPromptPrediction } from '../followUps'
 import {
   parseScheduledTask,
   removeScheduledTask,
@@ -358,6 +358,13 @@ export function handleNotifApps(
           // ── misc ─────────────────────────────────────────────────────
           // 实时和历史建议已在各自的入口归一。
           case 'follow_ups': {
+            if (typeof fields.prediction === 'string') {
+              const state = get()
+              if (ev.sessionId && ev.sessionId === state.sessionId && ev.msgSeq == null) {
+                applyPromptPrediction(set, state, fields.sourceTurnId, fields.prediction)
+              }
+              break
+            }
             // 同 busy 防线：follow_ups 由 host 在回合结束时广播，sid 可能错标
             // 或缺省（见 host sessionIdFrom 注释）——别的会话的回合结束建议
             // 不能出现在本会话输入框上方（点选还会把跟进消息发进本会话）。

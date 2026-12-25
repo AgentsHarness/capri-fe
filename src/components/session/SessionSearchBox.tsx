@@ -44,6 +44,7 @@ export function SessionSearchBox({
     const runtime = currentRuntime(s)
     return !s.guestIdentity && runtime?.capabilities.nativeHistorySearch ? runtime.id : undefined
   })
+  const summaryOnly = useChatStore(s => currentRuntime(s)?.capabilities.historySummaryOnly)
   const sessions = useChatStore(s => s.sessions)
   const workspaces = useChatStore(s => s.workspaces)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -131,7 +132,9 @@ export function SessionSearchBox({
               inputRef.current?.blur()
             }
           }}
-          placeholder={currentOnly ? '查找当前会话中的消息…' : fullText || searchRuntime ? '搜索标题、目录及当前 Agent 的会话全文…' : '搜索已加载的标题与目录…'}
+          placeholder={currentOnly ? '查找当前会话中的消息…'
+            : searchRuntime && summaryOnly ? '搜索标题、目录及当前 Agent 的会话摘要…'
+            : fullText || searchRuntime ? '搜索标题、目录及当前 Agent 的会话全文…' : '搜索已加载的标题与目录…'}
           spellCheck={false}
           className="min-w-0 flex-1 bg-transparent text-[12px] text-gn-fg outline-none placeholder:text-gn-gutter"
         />

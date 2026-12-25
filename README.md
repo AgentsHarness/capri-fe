@@ -13,7 +13,7 @@
   <a href="https://github.com/AgentsHarness/capri-fe/issues">反馈</a>
 </p>
 
-**Capri 是轻量级的多 Agent 远程协作平台。** FE 是它的浏览器端，支持 **Pi、Grok Build、Codex 和 DeepSeek Harness**。同一套界面适配桌面和手机。Agent 在你选中的 Host 上读写文件、执行命令。
+**Capri 是轻量级的多 Agent 远程协作平台。** FE 是它的浏览器端，支持 **Pi、Grok Build、Codex、DeepSeek Harness 和 Antigravity CLI**。同一套界面适配桌面和手机。Agent 在你选中的 Host 上读写文件、执行命令。
 
 <p align="center">
   <img src="docs/screenshot.png" width="76%" alt="Grok 深色主题：按工作区排列的会话、子 Agent 进度和逐行代码差异">

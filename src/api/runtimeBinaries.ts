@@ -2,6 +2,7 @@ import { transport } from './client'
 import { SESSION_PATH } from './types/session.generated'
 
 export const runtimeBinaries = [
+  { id: 'agy', name: 'Antigravity CLI' },
   { id: 'codex', name: 'Codex' },
   { id: 'dsh', name: 'DSH' },
   { id: 'grok', name: 'Grok Build' },

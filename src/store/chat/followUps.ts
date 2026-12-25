@@ -1,5 +1,17 @@
 import type { FollowUp } from '../../api/types'
 import type { ChatState, SetState } from './types'
+import { turnIsLive } from './turnStatus'
+
+export function applyPromptPrediction(set: SetState, state: ChatState, sourceTurnId: unknown, value: unknown) {
+  const turn = state.lastCompletedTurn
+  const prediction = turn?.prediction
+  if (!prediction || prediction.sourceTurnId !== sourceTurnId || prediction.text ||
+      turnIsLive(state) || typeof value !== 'string') return
+  const text = sanitizeFollowUpLabel(value.replace(/\s+/g, ' '))
+  if (text && !/^[!/]/.test(text)) {
+    set({ lastCompletedTurn: { ...turn, prediction: { ...prediction, text } } })
+  }
+}
 
 export function applyMcpInitProgress(set: SetState, params: unknown): void {
   const p =

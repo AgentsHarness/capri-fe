@@ -174,7 +174,92 @@ describe('extractToolDetail — read', () => {
     expect(detail({ rawOutput: { FileContent: { content: '' } }, content }, 'read')).toMatchObject({ content: '', empty: true })
   })
 
-  it('图片只在成功且缺少原始结果时使用工作区路径', () => {
+  it('agy read_file 图片占位文字转为工作区图片预览，保留失败/非图片/其他运行时文字', () => {
+    const path = '/Users/benin/.gemini/antigravity-cli/brain/s1/scratch/rendered_page_1.png'
+    const agyRead = {
+      runtimeId: 'agy',
+      name: 'read_file',
+      status: 'completed',
+      title: 'File ../.gemini/antigravity-cli/brain/s1/scratch/rendered_page_1.png',
+      locations: [{ path }],
+      rawInput: { Path: path, ImageOptions: { MediaResolution: 'high' } },
+      rawOutput: 'Showing binary file of type image/png (MediaResolution=high)',
+      content: [{ type: 'content', content: { type: 'text', text: 'Showing binary file of type image/png (MediaResolution=high)' } }],
+    }
+    expect(detail(agyRead, 'read')).toMatchObject({
+      path,
+      media: 'image',
+      imageMime: 'image/png',
+      workspacePath: path,
+      content: undefined,
+    })
+    expect(detail({ ...agyRead, locations: undefined }, 'read')).toMatchObject({
+      path,
+      media: 'image',
+      workspacePath: path,
+    })
+    expect(detail({
+      ...agyRead,
+      rawOutput: 'Showing binary file of type image/jpeg',
+      content: undefined,
+    }, 'read')).toMatchObject({
+      media: 'image',
+      imageMime: 'image/jpeg',
+      workspacePath: path,
+      content: undefined,
+    })
+    // 未来 agy 若同时内嵌图片块，优先用内嵌图片
+    expect(detail({
+      ...agyRead,
+      content: [
+        { type: 'content', content: { type: 'text', text: 'Showing binary file of type image/png (MediaResolution=high)' } },
+        { type: 'content', content: { type: 'image', mimeType: 'image/png', data: 'aGk=' } },
+      ],
+    }, 'read')).toMatchObject({
+      media: 'image',
+      content: 'aGk=',
+      imageMime: 'image/png',
+      workspacePath: undefined,
+    })
+    // 非 agy 运行时、失败态、缺少路径或不支持的格式保持原文/错误
+    expect(detail({ ...agyRead, runtimeId: 'dsh' }, 'read')).toMatchObject({
+      content: 'Showing binary file of type image/png (MediaResolution=high)',
+      media: undefined,
+      workspacePath: undefined,
+    })
+    expect(detail({ ...agyRead, status: 'failed' }, 'read')).toMatchObject({
+      error: 'Showing binary file of type image/png (MediaResolution=high)',
+      workspacePath: undefined,
+    })
+    expect(detail({ ...agyRead, locations: undefined, rawInput: undefined }, 'read')).toMatchObject({
+      content: 'Showing binary file of type image/png (MediaResolution=high)',
+      workspacePath: undefined,
+    })
+    expect(detail({ ...agyRead, status: 'in_progress' }, 'read')).toMatchObject({
+      content: 'Showing binary file of type image/png (MediaResolution=high)',
+      workspacePath: undefined,
+    })
+    expect(detail({
+      ...agyRead,
+      rawOutput: 'Showing binary file of type image/heic (MediaResolution=high)',
+      content: undefined,
+    }, 'read')).toMatchObject({
+      content: 'Showing binary file of type image/heic (MediaResolution=high)',
+      media: undefined,
+      workspacePath: undefined,
+    })
+    expect(detail({
+      ...agyRead,
+      rawOutput: 'Showing binary file of type image/png (MediaResolution=high)\nextra',
+      content: undefined,
+    }, 'read')).toMatchObject({
+      content: 'Showing binary file of type image/png (MediaResolution=high)\nextra',
+      media: undefined,
+      workspacePath: undefined,
+    })
+  })
+
+  it('Codex/通用图片只在成功且缺少原始结果时使用工作区路径', () => {
     const path = '/tmp/screenshot.PNG'
     const read = { status: 'completed', locations: [{ path }] }
     expect(detail(read, 'read')).toMatchObject({ path, media: 'image', workspacePath: path })
@@ -401,6 +486,42 @@ describe('extractToolDetail — edit', () => {
     expect(d.insertions).toBe(1)
     expect(d.deletions).toBe(0)
     expect(d.lines.some((l) => l.text === 'three' && l.kind === 'insert')).toBe(true)
+  })
+
+  it('大文件全文 ACP diff 块只渲染局部变更 hunk 与真实增删行数，不退化成全删全增', () => {
+    const oldLines: string[] = []
+    const newLines: string[] = []
+    for (let i = 1; i <= 1200; i++) {
+      oldLines.push(`const line${i} = ${i}`)
+      if (i === 50) {
+        newLines.push('const line50 = 500', 'const added = true')
+      } else if (i === 900) {
+        // deleted
+      } else {
+        newLines.push(`const line${i} = ${i}`)
+      }
+    }
+    const d = detail(
+      {
+        runtimeId: 'agy',
+        title: 'File src/big.ts',
+        rawInput: { Path: '/ws/src/big.ts' },
+        content: [{ type: 'diff', path: '/ws/src/big.ts', oldText: oldLines.join('\n') + '\n', newText: newLines.join('\n') + '\n' }],
+      },
+      'edit',
+    )
+    if (d.kind !== 'edit') throw new Error('expected edit')
+    expect(d.path).toBe('/ws/src/big.ts')
+    expect(d.insertions).toBe(2)
+    expect(d.deletions).toBe(2)
+    expect(d.lines.filter((l) => l.kind === 'gap').map((l) => l.text)).toEqual(['… 843 unchanged lines'])
+    expect(d.lines.length).toBeLessThan(30)
+    expect(d.lines).toEqual(expect.arrayContaining([
+      { kind: 'delete', oldNo: 50, text: 'const line50 = 50' },
+      { kind: 'insert', newNo: 50, text: 'const line50 = 500' },
+      { kind: 'insert', newNo: 51, text: 'const added = true' },
+      { kind: 'delete', oldNo: 900, text: 'const line900 = 900' },
+    ]))
   })
 
   it('hunk 间 gap 文案带不变行数（TUI hunk_gap_lines）', () => {
@@ -819,17 +940,17 @@ describe('extractToolDetail — diff 内部逻辑', () => {
     expect((d.deletions)).toBe(1)
   })
 
-  it('超大 hunk（>400 行对）退化为全删+全插', () => {
+  it('大文件末尾追加 1 行（>400 行对）仍精确差分并保留上下文，不再退化为全删全插', () => {
     const big = Array.from({ length: 300 }, (_, i) => `line${i}`).join('\n')
     const d = detail(
       { rawInput: { path: 'x' }, content: { type: 'diff', oldText: big, newText: big + '\nnewline' } },
       'edit',
     )
     if (d.kind !== 'edit') throw new Error('expected edit')
-    // 300 + 301 行 > 400 → 不走 Myers，直接全删全插
-    expect(d.lines.some((l) => l.kind === 'equal')).toBe(false)
-    expect(d.insertions).toBe(301)
-    expect(d.deletions).toBe(300)
+    expect(d.insertions).toBe(1)
+    expect(d.deletions).toBe(0)
+    expect(d.lines.filter((l) => l.kind === 'equal').length).toBe(3)
+    expect(d.lines.some((l) => l.kind === 'insert' && l.text === 'newline' && l.newNo === 301)).toBe(true)
   })
 })
 describe('extractToolDetail 畸形 wire 字段（wire 不做运行时校验，渲染期绝不能抛）', () => {

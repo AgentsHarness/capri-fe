@@ -25,6 +25,7 @@ import {
 } from './pasteChips'
 import { buildComposerBlocks } from '../../lib/composerBlocks'
 import { useCodexTheme } from '../../store/theme'
+import { usePromptPrediction } from './usePromptPrediction'
 
 type ComposerDraftOptions = {
   taRef: RefObject<HTMLTextAreaElement | null>
@@ -52,6 +53,7 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
   // onSelect/keyup/mouseup mirror it here for the paste preview overlay.
   const [caretPos, setCaretPos] = useState(0)
   const [shellMode, setShellMode] = useState(false)
+  const prediction = usePromptPrediction(guest)
   /** Counter for clipboard images without a filename (TUI `[Image #N]`). */
   const unnamedImgRef = useRef(0)
 
@@ -277,7 +279,7 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
     remeasure()
     window.addEventListener('resize', remeasure)
     return () => window.removeEventListener('resize', remeasure)
-  }, [surface, text, chips, taRef, codex])
+  }, [surface, text, chips, taRef, codex, prediction.text])
 
   // Restore the caret after a programmatic text edit (chip insert/expand).
   // Runs once per pending request (deps on pendingCaret) — the request is
@@ -297,6 +299,7 @@ export function useComposerDraft({ taRef, guest, isTouch }: ComposerDraftOptions
   ), [chips])
 
   return {
+    prediction,
     text,
     setText,
     chips,

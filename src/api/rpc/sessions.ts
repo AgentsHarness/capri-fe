@@ -463,6 +463,7 @@ export const sessionsRpc = {
     idempotencyKey?: string
   }): Promise<{
     runtimeId?: string
+    predictionTurnId?: string
     deferred?: boolean
     models?: unknown
     modes?: unknown
@@ -476,6 +477,7 @@ export const sessionsRpc = {
     )) as Record<string, unknown> | null | undefined
     return {
       ...(typeof res?.runtimeId === 'string' && res.runtimeId ? { runtimeId: res.runtimeId } : {}),
+      ...(typeof res?.predictionTurnId === 'string' ? { predictionTurnId: res.predictionTurnId } : {}),
       models: res?.models,
       modes: res?.modes,
       configOptions: res?.configOptions,

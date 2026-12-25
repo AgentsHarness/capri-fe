@@ -43,6 +43,7 @@ export function resetSessionState(
     cwd: undefined,
     draftActive: false,
     emptyCwd: undefined,
+    draftDirectories: undefined,
     emptyCwdByHost: {},
     // worktree 开关是空状态的一次性意图：会话锚定后即失效（首条消息已经
     // 用过它），下次落到空状态要从关开始，不能带着上次的开关与名称。

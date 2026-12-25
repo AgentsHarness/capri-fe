@@ -35,7 +35,10 @@ vi.mock('../../api/client', () => ({
     isLocalDirect: vi.fn(() => false),
     lastLiveEventAt: vi.fn(() => undefined),
     listHosts: vi.fn(async () => ({ hosts: [] })),
-    providers: { grok: { extensions: vi.fn(async () => ({ skills: [] })), setMode: vi.fn() } },
+    providers: {
+      grok: { extensions: vi.fn(async () => ({ skills: [] })), setMode: vi.fn() },
+      codex: { native: vi.fn(async () => ({})) },
+    },
     queueInterject: vi.fn(async () => {}),
     interject: vi.fn(async () => {}),
   },
@@ -56,6 +59,88 @@ beforeAll(() => {
 afterAll(() => {
   // @ts-expect-error cleanup mock
   delete Element.prototype.scrollIntoView
+})
+
+describe('Codex 输入预测', () => {
+  const initial = useChatStore.getState()
+  const { handleEvent } = initial
+  const predict = transport.providers.codex.native
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useChatStore.setState({
+      ...connectedRuntime('codex', { 'codex.turns': true, 'codex.turns.manage': true }),
+      sessionId: 's', cwd: '/repo', conn: 'busy', currentPromptId: 'p', turnStartedAt: Date.now(),
+      entries: [{ id: 'a', kind: 'assistant', text: '要运行测试吗？', streaming: true }],
+      refreshSessionStats: vi.fn(),
+    })
+  })
+  afterEach(() => useChatStore.setState(initial, true))
+
+  function finish() {
+    act(() => {
+      handleEvent({ type: 'turn_completed', sessionId: 's', predictionTurnId: 't', stopReason: 'end_turn', update: { prompt_id: 'p' } })
+      handleEvent({ type: 'done', sessionId: 's', stopReason: 'end_turn', meta: { promptId: 'p' } })
+    })
+  }
+  function suggest(sourceTurnId = 't', sessionId = 's') {
+    act(() => handleEvent({ type: 'follow_ups', sessionId, params: { sourceTurnId, prediction: '运行测试' } }))
+  }
+
+  it.each(['Tab', 'ArrowRight', 'Enter'])('只采纳同一会话同一轮的预测，%s 填入后可编辑', async key => {
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    finish()
+    await waitFor(() => expect(predict).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ action: 'prediction' }), { cwd: '/repo', sessionId: 's' }, { sourceTurnId: 't' }, undefined))
+    suggest('old')
+    suggest('t', 'other')
+    expect(screen.queryByRole('button', { name: '填入预测' })).toBeNull()
+    suggest()
+    expect(input).toHaveValue('')
+    fireEvent.keyDown(input, { key, isComposing: true })
+    fireEvent.keyDown(input, { key, keyCode: 229 })
+    fireEvent.keyDown(input, { key, repeat: true })
+    expect(input).toHaveValue('')
+    fireEvent.keyDown(input, { key })
+    fireEvent.keyDown(input, { key, repeat: true })
+    expect(input).toHaveValue('运行测试')
+    expect(transport.prompt).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: '运行测试并汇报结果' } })
+    expect(input).toHaveValue('运行测试并汇报结果')
+    expect(screen.queryByRole('button', { name: '填入预测' })).toBeNull()
+  })
+
+  it('Esc 忽略预测后，重复通知不会把它重新显示出来', () => {
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    finish()
+    suggest()
+    expect(screen.getByRole('button', { name: '填入预测' })).toBeVisible()
+    fireEvent.keyDown(input, { key: 'Escape' })
+    suggest()
+    expect(screen.queryByRole('button', { name: '填入预测' })).toBeNull()
+    expect(input).toHaveValue('')
+    expect(predict).not.toHaveBeenCalled()
+  })
+
+  it('草稿和输入法组合期间隐藏预测，清空后复用同一轮的结果', async () => {
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '保留草稿' } })
+    finish()
+    await waitFor(() => expect(predict).toHaveBeenCalledTimes(1))
+    suggest()
+    expect(input).toHaveValue('保留草稿')
+    expect(screen.queryByRole('button', { name: '填入预测' })).toBeNull()
+    fireEvent.change(input, { target: { value: '' } })
+    expect(input).toHaveAttribute('placeholder', '运行测试')
+    fireEvent.compositionStart(input)
+    expect(screen.queryByRole('button', { name: '填入预测' })).toBeNull()
+    fireEvent.compositionEnd(input)
+    fireEvent.click(screen.getByRole('button', { name: '填入预测' }))
+    expect(input).toHaveValue('运行测试')
+    expect(predict).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('断线时保留输入区', () => {

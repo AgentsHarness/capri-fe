@@ -56,7 +56,7 @@ export function PromptTime({
   // /timestamps toggle (TUI scrollback_pane show_timestamps) — one gate
   // here covers every PromptTime call site.
   const showTimestamps = useUiStore((s) => s.showTimestamps)
-  if (!showTimestamps || ts == null || !Number.isFinite(ts)) return null
+  if (!showTimestamps || ts == null || ts <= 0 || !Number.isFinite(ts)) return null
   const { short, full } = promptTimes(ts)
   if (footer) {
     return <time title={full}>{footerTime.format(ts).replace(/\s/g, '')}</time>

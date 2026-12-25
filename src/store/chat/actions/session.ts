@@ -495,12 +495,17 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       return
     }
     const draft = cur.sessionId ? undefined : draftMode(cur)
+    const draftDirectories = !cur.sessionId && (startCwd === cur.emptyCwd || cur.emptyWorktree) ? cur.draftDirectories : undefined
+    if (draftDirectories?.length && !currentRuntime(cur)?.capabilities.additionalDirectories) {
+      pushToast('当前运行时不支持附加工作目录')
+      return
+    }
     const agentPreset = draft?.agentPreset?.id
     if (agentPreset && !canChooseAgentPreset(cur)) {
       pushToast('当前运行时无法确认所选对话模式')
       return
     }
-    resetSessionState(set, { draftActive: true, newSessionPending: true, pendingModel: pending, emptyCwd: startCwd })
+    resetSessionState(set, { draftActive: true, newSessionPending: true, pendingModel: pending, emptyCwd: startCwd, draftDirectories })
     const newSessionGen = runtime.sessionSwitchGen
     const hostScope = captureAsyncScope(get)
     const creationScope = workspaceScope(get())
@@ -547,6 +552,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       }
       const res = await transport.newSession({
         runtimeId,
+        ...(draftDirectories?.length ? { additionalDirectories: draftDirectories } : {}),
         ...(agentPreset ? { agentPreset } : {}),
         ...(runtimeMode ? { runtimeMode } : {}),
         ...(runtimeModel ? {
@@ -637,7 +643,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       throw error
     } finally {
       if (runtime.sessionSwitchGen === newSessionGen) {
-        set({ newSessionPending: false, ...(get().sessionId ? { pendingMode: undefined, pendingModel: undefined } : {}) })
+        set({ newSessionPending: false, ...(get().sessionId ? { draftDirectories: undefined, pendingMode: undefined, pendingModel: undefined } : {}) })
       }
     }
   },
@@ -667,6 +673,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     const update = {
       draftActive: true,
       emptyCwd: cwd,
+      draftDirectories: undefined,
       workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
       emptyWorktree: false, emptyWorktreeBusy: false, emptyWorktreeLabel: undefined,
       emptyCwdByHost: { ...state.emptyCwdByHost, [hostKey]: cwd },

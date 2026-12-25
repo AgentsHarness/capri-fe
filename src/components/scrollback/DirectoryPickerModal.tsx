@@ -1,6 +1,6 @@
 import { ModalHeader } from '../ui/ModalHeader'
 import { usePane } from '../../hooks/usePane'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   Check,
@@ -30,6 +30,7 @@ import { isRootedLocalPath, joinLocalPath, parentOfLocalPath } from '../../lib/l
 
 interface DirectoryPickerModalProps {
   canCreate?: boolean
+  title?: string
   open: boolean
   /** 优先起始目录（当前 emptyCwd，可空 → 宿主主目录）。 */
   initial?: string
@@ -41,6 +42,7 @@ interface DirectoryPickerModalProps {
 export function DirectoryPickerModal({
   open,
   canCreate = true,
+  title = '选择工作目录',
   initial,
   onClose,
   onPick,
@@ -61,6 +63,7 @@ export function DirectoryPickerModal({
   const inputRef = useRef<HTMLInputElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const req = useRef(0)
+  const editedDuringLoad = useRef(false)
 
   const resetCreate = useCallback(() => {
     setCreating(false)
@@ -76,6 +79,7 @@ export function DirectoryPickerModal({
   const load = useCallback(
     async (target: string): Promise<string | undefined> => {
       const id = ++req.current
+      editedDuringLoad.current = false
       setNewBusy(false)
       resetCreate()
       setLoading(true)
@@ -87,11 +91,11 @@ export function DirectoryPickerModal({
         setDir('')
         setDirs([])
         setError(res.error)
-        setDraft(res.path ?? target)
+        if (!editedDuringLoad.current) setDraft(res.path ?? target)
         return undefined
       }
       setDir(res.path)
-      setDraft(res.path)
+      if (!editedDuringLoad.current) setDraft(res.path)
       setHome(res.home)
       setDirs(res.dirs)
       return res.path
@@ -100,13 +104,14 @@ export function DirectoryPickerModal({
   )
 
   // 打开时初始化：优先 emptyCwd，空则让宿主给主目录。
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return
     setNewBusy(false)
     setDir('')
     setDirs([])
     setError(undefined)
     resetCreate()
+    setDraft(initial?.trim() || '')
     void load(initial?.trim() || '')
     const requests = req
     return () => { requests.current++ }
@@ -114,7 +119,7 @@ export function DirectoryPickerModal({
 
   // 进入/切换目录后聚焦并选中路径输入框，方便直接改写。
   useEffect(() => {
-    if (open) inputRef.current?.select()
+    if (open && !editedDuringLoad.current) inputRef.current?.select()
   }, [open, dir])
 
   // 新建文件夹输入行展开时聚焦；Esc 先收这一行，再谈关弹窗。
@@ -206,13 +211,13 @@ export function DirectoryPickerModal({
       className="fixed inset-0 z-50 flex items-start justify-center gn-modal-dim p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="选择工作目录"
+      aria-label={title}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
       <div tabIndex={-1} className="mt-8 w-full max-w-[480px] gn-modal-panel gn-directory">
-        <ModalHeader icon={FolderOpen} title="选择工作目录" onClose={onClose} />
+        <ModalHeader icon={FolderOpen} title={title} onClose={onClose} />
 
         <div className="px-4 py-3">
           <div className="flex items-center gap-2">
@@ -231,7 +236,10 @@ export function DirectoryPickerModal({
             <input
               ref={inputRef}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                editedDuringLoad.current = true
+                setDraft(e.target.value)
+              }}
               onKeyDown={(e) => {
                 // 输入法组字中的 Enter 是上屏候选词，不是「跳转」
                 // （中文目录名按回车选词会拿半截路径去跳）。

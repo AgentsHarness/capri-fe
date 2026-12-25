@@ -125,7 +125,9 @@ export function handleTurnEndEvent(
           // for" 标记优先用它；缺省回落 finalizeTurn 的本地推导。
           const railElapsed = wireElapsedMs(upd)
           const railEndTs = get().turnStartedAt
-          finalizeTurn(set, get, stopReason, railElapsed)
+          const predictionTurnId = stopReason === 'end_turn' && !historyReplayActive() && ev.msgSeq == null
+            ? ev.predictionTurnId : undefined
+          finalizeTurn(set, get, stopReason, railElapsed, predictionTurnId)
           if (stopReason === 'error' || stopReason === 'rate_limit') {
             // 失败原因已由 retry 横幅报过（同回合先到的 retry_state）→
             // 不再追加 "Turn failed: <同一原因>"（TUI terminal_marker 的

@@ -138,6 +138,27 @@ it('invalidates draft permissions and negotiated images when switching agents an
   expect(modeAccess(get()).enabled).toBe(false)
 })
 
+it('scopes additional directories to a single draft and retains them for a retry', async () => {
+  const agy = { id: 'agy', name: 'agy', available: true, capabilities: { additionalDirectories: true } }
+  set({ runtimeChoice: 'agy', runtimes: [agy, ...runtimes], draftDirectories: ['/old'] })
+  get().setEmptyCwd('/repo')
+  expect(get().draftDirectories).toBeUndefined()
+  set({ draftDirectories: ['/other'] })
+  set(chooseRuntime(get(), 'a'))
+  expect(get().draftDirectories).toBeUndefined()
+  set(chooseRuntime(get(), 'agy'))
+  set({ draftDirectories: ['/docs', '/lib'] })
+  vi.mocked(transport.newSession).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ sessionId: 'next', runtimeId: 'agy', cwd: '/repo' })
+  await get().send('first prompt')
+  await get().send('retry')
+  expect(transport.newSession).toHaveBeenCalledTimes(2)
+  for (const [config] of vi.mocked(transport.newSession).mock.calls) {
+    expect(config).toMatchObject({ cwd: '/repo', additionalDirectories: ['/docs', '/lib'] })
+  }
+  expect(get().draftDirectories).toBeUndefined()
+})
+
 it('keeps the DSH preset across directory and permission changes and sends it only on creation', async () => {
   const dsh = { id: 'dsh', name: 'DSH', available: true, capabilities: { ...caps, agentPresets: true } }
   set({ runtimeChoice: 'dsh', runtimes: [dsh], emptyCwd: undefined })

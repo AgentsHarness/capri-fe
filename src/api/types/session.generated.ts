@@ -5,6 +5,12 @@ export const CAPABILITY_VERSION = 12
 export const WORKSPACE_VERSION = 1
 
 export const SESSION_PATH = {
+  "AGYHooks": "/api/extensions/agy/hooks/list",
+  "AGYMcp": "/api/extensions/agy/mcp/list",
+  "AGYMcpManage": "/api/extensions/agy/mcp/manage",
+  "AGYPlugins": "/api/extensions/agy/plugins/list",
+  "AGYPluginsManage": "/api/extensions/agy/plugins/manage",
+  "AGYSkills": "/api/extensions/agy/skills/list",
   "Activity": "/api/session/activity",
   "ArchivedSessions": "/api/session/archived",
   "Branch": "/api/session/branch",
@@ -314,7 +320,14 @@ export const SESSION_PATH = {
 } as const
 
 export const CAPABILITIES = [
+  "additionalDirectories",
   "agentPresets",
+  "agy.hooks",
+  "agy.mcp",
+  "agy.mcp.manage",
+  "agy.plugins",
+  "agy.plugins.manage",
+  "agy.skills",
   "billing",
   "branchTree",
   "clientResponse",
@@ -458,6 +471,7 @@ export const CAPABILITIES = [
   "grok.terminal.manage",
   "grok.workflows",
   "grok.workflows.manage",
+  "historySummaryOnly",
   "host.goal",
   "host.goal.manage",
   "hostQueue",
@@ -527,6 +541,8 @@ export type Capability = typeof CAPABILITIES[number]
 export type ExtensionKey = Extract<Capability, `${string}.${string}`>
 
 export const EXTENSION_REQUIRES = {
+  "agy.mcp.manage": "agy.mcp",
+  "agy.plugins.manage": "agy.plugins",
   "codex.config.manage": "codex.config",
   "codex.context.manage": "codex.context",
   "codex.diagnostics.manage": "codex.diagnostics",

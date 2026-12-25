@@ -34,14 +34,14 @@ function readStats(stats: SessionStats): StatsReadout {
     if (tps == null || tps <= 0) return null
     return tps >= 1000 ? `${(tps / 1000).toFixed(1)}K tok/s` : `${Math.round(tps)} tok/s`
   }
+  const firstToken = stats.firstTokenAvgMs ?? 0
   return {
     turnsSteps: `${stats.turns} 轮 ${stats.steps} 步${stats.usageIsIncomplete ? ' · 用量不完整' : ''}`,
     llm: dur(stats.llmDurationMs),
     tool: dur(stats.toolDurationMs),
-    firstToken:
-      stats.firstTokenAvgMs != null && stats.firstTokenAvgMs > 0
-        ? `${Math.round(stats.firstTokenAvgMs / 1000)} s`
-        : null,
+    firstToken: firstToken <= 0 ? null : firstToken < 1000
+      ? `${firstToken} ms`
+      : `${Math.round(firstToken / 1000)} s`,
     tokRate: tokRate(stats.tokensPerSec),
     hitPct: stats.cacheHitRate > 0 ? Math.round(stats.cacheHitRate * 100) : null,
     // 老 host 可能只给 input/output；total 缺失时按二者之和兜底。
@@ -205,7 +205,9 @@ function SessionStatsBarBody() {
   return (
     <div
       className={`gn-stats ${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS} mt-1 pb-4 touch-pan-x overscroll-none`}
-      title={`回合 ${stats.turns} · 步 ${stats.steps} · LLM 总耗时 ${stats.llmDurationMs}ms${
+      title={`回合 ${stats.turns} · 步 ${stats.steps}${
+        stats.llmDurationMs > 0 ? ` · LLM 总耗时 ${stats.llmDurationMs}ms` : ''
+      }${
         stats.toolDurationMs != null ? ` · 工具耗时 ${stats.toolDurationMs}ms` : ''
       }${
         stats.firstTokenAvgMs != null

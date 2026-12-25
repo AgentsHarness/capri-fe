@@ -19,6 +19,7 @@ export type RuntimeSelection = {
   modelDeferred?: boolean
   currentModelId?: string
   modelImages?: boolean
+  draftDirectories?: string[]
   pendingMode?: { scope: string; patch?: ModePatch; agentPreset?: AgentPresetOption }
   runtimeModeSnapshot?: { scope: string; permission: string; plan?: boolean }
   modeWriting?: string
@@ -64,7 +65,7 @@ export function chooseRuntime(state: RuntimeState, id: string): Partial<ChatStat
   if (!currentRuntime({ ...state, sessionId: undefined, runtimeChoice: id })) return {}
   if (state.hostId) saveStr(`capri.runtime.${state.hostId}`, id)
   return {
-    draftActive: true, runtimeChoice: id, workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
+    draftActive: true, runtimeChoice: id, draftDirectories: undefined, workspaceEpoch: (state.workspaceEpoch ?? 0) + 1,
     pendingMode: undefined, modeWriting: undefined,
     pendingModel: undefined, models: [], modelName: undefined, currentModelId: undefined, reasoningEffort: undefined,
     modelImages: undefined, modelCatalogScope: undefined, modelDeferred: undefined, modelWriting: undefined, emptyWorktreeBusy: false,

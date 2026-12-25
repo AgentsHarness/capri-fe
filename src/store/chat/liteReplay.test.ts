@@ -204,6 +204,31 @@ afterEach(() => {
   useChatStore.setState({ entries: [], sessionId: undefined, cwd: undefined })
 })
 
+it('agy 精简回放从 args.steps 恢复最新待办，翻旧页不倒退、不补拉工具输出', async () => {
+  const page = (start: number, status: string) => litePage({
+    promptStarts: [0, 3], totalCount: 6, hasMore: start > 0,
+    updates: [
+      env(start, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '检查' } }),
+      env(start + 1, {
+        sessionUpdate: 'tool_call', runtimeId: 'agy', kind: 'other', name: 'update_steps',
+        toolCallId: 'steps-' + start, title: 'Run update_steps', status: 'completed',
+        args: { steps: [{ title: '构建', status }] }, _meta: { lite: { omitted: 339 } },
+      }),
+      env(start + 2, { sessionUpdate: 'turn_completed', stop_reason: 'end_turn' }),
+    ],
+  })
+  const load = vi.mocked(transport.loadSessionHistory)
+    .mockResolvedValueOnce(page(3, 'done'))
+    .mockResolvedValueOnce(page(0, 'pending'))
+  await useChatStore.getState().loadHistory(SID, CWD)
+  expect(useChatStore.getState().todos).toMatchObject([{ content: '构建', status: 'completed' }])
+  await useChatStore.getState().loadMoreHistory()
+  expect(load).toHaveBeenCalledWith(SID, CWD, { offset: 0, limit: 3, detail: 'lite' })
+  expect(useChatStore.getState().todoCounts?.completed).toBe(1)
+  expect(toolEntry()).toBeUndefined()
+  expect(fullCalls()).toHaveLength(0)
+})
+
 describe('detail 请求档位与 host 能力回显', () => {
   it.each([
     ['local', false],

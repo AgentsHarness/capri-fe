@@ -21,7 +21,9 @@ describe('PromptTime', () => {
   })
 
   it('ts 缺失 → null；shiftRight 调整 right 偏移', () => {
-    const { container } = render(<PromptTime />)
+    const { container, rerender } = render(<PromptTime />)
+    expect(container.firstChild).toBeNull()
+    rerender(<PromptTime ts={0} footer />)
     expect(container.firstChild).toBeNull()
 
     const ts = Date.now()

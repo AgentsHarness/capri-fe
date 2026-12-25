@@ -133,6 +133,20 @@ export function isTodoTool(tc: ToolCall): boolean {
   return v === 'TodoWrite' || v === 'todo_write' || v === 'UpdateTodos'
 }
 
+/** agy sends the whole plan as tool input. Lite history retains args even when rawInput is omitted. */
+export function agySteps(tc: ToolCall): unknown[] | undefined {
+  if (tc.runtimeId !== 'agy' || tc.status === 'failed') return
+  const name = nonBlankStr(tc.name) ?? toolTitle(tc).replace(/^Run /, '')
+  if (name !== 'update_steps') return
+  const args = tc.args
+  const steps = toolRawInput(tc)?.steps ??
+    (args && typeof args === 'object' && 'steps' in args ? args.steps : undefined)
+  // An explicit empty snapshot clears the panel. Bad input should leave the last plan intact.
+  if (Array.isArray(steps) && steps.every(step => nonBlankStr(step?.title))) {
+    return steps
+  }
+}
+
 export function isGoalTool(tc: ToolCall): boolean {
   const title = toolTitle(tc)
   if (title === 'update_goal' || title.startsWith('Goal:')) return true
@@ -262,12 +276,15 @@ export const toolsFor = paneService(() => {
    * bg_deferred_tools). Cleared when the transcript is reset.
    */
   const suppressedToolIds = new Set<string>()
+  // An agy completion may carry just the ID. Commit the snapshot only on success.
+  const pendingStepCalls = new Map<string, ToolCall>()
 
   function clearSuppressedTools() {
     suppressedToolIds.clear()
+    pendingStepCalls.clear()
   }
 
-  return { suppressedToolIds, clearSuppressedTools }
+  return { suppressedToolIds, pendingStepCalls, clearSuppressedTools }
 })
 
 export const { suppressedToolIds, clearSuppressedTools } = toolsFor()

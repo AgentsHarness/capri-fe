@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Puzzle } from 'lucide-react'
 import type { ExtensionsPayload } from '../../../api/transport'
 import type { ExtensionHook, ExtensionPlugin, ExtensionSkill } from '../../../api/types/extensions'
+import { PluginItem } from './PluginItem'
 import { SkillItem } from './SkillItem'
 import { WorkflowsTab } from './WorkflowsTab'
 import type { AgentSkill } from '../../../api/types'
@@ -236,6 +237,8 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
   const [hookBusyName, setHookBusyName] = useState<string>()
   const [skillBusyName, setSkillBusyName] = useState<string>()
   const [agentSkillError, setAgentSkillError] = useState<string>()
+  const [pluginBusyName, setPluginBusyName] = useState<string>()
+  const [pluginError, setPluginError] = useState<string>()
   const entry = useChatStore((s) => catalog(s, tab))
   const tabs = useChatStore(s => TABS.filter(t => canManageExtensions(s, t.id)).map(t => t.id).join(','))
   const writable = useChatStore(s => !!feature(s, 'manageHooks'))
@@ -253,7 +256,10 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
   const current = currentFeature(get, tab, scope)
   const refresh = () => {
     if (!current()) return
-    if (tab === 'plugins') invalidateCatalogs(set, 'commands', 'skills', 'workflows')
+    if (tab === 'plugins') {
+      invalidateCatalogs(set, 'commands', 'skills', 'hooks', 'workflows')
+      setPluginError(undefined)
+    }
     if (tab === 'skills') invalidateCatalogs(set, 'commands')
     if (tab === 'hooks' || tab === 'skills') {
       setHookToggleError(undefined)
@@ -295,6 +301,32 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
       setAgentSkillError(`${skill.name}: ${failure}`)
     } else set({ statusText: `已${enabled ? '启用' : '禁用'} skill ${skill.name}` })
     setSkillBusyName(undefined)
+  }
+
+  const togglePlugin = async (plugin: ExtensionPlugin) => {
+    const authorized = currentFeature(get, 'managePlugins', scope)
+    const plugins = authorized()
+    if (!plugins || (plugins.idle && !commandAccess(get()).idle) || !catalog(get(), 'plugins')?.data?.plugins.includes(plugin)) return
+    const { sessionId, cwd } = get()
+    if (!current() || pluginBusyName || plugin.enabled === undefined) return
+    setPluginBusyName(plugin.name)
+    setPluginError(undefined)
+    const enabled = plugin.enabled === false
+    let failure: string | undefined
+    try {
+      await plugins.toggle({ sessionId: sessionId ?? '', cwd, name: plugin.name, enabled })
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e)
+    }
+    if (!authorized()) return
+    invalidateCatalogs(set, 'plugins', 'commands', 'skills', 'hooks', 'workflows')
+    await readCatalog(get, set, 'plugins')
+    if (!authorized()) return
+    const row = catalog(get(), 'plugins')?.data?.plugins.find((item) => item.name === plugin.name)
+    if (failure && row?.enabled !== enabled) {
+      setPluginError(`${plugin.name}: ${failure}`)
+    } else set({ statusText: `已${enabled ? '启用' : '禁用'}插件 ${plugin.name}` })
+    setPluginBusyName(undefined)
   }
 
   const reloadBusy = hookBusyName === 'reload'
@@ -358,7 +390,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
         className="mt-8 w-full max-w-[560px] gn-modal-panel"
       >
         <ModalHeader icon={Puzzle} title={codex ? '扩展' : 'extensions'} onClose={() => close()}
-          refresh={{ loading, disabled: !!hookBusyName || !!skillBusyName, onClick: refresh }} />
+          refresh={{ loading, disabled: !!hookBusyName || !!skillBusyName || !!pluginBusyName, onClick: refresh }} />
 
         {/* Tab bar — 窄屏可横向滚动，避免 tab 溢出弹窗 */}
         <div role="group" className="gn-extension-tabs gn-no-scrollbar flex gap-1 overflow-x-auto border-b border-gn-prompt-border px-2 pt-2">
@@ -370,6 +402,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
               onClick={() => {
                 useUiStore.getState().openOverlay({ kind: 'extensions', tab: t.id })
                 setHookToggleError(undefined)
+                setPluginError(undefined)
               }}
               className={`shrink-0 whitespace-nowrap rounded px-3 py-1.5 text-[12px] ${
  tab === t.id
@@ -446,7 +479,13 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
               onToggle={changeHook}
             />
           ) : tab === 'plugins' ? (
-            <PluginsTab data={data} filter={statusFilter} />
+            <PluginsTab
+              data={data}
+              filter={statusFilter}
+              error={pluginError}
+              busyName={pluginBusyName}
+              onToggle={(p) => void togglePlugin(p)}
+            />
           ) : (
             <SkillsTab
               filter={statusFilter}
@@ -599,39 +638,19 @@ function HooksTab({
   )
 }
 
-function PluginItem({ p }: { p: ExtensionPlugin }) {
-  return (
-    <div className="gn-plugin-row flex items-center gap-2.5 border-b border-gn-prompt-border/50 px-4 py-2">
-      <div className="min-w-0 flex-1">
-        <div className="gn-plugin-summary flex items-baseline gap-2">
-          <span className="truncate font-mono text-[12.5px] text-gn-fg">{p.name}</span>
-          {p.enabled !== undefined && (
-            <span
-              className={`gn-plugin-status shrink-0 rounded border px-1 text-[9px] leading-[14px] ${
-                p.enabled
-                  ? 'border-gn-green/60 text-gn-green'
-                  : 'border-gn-prompt-border text-gn-muted'
-              }`}
-            >
-              {p.enabled ? 'enabled' : 'disabled'}
-            </span>
-          )}
-        </div>
-        {p.description && <p className="mt-1 break-all text-[11px] text-gn-muted">{p.description}</p>}
-        {(p.status || p.version) && (
-          <p className="mt-0.5 text-[11px] text-gn-gutter">{[p.version, p.status].filter(Boolean).join(' · ')}</p>
-        )}
-        {p.source && !p.status && !p.version ? (
-          <div className="mt-0.5 truncate font-mono text-[11px] text-gn-gutter" title={p.source}>
-            {p.source}
-          </div>
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
-function PluginsTab({ data, filter }: { data?: ExtensionsPayload; filter: StatusFilter }) {
+function PluginsTab({
+  data,
+  filter,
+  error,
+  busyName,
+  onToggle,
+}: {
+  data?: ExtensionsPayload
+  filter: StatusFilter
+  error?: string
+  busyName?: string
+  onToggle: (p: ExtensionPlugin) => void
+}) {
   const all = data?.plugins ?? []
   // Group by source (TUI plugin origin groups); within group A-Z.
   const filtered = filterByStatus(all, filter)
@@ -647,6 +666,11 @@ function PluginsTab({ data, filter }: { data?: ExtensionsPayload; filter: Status
     })
   return (
     <>
+      {error && (
+        <div className="mx-4 mt-2 rounded border border-gn-diff-del-bg px-2 py-1.5 text-[11px] text-gn-red">
+          {error}
+        </div>
+      )}
       {filtered.length === 0 ? (
         <div className="px-4 py-6 text-center text-[12px] text-gn-muted">
           {all.length === 0 ? '未安装插件' : '没有匹配当前过滤的插件'}
@@ -660,11 +684,14 @@ function PluginsTab({ data, filter }: { data?: ExtensionsPayload; filter: Status
               collapsed={collapsed.has(g.key)}
               onToggle={() => toggle(g.key)}
             />
-            {!collapsed.has(g.key) && g.items.map((p) => <PluginItem key={p.name} p={p} />)}
+            {!collapsed.has(g.key) &&
+              g.items.map((p) => (
+                <PluginItem key={p.name} p={p} busy={busyName} onToggle={onToggle} />
+              ))}
           </div>
         ))
       ) : (
-        flat.map((p) => <PluginItem key={p.name} p={p} />)
+        flat.map((p) => <PluginItem key={p.name} p={p} busy={busyName} onToggle={onToggle} />)
       )}
     </>
   )

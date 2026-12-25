@@ -36,6 +36,7 @@ export function mcpTone(status?: string): McpTone {
     case 'needsauth':
       return 'auth'
     case 'disabled':
+    case 'configured':
     case 'notstarted':
     case 'closed':
     case undefined:

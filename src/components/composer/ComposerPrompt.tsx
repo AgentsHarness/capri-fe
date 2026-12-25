@@ -1,7 +1,7 @@
 import { usePane } from '../../hooks/usePane'
 import { imageInputSupport } from '../../store/chat/modelCatalog'
 import { currentTargetKey } from '../../store/chat/localPrompts'
-import { useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { ArrowUp, ImagePlus, Plus, X } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { StopTurnButton } from './StopTurnButton'
@@ -151,6 +151,17 @@ export function ComposerPrompt({
     setAtSel,
     pickAtMatch,
   } = at
+  const { prediction } = draft
+  const [composing, setComposing] = useState(false)
+  const acceptedWithEnter = useRef(false)
+  const suggestion = disabled || composing || text || chips.length || shellMode || histOpen || slashOpen || atOpen
+    ? undefined : prediction.text
+  function acceptPrediction() {
+    if (!suggestion || taRef.current?.value !== '') return
+    setText(suggestion)
+    setPendingCaret(suggestion.length)
+    taRef.current.focus()
+  }
   return (
         <div
           ref={composerChromeRef}
@@ -347,7 +358,30 @@ export function ComposerPrompt({
                   useChatStore.getState().setFocus('prompt')
                 }}
                 onBlur={() => setFocused(false)}
-                onKeyDown={onKeyDown}
+                onCompositionStart={() => setComposing(true)}
+                onCompositionEnd={() => setComposing(false)}
+                onKeyDown={e => {
+                  // Holding Enter after inserting a draft must never submit it.
+                  if (!e.repeat) acceptedWithEnter.current = false
+                  if (e.key === 'Enter' && acceptedWithEnter.current) {
+                    e.preventDefault()
+                    return
+                  }
+                  if (suggestion && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+                      (e.key === 'Tab' || e.key === 'ArrowRight' || e.key === 'Enter' || e.key === 'Escape')) {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (e.repeat) return
+                    if (e.key === 'Escape') prediction.dismiss()
+                    else {
+                      acceptedWithEnter.current = e.key === 'Enter'
+                      acceptPrediction()
+                    }
+                    return
+                  }
+                  onKeyDown(e)
+                }}
                 onBeforeInput={(e) => {
                   if (guest) return
                   // IME / drag-drop inserts into a chip label are swallowed.
@@ -422,18 +456,30 @@ export function ComposerPrompt({
                       : undefined
                 }
                 placeholder={
-                  guest
+                  suggestion ?? (guest
                     ? '访客模式'
                     : shellMode
                       ? '发送命令给 agent（! 前缀）'
                       : drafting ? '随心输入'
                       : codex ? '和 Capri 一起工作'
-                      : focused ? '' : 'Build anything'
+                      : focused ? '' : 'Build anything')
                 }
                 spellCheck={false}
                 className="gn-no-scrollbar min-h-[20px] flex-1 resize-none bg-transparent font-ui text-[13.5px] leading-[1.55] text-gn-fg outline-none placeholder:text-gn-gray disabled:cursor-not-allowed touch-pan-y"
               />
             </div>
+              {suggestion && (
+                <button
+                  type="button"
+                  className="shrink-0 rounded border border-gn-prompt-border px-1.5 py-0.5 text-xs text-gn-muted hover:bg-gn-bg-highlight hover:text-gn-fg"
+                  aria-label="填入预测"
+                  title={suggestion}
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={acceptPrediction}
+                >
+                  {isTouch ? '填入' : 'Tab'}
+                </button>
+              )}
               {slashLiteral && (
                 // 转义生效的即时回执：这行不会被当命令执行，Enter 原样发出。
                 <span className="mt-[3px] shrink-0 self-start rounded border border-gn-prompt-border-active px-1 font-mono text-[10px] leading-[14px] text-gn-muted">

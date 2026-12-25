@@ -346,11 +346,11 @@ export interface ChatTurnState {
    */
   pendingRunningAdoption?: QueueAdoption
   /**
-   * Identity of the most recently completed turn. It remains after history
-   * resume even when the UI status rail is reset to idle, so a late agent
+   * The last turn survives history resume and status resets so a late agent
    * chunk cannot reopen the closed turn before the next user prompt.
    */
   lastCompletedTurn?: {
+    prediction?: { sourceTurnId: string; catchUp?: boolean; text?: string }
     turnStartMs?: number
     streamStartMs?: number
     endMs?: number

@@ -116,7 +116,7 @@ export function handleConnEvent(
         const selected = runtimeCatalog(ev.hostId, ev.runtimes, ev.defaultRuntimeId)
         set({ ...selected, deviceAgent: ev.agentDisplay,
           sessionStats: undefined, lastUsageEvent: undefined, lastUsageSeq: undefined, statsFreshAt: undefined, statsScopeKey: undefined, catalogs: undefined, modelCatalogScope: undefined, modelDeferred: undefined, modelWriting: undefined,
-          ...(selected.runtimeChoice !== get().runtimeChoice ? { pendingMode: undefined, modeWriting: undefined, pendingModel: undefined } : {}),
+          ...(selected.runtimeChoice !== get().runtimeChoice ? { draftDirectories: undefined, pendingMode: undefined, modeWriting: undefined, pendingModel: undefined } : {}),
           workspace: ev.workspace,
           workspaceEpoch: (get().workspaceEpoch ?? 0) + 1, emptyWorktreeBusy: false })
         get().setLayerError('host', ev.bootError

@@ -84,6 +84,12 @@ export const chatFor = paneService(pane => {
       }
       const page = replayState
       replayState = undefined
+      // Prepending history may discover an older plan. Keep the newest snapshot,
+      // including an explicit empty list that cleared the panel.
+      if (current.historyLoadingMore && current.todos !== undefined) {
+        page.todos = current.todos
+        page.todoCounts = current.todoCounts
+      }
       setRaw(page)
       return meta
     }
