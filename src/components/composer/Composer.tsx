@@ -47,11 +47,9 @@ import { ComposerPrompt } from './ComposerPrompt'
 import { ModeSwitchBanner } from './ModeSwitchBanner'
 import { CodexQueue } from './CodexQueue'
 import { SessionInbox } from './SessionInbox'
-import { deferredPanel } from '../panels/DeferredPanel'
+import { QueueEditModal } from './QueueEditModal'
+import { InterjectConfirmModal } from './InterjectConfirmModal'
 import { QueueStrip } from './QueueStrip'
-
-const QueueEditModalDeferred = deferredPanel(() => import('./QueueEditModal'))
-const InterjectConfirmModalDeferred = deferredPanel(() => import('./InterjectConfirmModal'))
 
 /** Composer：底部输入区（草稿 / 队列 / 菜单 / 发送）。 */
 export function Composer({ guest = false }: { guest?: boolean }) {
@@ -642,31 +640,23 @@ export function Composer({ guest = false }: { guest?: boolean }) {
           disabled={disconnected}
         />
         {/* 排队消息正文的编辑弹窗（store 的 editIndex 打开它）。 */}
-        {queueEditOpen && (
-          <QueueEditModalDeferred onClose={() => usePromptQueue.getState().cancelEdit()}>
-            {({ QueueEditModal }) => <QueueEditModal />}
-          </QueueEditModalDeferred>
-        )}
+        {queueEditOpen && <QueueEditModal />}
         {/* 立即发送确认拦截弹窗（有未决提问或权限时二次确认） */}
         {interjectTarget?.scope === scope && (
-          <InterjectConfirmModalDeferred onClose={() => setInterjectTarget(null)}>
-            {({ InterjectConfirmModal }) => (
-              <InterjectConfirmModal
-                open
-                onClose={() => setInterjectTarget(null)}
-                onConfirm={() => {
-                  const target = interjectTarget
-                  setInterjectTarget(null)
-                  if (target && target.scope === workspaceScope(useChatStore.getState()) &&
-                    usePromptQueue.getState().queue.some(row => row.id === target.id && row.version === target.version)) {
-                    void sendQueuedItem(target.id, true)
-                  }
-                }}
-                hasQuestions={useChatStore.getState().xaiRequests.length > 0}
-                hasPermissions={useChatStore.getState().pending.length > 0}
-              />
-            )}
-          </InterjectConfirmModalDeferred>
+          <InterjectConfirmModal
+            open
+            onClose={() => setInterjectTarget(null)}
+            onConfirm={() => {
+              const target = interjectTarget
+              setInterjectTarget(null)
+              if (target && target.scope === workspaceScope(useChatStore.getState()) &&
+                usePromptQueue.getState().queue.some(row => row.id === target.id && row.version === target.version)) {
+                void sendQueuedItem(target.id, true)
+              }
+            }}
+            hasQuestions={useChatStore.getState().xaiRequests.length > 0}
+            hasPermissions={useChatStore.getState().pending.length > 0}
+          />
         )}
         {escHintRow}
         {/* ── TUI follow-up suggestion chips (x.ai/follow_ups, follow_ups.rs) ──

@@ -8,7 +8,7 @@ import {
   guestExpiryFromNow,
   guestShareLink,
 } from '../../../api/rpc/guestTokens'
-import { CopyButton } from './ShareGuestModal'
+import { CopyButton } from '../../ui/CopyButton'
 import { Spinner } from '../../ui/Spinner'
 
 /**

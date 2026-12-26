@@ -4,6 +4,13 @@ import { Gauge, LogOut, Plus, Server, ShieldQuestion, X } from 'lucide-react'
 import { usePane } from '../../hooks/usePane'
 import { showPaneDialog } from '../../lib/paneDialog'
 import { deferredPanel } from '../panels/DeferredPanel'
+import {
+  AddHostModal,
+  DeleteHostModal,
+  HostActionsMenu,
+  RenameHostModal,
+  RestartAgentModal,
+} from '../panels/host/HostActions'
 import { HostSessions } from './HostSessions'
 import {
   hostSignal,
@@ -19,7 +26,6 @@ import { pickLayerError } from '../../lib/layerErr'
 import type { HostInfo } from '../../api/types'
 
 const HostPerformancePanelDeferred = deferredPanel(() => import('../panels/host/HostPerformancePanel'))
-const HostActionsDeferred = deferredPanel(() => import('../panels/host/HostActions'))
 
 /**
  * Hub 模式下列表行的通路标记（transport.activeRouteFor 的三态文案）：
@@ -406,35 +412,31 @@ export function TopBarHostSwitcher({
           )}
           {/* 单个 host 的操作菜单：右键（网页）/ ⋮ 图标（移动端）打开。 */}
           {menuHost && createPortal(
-            <HostActionsDeferred onClose={() => setMenuHost(null)}>
-              {({ HostActionsMenu }) => (
-                <HostActionsMenu
-                  host={menuHost.host}
-                  pos={menuHost.pos}
-                  onClose={() => setMenuHost(null)}
-                  onRename={(h) => {
-                    closePicker()
-                    setRenameTarget(h)
-                  }}
-                  onDelete={(h) => {
-                    closePicker()
-                    setDeleteTarget(h)
-                  }}
-                  onRestart={(h) => {
-                    closePicker()
-                    setRestartTarget(h)
-                  }}
-                  routeState={transport.activeRouteFor(menuHost.host.hostId)}
-                  onRoute={(h, choice) => {
-                    closePicker()
-                    void setHostRoute(h.hostId, choice)
-                  }}
-                  // 重启作用于当前选中 host 的 agent（transport 按选中
-                  // host 路由）；非当前 host 行不显示重启项，避免误解。
-                  canRestart={menuHost.host.hostId === selectedHostId}
-                />
-              )}
-            </HostActionsDeferred>,
+            <HostActionsMenu
+              host={menuHost.host}
+              pos={menuHost.pos}
+              onClose={() => setMenuHost(null)}
+              onRename={(h) => {
+                closePicker()
+                setRenameTarget(h)
+              }}
+              onDelete={(h) => {
+                closePicker()
+                setDeleteTarget(h)
+              }}
+              onRestart={(h) => {
+                closePicker()
+                setRestartTarget(h)
+              }}
+              routeState={transport.activeRouteFor(menuHost.host.hostId)}
+              onRoute={(h, choice) => {
+                closePicker()
+                void setHostRoute(h.hostId, choice)
+              }}
+              // 重启作用于当前选中 host 的 agent（transport 按选中
+              // host 路由）；非当前 host 行不显示重启项，避免误解。
+              canRestart={menuHost.host.hostId === selectedHostId}
+            />,
             menuHost.portal,
           )}
           {performanceOpen && mode === 'hub' && currentHost && currentHost.hostId === selectedHostId && (
@@ -449,32 +451,16 @@ export function TopBarHostSwitcher({
             </HostPerformancePanelDeferred>
           )}
           {renameTarget && (
-            <HostActionsDeferred onClose={() => setRenameTarget(null)}>
-              {({ RenameHostModal }) => (
-                <RenameHostModal host={renameTarget} onClose={() => setRenameTarget(null)} />
-              )}
-            </HostActionsDeferred>
+            <RenameHostModal host={renameTarget} onClose={() => setRenameTarget(null)} />
           )}
           {deleteTarget && (
-            <HostActionsDeferred onClose={() => setDeleteTarget(null)}>
-              {({ DeleteHostModal }) => (
-                <DeleteHostModal host={deleteTarget} onClose={() => setDeleteTarget(null)} />
-              )}
-            </HostActionsDeferred>
+            <DeleteHostModal host={deleteTarget} onClose={() => setDeleteTarget(null)} />
           )}
           {restartTarget && (
-            <HostActionsDeferred onClose={() => setRestartTarget(null)}>
-              {({ RestartAgentModal }) => (
-                <RestartAgentModal host={restartTarget} onClose={() => setRestartTarget(null)} />
-              )}
-            </HostActionsDeferred>
+            <RestartAgentModal host={restartTarget} onClose={() => setRestartTarget(null)} />
           )}
           {addHostOpen && (
-            <HostActionsDeferred onClose={() => setAddHostOpen(false)}>
-              {({ AddHostModal }) => (
-                <AddHostModal onClose={() => setAddHostOpen(false)} />
-              )}
-            </HostActionsDeferred>
+            <AddHostModal onClose={() => setAddHostOpen(false)} />
           )}
         </div>
   )

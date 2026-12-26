@@ -27,9 +27,10 @@ import { QuestionModal } from './components/approvals/QuestionModal'
 import { McpElicitCard } from './components/approvals/McpElicitCard'
 import { FolderTrustCard } from './components/approvals/FolderTrustCard'
 import { DiffReviewModal } from './components/approvals/DiffReviewModal'
-import { HostSettingsRoute, SettingsHost } from './components/panels/settings/SettingsHost'
-import { deferredPanel } from './components/panels/DeferredPanel'
-import { BlockViewerHost } from './components/shell/BlockViewerHost'
+import { SettingsHost } from './components/panels/settings/SettingsHost'
+import { HostSettingsPage } from './components/panels/host/HostSettingsPage'
+import { GitPanel } from './components/panels/git/GitPanel'
+import { BlockViewer } from './components/shell/BlockViewer'
 import { AppOverlays } from './components/shell/AppOverlays'
 import { HostKeyHost } from './components/panels/host/HostKeyHost'
 import { ToastStack } from './components/ui/ToastStack'
@@ -38,8 +39,6 @@ import { ShareGuestHost } from './components/panels/host/ShareGuestHost'
 import { useScrollbackKeys } from './hooks/useScrollbackKeys'
 import { setPromptAccount } from './store/chat/localPrompts'
 import { usePromptQueue } from './store/promptQueue'
-
-const Git = deferredPanel(() => import('./components/panels/git/GitPanel'))
 
 function clearAccountView() {
   setPromptAccount('', null)
@@ -382,7 +381,7 @@ export default function App() {
   }
 
   if (currentPath === '/settings' && role !== 'guest') {
-    return <HostSettingsRoute />
+    return <HostSettingsPage />
   }
 
   if (role === 'guest') {
@@ -506,7 +505,7 @@ export function GuestShell({ onExit }: { onExit: () => void }) {
             同款挂载；无数据时它自己留底距占位。 */}
         <SessionStatsBar />
       </main>
-      <BlockViewerHost />
+      <BlockViewer />
       <ToastStack />
     </div>
   )
@@ -595,15 +594,13 @@ function ChatView({ role, onLogout, onEnterGuest, onSplit, onSwitchPane }: Shell
           <SessionStatsBar />
         </main>
       </div>
-      <BlockViewerHost />
+      <BlockViewer />
       {interactive && <QuestionModal />}
       {interactive && <FolderTrustCard />}
       {(interactive || readOnlyDiff) && <DiffReviewModal />}
       <RuntimePanels key={`runtime-${privateScope}`} mcpOpen={mcpOpen} closeMcp={closeMcp} />
       <SettingsHost key={`settings-${privateScope}`} role={role} />
-      {gitOpen && <Git onClose={closeGit}>
-        {({ GitPanel }) => <GitPanel open onClose={closeGit} />}
-      </Git>}
+      {gitOpen && <GitPanel open onClose={closeGit} />}
       <AppOverlays />
       <ToastStack />
       {/* 本机近路的第二把钥匙：只在 hub 登录后、选中了本机 host 且那台确实

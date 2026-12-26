@@ -1,7 +1,7 @@
 import { usePane } from '../../../hooks/usePane'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Copy, Link2, Share2, X } from 'lucide-react'
+import { Link2, Share2, X } from 'lucide-react'
 import type { GuestSessionItem, GuestTokenRecord } from '../../../api/types'
 import {
   GUEST_EXPIRY_OPTIONS,
@@ -11,46 +11,10 @@ import {
   guestShareLink,
 } from '../../../api/rpc/guestTokens'
 import type { ShareTarget } from '../../../lib/shareGuestTarget'
+import { CopyButton } from '../../ui/CopyButton'
 import { Spinner } from '../../ui/Spinner'
 
 export type { ShareTarget }
-
-/** 复制按钮：成功后短暂显示「已复制」。 */
-export function CopyButton({
-  text,
-  label = '复制',
-  className = '',
-}: {
-  text: string
-  label?: string
-  className?: string
-}) {
-  const { pushToast } = usePane()
-  const [done, setDone] = useState(false)
-  useEffect(() => {
-    if (!done) return
-    const t = setTimeout(() => setDone(false), 1500)
-    return () => clearTimeout(t)
-  }, [done])
-  return (
-    <button
-      type="button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text)
-          setDone(true)
-        } catch {
-          pushToast('复制失败：浏览器拒绝了剪贴板访问', { type: 'warning' })
-        }
-      }}
-      className={`inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] text-gn-fg2 hover:bg-gn-bg-highlight hover:text-gn-fg ${className}`}
-      title={done ? '已复制' : `复制${label === '复制' ? '' : label}`}
-    >
-      {done ? <Check size={12} strokeWidth={2.5} /> : <Copy size={12} strokeWidth={2.5} />}
-      {done ? '已复制' : label}
-    </button>
-  )
-}
 
 /** 只读的值块（链接 / token）：等宽、可换行、可滚动。 */
 function ValueRow({
@@ -358,17 +322,6 @@ export function ShareGuestModal({
     </div>,
     surface.portal,
   )
-}
-
-/**
- * 分享弹窗的宿主：右键菜单只负责把目标交给它（单例注册，避免每个会话行
- * 各挂一份 modal）。挂载在 App 的完整壳里，访客壳不挂。
- */
-export function ShareGuestHost() {
-  const { useUiStore } = usePane()
-  const target = useUiStore(state => state.shareTarget)
-  if (!target) return null
-  return <ShareGuestModal target={target} onClose={() => useUiStore.getState().setShareTarget()} />
 }
 
 function defaultShareLabel(target: ShareTarget): string {

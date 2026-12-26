@@ -2,7 +2,7 @@ import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { KeyRound, RefreshCw } from 'lucide-react'
 import type { UserTokenIssue } from '../../../api/types'
-import { CopyButton } from '../host/ShareGuestModal'
+import { CopyButton } from '../../ui/CopyButton'
 import { Spinner } from '../../ui/Spinner'
 
 /** 设置 → 账号：普通用户查看自己的身份并更换 token。 */

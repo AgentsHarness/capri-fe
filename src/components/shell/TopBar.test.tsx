@@ -118,9 +118,8 @@ describe('TopBar', () => {
     render(<TopBar />)
     expect(magpieUsage).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTitle(/Magpie/))
-    await waitFor(() => expect(magpieUsage).toHaveBeenCalled())
     expect(magpieUsage.mock.calls[0].slice(0, 2)).toEqual(['first', 'today'])
-    fireEvent.click(await screen.findByRole('button', { name: /7 天/ }))
+    fireEvent.click(screen.getByRole('button', { name: /7 天/ }))
     expect(magpieUsage.mock.calls[0][2].aborted).toBe(true)
     expect(magpieUsage.mock.calls[1].slice(0, 2)).toEqual(['first', '7d'])
     await act(async () => pending[1]({
@@ -496,7 +495,7 @@ describe('TopBar', () => {
     expect(container.querySelector('svg.lucide-triangle-alert')).toBeNull()
   })
 
-  it('host 下拉：右键当前 host 弹出操作菜单 → 打开修改名称弹窗', async () => {
+  it('host 下拉：右键当前 host 弹出操作菜单 → 打开修改名称弹窗', () => {
     resetChat({
       mode: 'hub',
       conn: 'ready',
@@ -506,10 +505,8 @@ describe('TopBar', () => {
     })
     render(<TopBar />)
     fireEvent.contextMenu(screen.getByTitle(/右键可管理/))
-    const rename = await screen.findByText('修改名称')
-    expect(rename).not.toBeNull()
-    fireEvent.click(rename)
-    expect(await screen.findByText('修改 Host 名称')).not.toBeNull()
+    fireEvent.click(screen.getByText('修改名称'))
+    expect(screen.getByText('修改 Host 名称')).toBeInTheDocument()
   })
 
   it('host 下拉：添加 Host 打开配对码弹窗', async () => {

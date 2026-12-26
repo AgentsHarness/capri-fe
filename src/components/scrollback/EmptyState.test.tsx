@@ -143,11 +143,11 @@ describe('EmptyStatePicker', () => {
     expect(useChatStore.getState().pendingMode).toBeUndefined()
   })
 
-  it('没有已知目录 → 触发器直接打开浏览弹窗（不弹只有一个选项的下拉）', async () => {
+  it('没有已知目录 → 触发器直接打开浏览弹窗（不弹只有一个选项的下拉）', () => {
     const { container } = render(<EmptyStatePicker />)
     expect(cwdTrigger()).toHaveAttribute('aria-haspopup', 'dialog')
     fireEvent.click(cwdTrigger())
-    const pick = await screen.findByText('pick')
+    const pick = screen.getByText('pick')
     expect(container.querySelector('[data-testid="dir-modal"]')?.getAttribute('data-open')).toBe(
       'true',
     )

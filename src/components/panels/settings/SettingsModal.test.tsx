@@ -182,12 +182,12 @@ describe('SettingsModal', () => {
     }
   })
 
-  it('首次 F2 打开设置，关闭后再次打开保留所选分类', async () => {
+  it('首次 F2 同步打开设置，关闭后再次打开保留所选分类', () => {
     const { container } = render(<SettingsHost role="admin" />)
     expect(container.firstChild).toBeNull()
     fireEvent.keyDown(window, { key: 'F2' })
     expect(useUiStore.getState().overlay?.kind).toBe('settings')
-    fireEvent.click(await screen.findByRole('tab', { name: '外观与显示' }))
+    fireEvent.click(tab('外观与显示'))
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(container.firstChild).toBeNull()
     fireEvent.keyDown(window, { key: 'F2' })

@@ -3,7 +3,7 @@ import { ConfirmButton } from '../../ui/ConfirmButton'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import type { UserRecord, UserTokenIssue } from '../../../api/types'
-import { CopyButton } from '../host/ShareGuestModal'
+import { CopyButton } from '../../ui/CopyButton'
 import { Spinner } from '../../ui/Spinner'
 
 /** 设置 → 用户：管理员创建用户、重置 token、删除用户。列表不显示 token。 */

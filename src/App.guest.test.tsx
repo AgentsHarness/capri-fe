@@ -34,7 +34,7 @@ vi.mock('./components/scrollback/Scrollback', () => ({
     <div data-testid="scrollback">{guest ? 'scrollback-guest' : 'scrollback-admin'}</div>
   ),
 }))
-vi.mock('./components/shell/BlockViewerHost', () => ({ BlockViewerHost: () => <div>block-viewer</div> }))
+vi.mock('./components/shell/BlockViewer', () => ({ BlockViewer: () => <div>block-viewer</div> }))
 vi.mock('./components/ui/ToastStack', () => ({ ToastStack: () => <div>toasts</div> }))
 vi.mock('./components/session/SessionStatsBar', () => ({
   SessionStatsBar: () => <div>session-stats</div>,

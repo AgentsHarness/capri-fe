@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { catalogsFor, type AgentsTab } from '../../commands/catalogs'
 import { usePane } from '../../hooks/usePane'
 import { extensionScope, feature } from '../../store/chat/extensions'
+import { PlanViewerModal } from '../approvals/PlanViewerModal'
+import { ExtensionsModal } from './tools/ExtensionsModal'
+import { McpPanel } from './tools/McpPanel'
 import { deferredPanel } from './DeferredPanel'
 
 const Memory = deferredPanel(() => import('./settings/MemoryModal'))
 const Agents = deferredPanel(() => import('./settings/AgentsModal'))
-const Mcp = deferredPanel(() => import('./tools/McpPanel'))
-const Extensions = deferredPanel(() => import('./tools/ExtensionsModal'))
-const Plan = deferredPanel(() => import('../approvals/PlanViewerModal'))
 const Workflow = deferredPanel(() => import('./tools/WorkflowPanel'))
 const Team = deferredPanel(() => import('./tools/TeamPanel'))
 
@@ -54,15 +54,9 @@ export function RuntimePanels({ mcpOpen, closeMcp }: { mcpOpen: boolean; closeMc
       {({ MemoryModal }) => <MemoryModal />}
     </Memory>}
     {agents && <AgentsHost />}
-    {mcpOpen && <Mcp onClose={closeMcp}>
-      {({ McpPanel }) => <McpPanel open onClose={closeMcp} />}
-    </Mcp>}
-    {catalogs && <Extensions onClose={close}>
-      {({ ExtensionsModal }) => <ExtensionsModal />}
-    </Extensions>}
-    {plan && <Plan active={overlay === 'plan-viewer'} onClose={close}>
-      {({ PlanViewerModal }) => <PlanViewerModal />}
-    </Plan>}
+    {mcpOpen && <McpPanel open onClose={closeMcp} />}
+    {catalogs && <ExtensionsModal />}
+    {plan && overlay === 'plan-viewer' && <PlanViewerModal />}
     {workflows && <Workflow active={overlay === 'workflow-panel'} onClose={close}>
       {({ WorkflowPanel }) => <WorkflowPanel />}
     </Workflow>}
