@@ -7,6 +7,7 @@ import { PaneScope } from '../paneScope'
 import { queueFor } from '../promptQueue'
 import { uiFor } from '../ui'
 import { feature } from './extensions'
+import { sessionActivityKind } from './sessionActivity'
 import { chatFor } from './store'
 
 const stop: (() => void)[] = []
@@ -38,6 +39,73 @@ afterEach(() => {
 })
 
 describe('原生分屏并发隔离', () => {
+  it('列表按会话跟随直播，切换视图和历史回放不会覆盖别的会话阶段', () => {
+    const { chat, client, chunk } = pane('left')
+    const kind = (id: string) => sessionActivityKind(chat.getState(), id)
+    chunk('回答')
+    client.emitLocal({ type: 'thought', sessionId: 'right', text: '推理' })
+    const snapshot = chat.getState().sessionActivity
+    client.emitLocal({ type: 'thought', sessionId: 'right', text: '下一段' })
+    expect(chat.getState().sessionActivity).toBe(snapshot)
+    expect(kind('left')).toBe('replying')
+    expect(kind('right')).toBe('thinking')
+    expect(chat.getState().openThoughtId).toBeUndefined()
+    chat.setState({ sessionId: 'right', historyLoading: true })
+    client.emitLocal({ type: 'chunk', sessionId: 'right', text: '历史', msgSeq: 1 })
+    expect(kind('right')).toBe('thinking')
+    client.emitLocal({ type: 'done', sessionId: 'left' })
+    expect(kind('left')).toBe('waiting')
+    chat.setState({ hostId: 'two' })
+    expect(kind('right')).toBe('waiting')
+  })
+
+  it('并行工具按调用结算，迟到的结束事件不能打断后续输出', () => {
+    const { chat, client, chunk } = pane()
+    const sessionId = 'other'
+    const kind = () => sessionActivityKind(chat.getState(), sessionId)
+    const start = (id: string, title: string) => client.emitLocal({
+      type: 'tool_call', sessionId, toolCall: { toolCallId: id, title, status: 'pending' },
+    })
+    const finish = (id: string) => client.emitLocal({
+      type: 'tool_call_update', sessionId, toolCallUpdate: { toolCallId: id, status: 'completed' },
+    })
+    start('a', 'read')
+    start('b', 'AwaitShell')
+    expect(kind()).toBe('waiting')
+    finish('b')
+    expect(kind()).toBe('tool')
+    finish('a')
+    expect(kind()).toBe('waiting')
+    start('c', 'edit')
+    chunk('新的输出', sessionId)
+    finish('c')
+    expect(kind()).toBe('replying')
+    chat.setState({ sessions: [{ sessionId, status: { state: 'idle' } }] })
+    expect(kind()).toBe('waiting')
+  })
+
+  it('思考只随匹配的计时尾包结束，重试和压缩结束后回到等待', () => {
+    const { chat, client } = pane()
+    const sessionId = 'other'
+    const kind = () => sessionActivityKind(chat.getState(), sessionId)
+    const notify = (sessionUpdate: string) => client.emitLocal({
+      type: 'session_notification', params: { sessionId, update: { sessionUpdate } },
+    })
+    client.emitLocal({ type: 'thought', sessionId, thoughtId: 'new', text: '推理' })
+    client.emitLocal({ type: 'thought', sessionId, thoughtId: 'old', text: '' })
+    expect(kind()).toBe('thinking')
+    client.emitLocal({ type: 'thought', sessionId, thoughtId: 'new', text: '' })
+    expect(kind()).toBe('waiting')
+    notify('auto_compact_started')
+    expect(kind()).toBe('compacting')
+    notify('auto_compact_completed')
+    expect(kind()).toBe('waiting')
+    client.emitLocal({ type: 'status', sessionId, retrying: true, text: '' })
+    expect(kind()).toBe('retrying')
+    client.emitLocal({ type: 'status', sessionId, retrying: false, text: '' })
+    expect(kind()).toBe('waiting')
+  })
+
   it('同设备不同会话交错推流，关掉一屏不会清掉另一屏尚未落库的回答', () => {
     vi.useFakeTimers()
     const first = pane('left')

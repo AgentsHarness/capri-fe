@@ -53,8 +53,7 @@ export const SessionRowView = memo(function SessionRowView({
 }: SessionRowViewProps) {
   const { useChatStore } = usePane()
   const key = sessionGroupKey(s, active ? s.sessionId : undefined)
-  const state = key === 'active' ? 'active' : 'idle'
-  const pending = key === 'awaiting'
+  const liveStatus = key === 'active' || key === 'awaiting'
   const markIcons = (
     <>
       {pinned && (
@@ -86,7 +85,7 @@ export const SessionRowView = memo(function SessionRowView({
       )}
     </>
   )
-  const stateInLeading = completed || state === 'active' || pending
+  const stateInLeading = liveStatus || completed
   const renaming = renamingId === s.sessionId
   const openSession = () => {
     const st = useChatStore.getState()
@@ -119,7 +118,9 @@ export const SessionRowView = memo(function SessionRowView({
       title={`${s.title || 'New Chat'} · ${stateLabel(key)}${s.cwd ? ` · ${s.cwd}` : ''}${codex && s.lastTurnSummary ? `\n${s.lastTurnSummary}` : ''}`}
     >
       {stateInLeading ? (
-        completed ? (
+        liveStatus ? (
+          <SessionStateIcon state={key} pending={key === 'awaiting'} sessionId={s.sessionId} />
+        ) : (
           <span
             className="inline-flex w-[1.25em] shrink-0 items-center justify-center text-gn-green"
             title="该会话已完成，等待查看"
@@ -127,11 +128,6 @@ export const SessionRowView = memo(function SessionRowView({
           >
             <Check size={12} strokeWidth={2.5} />
           </span>
-        ) : (
-          <SessionStateIcon
-            state={state}
-            pending={pending}
-          />
         )
       ) : (
         <span className="inline-flex min-w-[1.25em] shrink-0 items-center justify-center gap-0.5">

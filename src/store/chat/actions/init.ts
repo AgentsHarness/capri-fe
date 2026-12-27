@@ -21,6 +21,7 @@ import {
 import { applySubagentViewEvent } from '../subagentView'
 import { handleResyncRebuild } from '../resync'
 import { watchRecovery } from '../recovery'
+import { trackSessionActivity, watchActivityRoster } from '../sessionActivity'
 import { resolvedPatch, syncPendingForSession, watchPending } from '../pending'
 import { dropsForeignEvent } from '../events/attribution'
 import { notifSessionId, type WireEvent } from '../events/wire'
@@ -67,7 +68,10 @@ export function initChat(
     const { loadGlobalModeFlags, loadPlanModes, modeStorageKey, saveModeFlags, savePlanMode } = modesFor(get)
     const { target, transport } = paneOf(get)
     const recovery = watchRecovery(get, set, api)
+    const stopActivity = watchActivityRoster(api)
     const unsub = transport.onEvent((ev) => {
+      // 会话列表也展示未选中会话的阶段。这里只看直播，历史回放不会经过这里。
+      trackSessionActivity(get(), set, ev)
       const s = get()
       if (ev.type === 'local_sse_disconnected' && s.mode === 'local') {
         s.stopTopTaskPolling()
@@ -303,6 +307,7 @@ export function initChat(
         window.removeEventListener('storage', onStorage)
       }
       unsubscribePending()
+      stopActivity()
       recovery.stop()
       unsubForeground()
       clearTimeout(pinsSyncTimer)
@@ -318,7 +323,7 @@ export function initChat(
       elicitationFor(get).clearUrlWait()
       runtime.sessionSwitchGen++
       get().stopTopTaskPolling()
-      set({ runtimeHost: undefined, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
+      set({ runtimeHost: undefined, sessionActivity: undefined, workspaceEpoch: (get().workspaceEpoch ?? 0) + 1 })
       transport.disconnect()
     }
   }

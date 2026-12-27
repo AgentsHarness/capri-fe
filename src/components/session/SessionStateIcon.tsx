@@ -1,33 +1,67 @@
-import { Diamond, LoaderCircle } from 'lucide-react'
+import type { ReactElement } from 'react'
+import { Diamond, LoaderCircle, Terminal } from 'lucide-react'
+import { usePane } from '../../hooks/usePane'
+import { sessionActivityKind, type ActivityKind } from '../../store/chat/sessionActivity'
 
-/**
- * Live session state icon, shared by the desktop sidebar and the mobile
- * history dropdown:
- * - active → 旋转加载图标（CSS animate-spin，颜色随行标题的蓝 text-gn-cyan，
- *   尺寸与待办徽标一致 12px）。不再用 braille 字符：字符帧要 JS 每 133ms
- *   轮转，图标自己转就行
- * - awaiting / 待处理 → 实心菱形（lucide Diamond + fill-current，blue）
- * - idle → 不显示图标，只留等宽占位，保证各行标题左边缘对齐
- */
+const thinking = (
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
+    <circle cx="2" cy="6" r="1.15" className="animate-pulse [animation-duration:1.2s] [animation-delay:-400ms]" />
+    <circle cx="6" cy="6" r="1.15" className="animate-pulse [animation-duration:1.2s] [animation-delay:-200ms]" />
+    <circle cx="10" cy="6" r="1.15" className="animate-pulse [animation-duration:1.2s]" />
+  </svg>
+)
+const tool = <Terminal size={13} strokeWidth={2.75} className="animate-pulse [animation-duration:1.2s]" aria-hidden />
+const waiting = <LoaderCircle size={12} strokeWidth={2.5} className="animate-spin [animation-duration:1.2s]" aria-hidden />
+
+// 图标只区分模型处理、工具执行、等待。读屏仍可获知具体阶段。
+const activityIcons = {
+  thinking: [thinking, '思考中'],
+  replying: [thinking, '回复中'],
+  compacting: [thinking, '压缩上下文'],
+  verifying: [thinking, '验证中'],
+  tool: [tool, '执行工具'],
+  subagent: [tool, '子代理运行中'],
+  waiting: [waiting, '等待中'],
+  retrying: [waiting, '重试中'],
+  cancelling: [waiting, '取消中'],
+} as const satisfies Record<ActivityKind, readonly [ReactElement, string]>
+
+function SessionActivityIcon({ sessionId }: { sessionId: string }) {
+  const { useChatStore } = usePane()
+  const activity = useChatStore(state => sessionActivityKind(state, sessionId))
+  const [glyph, label] = activityIcons[activity]
+  return (
+    <span
+      className="inline-flex w-[1.25em] shrink-0 items-center justify-center text-gn-cyan"
+      role="img"
+      aria-label={label}
+    >
+      {glyph}
+    </span>
+  )
+}
+
+/** 会话行显示具体活动，工作区汇总用一个小圆点表示有任务在运行。 */
 export function SessionStateIcon({
   state,
   pending,
+  sessionId,
 }: {
   state: string
   pending: boolean
+  sessionId?: string
 }) {
   if (state === 'active' && !pending) {
+    if (sessionId) return <SessionActivityIcon sessionId={sessionId} />
     return (
       <span
         className="inline-flex w-[1.25em] shrink-0 items-center justify-center text-gn-cyan"
         aria-hidden
       >
-        <LoaderCircle size={12} strokeWidth={2.5} className="animate-spin" />
+        <span className="size-1.5 animate-pulse rounded-full bg-current [animation-duration:1.4s]" />
       </span>
     )
   }
-  // Diamonds share the loader's column width, but use a smaller em so the
-  // history list stays lighter than scrollback bullets (13px).
   if (pending) {
     return (
       <span

@@ -218,8 +218,8 @@ export interface ChatTimelineState {
 
 /** 会话列表与历史分页：workspace 摘要、历史时间线分页游标、空状态工作目录。 */
 export interface ChatHistoryState {
-  /** Historical sessions for the history picker (from session/list). */
   sessions: SessionInfo[]
+  sessionActivity?: ReadonlyMap<string, import('./sessionActivity').SessionActivity>
   /** Session summaries bucketed by workspace（workspace-list-recent，按需分页加载）。 */
   workspaces: WorkspaceGroup[]
   workspaceLoading: boolean

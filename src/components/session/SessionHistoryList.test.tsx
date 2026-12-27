@@ -14,7 +14,7 @@ import { DraftHeading } from '../scrollback/EmptyState'
 /**
  * 会话行的呈现规则：
  * - 只有「当前」选中行有底色（bg-gn-bg-highlight）；非空闲会话靠行内
- *   字样/图标区分（处理中 = 自转的加载图标 / 待处理 = 蓝色实心菱形 /
+ *   字样/图标区分（处理中 = 闪烁的活动图标 / 待处理 = 蓝色实心菱形 /
  *   后台任务 = bg 徽标 / 完成待查看 = ✓）。
  * - 空闲行不画空心菱形；置顶 / 待办徽标占掉空出来的行首一格，
  *   状态图标要占那一格时徽标退回标题前。
@@ -127,9 +127,8 @@ describe('行首状态列', () => {
   it('状态占了行首时，置顶徽标退回标题前', () => {
     render(<SessionHistoryList />)
     const r = row('置顶处理中会话')
-    const loader = leading(r)?.querySelector('svg')
-    expect(loader).not.toBeNull()
-    expect(loader?.classList.contains('animate-spin')).toBe(true)
+    expect(leading(r)).toHaveRole('img')
+    expect(leading(r)).toHaveAccessibleName()
     expect(leading(r)?.querySelector('[aria-label="已置顶"]')).toBeNull()
     expect(r.querySelectorAll('[aria-label="已置顶"]')).toHaveLength(1)
   })
