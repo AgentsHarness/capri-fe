@@ -32,6 +32,9 @@ import { GitNotRepoState } from './GitNotRepoState'
 import { GitPanelTabs } from './GitPanelTabs'
 import { GitRepoStateBanner } from './GitRepoStateBanner'
 
+/** 分支切换二次确认窗口（非破坏性操作，给足核对目标分支的时间）。 */
+const BRANCH_CHECKOUT_CONFIRM_MS = 6000
+
 /**
  * Git panel — responsive mobile-first counterpart of the TUI git surface.
  *
@@ -402,7 +405,7 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     if (branch.current) return
     if (
       armedCheckout?.branch === branch.name &&
-      Date.now() - armedCheckout.at < CONFIRM_WINDOW_MS
+      Date.now() - armedCheckout.at < BRANCH_CHECKOUT_CONFIRM_MS
     ) {
       setArmedCheckout(null)
       void runOp(`checkout ${branch.name}`, async () => {
@@ -416,10 +419,13 @@ function WorkspaceGitPanel({ open, onClose, scope }: PanelProps & { scope: strin
     if (!armedCheckout) return
     const t = window.setTimeout(
       () => setArmedCheckout((cur) => (cur && cur.at === armedCheckout.at ? null : cur)),
-      CONFIRM_WINDOW_MS,
+      BRANCH_CHECKOUT_CONFIRM_MS,
     )
     return () => window.clearTimeout(t)
   }, [armedCheckout])
+  useEffect(() => {
+    if (activeTab !== 'sync') setArmedCheckout(null)
+  }, [activeTab])
 
   useEffect(() => {
     if (!armedDropStash) return

@@ -415,6 +415,43 @@ describe('GitPanel — 操作按钮', () => {
     )
   })
 
+  it('分支切换确认窗口保持 6 秒，超过 2 秒仍可确认，超时后自动回退', async () => {
+    render(<GitPanel open onClose={() => {}} />)
+    await screen.findByText('a.ts')
+    fireEvent.click(screen.getByRole('tab', { name: '分支与同步' }))
+    const switchBtn = await screen.findByRole('button', { name: '切换' })
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(switchBtn)
+      expect(screen.getByRole('button', { name: '确认' })).not.toBeNull()
+
+      // 3 秒（超过旧 2 秒窗口）仍保持待确认态，点击即切换
+      act(() => {
+        vi.advanceTimersByTime(3000)
+      })
+      expect(screen.getByRole('button', { name: '确认' })).not.toBeNull()
+
+      // 超过 6 秒自动回退为「切换」，再次点击仅重新进入待确认态而不直接 checkout
+      act(() => {
+        vi.advanceTimersByTime(3100)
+      })
+      expect(screen.queryByRole('button', { name: '确认' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '切换' }))
+      expect(transport.gitCheckout).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: '确认' })).not.toBeNull()
+
+      // 窗口内（3.5 秒）点击确认 → 正常提交 checkout
+      act(() => {
+        vi.advanceTimersByTime(3500)
+      })
+      fireEvent.click(screen.getByRole('button', { name: '确认' }))
+      expect(transport.gitCheckout).toHaveBeenCalledWith({ cwd: '/work', branch: 'dev' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('当前分支按钮禁用；操作失败 → opError 行', async () => {
     transport.gitStage.mockRejectedValue(new Error('stage boom'))
     render(<GitPanel open onClose={() => {}} />)

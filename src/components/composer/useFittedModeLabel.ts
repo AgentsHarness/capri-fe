@@ -137,17 +137,33 @@ export function useFittedModeLabel(args: {
       const next = fitsFullWidth(contentW, rowAvailableWidth(row))
       setShowFull((prev) => (prev === next ? prev : next))
     }
+    let frame: number | null = null
+    const scheduleMeasure = () => {
+      if (frame != null) return
+      if (typeof requestAnimationFrame === 'undefined') {
+        measure()
+        return
+      }
+      frame = requestAnimationFrame(() => {
+        frame = null
+        measure()
+      })
+    }
     measure()
-    // 窗口缩放、栏宽变化（侧栏开合、旋屏）都会改可用宽度。
-    window.addEventListener('resize', measure)
+    // 窗口缩放、栏宽变化（侧栏开合、旋屏）都会改可用宽度；rAF 合并避免
+    // 在 ResizeObserver 回调期同步改标签宽触发循环警告。
+    window.addEventListener('resize', scheduleMeasure)
     const ro =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null
     ro?.observe(row)
     const box = row.offsetParent
     if (ro && box instanceof HTMLElement) ro.observe(box)
     return () => {
-      window.removeEventListener('resize', measure)
+      window.removeEventListener('resize', scheduleMeasure)
       ro?.disconnect()
+      if (frame != null && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(frame)
+      }
     }
   }, [
     rowRef,

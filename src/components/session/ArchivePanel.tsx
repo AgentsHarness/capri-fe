@@ -7,6 +7,22 @@ import { hostRuntimes, viewRuntime } from '../../store/chat/runtimes'
 import { ModalShell } from '../panels/host/ModalShell'
 import { ConfirmButton } from '../ui/ConfirmButton'
 
+function dedupeArchiveRows(items: NativeSessionHit[]): NativeSessionHit[] {
+  const indexById = new Map<string, number>()
+  const out: NativeSessionHit[] = []
+  for (const item of items) {
+    if (!item?.sessionId) continue
+    const existing = indexById.get(item.sessionId)
+    if (existing === undefined) {
+      indexById.set(item.sessionId, out.length)
+      out.push(item)
+    } else if ((item.updatedAt || '') > (out[existing].updatedAt || '')) {
+      out[existing] = item
+    }
+  }
+  return out
+}
+
 export function ArchivePanel() {
   const { useChatStore, useUiStore } = usePane()
   const hostId = useUiStore(s => s.overlay?.kind === 'archive' ? s.overlay.hostId : undefined)
@@ -45,7 +61,7 @@ function ArchiveList({ hostId }: { hostId: string }) {
     setRows([])
     setError('')
     transport.archivedSessions(runtimeId).then(items => {
-      if (!cancelled) setRows(items)
+      if (!cancelled) setRows(dedupeArchiveRows(items))
     }).catch(err => {
       if (!cancelled) setError(err instanceof Error ? err.message : String(err))
     }).finally(() => { if (!cancelled) setLoading(false) })

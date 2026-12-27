@@ -185,7 +185,7 @@ export function slashCommandInsertText(cmd: SlashCommand): string {
 export const commandsFor = paneService((pane) => {
   const { useChatStore } = chatFor(pane)
   const { useUiStore } = uiFor(pane)
-  const { currentModel, effortItems, err, note, sendPrompt } = sharedFor(pane)
+  const { currentModel, effortItems, err, note, notify, openSessionAction, sendPrompt } = sharedFor(pane)
   const { catalogClaims, effectiveCommands, forInvocation } = commandRuntimeFor(pane)
   const { grokCommands } = grokCommandsFor(pane)
   const { dshCommands } = dshCommandsFor(pane)
@@ -332,7 +332,7 @@ export const commandsFor = paneService((pane) => {
         if (!canDeleteSessionDirectly(st)) return
         const title = st.sessionTitle?.trim() || st.sessionId.slice(0, 8)
         if (canShowCodexDialog()) {
-          useUiStore.getState().openOverlay({ kind: 'session-action', action: 'delete', scope: workspaceScope(st), title })
+          openSessionAction('delete', workspaceScope(st), title, canDeleteSessionDirectly)
           return
         }
         if (!window.confirm(`确定永久删除会话「${title}」及其原生记录？删除后无法恢复。`)) return
@@ -368,7 +368,7 @@ export const commandsFor = paneService((pane) => {
         let title = args.trim()
         if (!title) {
           if (canShowCodexDialog()) {
-            useUiStore.getState().openOverlay({ kind: 'session-action', action: 'rename', scope: workspaceScope(st), title: st.sessionTitle ?? '' })
+            openSessionAction('rename', workspaceScope(st), st.sessionTitle ?? '', s => !!s.sessionId)
             return
           }
           title = (window.prompt('新的会话标题', st.sessionTitle ?? '') ?? '').trim()
@@ -477,9 +477,9 @@ export const commandsFor = paneService((pane) => {
         }
         try {
           await navigator.clipboard.writeText(last.text)
-          status('已复制最近一条回复到剪贴板')
+          notify('已复制最近一条回复到剪贴板', 'success')
         } catch (e) {
-          status(`复制失败: ${e instanceof Error ? e.message : String(e)}`)
+          notify(`复制失败: ${e instanceof Error ? e.message : String(e)}`, 'error')
         }
       },
     },
@@ -516,9 +516,9 @@ export const commandsFor = paneService((pane) => {
         if (!filename) {
           try {
             await navigator.clipboard.writeText(md)
-            status('已复制会话转录到剪贴板')
+            notify('已复制会话转录到剪贴板', 'success')
           } catch (e) {
-            status(`复制失败: ${e instanceof Error ? e.message : String(e)}`)
+            notify(`复制失败: ${e instanceof Error ? e.message : String(e)}`, 'error')
           }
           return
         }
@@ -532,9 +532,9 @@ export const commandsFor = paneService((pane) => {
           a.click()
           a.remove()
           URL.revokeObjectURL(url)
-          status(`已导出为 ${a.download}（${fmtBytes(blob.size)}）`)
+          notify(`已导出为 ${a.download}（${fmtBytes(blob.size)}）`, 'success')
         } catch (e) {
-          status(`导出失败: ${e instanceof Error ? e.message : String(e)}`)
+          notify(`导出失败: ${e instanceof Error ? e.message : String(e)}`, 'error')
         }
       },
     },

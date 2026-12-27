@@ -20,9 +20,27 @@ export function useMinWidth(px: number, scope: 'pane' | 'viewport' = 'pane'): bo
     if (scope === 'pane' && compactPane && root) {
       const update = () => setMatches(root.clientWidth >= px)
       update()
-      const observer = new ResizeObserver(update)
+      if (typeof ResizeObserver === 'undefined') return
+      let frame: number | null = null
+      const schedule = () => {
+        if (frame != null) return
+        if (typeof requestAnimationFrame === 'undefined') {
+          update()
+          return
+        }
+        frame = requestAnimationFrame(() => {
+          frame = null
+          update()
+        })
+      }
+      const observer = new ResizeObserver(schedule)
       observer.observe(root)
-      return () => observer.disconnect()
+      return () => {
+        observer.disconnect()
+        if (frame != null && typeof cancelAnimationFrame !== 'undefined') {
+          cancelAnimationFrame(frame)
+        }
+      }
     }
     if (typeof window === 'undefined' || !window.matchMedia) return
     const mq = window.matchMedia(query)

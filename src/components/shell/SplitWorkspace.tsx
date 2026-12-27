@@ -196,7 +196,7 @@ export function SplitWorkspace({ children, onLogout }: {
   return (
     <div className={split ? 'flex h-[100dvh] min-h-0 flex-col bg-gn-bg-dark font-ui text-gn-fg' : 'contents'}>
       {outside.map(host => <WatchHost key={host.hostId} host={host} report={report} />)}
-      {tiled && <div className="relative z-10 flex h-12 shrink-0 items-center justify-between border-b border-gn-prompt-border px-3 text-xs">
+      {tiled && <div className="relative z-30 flex h-12 shrink-0 items-center justify-between border-b border-gn-prompt-border px-3 text-xs">
         <div role="group" aria-label="分屏布局"
           className={codexTheme
             ? 'flex gap-0.5 rounded-lg border border-gn-prompt-border bg-gn-bg-base p-0.5'
@@ -224,7 +224,7 @@ export function SplitWorkspace({ children, onLogout }: {
           <PanelTopClose size={16} aria-hidden />{codexTheme && <span className="hidden sm:inline">退出分屏</span>}
         </button>
       </div>}
-      <div key="grid" className={tiled ? 'gn-split-grid grid min-h-0 flex-1 gap-px overflow-auto bg-gn-prompt-border' : 'contents'} data-count={panes.length}>
+      <div key="grid" className={tiled ? 'gn-split-grid grid min-h-0 flex-1 gap-px overflow-hidden bg-gn-prompt-border' : 'contents'} data-count={panes.length}>
         {panes.map(pane => (
           <ChatPane key={pane.id} split={split} stacked={stacked} pane={pane} active={selected === pane.id}
             task={paneTask(pane)} report={split || floating ? updatePane : undefined} onFocus={() => setSelected(pane.id)}

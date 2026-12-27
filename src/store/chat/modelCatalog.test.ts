@@ -5,7 +5,8 @@ import { usePins } from '../historyPins'
 import { agentDefaults, setAgentDefaults } from '../agentDefaults'
 import { modelKey, rememberedModel, reuseLastSelectionKey, type ModelChoice } from '../prefsEntries'
 import { useChatStore } from '../chat'
-import { applyCatalog, canUseImages, modelAccess, readModels } from './modelCatalog'
+import { applyUsage } from './metrics'
+import { applyCatalog, canUseImages, imageInputSupport, modelAccess, readModels } from './modelCatalog'
 import { chooseRuntime, sessionCapability } from './runtimes'
 import { handleExtMiscEvent } from './events/extMisc'
 import { workspaceScope } from './workspace'
@@ -348,4 +349,89 @@ it('暂存休眠会话的模型，在发送时核实实际选择', async () => {
   await get().send('retry')
   expect(transport.prompt).toHaveBeenCalledOnce()
   expect(get().pendingModel).toBeUndefined()
+})
+
+it('preserves existing context window when switching to a model without catalog contextWindow and ignores zero size updates', async () => {
+  set({
+    usage: { used: 12_000, size: 258_000 },
+    sessionStatus: { contextTokens: 12_000, contextWindowSize: 258_000, usedPercent: 5 },
+  })
+  const noWindowCatalog = {
+    currentModelId: 'deepseek-flash',
+    availableModels: [
+      { modelId: 'p/a', name: 'GPT-6.3 Astra', contextWindow: 258_000 },
+      { modelId: 'deepseek-flash', name: 'DeepSeek-Flash' },
+    ],
+  }
+  // Model switch response without contextWindow must keep the known window.
+  applyCatalog(get(), set, noWindowCatalog)
+  expect(get().currentModelId).toBe('deepseek-flash')
+  expect(get().usage).toEqual({ used: 12_000, size: 258_000 })
+
+  // Host usage event with size: 0 (emitted by applyModelLocked when catalog omits window) must not zero out usage.size.
+  set(applyUsage(get(), { type: 'usage', sessionId: sid, used: 12_000, size: 0 }))
+  expect(get().usage).toEqual({ used: 12_000, size: 258_000 })
+
+  // Switching to a model with an explicit positive window updates usage.size and clears stale usedPercent.
+  applyCatalog(get(), set, {
+    currentModelId: 'p/a',
+    availableModels: [
+      { modelId: 'p/a', name: 'GPT-6.3 Astra', contextWindow: 128_000 },
+      { modelId: 'deepseek-flash', name: 'DeepSeek-Flash' },
+    ],
+  })
+  expect(get().usage).toEqual({ used: 12_000, size: 128_000 })
+  expect(get().sessionStatus).toMatchObject({ contextWindowSize: 128_000, usedPercent: undefined })
+
+  // When usage.size was unknown, a zero-size usage event falls back to the active model's catalog contextWindow.
+  set({ usage: { used: 500 } })
+  set(applyUsage(get(), { type: 'usage', sessionId: sid, used: 600, size: 0 }))
+  expect(get().usage).toEqual({ used: 600, size: 128_000 })
+})
+
+it.each(['agy', 'dsh'])('enforces imageHandshake consistently in draft state and after session establishment for %s', runtimeId => {
+  const handshakeCaps = { images: true, imageHandshake: true, modelPreview: true, modelCatalog: true }
+  const runtime = { id: runtimeId, name: runtimeId, available: true, capabilities: handshakeCaps }
+
+  // Draft state (!sessionId): even when preview catalog reports supportsImages: true, images stay disabled until a session is established.
+  set({
+    sessionId: undefined,
+    cwd: undefined,
+    emptyCwd: '/project',
+    runtimeChoice: runtimeId,
+    runtimes: [runtime],
+  })
+  applyCatalog(get(), set, {
+    currentModelId: 'vision',
+    supportsImages: true,
+    availableModels: [{ modelId: 'vision', name: 'Vision', supportsImages: true }],
+  })
+  expect(imageInputSupport(get())).toBe(false)
+  expect(canUseImages(get())).toBe(false)
+
+  // Established session: undefined before live catalog load, then true once negotiated supportsImages is true.
+  set({
+    sessionId: 'established-1',
+    cwd: '/project',
+    sessions: [{ sessionId: 'established-1', cwd: '/project', runtimeId }],
+    modelCatalogScope: undefined,
+    modelImages: undefined,
+  })
+  expect(imageInputSupport(get())).toBeUndefined()
+  expect(canUseImages(get())).toBe(false)
+
+  applyCatalog(get(), set, {
+    currentModelId: 'vision',
+    supportsImages: true,
+    availableModels: [
+      { modelId: 'vision', name: 'Vision', supportsImages: true },
+      { modelId: 'text-only', name: 'Text', supportsImages: false },
+    ],
+  })
+  expect(imageInputSupport(get())).toBe(true)
+  expect(canUseImages(get())).toBe(true)
+
+  // Current model row can still explicitly disable images after handshake.
+  set({ currentModelId: 'text-only' })
+  expect(canUseImages(get())).toBe(false)
 })

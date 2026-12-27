@@ -5,9 +5,12 @@ import { chatFor } from '../store/chat/store'
 import { branchAccess, canCycleMode, commandAccess } from '../store/chat/commandAccess'
 import { catalog } from '../store/chat/commandCatalog'
 import { activeModel, modelAccess, modelBusy } from '../store/chat/modelCatalog'
+import { queueAccess } from '../store/chat/queueAccess'
 import { runtimeFeatures } from '../store/chat/runtimeFeatures'
 import { canDeleteSessionDirectly, currentRuntime, sessionCapability, sessionCommand } from '../store/chat/runtimes'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../store/chat/workspace'
+import { queueFor } from '../store/promptQueue'
+import { toastFor } from '../store/toast'
 import { uiFor } from '../store/ui'
 import type { SlashCommand } from './registry'
 
@@ -22,6 +25,8 @@ export function reservedTokens(registered: SlashCommand[]) {
 
 export const commandRuntimeFor = paneService((pane) => {
   const { useChatStore } = chatFor(pane)
+  const { usePromptQueue, reconcileQueue } = queueFor(pane)
+  const { pushToast } = toastFor(pane)
   const { useUiStore } = uiFor(pane)
 
   function openBranches(tab: 'list' | 'tree' = 'list') {
@@ -97,6 +102,49 @@ export const commandRuntimeFor = paneService((pane) => {
     })
     if (history.clone) visible.push({ name: 'clone', description: '完整复制当前分支，共用目录', run: () => useChatStore.getState().forkSession() })
     if (history.tree) visible.push({ name: 'tree', description: '查看会话分支树', run: () => openBranches('tree') })
+    const qAccess = queueAccess(s)
+    if (access.session && qAccess.writable && qAccess.clear) {
+      const scope = workspaceScope(s)
+      visible.push({
+        name: 'clear-queue',
+        description: '清空排队中的消息',
+        run: async () => {
+          let state = useChatStore.getState()
+          if (workspaceScope(state) !== scope || !state.sessionId) return
+          if (!queueAccess(state).writable || !queueAccess(state).clear) return
+          let queue = usePromptQueue.getState()
+          if (queue.sessionId !== state.sessionId && typeof queue.switchSession === 'function') {
+            queue.switchSession(state.sessionId)
+            queue = usePromptQueue.getState()
+          }
+          if (!queue.snapshotReady && typeof reconcileQueue === 'function') {
+            await reconcileQueue()
+            state = useChatStore.getState()
+            if (workspaceScope(state) !== scope || !state.sessionId) return
+            if (!queueAccess(state).writable || !queueAccess(state).clear) return
+            queue = usePromptQueue.getState()
+            if (queue.sessionId !== state.sessionId) return
+          }
+          if (queue.snapshotReady && queue.queue.length === 0) {
+            useChatStore.setState({ statusText: '当前队列为空' })
+            pushToast('当前队列为空', { type: 'info' })
+            return
+          }
+          const beforeLen = queue.queue.length
+          const hadUnsettled = !queue.snapshotReady || queue.queue.some(row => row.optimistic || row.uncertain || row.pending)
+          queue.clear()
+          if (hadUnsettled || beforeLen === 0) return
+          const after = usePromptQueue.getState()
+          if (after.queue.length === 0) {
+            useChatStore.setState({ statusText: '已清空等待中的消息' })
+            pushToast('已清空等待中的消息', { type: 'success' })
+          } else if (after.queue.some(row => row.pending === '清空队列')) {
+            useChatStore.setState({ statusText: '已请求清空队列' })
+            pushToast('已请求清空队列', { type: 'info' })
+          }
+        },
+      })
+    }
     return visible
   }
 

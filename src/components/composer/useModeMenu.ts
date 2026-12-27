@@ -172,7 +172,7 @@ export function useModeMenu() {
   }
 
   const togglePlan = () => {
-    if (runtime.enabled) void runtime.apply({ plan: !runtime.state?.plan })
+    if (runtime.enabled) void runtime.apply({ plan: !(runtime.selection?.plan ?? runtime.state?.plan) })
     else void togglePlanMode()
   }
 

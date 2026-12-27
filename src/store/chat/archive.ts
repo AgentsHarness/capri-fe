@@ -1,6 +1,7 @@
 import { paneOf } from '../paneScope'
 import { paneService } from '../paneScope'
 import type { ArchiveChange } from '../../api/types/session.payloads.generated'
+import { archiveMaskFor, pruneSessionLists } from './archiveMask'
 import { chatFor } from './store'
 import { toastFor } from '../toast'
 import { hostRuntimes } from './runtimes'
@@ -18,6 +19,7 @@ export const archiveFor = paneService((pane) => {
   const { transport } = paneOf(pane)
   const { pushToast } = toastFor(pane)
   const { useChatStore } = chatFor(pane)
+  const archiveMask = archiveMaskFor(pane)
 
   async function changeArchive(hostId: string, change: ArchiveChange & { action: keyof typeof success }) {
     const current = useChatStore.getState()
@@ -31,9 +33,16 @@ export const archiveFor = paneService((pane) => {
     }
     const state = useChatStore.getState()
     if (state.hostId !== hostId || !archiveRuntime(state, change.runtimeId)) return false
-    if (change.action === 'archive' && state.sessionId === change.sessionId) state.resetToEmpty()
+    if (change.action === 'archive') {
+      archiveMask.markArchived(hostId, change.sessionId)
+      if (state.sessionId === change.sessionId) state.resetToEmpty()
+      useChatStore.setState(s => pruneSessionLists(s.sessions, s.workspaces, change.sessionId))
+      useChatStore.getState().clearCompletedNotice?.(change.sessionId)
+    } else {
+      archiveMask.clearArchived(hostId, change.sessionId)
+    }
     pushToast(success[change.action], { type: 'success' })
-    void state.refreshSessionLists(1, { immediate: true })
+    void useChatStore.getState().refreshSessionLists(1, { immediate: true })
     return true
   }
 

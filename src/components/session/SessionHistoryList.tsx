@@ -451,6 +451,18 @@ export function SessionHistoryList({ filterSlot, createdSession }: {
     return parts.join('|')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sections, listMode, visibleCount, collapsePrefs, pinnedSessions, todos])
+  // 视口停在顶部（scrollTop <= 1）时，新会话插入列表顶部（如新建 / Clone / Fork /
+  // 刷新）应保持在顶部直接展示；不能按旧首行向下补偿 scrollTop，否则顶部新行
+  // 会滑入粘性工作区分组标题（sticky top-0）下方被遮挡。
+  const prevFingerprintRef = useRef(layoutFingerprint)
+  useLayoutEffect(() => {
+    if (prevFingerprintRef.current === layoutFingerprint) return
+    prevFingerprintRef.current = layoutFingerprint
+    const scroller = scrollAncestor(listRootRef.current)
+    if (scroller && scroller.scrollTop <= 1) {
+      skipAnchorRef.current = true
+    }
+  })
   const { reanchor } = useScrollAnchor(listRootRef, layoutFingerprint, skipAnchorRef)
 
   useLayoutEffect(() => {

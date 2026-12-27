@@ -8,6 +8,7 @@ import { chatFor } from '../../store/chat/store'
 import { usePins } from '../../store/historyPins'
 import { runtimeInfo } from '../../test/runtime'
 import { SplitWorkspace } from './SplitWorkspace'
+import { TaskOverview } from './TaskOverview'
 
 function Conversation({ onSwitchPane }: { onSwitchPane?: () => void }) {
   const { useChatStore } = usePane()
@@ -162,4 +163,91 @@ it('直连新实例首次连接就能选择按目录分组的历史，来回切�
   expect(screen.getByRole('status')).toHaveTextContent(row.title)
   expect(recent).toHaveBeenCalledOnce()
   unmount()
+})
+
+it('桌面 4 屏布局挂载 4 个独立窗格且容器不产生横向滚动', () => {
+  const media = Object.assign(new EventTarget(), { matches: true })
+  vi.stubGlobal('matchMedia', () => media)
+  vi.spyOn(LocalTransport.prototype, 'connect').mockImplementation(() => {})
+  const { container, unmount } = render(
+    <SplitWorkspace onLogout={vi.fn()}>
+      {(onSplit) => (
+        <>
+          {onSplit && <button onClick={onSplit}>进入分屏</button>}
+          <Conversation />
+        </>
+      )}
+    </SplitWorkspace>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: '进入分屏' }))
+  fireEvent.click(screen.getByRole('button', { name: '4 屏' }))
+  const grid = container.querySelector<HTMLElement>('.gn-split-grid')
+  expect(grid).not.toBeNull()
+  expect(grid).toHaveAttribute('data-count', '4')
+  expect(grid?.className).toContain('overflow-hidden')
+  expect(container.querySelectorAll('.gn-pane-surface')).toHaveLength(4)
+  unmount()
+})
+
+it('TaskOverview 拖拽手柄无 pointerCapture 也可平滑拖动并钳制视口，双击归位且卸载清理 rAF', () => {
+  vi.useFakeTimers()
+  const origW = window.innerWidth
+  const origH = window.innerHeight
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 900 })
+  let roCb: ResizeObserverCallback | undefined
+  const roDisconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(cb: ResizeObserverCallback) { roCb = cb }
+    observe() {}
+    unobserve() {}
+    disconnect = roDisconnect
+  })
+  const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame')
+  try {
+    const { container, unmount } = render(<TaskOverview tasks={[]} failed={[]} open={() => true} />)
+    const root = container.firstElementChild as HTMLElement
+    const grip = screen.getByTitle('拖动任务总览，双击归位')
+    let boxLeft = 600
+    let boxTop = 6
+    root.getBoundingClientRect = () =>
+      ({ left: boxLeft, top: boxTop, right: boxLeft + 240, bottom: boxTop + 36, width: 240, height: 36, x: boxLeft, y: boxTop, toJSON: () => ({}) }) as DOMRect
+    // 模拟 setPointerCapture 抛错（例如合成事件或浏览器不支持该 pointerId）
+    grip.setPointerCapture = () => { throw new DOMException('invalid pointer', 'NotFoundError') }
+
+    // 按下并轻微抖动（< 3px）不进入 floating
+    fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientX: 610, clientY: 20 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 611, clientY: 21 })
+    expect(root.style.left).toBe('')
+
+    // 真实拖动超出视口右/下边界时钳制在安全边距内
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 2000, clientY: 1200 })
+    expect(root.style.left).toBe('1196px') // 1440 - 240 - 4
+    expect(root.style.top).toBe('860px') // 900 - 36 - 4
+
+    // 拖动到合法位置后松手，再移动不再跟随
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 710, clientY: 120 })
+    boxLeft = 700
+    boxTop = 106
+    expect(root.style.left).toBe('700px')
+    expect(root.style.top).toBe('106px')
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 900, clientY: 300 })
+    expect(root.style.left).toBe('700px')
+
+    // 触发 ResizeObserver clamp 排入 rAF 后立即双击归位 → 清除内联坐标并回到居中类
+    act(() => roCb?.([], {} as ResizeObserver))
+    fireEvent.doubleClick(grip)
+    expect(root.style.left).toBe('')
+    expect(root.style.top).toBe('')
+    expect(root.className).toContain('left-1/2')
+    expect(roDisconnect).toHaveBeenCalled()
+    expect(cancelSpy).toHaveBeenCalled()
+    unmount()
+  } finally {
+    cancelSpy.mockRestore()
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: origW })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: origH })
+    vi.useRealTimers()
+  }
 })

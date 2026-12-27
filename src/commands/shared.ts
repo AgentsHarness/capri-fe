@@ -3,9 +3,80 @@ import type { ContentBlock, ModelOption, ReasoningEffortOption } from '../api/ty
 import { chatFor } from '../store/chat/store'
 import { activeModel } from '../store/chat/modelCatalog'
 import { turnIsLive } from '../store/chat/turnStatus'
+import type { ChatState } from '../store/chat/types'
+import { workspaceScope } from '../store/chat/workspace'
 import { queueFor } from '../store/promptQueue'
+import { toastFor, type ToastType } from '../store/toast'
+import { uiFor } from '../store/ui'
 import type { SlashArgItem } from './registry'
 import { resolveEffort } from '../lib/modelEffort'
+
+// Native <dialog>.showModal() moves focus to its first button (Cancel) synchronously.
+// If opened inside an Enter keydown handler, a trailing keypress/char event from
+// the same keystroke can immediately click Cancel, and a trailing char('\r') can
+// also insert a stray newline into a just-cleared textarea. Deferring modal
+// confirmation until after keyup('Enter') avoids both races.
+let enterSubmitting = false
+let enterReleaseTimer: number | undefined
+let pendingAfterEnter: Array<() => void> = []
+
+function finishEnterSubmit() {
+  if (!enterSubmitting && pendingAfterEnter.length === 0) return
+  enterSubmitting = false
+  if (enterReleaseTimer !== undefined) {
+    window.clearTimeout(enterReleaseTimer)
+    enterReleaseTimer = undefined
+  }
+  window.removeEventListener('keyup', onEnterKeyUp, true)
+  window.removeEventListener('blur', onEnterBlur, true)
+  const queue = pendingAfterEnter
+  pendingAfterEnter = []
+  if (queue.length > 0) {
+    window.setTimeout(() => {
+      for (const fn of queue) fn()
+    }, 0)
+  }
+}
+
+function onEnterKeyUp(e: KeyboardEvent) {
+  if (e.key === 'Enter') finishEnterSubmit()
+}
+
+function onEnterBlur() {
+  finishEnterSubmit()
+}
+
+export function markEnterKeySubmit(): void {
+  if (typeof window === 'undefined') return
+  enterSubmitting = true
+  window.removeEventListener('keyup', onEnterKeyUp, true)
+  window.removeEventListener('blur', onEnterBlur, true)
+  window.addEventListener('keyup', onEnterKeyUp, true)
+  window.addEventListener('blur', onEnterBlur, true)
+  if (enterReleaseTimer !== undefined) window.clearTimeout(enterReleaseTimer)
+  enterReleaseTimer = window.setTimeout(finishEnterSubmit, 120)
+}
+
+export function clearEnterKeySubmit(): void {
+  if (!enterSubmitting) return
+  finishEnterSubmit()
+}
+
+export function isEnterKeySubmitting(): boolean {
+  return enterSubmitting
+}
+
+export function hasPendingEnterAction(): boolean {
+  return pendingAfterEnter.length > 0
+}
+
+export function afterEnterSubmit(fn: () => void): void {
+  if (!enterSubmitting || typeof window === 'undefined') {
+    fn()
+    return
+  }
+  pendingAfterEnter.push(fn)
+}
 
 /**
  * Parse a `/goal --budget` token amount: bare number, or K/M suffix
@@ -24,6 +95,8 @@ export function parseBudgetTokens(raw: string): number | undefined {
 export const sharedFor = paneService((pane) => {
   const { useChatStore } = chatFor(pane)
   const { usePromptQueue } = queueFor(pane)
+  const { pushToast } = toastFor(pane)
+  const { useUiStore } = uiFor(pane)
 
   /**
    * Effort rows of one model (TUI `reasoning_effort_options` +
@@ -54,6 +127,23 @@ export const sharedFor = paneService((pane) => {
   function note(text: string) {
     useChatStore.getState().appendLocalEntry({ kind: 'session_event', text })
   }
+  function notify(text: string, type?: ToastType) {
+    useChatStore.setState({ statusText: text })
+    pushToast(text, type ? { type } : undefined)
+  }
+  function openSessionAction(
+    action: 'delete' | 'rename',
+    scope: string,
+    title: string,
+    guard: (state: ChatState) => boolean,
+  ) {
+    afterEnterSubmit(() => {
+      const now = useChatStore.getState()
+      if (workspaceScope(now) === scope && guard(now)) {
+        useUiStore.getState().openOverlay({ kind: 'session-action', action, scope, title })
+      }
+    })
+  }
 
   function sendPrompt(text: string, blocks?: ContentBlock[]) {
     const st = useChatStore.getState()
@@ -76,7 +166,7 @@ export const sharedFor = paneService((pane) => {
     return activeModel(useChatStore.getState())
   }
 
-  return { err, note, sendPrompt, currentModel, effortItems }
+  return { err, note, notify, openSessionAction, sendPrompt, currentModel, effortItems }
 })
 
-export const { err, note, sendPrompt, currentModel, effortItems } = sharedFor()
+export const { err, note, notify, openSessionAction, sendPrompt, currentModel, effortItems } = sharedFor()

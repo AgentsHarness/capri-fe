@@ -7,6 +7,7 @@ import { canUseImages } from '../../store/chat/modelCatalog'
 import { blockSessionSend } from '../../store/chat/send'
 import { workspaceScope } from '../../store/chat/workspace'
 import { isMultilineEnabled, isSlashLiteral } from '../../commands/registry'
+import { clearEnterKeySubmit, markEnterKeySubmit } from '../../commands/shared'
 import { chipOccurrenceAt, type PasteChip } from './pasteChips'
 import type { HistoryItem } from './promptHistory'
 import type { PromptStashSlot } from './promptStash'
@@ -236,6 +237,8 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                   // background tasks keep running).
                   if (e.key === 'Enter' && e.ctrlKey) {
                     e.preventDefault()
+                    e.stopPropagation()
+                    markEnterKeySubmit()
                     void sendNow()
                     return
                   }
@@ -519,9 +522,12 @@ export function useComposerKeydown(options: ComposerKeydownOptions) {
                         }
                       }
                       e.preventDefault()
+                      e.stopPropagation()
+                      markEnterKeySubmit()
                       void onSubmit()
                       return
                     }
+                    clearEnterKeySubmit()
                     // Newline key (default Shift+Enter / multiline Enter):
                     // a bare Enter on a chip still expands it (TUI element
                     // interaction); otherwise the textarea inserts the

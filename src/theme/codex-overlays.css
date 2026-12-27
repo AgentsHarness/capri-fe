@@ -347,7 +347,7 @@
   }
   .gn-history-menu {
     container-type: inline-size;
-    max-height: 76cqh;
+    max-height: 68cqh;
     padding: 0;
     border-radius: 16px;
     --history-inset: 12px;
@@ -357,7 +357,7 @@
       padding: 8px 0;
       gap: 8px;
       > span:first-child { margin-left: 4px; }
-      > [role='group'], > span:last-child { gap: 4px; }
+      > [role='group'], > span:last-of-type { gap: 4px; }
       button, [aria-label='刷新完成'] {
         min-height: 32px;
         padding-inline: 7px;
@@ -366,12 +366,18 @@
         white-space: nowrap;
         svg { width: 14px; height: 14px; stroke-width: 2; }
       }
+      .gn-history-close {
+        width: 32px;
+        height: 32px;
+        padding-inline: 0;
+        justify-content: center;
+      }
     }
-    @container (width < 346px) {
+    @container (width < 370px) {
       .gn-history-toolbar > span:first-child { display: none; }
     }
     @container (width < 360px) {
-      .gn-history-toolbar button, .gn-history-toolbar [aria-label='刷新完成'] {
+      .gn-history-toolbar button:not(.gn-history-close), .gn-history-toolbar [aria-label='刷新完成'] {
         padding-inline: 4px;
         gap: 2px;
       }

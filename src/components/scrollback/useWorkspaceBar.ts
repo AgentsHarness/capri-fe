@@ -14,20 +14,45 @@ export function useWorkspaceBar() {
   const [wsBarH, setWsBarH] = useState(37)
   const wsBarElRef = useRef<HTMLDivElement | null>(null)
   const wsBarRoRef = useRef<ResizeObserver | null>(null)
+  const wsBarRafRef = useRef<number | null>(null)
   const workspaceRef = useCallback((el: HTMLDivElement | null) => {
     if (wsBarElRef.current === el) return
     wsBarElRef.current = el
     wsBarRoRef.current?.disconnect()
     wsBarRoRef.current = null
+    if (wsBarRafRef.current != null) {
+      if (typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(wsBarRafRef.current)
+      }
+      wsBarRafRef.current = null
+    }
     if (!el) return
     const report = (h: number) =>
       setWsBarH((prev) => (Math.abs(prev - h) < 0.5 ? prev : h))
     // Sync first measurement so the very first paint is already correct
     // (e.g. the tasks bar is open when the session loads).
     report(el.getBoundingClientRect().height)
+    if (typeof ResizeObserver === 'undefined') return
+    let pendingHeight: number | null = null
     const ro = new ResizeObserver((entries) => {
       // Include the gap below the workspace controls in every sticky offset.
-      report(entries[0]?.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height)
+      pendingHeight =
+        entries[0]?.borderBoxSize?.[0]?.blockSize ??
+        el.getBoundingClientRect().height
+      if (wsBarRafRef.current != null) return
+      if (typeof requestAnimationFrame === 'undefined') {
+        report(pendingHeight)
+        pendingHeight = null
+        return
+      }
+      wsBarRafRef.current = requestAnimationFrame(() => {
+        wsBarRafRef.current = null
+        if (pendingHeight != null) {
+          const h = pendingHeight
+          pendingHeight = null
+          report(h)
+        }
+      })
     })
     wsBarRoRef.current = ro
     ro.observe(el, { box: 'border-box' })

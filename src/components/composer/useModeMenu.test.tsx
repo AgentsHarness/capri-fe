@@ -1,7 +1,24 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { useModeMenu } from './useModeMenu'
 import { useChatStore } from '../../store/chat'
+import { connectedRuntime } from '../../test/runtime'
+import { transport } from '../../api/client'
+
+vi.mock('../../api/client', () => ({
+  transport: {
+    onEvent: vi.fn(),
+    runtimeModes: vi.fn(),
+    setRuntimeMode: vi.fn(),
+    providers: {
+      grok: {
+        setMode: vi.fn(async () => ({ ok: true })),
+        togglePlanMode: vi.fn(async () => ({ ok: true })),
+        permissionsReset: vi.fn(async () => {}),
+      },
+    },
+  },
+}))
 
 beforeEach(() => {
   useChatStore.setState({
@@ -54,5 +71,67 @@ describe('useModeMenu 模式标签', () => {
   it('plan + 无附加权限：两种写法都是 plan', () => {
     useChatStore.setState({ planMode: true, permissionMode: undefined })
     expect(labels()).toBe('plan|plan')
+  })
+})
+
+describe('useModeMenu Plan 开关二次点击关闭', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useChatStore.setState({
+      ...connectedRuntime('grok', { permissions: true, 'grok.mode': true }),
+      sessionId: 'grok-s1',
+      cwd: '/project',
+      conn: 'ready',
+      planMode: false,
+      permissionMode: undefined,
+      pendingMode: undefined,
+      runtimeModeSnapshot: undefined,
+      modelDeferred: false,
+      modeWriting: undefined,
+      modelWriting: undefined,
+    })
+  })
+
+  it('Grok 活动会话点击 Plan 开启后再点一次可关闭', async () => {
+    const { result } = renderHook(() => useModeMenu())
+    expect(result.current.hasPlan).toBe(true)
+    expect(result.current.inPlan).toBe(false)
+
+    await act(async () => {
+      result.current.togglePlan()
+    })
+    expect(result.current.inPlan).toBe(true)
+    expect(useChatStore.getState().planMode).toBe(true)
+
+    await act(async () => {
+      result.current.togglePlan()
+    })
+    expect(result.current.inPlan).toBe(false)
+    expect(useChatStore.getState().planMode).toBe(false)
+    expect(transport.providers.grok.togglePlanMode).toHaveBeenCalledTimes(2)
+  })
+
+  it('sessionModes 运行时切换 Plan 依据当前展示态反转（非停留在旧 state）', async () => {
+    useChatStore.setState({
+      ...connectedRuntime('codex', { sessionModes: true, permissions: true, deferModelPreview: true }),
+      sessionId: undefined,
+      emptyCwd: '/project',
+      pendingMode: undefined,
+    })
+    vi.mocked(transport.runtimeModes).mockResolvedValue({
+      permission: 'workspace-write',
+      plan: false,
+      options: [{ value: 'workspace-write', name: 'Workspace Write' }],
+    })
+    const { result } = renderHook(() => useModeMenu())
+    act(() => { result.current.setModeOpen(true) })
+    await waitFor(() => expect(result.current.hasPlan).toBe(true))
+    expect(result.current.inPlan).toBe(false)
+
+    await act(async () => { result.current.togglePlan() })
+    expect(result.current.inPlan).toBe(true)
+
+    await act(async () => { result.current.togglePlan() })
+    expect(result.current.inPlan).toBe(false)
   })
 })

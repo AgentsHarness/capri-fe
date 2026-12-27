@@ -119,7 +119,8 @@ function setup(p: Parameters<typeof makeBox>[0]) {
 }
 
 describe('useFollowScroll — page-flip（[ui] page_flip_on_send）', () => {
-  it('输入框长高时跟随到新底部，手动上翻后保持阅读位置', () => {
+  it('输入框长高时经 rAF 跟随到新底部，手动上翻后保持阅读位置，卸载取消残留帧', () => {
+    vi.useFakeTimers()
     const observers = new Map<Element, () => void>()
     vi.stubGlobal('ResizeObserver', class {
       callback: () => void
@@ -131,13 +132,31 @@ describe('useFollowScroll — page-flip（[ui] page_flip_on_send）', () => {
       const h = setup({ scrollTop: 600, contentHeight: 1000, clientHeight: 400 })
       h.box.p.clientHeight = 381
       observers.get(h.box.el)?.()
+      expect(h.box.scrollTop).toBe(600)
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
       expect(h.box.scrollTop).toBe(619)
       h.followRef.current = false
       h.box.el.scrollTop = 450
       h.box.p.clientHeight = 360
       observers.get(h.box.el)?.()
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
+      expect(h.box.scrollTop).toBe(450)
+
+      // 卸载前触发的 RO 帧会被取消，不再改写 scrollTop
+      h.followRef.current = true
+      h.box.p.clientHeight = 320
+      observers.get(h.box.el)?.()
+      h.unmount()
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
       expect(h.box.scrollTop).toBe(450)
     } finally {
+      vi.useRealTimers()
       vi.unstubAllGlobals()
     }
   })

@@ -27,6 +27,8 @@ import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
 import { usePromptQueue } from '../store/promptQueue'
 import { useThemeStore } from '../store/theme'
+import { useToastStore } from '../store/toast'
+import { clearEnterKeySubmit, markEnterKeySubmit } from './shared'
 import { bumpSlashRecency } from './recency'
 import { catalogKey, type Catalogs } from '../store/chat/commandCatalog'
 import type { AgentCommand, WorkflowInfo } from '../api/types'
@@ -174,6 +176,8 @@ beforeEach(() => {
     enqueue: vi.fn(),
   } as never)
   useUiStore.setState({ overlay: null })
+  useToastStore.setState({ toasts: [] })
+  clearEnterKeySubmit()
   window.localStorage.clear()
 })
 
@@ -306,7 +310,7 @@ describe('mergedSlashCommands', () => {
     ])
     const merged = mergedSlashCommands()
     const localNames = new Set(slashCommands.map(c => c.name))
-    expect(merged.filter(c => !localNames.has(c.name)).map(c => c.name)).toEqual(['clone', 'deploy'])
+    expect(merged.filter(c => !localNames.has(c.name)).map(c => c.name)).toEqual(['clone', 'clear-queue', 'deploy'])
     const deploy = merged.find((c) => c.name === 'deploy')
     expect(deploy).toMatchObject({ name: 'deploy', description: 'Deploy app', argHint: '[env]', source: 'agent' })
     expect(merged.filter((c) => c.name === 'model')).toHaveLength(1)
@@ -684,6 +688,38 @@ describe('slash command runs — /delete /rename', () => {
     confirm.mockRestore()
   })
 
+  it('/delete 在 Codex 弹窗下：点击立即打开；Enter 提交等 keyup 后再打开且校验会话未切换', async () => {
+    const prevShowModal = HTMLDialogElement.prototype.showModal
+    HTMLDialogElement.prototype.showModal = vi.fn()
+    useThemeStore.getState().setTheme('codex')
+    try {
+      // 无 Enter 在飞（点击菜单项）：同步打开
+      run('delete')
+      expect(useUiStore.getState().overlay).toMatchObject({ kind: 'session-action', action: 'delete', title: 'My Session' })
+
+      // Enter 提交在飞：keydown 阶段不提前弹出，避免 trailing keypress 误点取消；keyup 后打开
+      useUiStore.setState({ overlay: null })
+      markEnterKeySubmit()
+      run('delete')
+      expect(useUiStore.getState().overlay).toBeNull()
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(useUiStore.getState().overlay).toMatchObject({ kind: 'session-action', action: 'delete', title: 'My Session' })
+
+      // keyup 前已切走会话：不再为旧会话弹窗
+      useUiStore.setState({ overlay: null })
+      markEnterKeySubmit()
+      run('delete')
+      fake.sessionId = 's2'
+      window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(useUiStore.getState().overlay).toBeNull()
+    } finally {
+      HTMLDialogElement.prototype.showModal = prevShowModal
+      clearEnterKeySubmit()
+    }
+  })
+
   it('/rename：无会话报错；无参 → prompt；有参直接改', () => {
     fake.sessionId = null
     run('rename', 'x')
@@ -804,10 +840,18 @@ describe('slash command runs — /copy', () => {
     await run('copy')
     expect(writeText).toHaveBeenCalledWith('hello world')
     expect(chat().statusText).toContain('已复制')
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      text: '已复制最近一条回复到剪贴板',
+      type: 'success',
+    })
 
     writeText.mockRejectedValue(new Error('denied'))
     await run('copy')
     expect(chat().statusText).toBe('复制失败: denied')
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      text: '复制失败: denied',
+      type: 'error',
+    })
   })
 })
 
@@ -872,10 +916,18 @@ describe('slash command runs — /export', () => {
     expect(md).toContain('## Assistant')
     expect(md).toContain('*注：') // 未加载历史提示行
     expect(chat().statusText).toContain('已复制会话转录到剪贴板')
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      text: '已复制会话转录到剪贴板',
+      type: 'success',
+    })
 
     writeText.mockRejectedValue(new Error('denied'))
     await run('export')
     expect(chat().statusText).toBe('复制失败: denied')
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      text: '复制失败: denied',
+      type: 'error',
+    })
   })
 
   it('有参数 → Blob 下载 + 文件名安全化 + 及时 revoke', async () => {
@@ -892,6 +944,10 @@ describe('slash command runs — /export', () => {
     expect(anchor.href).toBe('blob:mock')
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock')
     expect(chat().statusText).toContain('已导出为')
+    expect(useToastStore.getState().toasts.at(-1)).toMatchObject({
+      text: expect.stringContaining('已导出为 __会话记录.txt.md'),
+      type: 'success',
+    })
   })
 })
 

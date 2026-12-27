@@ -63,8 +63,9 @@ export function imageInputSupport(s: ChatState): boolean | undefined {
   const loaded = s.modelCatalogScope === workspaceScope(s)
   const negotiated = loaded ? s.modelImages : undefined
   if (caps.imageHandshake) {
+    if (!s.sessionId) return false
     if (!loaded && modelAccess(s).read) return undefined
-    if (negotiated !== true || (!s.sessionId && !caps.modelPreview)) return false
+    if (negotiated !== true) return false
   }
   return negotiated !== false && activeModel(s)?.supportsImages !== false
 }
@@ -139,8 +140,10 @@ export function applyCatalog(s: ChatState, set: SetState, data: RuntimeModels) {
   set({ models, currentModelId, modelName: row ? modelTitle(models, row) : currentModelId,
     reasoningEffort: row?.supportsReasoningEffort === false ? undefined : effort || undefined,
     pendingModel: requested, modelDeferred: data.deferred, modelLoadedRevision: s.runtimeModelRevision, modelCatalogScope: workspaceScope(s), modelImages: data.supportsImages,
-    ...(s.sessionId && (size || s.currentModelId && s.currentModelId !== currentModelId)
-      ? { usage: { used: s.usage?.used, size } } : {}),
+    ...(s.sessionId && size ? {
+      usage: { used: s.usage?.used, size },
+      ...(s.sessionStatus && size !== s.usage?.size ? { sessionStatus: { ...s.sessionStatus, contextWindowSize: size, usedPercent: undefined } } : {}),
+    } : {}),
   })
 }
 

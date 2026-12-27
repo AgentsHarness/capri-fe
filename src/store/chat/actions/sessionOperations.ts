@@ -3,6 +3,7 @@ import type { TaskKillSource } from '../../../api/types/session.payloads.generat
 import { usePins } from '../../historyPins'
 import { toastFor } from '../../toast'
 import { activityAccess, activityScope } from '../activity'
+import { pruneSessionLists } from '../archiveMask'
 import { captureAsyncScope, isAsyncScopeCurrent } from '../globals'
 import { nid } from '../ids'
 import { modesFor } from '../modePersist'
@@ -124,6 +125,7 @@ export function sessionOperations(set: SetState, get: () => ChatState) {
         // fresh lists (the sidebar kept showing the deleted session until
         // an unrelated refresh).
         if (isCurrent && get().sessionId === sessionId) get().resetToEmpty()
+        set(s => pruneSessionLists(s.sessions, s.workspaces, sessionId))
         void get().refreshSessionLists()
       } catch (e) {
         if (get().hostId !== state.hostId) return

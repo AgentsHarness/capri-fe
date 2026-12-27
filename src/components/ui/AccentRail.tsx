@@ -86,16 +86,35 @@ export function AccentRail({ paint, tick: tickProp }: Props) {
   useLayoutEffect(() => {
     const el = wrapRef.current
     if (!el || !live || paint.collapsedGlyph) return
+    let frame: number | null = null
     const measure = () => {
       const h = el.clientHeight
       // ~1 terminal cell ≈ 1.15 * 11px chrome; keep segments fine for wave.
       const rowH = 11
-      setRows(Math.max(1, Math.ceil(h / rowH)))
+      const next = Math.max(1, Math.ceil(h / rowH))
+      setRows((prev) => (prev === next ? prev : next))
+    }
+    const schedule = () => {
+      if (frame != null) return
+      if (typeof requestAnimationFrame === 'undefined') {
+        measure()
+        return
+      }
+      frame = requestAnimationFrame(() => {
+        frame = null
+        measure()
+      })
     }
     measure()
-    const ro = new ResizeObserver(measure)
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(schedule)
     ro.observe(el)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      if (frame != null && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(frame)
+      }
+    }
   }, [live, paint.collapsedGlyph])
 
   const needsTick = live && tickProp == null

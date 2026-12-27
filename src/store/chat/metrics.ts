@@ -1,9 +1,15 @@
 import { paneOf } from '../paneScope'
 import type { AgentDisplay } from '../../api/types/session.payloads.generated'
 import type { AcpEvent, SessionStats } from '../../api/types'
+import { activeContextWindow } from './model'
+import { activeModel } from './modelCatalog'
 import { sessionCapability, viewRuntime } from './runtimes'
 import type { ChatState, SetState } from './types'
 import { workspaceScope } from './workspace'
+
+function positiveSize(value?: number | null): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
+}
 
 export function reportAllowed(s: ChatState) {
   return !s.guestIdentity && !!s.hostId && s.runtimeHost === s.hostId &&
@@ -70,10 +76,16 @@ export function applyUsage(s: ChatState, ev: UsageEvent): Partial<ChatState> {
   if (!replay && ev.usageSeq != null && ev.usageSeq <= Math.max(base?.usageSeq ?? -1, s.lastUsageSeq ?? -1)) return {}
   const patch: Partial<ChatState> = {}
   if (ev.used !== undefined || ev.size != null) {
-    patch.usage = { used: ev.used === null ? undefined : ev.used ?? s.usage?.used, size: ev.size ?? s.usage?.size }
+    const nextSize = positiveSize(ev.size) ?? positiveSize(s.usage?.size) ?? activeContextWindow(activeModel(s))
+    patch.usage = { used: ev.used === null ? undefined : ev.used ?? s.usage?.used, size: nextSize }
     if (ev.used === null) patch.sessionStatus = undefined
-    else if (s.sessionStatus && patch.usage.used !== s.usage?.used) {
-      patch.sessionStatus = { ...s.sessionStatus, contextTokens: patch.usage.used, usedPercent: undefined }
+    else if (s.sessionStatus && (patch.usage.used !== s.usage?.used || patch.usage.size !== s.usage?.size)) {
+      patch.sessionStatus = {
+        ...s.sessionStatus,
+        contextTokens: patch.usage.used,
+        ...(patch.usage.size != null ? { contextWindowSize: patch.usage.size } : {}),
+        usedPercent: undefined,
+      }
     }
   }
   if (replay) return patch
@@ -128,12 +140,20 @@ export function statsReader(set: SetState, get: () => ChatState): StatsRefresh {
           // a baseline. Correct a crossed boundary once the read settles.
           if (stats.usageSeq != null && (now.lastUsageSeq ?? -1) > stats.usageSeq && now.lastUsageSeq !== s.lastUsageSeq) read.again = true
           const context = now.usage === s.usage ? stats.context : undefined
-          const windowChanged = context && context.used !== now.usage?.used
+          const nextSize = context
+            ? positiveSize(context.size) ?? positiveSize(now.usage?.size) ?? activeContextWindow(activeModel(now))
+            : undefined
+          const windowChanged = context && (context.used !== now.usage?.used || nextSize !== now.usage?.size)
           set({
             sessionStats: stats, statsScopeKey: key, statsFreshAt: Date.now(), statsReadAt: Date.now(), statsFailed: false,
-            ...(context ? { usage: { used: context.used ?? undefined, size: context.size || now.usage?.size } } : {}),
+            ...(context ? { usage: { used: context.used ?? undefined, size: nextSize } } : {}),
             ...(windowChanged && now.sessionStatus ? {
-              sessionStatus: { ...now.sessionStatus, contextTokens: context.used ?? undefined, usedPercent: undefined },
+              sessionStatus: {
+                ...now.sessionStatus,
+                contextTokens: context.used ?? undefined,
+                ...(nextSize != null ? { contextWindowSize: nextSize } : {}),
+                usedPercent: undefined,
+              },
             } : {}),
           })
         }

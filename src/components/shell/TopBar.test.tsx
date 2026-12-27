@@ -805,6 +805,40 @@ describe('TopBar', () => {
     }
   })
 
+  it('移动端历史下拉：点外部遮罩、点关闭按钮、按 Esc 均可收起，且搜索框按 Esc 只清空搜索', async () => {
+    const { container } = render(<TopBar />)
+    const open = () => fireEvent.click(screen.getByTitle('加载历史会话'))
+
+    // 1. 点击外部全屏遮罩关闭
+    open()
+    await waitFor(() => expect(useChatStore.getState().historyOpen).toBe(true))
+    const backdrop = container.querySelector<HTMLElement>('[data-history-backdrop]')
+    expect(backdrop).not.toBeNull()
+    fireEvent.click(backdrop!)
+    expect(useChatStore.getState().historyOpen).toBe(false)
+
+    // 2. 点击下拉标题栏内不被遮挡的关闭按钮收起
+    open()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'close' })).toBeInTheDocument())
+    const closeBtn = screen.getByRole('button', { name: 'close' })
+    expect(closeBtn.closest('.gn-history-toolbar')).not.toBeNull()
+    fireEvent.click(closeBtn)
+    expect(useChatStore.getState().historyOpen).toBe(false)
+
+    // 3. 按 Esc 收起；但在搜索输入框里按 Esc 先清空查询，不直接关整个下拉
+    open()
+    await waitFor(() => expect(useChatStore.getState().historyOpen).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: '搜索历史会话' }))
+    const input = screen.getByPlaceholderText(/标题.*目录/)
+    fireEvent.change(input, { target: { value: 'abc' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(useChatStore.getState().historyOpen).toBe(true)
+    expect(input).toHaveValue('')
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useChatStore.getState().historyOpen).toBe(false)
+  })
+
   it('移动端 ⋮ 菜单：主题手风琴 + 操作项', async () => {
     resetChat({ conn: 'ready' })
     render(<TopBar />)

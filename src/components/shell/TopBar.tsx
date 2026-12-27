@@ -1,5 +1,5 @@
 import { usePane } from '../../hooks/usePane'
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCodexTheme } from '../../store/theme'
 import { buildSessionRowIndex } from '../../store/chat/sessionRows'
@@ -19,6 +19,7 @@ import {
   Puzzle,
   Settings,
   SquarePen,
+  X,
 } from 'lucide-react'
 import { hostDisconnected } from '../../store/chat/runtimes'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
@@ -87,7 +88,7 @@ export function TopBar({
    */
   onEnterGuest?: () => void
 }) {
-  const { transport, useChatStore, useUiStore } = usePane()
+  const { surface, transport, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const disconnected = useChatStore(hostDisconnected)
   const { canViewGit, canWriteGit, mcp, extensions } = useHostDisplay({
@@ -148,11 +149,24 @@ export function TopBar({
   const [historySearchOpen, setHistorySearchOpen] = useState(false)
   const [historySearchActive, setHistorySearchActive] = useState(false)
   // 收起下拉同时归位搜索：下次打开回到紧凑列表态。
-  const closeMobileHistory = () => {
+  const closeMobileHistory = useCallback(() => {
     closeHistory()
     setHistorySearchOpen(false)
     setHistorySearchActive(false)
-  }
+  }, [closeHistory])
+  // Esc 收起移动端历史下拉 / 更多菜单（冒泡阶段：让内部搜索框与右键菜单优先消费）。
+  useEffect(() => {
+    if (!historyOpen && !moreOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!surface.ownsKeys(e) || e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (moreOpen) setMoreOpen(false)
+      if (historyOpen) closeMobileHistory()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [surface, historyOpen, moreOpen, closeMobileHistory])
   // The theme row expands inline (accordion) inside the 更多 menu.
   const [themeExpanded, setThemeExpanded] = useState(false)
   const layerErr = pickLayerError(layerErrors)
@@ -349,10 +363,10 @@ export function TopBar({
           </button>
           {historyOpen && (
             <>
-              <button
-                type="button"
-                className="fixed inset-0 z-30 cursor-default"
-                aria-label="close"
+              <div
+                data-history-backdrop=""
+                className="fixed inset-0 z-30 cursor-default bg-[var(--dialog-veil,rgb(0_0_0/16%))]"
+                aria-hidden="true"
                 onClick={closeMobileHistory}
               />
               {/* Mobile dropdown — renders the SAME workspace-grouped list as
@@ -372,7 +386,7 @@ export function TopBar({
                   underneath. */}
               {historyPanel && (
               <div
-                className="gn-history-menu fixed z-40 flex max-h-[70cqh] flex-col overflow-hidden gn-menu isolate"
+                className="gn-history-menu fixed z-40 flex max-h-[65cqh] flex-col overflow-hidden gn-menu isolate"
                 style={{
                   left: historyPanel.left,
                   top: historyPanel.top,
@@ -389,6 +403,15 @@ export function TopBar({
                     searchOpen={historySearchOpen}
                     onToggleSearch={() => setHistorySearchOpen((v) => !v)}
                   />
+                  <button
+                    type="button"
+                    onClick={closeMobileHistory}
+                    aria-label="close"
+                    title="关闭"
+                    className="gn-history-close inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-gn-gutter transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
+                  >
+                    <X size={13} strokeWidth={2.5} aria-hidden />
+                  </button>
                 </div>
                 {historySearchOpen && (
                   <SessionSearchBox
@@ -404,7 +427,7 @@ export function TopBar({
                 {/* 与桌面侧栏同一个列表：关原生锚定，重排位置交给
                     SessionHistoryList 的 useScrollAnchor（取消待办不挪视口）。 */}
                 <div
-                  className="gn-history-scroll gn-no-scrollbar min-h-0 overflow-y-auto touch-pan-y overscroll-contain"
+                  className="gn-history-scroll gn-no-scrollbar min-h-0 scroll-pt-10 overflow-y-auto touch-pan-y overscroll-contain"
                   style={{ overflowAnchor: 'none' }}
                 >
                   {historySearchOpen && historySearchActive ? null : <SessionHistoryList filterSlot={filterSlot} />}

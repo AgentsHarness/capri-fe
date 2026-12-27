@@ -47,6 +47,7 @@ export function useStickToBottom(
    *  chase (the latter only ever moves the box downward). */
   const lastTopRef = useRef(0)
   const roRef = useRef<ResizeObserver | null>(null)
+  const rafRef = useRef<number | null>(null)
   const observedRef = useRef<Element | null>(null)
   const pinRef = useRef<() => void>(() => {})
 
@@ -112,15 +113,33 @@ export function useStickToBottom(
     if (next === observedRef.current) return
     roRef.current?.disconnect()
     roRef.current = null
+    if (rafRef.current != null) {
+      if (typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
     observedRef.current = next
     if (!next || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => pinRef.current())
+    const ro = new ResizeObserver(() => {
+      if (rafRef.current != null) return
+      if (typeof requestAnimationFrame === 'undefined') {
+        pinRef.current()
+        return
+      }
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null
+        pinRef.current()
+      })
+    })
     ro.observe(next)
     roRef.current = ro
   })
   useEffect(
     () => () => {
       roRef.current?.disconnect()
+      if (rafRef.current != null) {
+        if (typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
       cancelSmoothScroll(boxRef.current)
     },
     [boxRef],

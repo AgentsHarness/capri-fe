@@ -1,11 +1,12 @@
-import { applyQueueChanged } from '../store/promptQueue'
+import { applyQueueChanged, usePromptQueue } from '../store/promptQueue'
 import { applyCatalog } from '../store/chat/modelCatalog'
+import { useToastStore } from '../store/toast'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../api/client'
 import { useChatStore } from '../store/chat'
 import { useUiStore } from '../store/ui'
 import { catalogKey } from '../store/chat/commandCatalog'
-import { filterSlashArgs, isReservedSlash, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
+import { filterSlashArgs, filterSlashCommands, isReservedSlash, literalSlashPayload, matchSlash, mergedSlashCommands } from './registry'
 
 vi.mock('../api/client', () => ({ transport: {
   onEvent: vi.fn(), setModel: vi.fn(), compactSession: vi.fn(), sessionBranch: vi.fn(), queueClear: vi.fn(),
@@ -19,6 +20,8 @@ const models = { currentModelId: 'demo/shared', reasoningEffort: 'low', availabl
 
 beforeEach(() => {
   vi.clearAllMocks()
+  useToastStore.setState({ toasts: [] })
+  usePromptQueue.getState().switchSession(sessionId, true)
   useChatStore.setState({
     conn: 'ready', sessionId, cwd: '/project', hostId: 'test', runtimeHost: 'test', entries: [],
     runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: {
@@ -34,12 +37,13 @@ beforeEach(() => {
 })
 
 describe('runtime command routing', () => {
-  it('only offers /delete for direct native deletion and keeps it reserved elsewhere', () => {
-    for (const id of ['codex', 'dsh', 'pi', 'grok']) {
+  it('only offers /delete for direct native deletion (incl. opencode) and keeps it reserved elsewhere', () => {
+    for (const id of ['codex', 'dsh', 'pi', 'grok', 'opencode']) {
       useChatStore.setState({ runtimes: [{ id, name: id, available: true, capabilities: {
-        nativeDelete: id === 'codex' || id === 'dsh', nativeDirectDelete: id === 'pi' || id === 'grok',
+        nativeDelete: id === 'codex' || id === 'dsh' || id === 'opencode',
+        nativeDirectDelete: id === 'pi' || id === 'grok' || id === 'opencode',
       } }] })
-      expect(matchSlash('/delete') != null).toBe(id === 'grok' || id === 'pi')
+      expect(matchSlash('/delete') != null).toBe(id === 'grok' || id === 'pi' || id === 'opencode')
       expect(isReservedSlash('/delete')).toBe(true)
     }
     useChatStore.setState({ runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: {} }] })
@@ -81,16 +85,65 @@ describe('runtime command routing', () => {
     expect(useChatStore.getState().currentModelId).toBe('other/demo')
   })
 
-  it('hides clear-queue and routes compact to the selected session without starting while busy', async () => {
+  it('exposes /clear-queue for queueClear runtimes (idle & busy), handles empty/degraded queues, and hides it when unsupported', async () => {
+    // Non-empty hostQueue (Pi / Codex / AGY / DSH / OpenCode) while idle and busy
     applyQueueChanged({ hostQueue: true, entries: [{ id: 'q', text: 'queued', behavior: 'followUp' }] }, sessionId)
-    expect(matchSlash('/clear-queue')).toBeNull()
+    expect(matchSlash('/clear-queue')).not.toBeNull()
+    await matchSlash('/clear-queue')!.cmd.run('')
+    expect(transport.queueClear).toHaveBeenCalledWith(sessionId)
+    expect(useToastStore.getState().toasts.at(-1)?.text).toContain('清空队列')
+
+    // Busy turn: /clear-queue remains available while /compact /model /effort are blocked
+    useToastStore.setState({ toasts: [] })
+    vi.mocked(transport.queueClear).mockClear()
+    applyQueueChanged({ hostQueue: true, revision: 2, entries: [{ id: 'q2', text: 'queued busy', behavior: 'followUp' }] }, sessionId)
+    useChatStore.setState({ conn: 'busy' })
+    for (const line of ['/model', '/effort', '/compact']) expect(matchSlash(line)).toBeNull()
+    expect(matchSlash('/clear-queue')).not.toBeNull()
+    await matchSlash('/clear-queue')!.cmd.run('')
+    expect(transport.queueClear).toHaveBeenCalledWith(sessionId)
+
+    // Empty authoritative queue: shows feedback without firing queueClear
+    useToastStore.setState({ toasts: [] })
+    vi.mocked(transport.queueClear).mockClear()
+    applyQueueChanged({ hostQueue: true, revision: 3, entries: [] }, sessionId)
+    useChatStore.setState({ conn: 'ready' })
+    await matchSlash('/clear-queue')!.cmd.run('')
     expect(transport.queueClear).not.toHaveBeenCalled()
+    expect(useToastStore.getState().toasts.at(-1)?.text).toBe('当前队列为空')
+
+    // Unsupported runtime: hidden from slash list yet reserved out of plain prompt fallback
+    useChatStore.setState({ runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: { compact: true } }] })
+    expect(matchSlash('/clear-queue')).toBeNull()
+    expect(isReservedSlash('/clear-queue')).toBe(true)
+
+    // Compact still routes to the selected session and blocks while busy
     await useChatStore.getState().compactSession('keep names')
     expect(transport.compactSession).toHaveBeenCalledWith(sessionId, 'keep names')
     useChatStore.setState({ conn: 'busy' })
-    for (const line of ['/model', '/effort', '/compact']) expect(matchSlash(line)).toBeNull()
     await useChatStore.getState().compactSession('busy')
     expect(transport.compactSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps /export visible and ranked first on Grok even when skills mention export in descriptions', () => {
+    useChatStore.setState({
+      sessionId: 'grok-sess',
+      sessions: [{ sessionId: 'grok-sess', cwd: '/project', runtimeId: 'grok' }],
+      runtimes: [{ id: 'grok', name: 'Grok Build', available: true, capabilities: { commands: true, 'catalog.skills': true } }],
+    })
+    const key = catalogKey(useChatStore.getState(), 'commands')!
+    useChatStore.setState({
+      catalogs: {
+        commands: {
+          key,
+          data: [{ name: 'archify', source: 'skill', description: 'Generate diagrams and export one-page explainers' }],
+        },
+      },
+    })
+    expect(filterSlashCommands('/').some(m => m.cmd.name === 'export')).toBe(true)
+    const hits = filterSlashCommands('/export')
+    expect(hits[0]?.cmd.name).toBe('export')
+    expect(hits[0]?.score).toBe(0)
   })
 
   it('ignores a late fork reply after leaving its parent', async () => {

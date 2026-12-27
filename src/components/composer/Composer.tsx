@@ -39,7 +39,7 @@ import { useAtPicker } from './useAtPicker'
 import { useComposerDraft } from './useComposerDraft'
 import { useComposerKeydown } from './useComposerKeydown'
 import { useSendQueuedItem } from './useSendQueuedItem'
-import { localPromptFor } from './localPrompt'
+import { canEnterShellMode, localPromptFor } from './localPrompt'
 import { TurnStatusLine } from './TurnStatusLine'
 import { ComposerFooter, SessionInUseNotice } from './ComposerFooter'
 import { EmptyStatePicker } from '../scrollback/EmptyState'
@@ -84,6 +84,14 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     onPaste,
     clampCaret,
   } = draft
+
+  const shellAllowed = useChatStore(canEnterShellMode)
+  useEffect(() => {
+    if (!shellMode || shellAllowed) return
+    if (!text || !sessionCapability(useChatStore.getState(), 'shell')) {
+      setShellMode(false)
+    }
+  }, [shellMode, shellAllowed, text, setShellMode, useChatStore])
 
   const preparingDraft = useRef(false)
   const latestChips = useRef(chips)
@@ -330,7 +338,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
    */
   const recallHistory = (item: HistoryItem) => {
     setText(item.text)
-    setShellMode(item.shell === true)
+    setShellMode(item.shell === true && canEnterShellMode(useChatStore.getState()))
     setHistOpen(false)
     setPendingCaret(item.text.length)
     if (!isTouch && surface.active) taRef.current?.focus()

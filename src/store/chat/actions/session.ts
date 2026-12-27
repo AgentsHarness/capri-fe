@@ -1,4 +1,5 @@
 import { paneOf } from '../../paneScope'
+import { archiveMaskFor, filterWorkspaceGroups } from '../archiveMask'
 import { feature } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, preferredModel, modelAccess, readModels, validChoice } from '../modelCatalog'
@@ -133,6 +134,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
   const { clearContinueSessionTimer, clearPeerSessionLoad, runtime } = globalsFor(get)
   const { clearSuppressedTools } = toolsFor(get)
   const { clearStreamBuf } = streamFor(get)
+  const archiveMask = archiveMaskFor(get)
   /**
    * 两个列表资源各自的刷新闸门。会话列表与工作区摘要的刷新点有十几处
    * （挂载 / hello / ready / sessions_changed / 切 host / 重命名 / 删除 /
@@ -196,6 +198,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // 404（数据不在 hub），且选中后（switchHost）自会重新拉取——跳过，
     // 避免启动期无效请求。
     if (transport.getConnectionMode() === 'hub' && !transport.getHost()) return
+    const archiveRev = archiveMask.revision()
     try {
       const { sessions } = await transport.listSessions()
       if (!isAsyncScopeCurrent(get, scope) || isGuestState(get())) return
@@ -208,11 +211,15 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // `/api/sessions` 不带 lastTurnSummary：与上一份按会话合并，保住
       // live `last_turn_summary` 写进副行的摘要（见 preserveLiveSessionSummary）。
       const current = get()
+      const restoredExternally = archiveMask.reconcileLiveSessions(current.hostId, sessions, archiveRev)
+      const hidden = archiveRev !== archiveMask.revision() ? archiveMask.hiddenFor(current.hostId) : undefined
+      const visible = hidden?.size ? sessions.filter(row => !hidden.has(row.sessionId)) : sessions
       const active = current.sessions.find(row => row.sessionId === current.sessionId)
-      const rows = active?.runtimeId && !sessions.some(row => row.sessionId === active.sessionId)
-        ? [...sessions, { sessionId: active.sessionId, runtimeId: active.runtimeId, cwd: active.cwd }]
-        : sessions
+      const rows = active?.runtimeId && !visible.some(row => row.sessionId === active.sessionId)
+        ? [...visible, { sessionId: active.sessionId, runtimeId: active.runtimeId, cwd: active.cwd }]
+        : visible
       set({ sessions: preserveLiveSessionSummary(current.sessions, rows) })
+      if (restoredExternally) void refreshWorkspaces(0)
     } catch (e) {
       // 主动 abort（StrictMode 双挂载的 disconnect / host 切换）：请求
       // 作废而非失败，不补试——新一轮挂载/切换自会重新拉取。
@@ -267,7 +274,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         const workspaces = await transport.workspaceList()
         if (!isCurrent(workspaces)) return
         set({
-          workspaces,
+          workspaces: filterWorkspaceGroups(workspaces, archiveMask.hiddenFor(get().hostId)),
           workspaceLoading: false,
           workspaceListMode: 'full',
           workspaceRecentHasMore: false,
@@ -286,7 +293,8 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       const limit = get().workspaceRecentLimit
       const { groups, count } = await transport.workspaceListRecent(limit)
       if (!isCurrent(groups)) return
-      const merged = mergeRecentWorkspaces(get().workspaces, groups, limit, limit)
+      const filtered = filterWorkspaceGroups(groups, archiveMask.hiddenFor(get().hostId))
+      const merged = mergeRecentWorkspaces(get().workspaces, filtered, limit, limit)
       set({
         workspaces: merged,
         workspaceLoading: false,
@@ -335,6 +343,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
   resetListRefreshGates: () => {
     sessionsGate.reset()
     workspacesGate.reset()
+    archiveMask.clearHost()
   },
 
   workspaceLoadMore: async () => {
@@ -347,9 +356,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       const nextLimit = cur.workspaceRecentLimit + WORKSPACE_RECENT_PAGE
       const { groups } = await transport.workspaceListRecent(nextLimit)
       const prev = get().workspaces
+      const filtered = filterWorkspaceGroups(groups, archiveMask.hiddenFor(get().hostId))
       const merged = mergeRecentWorkspaces(
         prev,
-        groups,
+        filtered,
         nextLimit,
         cur.workspaceRecentLimit,
       )
@@ -375,7 +385,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         const workspaces = await transport.workspaceList()
         saveStr(WORKSPACE_MODE_KEY, 'full')
         set({
-          workspaces,
+          workspaces: filterWorkspaceGroups(workspaces, archiveMask.hiddenFor(get().hostId)),
           workspaceLoading: false,
           workspaceListMode: 'full',
           workspaceRecentHasMore: false,
@@ -385,9 +395,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         const limit = get().workspaceRecentLimit
         const { groups, count } = await transport.workspaceListRecent(limit)
         saveStr(WORKSPACE_MODE_KEY, 'recent')
+        const filtered = filterWorkspaceGroups(groups, archiveMask.hiddenFor(get().hostId))
         const merged = mergeRecentWorkspaces(
           get().workspaces,
-          groups,
+          filtered,
           limit,
           limit,
         )

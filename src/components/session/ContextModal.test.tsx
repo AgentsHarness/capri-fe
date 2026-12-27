@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { transport } from '../../api/client'
 import { useChatStore } from '../../store/chat'
+import { workspaceScope } from '../../store/chat/workspace'
 import { connectedRuntime } from '../../test/runtime'
 import { useUiStore } from '../../store/ui'
 import { ContextModal } from './ContextModal'
@@ -20,7 +21,13 @@ beforeEach(() => {
     ...connectedRuntime('grok', { contextUsage: true, sessionUsage: true, sessionInfo: true }),
     conn: 'ready',
     sessionId: 's1',
+    cwd: undefined,
     sessions: [{ sessionId: 's1', runtimeId: 'grok' }],
+    usage: undefined,
+    models: [],
+    currentModelId: undefined,
+    modelName: undefined,
+    modelCatalogScope: undefined,
   })
   useUiStore.setState({ overlay: { kind: 'context' } })
   extMock.mockReset()
@@ -242,5 +249,74 @@ describe('ContextModal', () => {
     })
     render(<ContextModal />)
     await screen.findByText(/100 \/ 1\.0K tokens \(10\.00%\)/)
+  })
+
+  it('接口未返回有效窗口大小时回退到 store.usage.size（与 ContextChip 一致）', async () => {
+    useChatStore.setState({ usage: { used: 18_000, size: 258_000 } })
+    extMock.mockResolvedValue({
+      model: 'deepseek-flash',
+      context: { used: 18_000, total: 0, messageCount: 4 },
+    })
+    render(<ContextModal />)
+    await screen.findByText(/18K \/ 258K tokens \(6\.98%\)/)
+    expect(screen.getByText('240K tokens · 93.0%')).toBeInTheDocument()
+    expect(screen.queryByText(/窗口大小未知/)).toBeNull()
+  })
+
+  it('store.usage.size 缺失或非正时回退到当前模型的 activeContextWindow', async () => {
+    useChatStore.setState({
+      ...connectedRuntime('agy', { contextUsage: true, sessionUsage: true, sessionInfo: true, modelCatalog: true }),
+      conn: 'ready',
+      sessionId: 's1',
+      cwd: '/tmp/proj',
+      sessions: [{ sessionId: 's1', runtimeId: 'agy', cwd: '/tmp/proj' }],
+      usage: { used: 13_000, size: 0 },
+      currentModelId: 'gemini-helium',
+      models: [{ modelId: 'gemini-helium', name: 'Gemini Helium', contextWindow: 1_000_000 }],
+    })
+    useChatStore.setState({ modelCatalogScope: workspaceScope(useChatStore.getState()) })
+    extMock.mockResolvedValue({
+      model: 'gemini-helium',
+      context: { used: 13_000, total: -1, autoCompactThresholdPercent: 85 },
+    })
+    render(<ContextModal />)
+    await screen.findByText(/13K \/ 1\.0m tokens \(1\.30%\)/)
+    expect(screen.getByText('987K tokens · 98.7%')).toBeInTheDocument()
+    expect(screen.getByText(/Auto-compact at 85% · ~837K tokens remaining/)).toBeInTheDocument()
+  })
+
+  it('回退窗口生效时也会正确触发 auto-compact 与待更新提示', async () => {
+    useChatStore.setState({ usage: { used: 230_000, size: 258_000 } })
+    extMock.mockResolvedValueOnce({
+      context: { used: 230_000, total: 0, autoCompactThresholdPercent: 85 },
+    })
+    const { unmount } = render(<ContextModal />)
+    await screen.findByText(/230K \/ 258K tokens \(89\.15%\)/)
+    expect(screen.getByText(/Auto-compact triggers next turn \(at 85%\)/)).toBeInTheDocument()
+    unmount()
+
+    extMock.mockResolvedValueOnce({
+      context: { used: null, total: 0 },
+    })
+    render(<ContextModal />)
+    await screen.findByText(/当前用量待更新 · 窗口 258K tokens/)
+  })
+
+  it('接口和 store 均无有效窗口大小时保持“窗口大小未知”提示', async () => {
+    extMock.mockResolvedValue({
+      context: { used: 18_000, total: 0 },
+    })
+    render(<ContextModal />)
+    await screen.findByText('已使用 18K tokens · 窗口大小未知')
+  })
+
+  it('接口返回正窗口大小时优先于 store 回退值', async () => {
+    useChatStore.setState({ usage: { used: 10_000, size: 258_000 } })
+    extMock.mockResolvedValue({
+      context: { used: 10_000, total: 100_000, freeTokens: 85_000, usagePct: 10 },
+    })
+    render(<ContextModal />)
+    await screen.findByText(/10K \/ 100K tokens \(10\.00%\)/)
+    expect(screen.getByText('85K tokens · 85.0%')).toBeInTheDocument()
   })
 })

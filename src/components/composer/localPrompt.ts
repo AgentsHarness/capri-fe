@@ -1,4 +1,15 @@
 import { paneService } from '../../store/paneScope'
+import { inputOption } from '../../store/chat/extensions'
+import { queueAccess } from '../../store/chat/queueAccess'
+import { sessionCapability } from '../../store/chat/runtimes'
+import { turnIsLive } from '../../store/chat/turnStatus'
+import type { ChatState } from '../../store/chat/types'
+
+export function canEnterShellMode(state: ChatState): boolean {
+  if (!sessionCapability(state, 'shell') || state.historyLoading) return false
+  if (!turnIsLive(state)) return true
+  return inputOption(state, 'queueShell') && queueAccess(state).followUp && queueAccess(state).writable
+}
 
 
 export const localPromptFor = paneService(() => {

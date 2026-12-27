@@ -1,8 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, CircleCheck, CircleDashed, CircleAlert, Folder, GripVertical, Monitor } from 'lucide-react'
 import type { HostInfo } from '../../api/types/sessions'
 import { groupSplitTasks, type SplitTask } from '../../store/chat/splitTasks'
 import { useCodexTheme } from '../../store/theme'
+
+const DRAG_THRESHOLD_PX = 3
 
 const statuses = [
   { status: 'waiting', label: '待处理', Icon: CircleAlert, color: 'text-gn-orange' },
@@ -41,7 +43,15 @@ export function TaskOverview({ tasks, failed, open }: {
   const [expanded, setExpanded] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
   const [position, setPosition] = useState<{ left: number; top: number }>()
-  const drag = useRef<{ offsetX: number; offsetY: number } | null>(null)
+  const drag = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    offsetX: number
+    offsetY: number
+    moved: boolean
+  } | null>(null)
+  const cleanupDragRef = useRef<(() => void) | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const onOpen = (task: SplitTask) => {
@@ -49,30 +59,57 @@ export function TaskOverview({ tasks, failed, open }: {
     if (opened) setExpanded(false)
     setUnavailable(opened === false)
   }
-  const move = (left: number, top: number) => {
+  const move = useCallback((left: number, top: number) => {
     const box = root.current?.getBoundingClientRect()
     if (!box) return
-    setPosition({
-      left: Math.max(4, Math.min(left, window.innerWidth - box.width - 4)),
-      top: Math.max(4, Math.min(top, window.innerHeight - box.height - 4)),
-    })
-  }
+    const maxLeft = Math.max(4, window.innerWidth - box.width - 4)
+    const maxTop = Math.max(4, window.innerHeight - box.height - 4)
+    const nextLeft = Math.max(4, Math.min(left, maxLeft))
+    const nextTop = Math.max(4, Math.min(top, maxTop))
+    setPosition((prev) =>
+      prev && prev.left === nextLeft && prev.top === nextTop
+        ? prev
+        : { left: nextLeft, top: nextTop },
+    )
+  }, [])
+  const stopDrag = useCallback(() => {
+    drag.current = null
+    cleanupDragRef.current?.()
+    cleanupDragRef.current = null
+  }, [])
+  useEffect(() => stopDrag, [stopDrag])
   const floating = !!position
   useLayoutEffect(() => {
     const element = root.current
     if (!element || !floating) return
+    let frame: number | null = null
     const clamp = () => {
       const { left, top } = element.getBoundingClientRect()
       move(left, top)
     }
-    const observer = new ResizeObserver(clamp)
-    observer.observe(element)
-    window.addEventListener('resize', clamp)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', clamp)
+    const scheduleClamp = () => {
+      if (frame != null) return
+      if (typeof requestAnimationFrame === 'undefined') {
+        clamp()
+        return
+      }
+      frame = requestAnimationFrame(() => {
+        frame = null
+        clamp()
+      })
     }
-  }, [floating])
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleClamp) : null
+    observer?.observe(element)
+    window.addEventListener('resize', scheduleClamp)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', scheduleClamp)
+      if (frame != null && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(frame)
+      }
+    }
+  }, [floating, move])
   useEffect(() => {
     if (!expanded) return
     const escape = (event: KeyboardEvent) => {
@@ -85,24 +122,60 @@ export function TaskOverview({ tasks, failed, open }: {
     return () => window.removeEventListener('keydown', escape)
   }, [expanded])
   return (
-    <div ref={root} style={position} className={`fixed flex max-w-[96vw] flex-col items-center gap-2 ${floating ? '' : 'left-1/2 top-1.5 -translate-x-1/2'}`}>
+    <div ref={root} style={position} className={`fixed z-30 flex max-w-[96vw] flex-col items-center gap-2 ${floating ? '' : 'left-1/2 top-1.5 -translate-x-1/2'}`}>
       <div className={`flex h-9 items-center border border-gn-prompt-border bg-gn-bg-base pl-1 hover:border-gn-prompt-border-active ${
         codexTheme ? 'rounded-full shadow-md' : 'rounded font-mono'
       }`}>
         <span className="grid h-8 w-6 shrink-0 cursor-grab touch-none select-none place-items-center text-gn-muted hover:text-gn-fg active:cursor-grabbing"
           title="拖动任务总览，双击归位"
-          onDoubleClick={() => setPosition(undefined)}
+          draggable={false}
+          onDragStart={event => event.preventDefault()}
+          onDoubleClick={() => {
+            stopDrag()
+            setPosition(undefined)
+          }}
           onPointerDown={event => {
             const box = root.current?.getBoundingClientRect()
             if (!box || event.button !== 0) return
-            event.currentTarget.setPointerCapture(event.pointerId)
-            drag.current = { offsetX: event.clientX - box.left, offsetY: event.clientY - box.top }
+            event.preventDefault()
+            stopDrag()
+            const state = {
+              pointerId: event.pointerId,
+              startX: event.clientX,
+              startY: event.clientY,
+              offsetX: event.clientX - box.left,
+              offsetY: event.clientY - box.top,
+              moved: false,
+            }
+            drag.current = state
+            const onMove = (ev: PointerEvent) => {
+              const cur = drag.current
+              if (!cur || ev.pointerId !== cur.pointerId) return
+              if (!cur.moved && Math.hypot(ev.clientX - cur.startX, ev.clientY - cur.startY) < DRAG_THRESHOLD_PX) return
+              cur.moved = true
+              move(ev.clientX - cur.offsetX, ev.clientY - cur.offsetY)
+            }
+            const onEnd = (ev: PointerEvent) => {
+              if (drag.current?.pointerId === ev.pointerId) stopDrag()
+            }
+            window.addEventListener('pointermove', onMove)
+            window.addEventListener('pointerup', onEnd)
+            window.addEventListener('pointercancel', onEnd)
+            cleanupDragRef.current = () => {
+              window.removeEventListener('pointermove', onMove)
+              window.removeEventListener('pointerup', onEnd)
+              window.removeEventListener('pointercancel', onEnd)
+            }
+            try {
+              event.currentTarget.setPointerCapture?.(event.pointerId)
+            } catch {
+              // 合成指针事件或无 capture 环境下继续走 window 监听。
+            }
           }}
-          onPointerMove={event => {
-            if (drag.current) move(event.clientX - drag.current.offsetX, event.clientY - drag.current.offsetY)
-          }}
-          onLostPointerCapture={() => { drag.current = null }}>
-          <GripVertical size={14} />
+          onLostPointerCapture={event => {
+            if (drag.current?.pointerId === event.pointerId) stopDrag()
+          }}>
+          <GripVertical size={14} className="pointer-events-none" aria-hidden />
         </span>
         <button type="button" ref={trigger} title="任务总览" aria-expanded={expanded}
           onClick={() => {

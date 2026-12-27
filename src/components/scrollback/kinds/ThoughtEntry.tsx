@@ -87,8 +87,24 @@ function ThoughtBody({
     apply()
     cancelSmoothScroll(body)
 
+    let dirty = false
+    const syncContent = () => {
+      dirty = false
+      const next = content.offsetHeight
+      if (next <= 0) return
+      const removed = contentHeight - next
+      if (removed > 0) {
+        top = Math.max(0, top - removed)
+      }
+      contentHeight = next
+      target = thoughtBodyTarget(contentHeight, maxHeight)
+      if (target.height < height) height = target.height
+      if (target.scrollTop < top) top = target.scrollTop
+    }
+
     const tick = () => {
       frame = null
+      if (dirty) syncContent()
       const gapH = target.height - height
       const gapT = target.scrollTop - top
       if (Math.abs(gapH) <= 0.5 && Math.abs(gapT) <= 0.5) {
@@ -110,18 +126,10 @@ function ThoughtBody({
       if (frame == null) frame = requestAnimationFrame(tick)
     }
 
+    // 仅标脏并排入 rAF，不在 ResizeObserver 回调内同步写父容器 height，
+    // 避免触发同帧重排与 "ResizeObserver loop completed" 警告。
     const ro = new ResizeObserver(() => {
-      const next = content.offsetHeight
-      if (next <= 0) return
-      const removed = contentHeight - next
-      if (removed > 0) {
-        top = Math.max(0, top - removed)
-      }
-      contentHeight = next
-      target = thoughtBodyTarget(contentHeight, maxHeight)
-      if (target.height < height) height = target.height
-      if (target.scrollTop < top) top = target.scrollTop
-      apply()
+      dirty = true
       schedule()
     })
     ro.observe(content)

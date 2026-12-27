@@ -230,12 +230,24 @@ body, .gn-pane-surface {
 
 .gn-split-grid {
   grid-auto-flow: column;
-  grid-auto-columns: minmax(min(319px, 100vw), 1fr);
+  grid-auto-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   overscroll-behavior: contain;
 }
 
-@media (min-width: 640px) and (max-width: 1279px) and (min-height: 900px) {
+.gn-split-grid[data-count='2'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.gn-split-grid[data-count='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.gn-split-grid[data-count='4'] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (min-width: 640px) and (max-width: 1279px) and (min-height: 640px) {
   .gn-split-grid[data-count='4'] {
     grid-auto-flow: row;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -523,9 +535,12 @@ dialog.gn-link-dialog {
   height: var(--gn-collapse-h, auto);
   opacity: 1;
 }
-/* 流式内容自己管高度时不叠加过渡，避免两层动画互相拉扯。 */
+/* 流式内容自己管高度时不叠加过渡，也不锁死 px 高度，避免每帧等待 rAF 同步。 */
 .gn-collapse-instant {
   transition: none;
+}
+.gn-collapse-instant[data-open='1'] {
+  height: auto;
 }
 
 /* 块被收进聚合组的退出：正文先由内部 AnimatedCollapse 折回标题行，
@@ -779,9 +794,6 @@ dialog.gn-link-dialog {
 @container capri (width < 40rem) {
   :root:not([data-codex]) .gn-composer-footer {
     width: 100%;
-    background: transparent;
-
-    > :is(span, button) { background-color: var(--color-gn-bg-base); }
   }
 }
 

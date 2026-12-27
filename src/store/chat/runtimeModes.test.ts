@@ -127,10 +127,18 @@ it('已有会话只记住确认的权限选择，切换计划和失败的切换�
 it('invalidates draft permissions and negotiated images when switching agents and scopes', async () => {
   const scope = workspaceScope(get())
   await changeRuntimeMode(get, set, scope, { permission: 'full' })
+  // imageHandshake runtimes stay closed in draft state even if preview reported modelImages: true.
   set({ modelCatalogScope: scope, modelImages: true })
-  expect(canUseImages(get())).toBe(true)
-  set(chooseRuntime(get(), 'b'))
   expect(canUseImages(get())).toBe(false)
+  // On an established session, negotiated images are enabled until switching agents or scopes.
+  set({ sessionId: 's', cwd: '/project' })
+  const sessionScope = workspaceScope(get())
+  set({ modelCatalogScope: sessionScope, modelImages: true })
+  expect(canUseImages(get())).toBe(true)
+  set({ sessionId: undefined, ...chooseRuntime(get(), 'b') })
+  expect(canUseImages(get())).toBe(false)
+  expect(get().modelImages).toBeUndefined()
+  expect(get().modelCatalogScope).toBeUndefined()
   expect(get().pendingMode).toBeUndefined()
   await changeRuntimeMode(get, set, scope, { permission: 'full' })
   expect(get().pendingMode).toBeUndefined()

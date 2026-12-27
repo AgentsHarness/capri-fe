@@ -22,9 +22,26 @@ function makeBox(scrollHeight: number, clientHeight: number): Box {
 
 type RO = { cb: ResizeObserverCallback; trigger: () => void }
 let observers: RO[] = []
+let frames: FrameRequestCallback[] = []
+let cancelRafSpy: ReturnType<typeof vi.fn>
+
+function flushFrames() {
+  const pending = frames.splice(0)
+  for (const cb of pending) cb(0)
+}
 
 beforeEach(() => {
   observers = []
+  frames = []
+  cancelRafSpy = vi.fn((id: number) => {
+    const idx = id - 1
+    if (idx >= 0 && idx < frames.length) frames[idx] = () => {}
+  })
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    frames.push(cb)
+    return frames.length
+  })
+  vi.stubGlobal('cancelAnimationFrame', cancelRafSpy)
   class MockResizeObserver {
     cb: ResizeObserverCallback
     constructor(cb: ResizeObserverCallback) {
@@ -70,7 +87,10 @@ describe('useStickToBottom', () => {
     const { result } = setup(box, { initialFollowing: true, resetKey: 'a' })
     // content grows by 600px while the user stays at the tail
     box.size.scrollHeight = 1600
-    act(() => observers[0].trigger())
+    act(() => {
+      observers[0].trigger()
+      flushFrames()
+    })
     expect(box.el.scrollTop).toBe(1600)
     expect(result.current).toBeTruthy()
   })
@@ -81,7 +101,10 @@ describe('useStickToBottom', () => {
     box.el.scrollTop = 100 // user scrolls up (distance 500 > threshold)
     act(() => result.current.onScroll())
     box.size.scrollHeight = 2000
-    act(() => observers[0].trigger())
+    act(() => {
+      observers[0].trigger()
+      flushFrames()
+    })
     expect(box.el.scrollTop).toBe(100)
   })
 
@@ -94,17 +117,14 @@ describe('useStickToBottom', () => {
     box.el.scrollTop = 1200 - 400 - 20 // 20px from the bottom, inside the zone
     act(() => result.current.onScroll())
     box.size.scrollHeight = 1800
-    act(() => observers[0].trigger())
+    act(() => {
+      observers[0].trigger()
+      flushFrames()
+    })
     expect(box.el.scrollTop).toBe(1800)
   })
 
   it('smooth chase 自身向下的 scroll 事件不会解除跟随', () => {
-    const frames: FrameRequestCallback[] = []
-    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-      frames.push(cb)
-      return frames.length
-    })
-    vi.stubGlobal('cancelAnimationFrame', vi.fn())
     const box = makeBox(1000, 400)
     const { result } = setup(box, {
       initialFollowing: true,
@@ -113,11 +133,13 @@ describe('useStickToBottom', () => {
     })
     expect(box.el.scrollTop).toBe(1000)
 
-    // 内容变高 → ResizeObserver 触发平滑追底。
+    // 内容变高 → ResizeObserver 排入 rAF → 触发平滑追底的动画帧。
     box.size.scrollHeight = 1600
-    act(() => observers[0].trigger())
-    const first = frames.shift()
-    act(() => first?.(0))
+    act(() => {
+      observers[0].trigger()
+      flushFrames() // RO rAF -> starts smoothScrollTop
+      flushFrames() // smoothScrollTop first step
+    })
     const afterFirst = box.el.scrollTop
     expect(afterFirst).toBeGreaterThan(1000)
 
@@ -127,9 +149,11 @@ describe('useStickToBottom', () => {
 
     // 后续内容继续增长时仍然追底。
     box.size.scrollHeight = 2000
-    act(() => observers[0].trigger())
-    const next = frames.shift()
-    act(() => next?.(0))
+    act(() => {
+      observers[0].trigger()
+      flushFrames()
+      flushFrames()
+    })
     expect(box.el.scrollTop).toBeGreaterThan(afterFirst)
   })
 
@@ -139,7 +163,10 @@ describe('useStickToBottom', () => {
     act(() => result.current.onScroll())
     // later it grows past the viewport — the reader at the top must not be yanked
     box.size.scrollHeight = 3000
-    act(() => observers[0].trigger())
+    act(() => {
+      observers[0].trigger()
+      flushFrames()
+    })
     expect(box.el.scrollTop).toBe(0)
   })
 
@@ -171,8 +198,22 @@ describe('useStickToBottom', () => {
 
     expect(observers.length).toBe(2)
     box.size.scrollHeight = 2400
-    act(() => observers[observers.length - 1].trigger())
+    act(() => {
+      observers[observers.length - 1].trigger()
+      flushFrames()
+    })
     expect(box.el.scrollTop).toBe(2400)
+  })
+
+  it('卸载时取消尚未执行的 ResizeObserver rAF', () => {
+    const box = makeBox(1000, 400)
+    const { unmount } = setup(box, { initialFollowing: true, resetKey: 'a' })
+    box.size.scrollHeight = 2400
+    act(() => observers[0].trigger())
+    unmount()
+    expect(cancelRafSpy).toHaveBeenCalled()
+    act(() => flushFrames())
+    expect(box.el.scrollTop).toBe(1000)
   })
 
   it('re-seeds follow state when the viewed item changes', () => {

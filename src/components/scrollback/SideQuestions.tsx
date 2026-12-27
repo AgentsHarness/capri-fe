@@ -67,17 +67,24 @@ export function SideAction({ entry }: { entry: SideQuestion }) {
   const { paneScope, pushToast, useChatStore } = usePane()
   const { patchSide } = sideQuestionsFor(paneScope)
   const { runNative } = nativeFor(paneScope)
-  const scope = useChatStore(s => nativeScope(s, native.stopSide))
+  const stopScope = useChatStore(s => nativeScope(s, native.stopSide))
+  const readScope = useChatStore(s => nativeScope(s, native.readSide))
   const { busy, run } = usePendingAction()
-  if ((!entry.streaming && !entry.error) || !scope) return null
+  if (entry.streaming && !entry.error) {
+    if (!stopScope) return null
+    return <button type="button" className="ml-2 px-1 py-1 text-xs font-normal text-gn-cyan" disabled={busy} onClick={e => {
+      e.stopPropagation()
+      void run('stop', async () => {
+        try {
+          await runNative(stopScope, native.stopSide, { id: entry.sideId })
+          patchSide(entry.id, { streaming: false, answer: entry.answer || '已停止' })
+        } catch (error) { pushToast(String(error), { type: 'error' }) }
+      })
+    }}>停止侧问</button>
+  }
+  if (!readScope) return null
   return <button type="button" className="ml-2 px-1 py-1 text-xs font-normal text-gn-cyan" disabled={busy} onClick={e => {
     e.stopPropagation()
-    if (entry.error) return patchSide(entry.id, { error: undefined, streaming: true })
-    void run('stop', async () => {
-      try {
-        await runNative(scope, native.stopSide, { id: entry.sideId })
-        patchSide(entry.id, { streaming: false, answer: entry.answer || '已停止' })
-      } catch (error) { pushToast(String(error), { type: 'error' }) }
-    })
-  }}>{entry.error ? '重新读取' : '停止侧问'}</button>
+    patchSide(entry.id, { error: undefined, streaming: true })
+  }}>重新读取</button>
 }

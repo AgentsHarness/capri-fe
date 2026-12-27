@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { catalog, catalogKey, invalidateCatalogs, readCatalog } from '../../store/chat/commandCatalog'
 import { commandAccess } from '../../store/chat/commandAccess'
 import { commandsFor, isSlashLiteral, slashCommandInsertText, type SlashCommand } from '../../commands/registry'
+import { hasPendingEnterAction } from '../../commands/shared'
 import { bumpSlashRecency } from '../../commands/recency'
 
 function useCatalogReader() {
@@ -58,7 +59,7 @@ export type SlashPhase = 'command' | 'args'
  * 发送；首词不匹配任何命令的 `/…` 行同样放行（TUI 在这里追加错误行）。
  */
 export function useSlashMenu(opts: SlashMenuOpts) {
-  const { paneScope, pushToast, useChatStore } = usePane()
+  const { paneScope, pushToast, useChatStore, useUiStore } = usePane()
   const { filterSlashArgs, filterSlashCommands, isReservedSlash, isSlashInvocationComplete, matchSlash, parseSlashLine } = commandsFor(paneScope)
   const read = useCatalogReader()
   const {
@@ -93,7 +94,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   // Recompute the synchronous registry when its inputs change, even if the
   // user hasn't typed another character since the last notification.
   useChatStore(useShallow((s) => eligible ? {
-    ...commandAccess(s), models: s.models, pendingModel: s.pendingModel, runtimes: s.runtimes,
+    ...commandAccess(s), cwd: s.cwd, models: s.models, pendingModel: s.pendingModel, runtimes: s.runtimes,
     workspace: s.workspace, workflowRuns: s.workflowRuns, model: s.currentModelId,
     effort: s.reasoningEffort, modelCatalogScope: s.modelCatalogScope, modelBusy: modelBusy(s), modelWriting: s.modelWriting,
   } : {}))
@@ -176,7 +177,7 @@ export function useSlashMenu(opts: SlashMenuOpts) {
         text: `/${cmd.name} 执行失败: ${e instanceof Error ? e.message : String(e)}`,
       })
     }
-    taRef.current?.focus()
+    if (!useUiStore.getState().overlay && !hasPendingEnterAction()) taRef.current?.focus()
   }
 
   /** 把 [start, end) 换成 `insert` 并回传新整行（TUI accept_slash_completion）。 */

@@ -866,6 +866,103 @@ describe('Composer shell 模式（`!`）走 host 直连 bash 回合', () => {
     expect(useChatStore.getState().entries.filter((e) => e.kind === 'session_event')).toHaveLength(0)
     expect(textarea.value).toBe('')
   })
+
+  it('Pi 忙时（queueShell: false）拦截 ! 进入 shell 模式，且空 shell 模式在变忙时自动退出', () => {
+    useChatStore.setState({
+      ...connectedRuntime('pi', { shell: true, followUp: true, hostQueue: true }),
+      sessionId: 'pi_busy_1',
+      cwd: '/test/cwd',
+      conn: 'busy',
+    })
+    render(<Composer />)
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
+
+    // 忙时输入 ! 保持普通文本，不进入 shell 模式
+    fireEvent.change(textarea, { target: { value: '!' } })
+    expect(textarea.value).toBe('!')
+    expect(textarea.placeholder).not.toContain('! 前缀')
+
+    // 空闲时可进入 shell 模式；随后会话变忙且输入为空时自动退出 shell 模式
+    fireEvent.change(textarea, { target: { value: '' } })
+    act(() => useChatStore.setState({ conn: 'ready' }))
+    fireEvent.change(textarea, { target: { value: '!' } })
+    expect(textarea.value).toBe('')
+    expect(textarea.placeholder).toContain('! 前缀')
+    act(() => useChatStore.setState({ conn: 'busy' }))
+    expect(textarea.placeholder).not.toContain('! 前缀')
+  })
+
+  it('Grok（shell + queueShell）空闲与忙时都能进入 ! shell 模式，且吞掉 Enter 后残余换行', async () => {
+    useChatStore.setState({
+      ...connectedRuntime('grok', { shell: true, queueShell: true, followUp: true }),
+      sessionId: 'grok_shell_1',
+      cwd: '/test/cwd',
+      conn: 'ready',
+    })
+    usePromptQueue.setState({ queue: [], sending: false, snapshotReady: true, sessionId: 'grok_shell_1' })
+    render(<Composer />)
+    const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
+
+    // 模拟上次 Enter 提交后残留的 \n，输入 ! 仍能切入直接 shell 模式而不是发成 LLM 文本
+    fireEvent.change(textarea, { target: { value: '\n' } })
+    fireEvent.change(textarea, { target: { value: '\n!' } })
+    expect(textarea.value).toBe('')
+    expect(textarea.placeholder).toContain('! 前缀')
+    fireEvent.change(textarea, { target: { value: 'echo ok' } })
+    fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' })
+    // 提交后紧跟的残余换行事件被吞掉
+    fireEvent.change(textarea, { target: { value: '\n' } })
+    fireEvent.keyUp(window, { key: 'Enter' })
+    await waitFor(() => expect(transport.prompt).toHaveBeenCalled())
+    expect(textarea.value).toBe('')
+
+    // 忙时（queueShell: true）同样可进入 shell 模式并把 bash_command 入队
+    act(() => useChatStore.setState({ conn: 'busy' }))
+    fireEvent.change(textarea, { target: { value: '!' } })
+    expect(textarea.value).toBe('')
+    expect(textarea.placeholder).toContain('! 前缀')
+    fireEvent.change(textarea, { target: { value: 'echo queued' } })
+    fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' })
+    fireEvent.keyUp(window, { key: 'Enter' })
+    await waitFor(() => expect(usePromptQueue.getState().queue.length).toBeGreaterThan(0))
+    expect(usePromptQueue.getState().queue[0]?.blocks).toEqual([
+      { type: 'text', text: 'echo queued', _meta: { bash_command: 'echo queued' } },
+    ])
+  })
+
+  it('OpenCode / Pi 输入 /delete 直接按 Enter：清空输入并在 keyup 后打开删除确认弹窗', async () => {
+    const prevShowModal = HTMLDialogElement.prototype.showModal
+    HTMLDialogElement.prototype.showModal = vi.fn()
+    useThemeStore.getState().setTheme('codex')
+    useUiStore.setState({ overlay: null })
+    useChatStore.setState({
+      ...connectedRuntime('opencode', { nativeDirectDelete: true }),
+      sessionId: 'opencode_del_1',
+      cwd: '/test/cwd',
+      sessionTitle: 'QA-OpenCode',
+      conn: 'ready',
+    })
+    try {
+      render(<Composer />)
+      const textarea = screen.getByRole('textbox') as HTMLTextAreaElement
+      fireEvent.change(textarea, { target: { value: '/delete' } })
+      fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' })
+      expect(textarea.value).toBe('')
+      // keydown 尚未释放，避免与原生 dialog showModal 争抢按键
+      expect(useUiStore.getState().overlay).toBeNull()
+      fireEvent.keyUp(window, { key: 'Enter' })
+      await waitFor(() =>
+        expect(useUiStore.getState().overlay).toMatchObject({
+          kind: 'session-action',
+          action: 'delete',
+          title: 'QA-OpenCode',
+        }),
+      )
+    } finally {
+      HTMLDialogElement.prototype.showModal = prevShowModal
+      useUiStore.setState({ overlay: null })
+    }
+  })
 })
 
 describe('Composer 立即发送拦截确认', () => {

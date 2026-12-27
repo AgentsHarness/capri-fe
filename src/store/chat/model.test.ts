@@ -30,16 +30,33 @@ describe('modelDisplayName / modelLabel', () => {
 
 describe('模型行副标题', () => {
   const rows: ModelOption[] = [
-    { modelId: '["official","flash"]', name: 'DeepSeek-Flash' },
+    { modelId: '["deepseek-official","deepseek-flash"]', name: 'DeepSeek-Flash' },
     { modelId: '["account","flash"]', name: 'DeepSeek-Flash' },
     { modelId: 'unique', name: 'Unique' },
   ]
 
-  it('主标题不带模型 ID；同名时副标题返回模型 ID', () => {
+  it('主标题不带模型 ID；同名时副标题清洗 JSON 数组元组并展示可读标识', () => {
     expect(modelRowTitle(rows[0])).toBe('DeepSeek-Flash')
-    expect(modelRowDetail(rows, rows[0])).toBe('["official","flash"]')
-    expect(modelRowDetail(rows, rows[1])).toBe('["account","flash"]')
+    expect(modelRowDetail(rows, rows[0])).toBe('deepseek-official / deepseek-flash')
+    expect(modelRowDetail(rows, rows[1])).toBe('account / flash')
     expect(modelRowDetail(rows, rows[2])).toBeUndefined()
+  })
+
+  it('普通或非法 JSON 的同名模型 ID 保持原样，不破坏展示或抛错', () => {
+    const mixed: ModelOption[] = [
+      { modelId: 'deepseek-official/deepseek-flash', name: 'Flash' },
+      { modelId: ' ["qoder-cn", "deepseek-flash"] ', name: 'Flash' },
+      { modelId: '[not-json]', name: 'Flash' },
+      { modelId: '[]', name: 'Flash' },
+      { modelId: '[1, 2]', name: 'Flash' },
+      { modelId: '["", "  "]', name: 'Flash' },
+    ]
+    expect(modelRowDetail(mixed, mixed[0])).toBe('deepseek-official/deepseek-flash')
+    expect(modelRowDetail(mixed, mixed[1])).toBe('qoder-cn / deepseek-flash')
+    expect(modelRowDetail(mixed, mixed[2])).toBe('[not-json]')
+    expect(modelRowDetail(mixed, mixed[3])).toBe('[]')
+    expect(modelRowDetail(mixed, mixed[4])).toBe('[1, 2]')
+    expect(modelRowDetail(mixed, mixed[5])).toBe('["", "  "]')
   })
 
   it('同名且同模型 ID 时副标题改用请求 API base URL', () => {

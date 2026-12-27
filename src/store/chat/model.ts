@@ -12,6 +12,23 @@ export function modelRowTitle(row: ModelOption) {
   return row.name || row.modelId
 }
 
+/** Format opaque JSON-array model IDs (e.g. DSH `["provider","model"]` tuples) cleanly for display. */
+function formatModelIdDetail(modelId: string): string {
+  const trimmed = modelId.trim()
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed)
+      if (Array.isArray(parsed) && parsed.length > 0 && parsed.every((part): part is string => typeof part === 'string')) {
+        const parts = parsed.map((part) => part.trim()).filter(Boolean)
+        if (parts.length > 0) return parts.join(' / ')
+      }
+    } catch {
+      // Keep raw modelId when it is not a valid JSON string array.
+    }
+  }
+  return modelId
+}
+
 /**
  * Secondary gray line for duplicate model names. Use the model id when it is
  * distinct; when even the id repeats, use the request endpoint instead.
@@ -21,7 +38,7 @@ export function modelRowDetail(rows: ModelOption[], row: ModelOption): string | 
   const sameName = rows.filter((other) => modelRowTitle(other).toLowerCase() === label)
   if (sameName.length <= 1) return
   const sameId = sameName.filter((other) => other.modelId === row.modelId)
-  if (sameId.length <= 1) return row.modelId
+  if (sameId.length <= 1) return formatModelIdDetail(row.modelId)
   const baseUrl = row.baseUrl?.trim()
   return baseUrl || undefined
 }
@@ -65,10 +82,10 @@ export function contextWindowOptions(model?: ModelOption): number[] {
 export function activeContextWindow(model?: ModelOption): number | undefined {
   if (!model) return undefined
   const selection = model.contextWindowSelection
-  if (selection != null && (selection === model.contextWindow || contextWindowOptions(model).includes(selection))) {
+  if (selection != null && selection > 0 && (selection === model.contextWindow || contextWindowOptions(model).includes(selection))) {
     return selection
   }
-  return model.contextWindow
+  return model.contextWindow != null && model.contextWindow > 0 ? model.contextWindow : undefined
 }
 
 /** `256k` / `1m` / raw count — the TUI's `format_window`. */

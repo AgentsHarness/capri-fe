@@ -173,7 +173,8 @@ export function useFollowScroll(
   useEffect(() => {
     const content = contentRef.current
     if (!content || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => {
+    let frame: number | null = null
+    const run = () => {
       if (followRef.current) scrollToBottom(true, smoothFollowRef.current)
       else {
         // 阅读历史时留白也要跟着内容高走：滚回底部才落得回同一页。
@@ -183,11 +184,28 @@ export function useFollowScroll(
         settleScrollAnchor()
         scheduleUpdatePinned()
       }
-    })
+    }
+    const schedule = () => {
+      if (frame != null) return
+      if (typeof requestAnimationFrame === 'undefined') {
+        run()
+        return
+      }
+      frame = requestAnimationFrame(() => {
+        frame = null
+        run()
+      })
+    }
+    const ro = new ResizeObserver(schedule)
     ro.observe(content)
     // 输入框在历史首帧后才撑高时，只有滚动视口变矮，内容高度不会变。
     if (boxRef.current) ro.observe(boxRef.current)
-    return () => ro.disconnect()
+    return () => {
+      ro.disconnect()
+      if (frame != null && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(frame)
+      }
+    }
   }, [
     boxRef,
     contentRef,

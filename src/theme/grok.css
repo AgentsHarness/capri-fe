@@ -370,4 +370,33 @@
       button { min-width: 46px; }
     }
   }
+
+  /* 输入框底栏控件（模型 / 权限 / 模式）留在边框内侧并留出呼吸间距，
+     避免在 Grok 浅/深主题下紧贴或压住底部边框线。 */
+  .gn-composer:has(.gn-composer-tools) {
+    padding-bottom: 6px;
+  }
+
+  .gn-composer-tools {
+    display: flex;
+    align-items: center;
+    padding: 2px 10px 0 12px;
+  }
+
+  .gn-composer-tools > div {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .gn-composer-tools > div > div {
+    background: transparent;
+    padding-inline: 0;
+    line-height: 1.35;
+  }
+
+  .gn-composer-tools > div > div :is(button, a) {
+    min-height: 20px;
+  }
 }

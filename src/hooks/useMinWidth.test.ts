@@ -1,5 +1,8 @@
+import { createElement, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import { PaneContext, surfaceFor } from './usePane'
+import { desktopPane } from '../store/paneScope'
 import { useMinWidth } from './useMinWidth'
 
 function mediaQuery(matches: boolean) {
@@ -57,5 +60,45 @@ describe('useMinWidth', () => {
     window.matchMedia = undefined
     const { result } = renderHook(() => useMinWidth(1024))
     expect(result.current).toBe(false)
+  })
+
+  it('分屏窗格模式下经 rAF 响应 ResizeObserver 并在卸载时取消残留帧', () => {
+    vi.useFakeTimers()
+    let roCallback: ResizeObserverCallback | undefined
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) { roCallback = cb }
+      observe() {}
+      unobserve() {}
+      disconnect = disconnect
+    })
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame')
+    const root = document.createElement('div')
+    let width = 320
+    Object.defineProperty(root, 'clientWidth', { configurable: true, get: () => width })
+    surfaceFor(desktopPane).root = root
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(PaneContext.Provider, { value: { paneScope: desktopPane, compactPane: true } }, children)
+    try {
+      const { result, unmount } = renderHook(() => useMinWidth(400), { wrapper })
+      expect(result.current).toBe(false)
+
+      width = 480
+      act(() => roCallback?.([], {} as ResizeObserver))
+      expect(result.current).toBe(false)
+      act(() => vi.advanceTimersToNextFrame())
+      expect(result.current).toBe(true)
+
+      width = 300
+      act(() => roCallback?.([], {} as ResizeObserver))
+      unmount()
+      expect(disconnect).toHaveBeenCalled()
+      expect(cancelSpy).toHaveBeenCalled()
+    } finally {
+      surfaceFor(desktopPane).root = null
+      cancelSpy.mockRestore()
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
   })
 })

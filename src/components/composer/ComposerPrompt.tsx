@@ -6,7 +6,9 @@ import { ArrowUp, ImagePlus, Plus, X } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { StopTurnButton } from './StopTurnButton'
 import { Glyphs } from '../../theme/glyphs'
-import { hostDisconnected, sessionCapability } from '../../store/chat/runtimes'
+import { hostDisconnected } from '../../store/chat/runtimes'
+import { isEnterKeySubmitting } from '../../commands/shared'
+import { canEnterShellMode } from './localPrompt'
 import { useHostDisplay } from '../../hooks/useHostDisplay'
 import { COMPOSER_BODY_PAD_LEFT_PX, IMAGE_THUMB_CLASS } from '../../theme/layout'
 import { FileBackdrop } from '../ui/FileReferences'
@@ -334,10 +336,21 @@ export function ComposerPrompt({
                 onChange={(e) => {
                   if (guest) return
                   const v = e.target.value
+                  // Drop a trailing line-break event from an Enter submit.
+                  if (isEnterKeySubmitting() && text === '' && (v === '\n' || v === '\r' || v === '\r\n')) {
+                    return
+                  }
                   // TUI shell mode: typing `!` into an empty buffer enters
                   // shell mode — the `!` lives in the prefix, not the buffer.
-                  if (!shellMode && v === '!' && text === '' && sessionCapability(useChatStore.getState(), 'shell')) {
+                  // Blocked while busy unless the runtime declares queueShell.
+                  const enteringShell = !shellMode
+                    && !chips.some((chip) => chip.image)
+                    && canEnterShellMode(useChatStore.getState())
+                    && ((v === '!' && text === '')
+                      || (/^[\r\n]*$/.test(text) && /^[\r\n]*!$/.test(v)))
+                  if (enteringShell) {
                     setShellMode(true)
+                    if (text !== '') setText('')
                     setHistOpen(false)
                     return
                   }
@@ -384,6 +397,12 @@ export function ComposerPrompt({
                 }}
                 onBeforeInput={(e) => {
                   if (guest) return
+                  // Block stray line-break input events that trail a handled Enter submit.
+                  const native = e.nativeEvent as InputEvent
+                  if (isEnterKeySubmitting() && (native.inputType === 'insertLineBreak' || e.data === '\n' || e.data === '\r')) {
+                    e.preventDefault()
+                    return
+                  }
                   // IME / drag-drop inserts into a chip label are swallowed.
                   const el = taRef.current
                   if (!el) return

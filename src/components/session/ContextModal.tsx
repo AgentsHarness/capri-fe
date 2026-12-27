@@ -4,8 +4,14 @@ import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SessionInfoExt } from '../../api/types'
 import { fmtTok, fmtTokBig } from '../../format'
+import { activeContextWindow } from '../../store/chat/model'
+import { activeModel } from '../../store/chat/modelCatalog'
 import { contextUrgencyColor } from '../../theme/contextColor'
 import { InfoModalFrame, InfoModalState } from './InfoModalShell'
+
+function positiveWindow(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined
+}
 
 /**
  * /context modal — web counterpart of the TUI `/context` command
@@ -28,6 +34,9 @@ export function ContextModal() {
   const scope = useMetricScope('contextUsage')
   const requested = useUiStore((s) => s.overlay?.kind === 'context')
   const open = requested && !!scope
+  const fallbackTotal = useChatStore((s) =>
+    open ? positiveWindow(s.usage?.size) ?? positiveWindow(activeContextWindow(activeModel(s))) : undefined,
+  )
   const close = useUiStore((s) => s.closeOverlay)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -81,11 +90,13 @@ export function ContextModal() {
         turnIndex: num(o.turnIndex),
       }
       if (ctx) {
+        const rawTotal = positiveWindow(ctx.total) ?? positiveWindow(ctx.contextWindow) ?? 0
+        const rawUsed = num(ctx.used) ?? 0
         info.context = {
           aggregateOnly: ctx.systemPromptTokens == null || ctx.messageTokens == null,
           usagePending: num(ctx.used) == null,
-          used: num(ctx.used) ?? 0,
-          total: num(ctx.total) ?? 0,
+          used: rawUsed,
+          total: rawTotal,
           systemPromptTokens: ctx.messageTokens != null ? num(ctx.systemPromptTokens) ?? 0 : 0,
           toolDefinitionsCount: num(ctx.toolDefinitionsCount) ?? 0,
           toolDefinitionsTokens: num(ctx.toolDefinitionsTokens) ?? 0,
@@ -94,7 +105,7 @@ export function ContextModal() {
           toolCallCount: num(ctx.toolCallCount) ?? 0,
           messageCount: num(ctx.messageCount) ?? 0,
           messageTokens: ctx.systemPromptTokens != null ? num(ctx.messageTokens) ?? 0 : 0,
-          freeTokens: num(ctx.freeTokens) ?? Math.max(0, (num(ctx.total) ?? 0) - (num(ctx.used) ?? 0)),
+          freeTokens: num(ctx.freeTokens) ?? Math.max(0, rawTotal - rawUsed),
           usagePct: num(ctx.usagePct) ?? 0,
           autoCompactThresholdPercent: num(ctx.autoCompactThresholdPercent) ?? 0,
           usageCategories: cats,
@@ -139,9 +150,10 @@ export function ContextModal() {
   if (!open) return null
 
   const ctx = data?.context
-  const hasCtx = !!ctx && ctx.total > 0 && !ctx.usagePending
+  const serverTotal = positiveWindow(ctx?.total)
+  const total = serverTotal ?? fallbackTotal ?? 0
+  const hasCtx = !!ctx && total > 0 && !ctx.usagePending
   const used = ctx?.used ?? 0
-  const total = ctx?.total ?? 0
   // TUI precise_usage_percent: two decimals from used/total — clamped to
   // 100 here (see header comment) — never render >100% transiently.
   const pct2 = hasCtx ? Math.min(100, (used / total) * 100) : undefined
@@ -153,7 +165,11 @@ export function ContextModal() {
   const systemTokens = ctx?.systemPromptTokens ?? 0
   const messageTokens = ctx?.messageTokens ?? 0
   const overheadTokens = hasCtx ? Math.max(0, used - systemTokens - messageTokens) : 0
-  const freeTokens = ctx?.freeTokens ?? 0
+  const freeTokens = serverTotal != null
+    ? (ctx?.freeTokens ?? 0)
+    : hasCtx
+      ? Math.max(0, total - used)
+      : 0
   const pctOf = (t: number) => (hasCtx ? Math.min(100, (t / total) * 100) : 0)
   const seg = (t: number) => ({ w: pctOf(t), show: t > 0 })
 
@@ -162,7 +178,8 @@ export function ContextModal() {
         const threshold = ctx.autoCompactThresholdPercent
         const thresholdTokens = Math.ceil((total * threshold) / 100)
         const remaining = Math.max(0, thresholdTokens - used)
-        const triggered = ctx.usagePct >= threshold
+        const usagePct = serverTotal != null ? ctx.usagePct : (pct2 ?? 0)
+        const triggered = usagePct >= threshold
         return { threshold, remaining, triggered }
       })()
     : undefined

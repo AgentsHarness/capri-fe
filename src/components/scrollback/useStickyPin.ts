@@ -124,25 +124,16 @@ export function useStickyPin(
     setNavActiveId(navJump.current?.id ?? lastVisibleId)
   }, [measureGeometry, updateBand])
 
-  useEffect(() => {
-    const onResize = () => updatePinned()
-    // 输入框增高也会改变可见的末轮，此时窗口尺寸和滚动位置都可能没变。
-    const box = boxRef.current
-    if (box && typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(onResize)
-      observer.observe(box)
-      return () => observer.disconnect()
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [boxRef, updatePinned])
-
-  // rAF-throttled pinned-header recompute: onScroll fires per frame during
-  // streaming, and getBoundingClientRect per user entry forces layout.
+  // rAF-throttled pinned-header recompute: onScroll and ResizeObserver fire
+  // during streaming, and getBoundingClientRect per user entry forces layout.
   // Directory active reuses the same rAF; sticky threshold stays in updatePinned.
   const pinnedRaf = useRef<number | null>(null)
   const scheduleUpdatePinned = useCallback(() => {
     if (pinnedRaf.current != null) return
+    if (typeof requestAnimationFrame === 'undefined') {
+      updatePinned()
+      return
+    }
     pinnedRaf.current = requestAnimationFrame(() => {
       pinnedRaf.current = null
       updatePinned()
@@ -152,12 +143,26 @@ export function useStickyPin(
   useEffect(
     () => () => {
       if (pinnedRaf.current != null) {
-        cancelAnimationFrame(pinnedRaf.current)
+        if (typeof cancelAnimationFrame !== 'undefined') {
+          cancelAnimationFrame(pinnedRaf.current)
+        }
         pinnedRaf.current = null
       }
     },
     [],
   )
+
+  useEffect(() => {
+    // 输入框增高也会改变可见的末轮，此时窗口尺寸和滚动位置都可能没变。
+    const box = boxRef.current
+    if (box && typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(scheduleUpdatePinned)
+      observer.observe(box)
+      return () => observer.disconnect()
+    }
+    window.addEventListener('resize', scheduleUpdatePinned)
+    return () => window.removeEventListener('resize', scheduleUpdatePinned)
+  }, [boxRef, scheduleUpdatePinned])
 
   /**
    * 点击 sticky 钉住的 user：滚到该条消息开头（顶对齐 workspace bar 下沿），

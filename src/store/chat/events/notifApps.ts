@@ -338,21 +338,24 @@ export function handleNotifApps(
             } else if (isForeignSession(ev, current)) break
             const snap = parseSessionStatus(fields as Record<string, unknown>)
             if (!snap) break
-            set((s) => ({
-              ...(ev.seq != null ? { lastUsageEvent: ev.seq } : {}),
-              sessionStatus: { ...s.sessionStatus, ...snap },
-              // 上下文用量现场校正：`usage` 事件只在 `_meta.totalTokens`
-              // 变化时到达（空闲会话一条都没有），且老 host 可能没有
-              // size —— 快照补齐窗口大小与已用量，值缺失时不覆盖现值。
-              ...(snap.contextTokens != null || snap.contextWindowSize != null
-                ? {
-                    usage: {
-                      used: snap.contextTokens ?? s.usage?.used,
-                      size: snap.contextWindowSize ?? s.usage?.size,
-                    },
-                  }
-                : {}),
-            }))
+            set((s) => {
+              const nextSize = (snap.contextWindowSize != null && snap.contextWindowSize > 0 ? snap.contextWindowSize : undefined) ?? s.usage?.size
+              return {
+                ...(ev.seq != null ? { lastUsageEvent: ev.seq } : {}),
+                sessionStatus: { ...s.sessionStatus, ...snap },
+                // 上下文用量现场校正：`usage` 事件只在 `_meta.totalTokens`
+                // 变化时到达（空闲会话一条都没有），且老 host 可能没有
+                // size —— 快照补齐窗口大小与已用量，值缺失或为 0 时不覆盖现值。
+                ...(snap.contextTokens != null || nextSize != null
+                  ? {
+                      usage: {
+                        used: snap.contextTokens ?? s.usage?.used,
+                        size: nextSize,
+                      },
+                    }
+                  : {}),
+              }
+            })
             break
           }
           // ── misc ─────────────────────────────────────────────────────

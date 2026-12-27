@@ -93,21 +93,31 @@ describe('AccentRail', () => {
     expect(fill.style.backgroundColor).toBe(blendColor(Accents.bg, '#9b8cff', DIM_ACCENT))
   })
 
-  it('animated + tick prop → 按行高渲染 wave 段', () => {
-    const { container } = render(
-      <AccentRail paint={{ ...base, animated: true }} tick={2} />,
-    )
-    const ro = MockResizeObserver.instances[0]
-    expect(ro).toBeDefined()
-    expect(ro.observe).toHaveBeenCalled()
+  it('animated + tick prop → 按行高经 rAF 渲染 wave 段', () => {
+    vi.useFakeTimers()
+    try {
+      const { container } = render(
+        <AccentRail paint={{ ...base, animated: true }} tick={2} />,
+      )
+      const ro = MockResizeObserver.instances[0]
+      expect(ro).toBeDefined()
+      expect(ro.observe).toHaveBeenCalled()
 
-    const track = container.querySelector('div[aria-hidden]') as HTMLElement
-    Object.defineProperty(track, 'clientHeight', { value: 66, configurable: true })
-    act(() => {
-      ro.callback([], ro as unknown as ResizeObserver)
-    })
-    // ceil(66/11) = 6 段
-    expect(track.querySelectorAll('.flex.flex-col > div')).toHaveLength(6)
+      const track = container.querySelector('div[aria-hidden]') as HTMLElement
+      Object.defineProperty(track, 'clientHeight', { value: 66, configurable: true })
+      act(() => {
+        ro.callback([], ro as unknown as ResizeObserver)
+      })
+      // 尚未到下一帧：不在 RO 回调期同步改状态
+      expect(track.querySelectorAll('.flex.flex-col > div')).toHaveLength(1)
+      act(() => {
+        vi.advanceTimersToNextFrame()
+      })
+      // ceil(66/11) = 6 段
+      expect(track.querySelectorAll('.flex.flex-col > div')).toHaveLength(6)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('animated + 无 tick prop → 自驱动 rAF 计时器', () => {
@@ -148,10 +158,21 @@ describe('AccentRail', () => {
     expect(container.querySelector('span')).not.toBeNull()
   })
 
-  it('卸载时断开 ResizeObserver 并清理监听', () => {
-    const { unmount } = render(<AccentRail paint={{ ...base, animated: true }} tick={1} />)
-    const ro = MockResizeObserver.instances[0]
-    unmount()
-    expect(ro.disconnect).toHaveBeenCalled()
+  it('卸载时断开 ResizeObserver 并取消未执行的 rAF', () => {
+    vi.useFakeTimers()
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame')
+    try {
+      const { unmount } = render(<AccentRail paint={{ ...base, animated: true }} tick={1} />)
+      const ro = MockResizeObserver.instances[0]
+      act(() => {
+        ro.callback([], ro as unknown as ResizeObserver)
+      })
+      unmount()
+      expect(ro.disconnect).toHaveBeenCalled()
+      expect(cancelSpy).toHaveBeenCalled()
+    } finally {
+      cancelSpy.mockRestore()
+      vi.useRealTimers()
+    }
   })
 })

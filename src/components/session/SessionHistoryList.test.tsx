@@ -665,6 +665,113 @@ describe('标记类操作不挪滚动位置', () => {
     expect(scroller.scrollTop).toBe(ROW_H)
     document.body.removeChild(scroller)
   })
+
+  it('视口停在顶部时插入新会话（Clone/Fork）保持 scrollTop=0 不被粘性组头遮挡，已下滚时仍锚定原行', () => {
+    vi.useFakeTimers()
+    resetPrefs()
+    useChatStore.setState({
+      sessionId: 's1',
+      cwd: '/x',
+      historyLoading: false,
+      workspaceLoading: false,
+      completedNotices: {},
+      continueSession: vi.fn(),
+      renameSession: vi.fn(),
+      deleteSession: vi.fn(),
+      newSession: vi.fn(),
+      workspaceLoadMore: vi.fn(),
+      switchWorkspaceListMode: vi.fn(),
+      workspaces: [
+        {
+          cwd: '/x',
+          label: '/x',
+          sessions: [
+            { sessionId: 's1', cwd: '/x', title: '原会话', updatedAt: T_OLD },
+            { sessionId: 's2', cwd: '/x', title: '更早会话', updatedAt: T_OLD },
+          ],
+        },
+      ],
+      sessions: [
+        { sessionId: 's1', cwd: '/x', status: { state: 'idle' } },
+        { sessionId: 's2', cwd: '/x', status: { state: 'idle' } },
+      ],
+    } as never)
+
+    const scroller = document.createElement('div')
+    scroller.style.overflowY = 'auto'
+    scroller.scrollTop = 0
+    document.body.appendChild(scroller)
+
+    const HEADER_H = 35
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this === scroller) return rectAt(0)
+      if (this.hasAttribute('data-hkey')) {
+        const rows = Array.from(scroller.querySelectorAll<HTMLElement>('[data-hkey]'))
+        return rectAt(HEADER_H + rows.indexOf(this as HTMLElement) * ROW_H - scroller.scrollTop)
+      }
+      return rectAt(0)
+    }
+
+    try {
+      render(<SessionHistoryList />, { container: scroller })
+      // 1. 在顶部（scrollTop=0）时，Clone/Fork 插入组顶 → scrollTop 保持 0，新行紧贴组头下方不被遮挡
+      act(() => {
+        useChatStore.setState({
+          sessionId: 's-clone',
+          workspaces: [
+            {
+              cwd: '/x',
+              label: '/x',
+              sessions: [
+                { sessionId: 's-clone', cwd: '/x', title: '克隆会话', updatedAt: T_NEW },
+                { sessionId: 's1', cwd: '/x', title: '原会话', updatedAt: T_OLD },
+                { sessionId: 's2', cwd: '/x', title: '更早会话', updatedAt: T_OLD },
+              ],
+            },
+          ],
+          sessions: [
+            { sessionId: 's-clone', cwd: '/x', status: { state: 'idle' } },
+            { sessionId: 's1', cwd: '/x', status: { state: 'idle' } },
+            { sessionId: 's2', cwd: '/x', status: { state: 'idle' } },
+          ],
+        } as never)
+      })
+      expect(scroller.scrollTop).toBe(0)
+
+      // 2. 用户手动下滚后再插入新会话 → 锚定仍补偿 scrollTop，不打断阅读位置
+      scroller.scrollTop = ROW_H
+      act(() => {
+        fireEvent.scroll(scroller)
+        vi.advanceTimersToNextFrame()
+      })
+      act(() => {
+        useChatStore.setState({
+          workspaces: [
+            {
+              cwd: '/x',
+              label: '/x',
+              sessions: [
+                { sessionId: 's-fork', cwd: '/x', title: '分叉会话', updatedAt: new Date(Date.now() + 5000).toISOString() },
+                { sessionId: 's-clone', cwd: '/x', title: '克隆会话', updatedAt: T_NEW },
+                { sessionId: 's1', cwd: '/x', title: '原会话', updatedAt: T_OLD },
+                { sessionId: 's2', cwd: '/x', title: '更早会话', updatedAt: T_OLD },
+              ],
+            },
+          ],
+          sessions: [
+            { sessionId: 's-fork', cwd: '/x', status: { state: 'idle' } },
+            { sessionId: 's-clone', cwd: '/x', status: { state: 'idle' } },
+            { sessionId: 's1', cwd: '/x', status: { state: 'idle' } },
+            { sessionId: 's2', cwd: '/x', status: { state: 'idle' } },
+          ],
+        } as never)
+      })
+      expect(scroller.scrollTop).toBe(ROW_H * 2)
+    } finally {
+      document.body.removeChild(scroller)
+      vi.useRealTimers()
+    }
+  })
 })
 
 it('按右键选中的会话决定归档与直接删除，已归档会话的删除权限不适用于普通列表', () => {
