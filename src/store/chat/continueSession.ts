@@ -314,7 +314,7 @@ export async function continueSession(
           const queued = usePromptQueue.getState().queue.length
           const turn = get().lastCompletedTurn
           const sourceTurnId = loaded.predictionTurnId
-          const catchUp = loaded.runtimeId === 'codex' && sourceTurnId && !queued && turn && !turn.prediction
+          const catchUp = currentRuntime(get())?.capabilities.inputPrediction === true && sourceTurnId && !queued && turn && !turn.prediction
           set({
             ...(catchUp ? { lastCompletedTurn: { ...turn, prediction: { sourceTurnId, catchUp: true } } } : {}),
             historyLoading: false,

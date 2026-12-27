@@ -1,85 +1,12 @@
 import { SESSION_PATH } from '../../types/session.generated'
 import type { TransportCore } from '../../transport'
-import { findArrayField, findField, isJsonObject, unwrapExtResult, postResult } from '../core'
-import { idempotentBody, newIdempotencyKey } from '../../idempotency'
-import type { AgentSkill, CustomModelConfig, CustomModelFilters, ExtensionHook, WorkflowInfo } from '../../types'
-import type { ExtensionsPayload, McpListServer, McpToolInfo, SettingsPatch, SettingsPayload } from '../../transport'
+import { unwrapExtResult, postResult } from '../core'
+import { newIdempotencyKey } from '../../idempotency'
+import type { CustomModelConfig, CustomModelFilters } from '../../types'
+import type { SettingsPatch, SettingsPayload } from '../../transport'
 import { modelPatchBody } from '../tools'
 
 export const toolsRpc = {
-  async mcpList(this: TransportCore): Promise<{ servers: McpListServer[] }> {
-    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPList))
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `mcp list failed (${res.status})`)
-    }
-    const servers = findArrayField(data, 'servers').filter(isJsonObject).map(server => {
-      const session = isJsonObject(server.session) ? server.session : {}
-      const rawTools = Array.isArray(session.tools) ? session.tools : server.tools
-      const tools: McpToolInfo[] | undefined = Array.isArray(rawTools)
-        ? rawTools.filter(isJsonObject).map(tool => ({
-            name: typeof tool.name === 'string' ? tool.name : '',
-            displayName: typeof tool.displayName === 'string' ? tool.displayName : undefined,
-            description: typeof tool.description === 'string' ? tool.description : undefined,
-            inputSchema: isJsonObject(tool.inputSchema) ? tool.inputSchema : undefined,
-            enabled: typeof tool.enabled === 'boolean' ? tool.enabled : undefined,
-          })).filter(tool => tool.name)
-        : undefined
-      const enabled = typeof server.enabled === 'boolean' ? server.enabled : session.enabled
-      const status = typeof server.status === 'string' && server.status ? server.status : session.status
-      const toolCount = typeof server.toolCount === 'number' ? server.toolCount : session.toolCount
-      return {
-        name: typeof server.name === 'string' ? server.name : '',
-        displayName: typeof server.displayName === 'string' ? server.displayName : undefined,
-        source: typeof server.source === 'string' ? server.source : undefined,
-        sourceLabel: typeof server.sourceLabel === 'string' ? server.sourceLabel : undefined,
-        enabled: typeof enabled === 'boolean' ? enabled : undefined,
-        status: typeof status === 'string' ? status : undefined,
-        authRequired: session.authRequired === true,
-        setupRequired: session.setupRequired === true,
-        toolCount: typeof toolCount === 'number' ? toolCount : undefined,
-        tools,
-      }
-    }).filter(server => server.name)
-    return { servers }
-  },
-
-  async mcpToggleTool(this: TransportCore,
-    serverName: string,
-    toolName: string,
-    enabled: boolean,
-    idempotencyKey?: string,
-    sessionId?: string,
-  ): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPToggleTool), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serverName, toolName, enabled, sessionId }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `mcp toggle tool failed (${res.status})`)
-    }
-    return data
-  },
-
-  async mcpToggle(this: TransportCore,
-    name: string,
-    enabled: boolean,
-    idempotencyKey?: string,
-  ): Promise<Record<string, unknown>> {
-    const res = await this.fetch(this.url(SESSION_PATH.GrokMCPToggle), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, enabled }),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `mcp toggle failed (${res.status})`)
-    }
-    return data
-  },
-
   /**
    * POST /api/extensions/grok/memory/flush → _x.ai/memory/flush. The agent answers with its
    * `MemoryFlushResponse` (disposition / through_turn), which is what the
@@ -121,92 +48,6 @@ export const toolsRpc = {
       throw new Error(data.error || `memory rewrite failed (${res.status})`)
     }
     return data
-  },
-
-  async skillsList(this: TransportCore, opts: { cwd?: string; sessionId?: string } = {}): Promise<AgentSkill[]> {
-    const raw = unwrapExtResult<unknown>(await postResult(this, SESSION_PATH.GrokSkillsList, opts))
-    const list = Array.isArray(raw) ? raw : findField(raw, 'skills')
-    if (!Array.isArray(list)) throw new Error('技能列表格式错误')
-    return (list as Record<string, unknown>[])
-      .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
-      .map((s) => ({
-        name: typeof s.name === 'string' ? s.name : '',
-        ...(typeof s.enabled === 'boolean' ? { enabled: s.enabled } : {}),
-        ...(typeof s.scope === 'string' && s.scope ? { scope: s.scope } : {}),
-        ...(s.user_invocable === false || s.userInvocable === false ? { userInvocable: false } : {}),
-        ...(typeof s.argument_hint === 'string' ? { argHint: s.argument_hint } : {}),
-        ...(typeof s.qualifiedName === 'string' ? { qualifiedName: s.qualifiedName }
-          : typeof s.plugin_name === 'string' && s.plugin_name ? { qualifiedName: `${s.plugin_name}:${s.name}` } : {}),
-        ...(typeof s.description === 'string' && s.description
-          ? { description: s.description }
-          : {}),
-      }))
-      .filter((s) => s.name)
-  },
-
-  async skillsToggle(this: TransportCore, opts: { sessionId?: string; name: string; enabled: boolean; cwd?: string; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokSkillsToggle, body, { idempotencyKey }))
-  },
-
-  /**
-   * POST /api/extensions/grok/hooks/list — the agent's LIVE hook registry
-   * (x.ai/hooks/list, the same source as the TUI /hooks modal): hooks
-   * mirroring the TUI HookInfo shape plus projectTrusted / loadErrors.
-   */
-  async hooksList(this: TransportCore, opts: { sessionId?: string } = {}): Promise<{
-    hooks: ExtensionHook[]
-    projectTrusted?: boolean
-    loadErrors?: string[]
-  }> {
-    const result = (await unwrapExtResult(
-      await postResult(this, SESSION_PATH.GrokHooksList, opts),
-    )) as Record<string, unknown>
-    const list = findField(result, 'hooks')
-    if (!Array.isArray(list)) throw new Error('Hooks 列表格式错误')
-    const hooks = (list as Record<string, unknown>[])
-      .filter((h): h is Record<string, unknown> => !!h && typeof h === 'object')
-      .map((h) => ({
-        name: typeof h.name === 'string' ? h.name : '',
-        ...(typeof h.event === 'string' && h.event ? { event: h.event } : {}),
-        ...(typeof h.handlerType === 'string' && h.handlerType ? { handlerType: h.handlerType } : {}),
-        ...(typeof h.matcher === 'string' && h.matcher ? { matcher: h.matcher } : {}),
-        ...(typeof h.command === 'string' && h.command ? { command: h.command } : {}),
-        ...(typeof h.url === 'string' && h.url ? { url: h.url } : {}),
-        ...(typeof h.timeoutMs === 'number' && h.timeoutMs > 0 ? { timeoutMs: h.timeoutMs } : {}),
-        ...(typeof h.sourceDir === 'string' && h.sourceDir ? { sourceDir: h.sourceDir } : {}),
-        ...(typeof h.disabled === 'boolean' ? { disabled: h.disabled } : {}),
-        ...(typeof h.pinned === 'boolean' ? { pinned: h.pinned } : {}),
-      }))
-      .filter((h) => h.name)
-    return {
-      hooks,
-      ...(typeof result.projectTrusted === 'boolean'
-        ? { projectTrusted: result.projectTrusted }
-        : {}),
-      ...(Array.isArray(result.loadErrors)
-        ? { loadErrors: (result.loadErrors as unknown[]).map(String) }
-        : {}),
-    }
-  },
-
-  /**
-   * POST /api/extensions/grok/hooks/action — forward a hooks management action to the
-   * agent (x.ai/hooks/action, {action:{type:"reload"}}). A reload makes
-   * the agent re-discover ~/.grok/hooks mid-session without a restart;
-   * the agent broadcasts hooks_changed afterwards, which auto-refreshes
-   * an open extensions modal (hooksVersion bump). Host merge: sessionId
-   * + action; the active session is filled when absent.
-   */
-  async hooksAction(this: TransportCore, opts: { sessionId?: string; action: unknown; idempotencyKey?: string }): Promise<unknown> {
-    const { body, idempotencyKey } = idempotentBody(opts)
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokHooksAction, body, { idempotencyKey }))
-  },
-
-  /** x.ai/workflows/list — 已安装 workflow 目录（会话级注册表）。
-   *  Resolves to `{ workflows: [...] }`（ext wrapper 的 result 已解包）。 */
-  async workflowsList(this: TransportCore, opts: { sessionId?: string } = {}): Promise<{ workflows?: WorkflowInfo[] }> {
-    return unwrapExtResult(await postResult(this, SESSION_PATH.GrokWorkflowsList, opts))
   },
 
   async listCustomModels(this: TransportCore): Promise<CustomModelConfig[]> {
@@ -299,44 +140,6 @@ export const toolsRpc = {
     const data = await res.json()
     if (!res.ok || data.ok === false) throw new Error(data.error || 'set default model failed')
     return data
-  },
-
-  async extensions(this: TransportCore): Promise<ExtensionsPayload> {
-    const res = await this.fetch(this.url(SESSION_PATH.GrokPlugins))
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `extensions failed (${res.status})`)
-    }
-    if (!['hooks', 'plugins', 'skills'].some((key) => Array.isArray(findField(data, key)))) {
-      throw new Error('扩展列表格式错误')
-    }
-    const hooks = (findArrayField(data, 'hooks') as Record<string, unknown>[])
-      .filter((h): h is Record<string, unknown> => !!h && typeof h === 'object')
-      .map((h) => ({
-        name: typeof h.name === 'string' ? h.name : '',
-        ...(typeof h.command === 'string' && h.command ? { command: h.command } : {}),
-        ...(typeof h.event === 'string' && h.event ? { event: h.event } : {}),
-        ...(typeof h.enabled === 'boolean' ? { enabled: h.enabled } : {}),
-      }))
-      .filter((h) => h.name)
-    const plugins = (findArrayField(data, 'plugins') as Record<string, unknown>[])
-      .filter((p): p is Record<string, unknown> => !!p && typeof p === 'object')
-      .map((p) => ({
-        name: typeof p.name === 'string' ? p.name : '',
-        ...(typeof p.source === 'string' && p.source ? { source: p.source } : {}),
-        ...(typeof p.enabled === 'boolean' ? { enabled: p.enabled } : {}),
-      }))
-      .filter((p) => p.name)
-    const skills = (findArrayField(data, 'skills') as Record<string, unknown>[])
-      .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object')
-      .map((s) => ({
-        name: typeof s.name === 'string' ? s.name : '',
-        ...(typeof s.scope === 'string' && s.scope ? { scope: s.scope } : {}),
-        ...(typeof s.path === 'string' && s.path ? { path: s.path } : {}),
-        ...(typeof s.enabled === 'boolean' ? { enabled: s.enabled } : {}),
-      }))
-      .filter((s) => s.name)
-    return { hooks, plugins, skills }
   },
 
   async settings(this: TransportCore): Promise<SettingsPayload> {

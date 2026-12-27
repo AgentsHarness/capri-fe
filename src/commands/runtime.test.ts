@@ -37,7 +37,7 @@ describe('runtime command routing', () => {
   it('only offers /delete for direct native deletion and keeps it reserved elsewhere', () => {
     for (const id of ['codex', 'dsh', 'pi', 'grok']) {
       useChatStore.setState({ runtimes: [{ id, name: id, available: true, capabilities: {
-        nativeDelete: id === 'codex' || id === 'dsh', nativeDirectDelete: id === 'pi',
+        nativeDelete: id === 'codex' || id === 'dsh', nativeDirectDelete: id === 'pi' || id === 'grok',
       } }] })
       expect(matchSlash('/delete') != null).toBe(id === 'grok' || id === 'pi')
       expect(isReservedSlash('/delete')).toBe(true)

@@ -53,7 +53,7 @@ export function WorkflowsTab({
   onRetry: () => void
 }) {
   const { useChatStore } = usePane()
-  const history = useChatStore(state => feature(state, 'workflows')?.key === 'dsh.workflows')
+  const history = useChatStore(state => !feature(state, 'manageWorkflows'))
   if (loading && workflows === undefined) {
     return (
       <div className="px-4 py-6 text-center text-[12px] text-gn-muted">

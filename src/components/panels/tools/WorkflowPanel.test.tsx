@@ -22,7 +22,7 @@ function run(overrides: Partial<WorkflowRun>): WorkflowRun {
 function setup(runs: Record<string, WorkflowRun>, overrides: Record<string, unknown> = {}) {
   useChatStore.setState({
     hostId: 'h', runtimeHost: 'h', conn: 'ready', sessionId: 'example',
-    runtimes: [{ id: 'grok', name: 'API', available: true, capabilityVersion: 9, capabilities: { 'grok.workflows': true, 'grok.workflows.manage': true } }],
+    runtimes: [{ id: 'grok', name: 'API', available: true, capabilityVersion: 13, capabilities: { 'catalog.workflows': true, 'catalog.workflows.manage': true } }],
     workflowRuns: runs,
     selectedWorkflowRunId: undefined,
     workflowControl: controlMock,

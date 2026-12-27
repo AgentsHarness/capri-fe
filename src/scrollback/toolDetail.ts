@@ -1483,7 +1483,7 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
           })
         }
       }
-      const multiSelect = Boolean(qItem.multi_select ?? qItem.multiSelect)
+      const multiSelect = Boolean(qItem.multi_select ?? qItem.multiSelect ?? qItem.is_multi_select)
       const matched = qaPairs.find(pair => pair.question === qText) ?? qaPairs[inputQuestions.length]
       const answer = typeof qItem.id === 'string' ? answers?.get(qItem.id) : undefined
       inputQuestions.push({

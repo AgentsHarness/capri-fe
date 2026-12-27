@@ -230,7 +230,7 @@ describe('会话被其他客户端占用', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      ...connectedRuntime('codex', { sessionModes: true, modelCatalog: true, steer: true }),
+      ...connectedRuntime('codex', { sessionModes: true, modelCatalog: true, deferModelPreview: true, steer: true }),
       sessionId: 'locked', cwd: '/test', conn: 'ready', historyLoading: false, newSessionPending: false,
       sessions: [], entries: [], modelCatalogScope: undefined, sessionInUseScope: undefined, pending: [],
     })

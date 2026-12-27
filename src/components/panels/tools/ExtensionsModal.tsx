@@ -123,7 +123,7 @@ function ExtensionPanel({ tab, scope }: { tab: ExtensionsTab; scope: string }) {
   }
   useEffect(() => {
     if (missing || previousTab.current !== tab) {
-      const liveRuns = tab === 'workflows' && feature(get(), tab)?.key === 'dsh.workflows'
+      const liveRuns = tab === 'workflows' && !feature(get(), 'manageWorkflows')
       void readCatalog(get, set, tab, liveRuns)
     }
     previousTab.current = tab

@@ -150,8 +150,9 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const current: Category = cats.find((c) => c.key === active) ?? cats[0]
 
   const filter = query.trim().toLowerCase()
-  const matchesPrediction = filter !== '' && 'codex输入预测'.includes(filter.replaceAll(' ', '')) &&
-    agents.some(agent => agent.id === 'codex')
+  const predictionAgent = agents.find(agent => agent.capabilities.inputPrediction === true)
+  const matchesPrediction = filter !== '' && predictionAgent != null &&
+    `${predictionAgent.name || predictionAgent.id}输入预测`.toLowerCase().includes(filter.replaceAll(' ', ''))
   const visibleCats = cats.filter(({ key, label }) => {
     const details = categoryDetails[key]
     if (key === 'agent' && matchesPrediction) return true
@@ -159,7 +160,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
     return [label, details.description, details.keywords].some(text => text.toLowerCase().includes(filter))
   })
   const activate = (key: CategoryKey) => {
-    if (key === 'agent' && matchesPrediction) setAgentId('codex')
+    if (key === 'agent' && matchesPrediction && predictionAgent) setAgentId(predictionAgent.id)
     if (active === 'capri') setKeepCapriMounted(true)
     setActive(key)
   }

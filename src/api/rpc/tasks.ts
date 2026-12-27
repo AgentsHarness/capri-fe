@@ -88,15 +88,15 @@ function activityProcess(row: Record<string, unknown>): ActivityProcess | undefi
 }
 
 export const tasksRpc = {
-  async messageSubagent(this: TransportCore, target: Target & { runtimeId: string }, agentAddress: string, content: ContentBlock[], queue: boolean) {
+  async messageSubagent(this: TransportCore, target: Target & { runtimeId: string }, agentAddress: string, content: ContentBlock[], queue: boolean, textOnly = false) {
     requireSession(target.sessionId)
     if (!validId(agentAddress) || !content.some(block => block.type === 'text' ? validId(block.text) : block.type === 'image' && validId(block.data))) {
       throw new Error('请指定子代理并填写消息')
     }
-    if (target.runtimeId === 'grok') {
+    if (textOnly) {
       const first = content[0]
       if (content.length !== 1 || first.type !== 'text' || typeof first.text !== 'string' || new TextEncoder().encode(first.text).length > 32 * 1024) {
-        throw new Error('Grok 子代理仅支持 32 KiB 以内的单条文字消息')
+        throw new Error('当前运行时子代理仅支持 32 KiB 以内的单条文字消息')
       }
     }
     const body: ActivityRequest = { ...target, agentAddress, content, queue }

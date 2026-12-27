@@ -18,7 +18,7 @@ beforeEach(() => {
     close(this: HTMLDialogElement) { this.open = false },
   })
   useThemeStore.setState({ preference: 'codex' })
-  useChatStore.setState({ ...connectedRuntime('grok'), sessionId: 'one', cwd: '/project', deleteSession: remove, renameSession: rename })
+  useChatStore.setState({ ...connectedRuntime('grok', { nativeDirectDelete: true }), sessionId: 'one', cwd: '/project', deleteSession: remove, renameSession: rename })
 })
 
 afterEach(() => {
@@ -45,7 +45,7 @@ it('only deletes after confirmation and uses the original workspace', () => {
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(remove).not.toHaveBeenCalled()
   act(() => { run('delete') })
-  fireEvent.click(screen.getByRole('button', { name: '删除会话' }))
+  fireEvent.click(screen.getByRole('button', { name: '永久删除' }))
   expect(remove).toHaveBeenCalledExactlyOnceWith('one', '/project')
 })
 

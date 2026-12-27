@@ -49,7 +49,8 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
   const disconnected = useChatStore(hostDisconnected)
   const canRead = !guest && !disconnected && access
   // 没有偏好时按需读取目录，避免重复加载。
-  const deferPreview = !saved && !lastPreview.current && !pending && !modelOpen && (runtimeId === 'codex' || runtimeId === 'dsh' || (runtimeId === 'grok' && !sessionId))
+  const deferPreview = !saved && !lastPreview.current && !pending && !modelOpen &&
+    runtime?.capabilities.deferModelPreview === true && (!sessionId || runtime.capabilities.catalogRuntimeScoped !== true)
   const missingName = useChatStore(s => !s.modelName || s.modelName === s.currentModelId ? s.currentModelId : undefined)
   useEffect(() => {
     if (canRead && deferPreview && sessionId && missingName && !loaded && !loadingSession && !writing) {
@@ -91,7 +92,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
     : !loaded ? '读取模型失败 · 重试'
     : models.length ? '默认模型' : '使用 Agent 默认模型'
   const { caption, effort, fast, name, showPicker, showInfo } = useHostDisplay({
-    fast: runtimeId === 'codex' && models.some(model => model.modelId === menu.activeId && model.fast),
+    fast: models.some(model => model.modelId === menu.activeId && model.fast),
     caption: inline?.caption || (showSelection && menu.modelName) || placeholder,
     effort: showSelection && menu.modelName ? menu.reasoningEffort : undefined,
     name: runtime?.name || runtimeId || '待确认',
@@ -117,7 +118,7 @@ export function RuntimeControls({ runtimeId, sessionId, guest, inline }: Props) 
         {fast && <Zap size={13} className="shrink-0" aria-label="Fast" />}
       </button>
       {canRead && !busy && modelOpen && modelMenuPos && (
-        <ModelMenu loaded={loaded} models={models} menu={menu} pos={modelMenuPos} readOnly={!write} codex={runtimeId === 'codex'} writing={writing}
+        <ModelMenu loaded={loaded} models={models} menu={menu} pos={modelMenuPos} readOnly={!write} writing={writing}
           onRetry={() => setRetry((n) => n + 1)} loading={loading} />
       )}
     </span>

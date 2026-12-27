@@ -5,15 +5,16 @@ import { agyQuestions } from '../../../scrollback/agyQuestions'
 import { hostDisconnected, viewRuntime } from '../../../store/chat/runtimes'
 import { workspaceScope } from '../../../store/chat/workspace'
 
-// agy 1.6.3 ends the turn after a failed ask_question. Prepare an editable
-// follow-up from the tool arguments. There is no pending permission reply.
+// Chat fallback for agy 1.6.3 failures and 1.6.4 waiting questions. Older
+// Hosts replay the latter as completed. A live form owns its own reply.
 export function AgyQuestionDraft({ entry, children }: {
   entry: Extract<ScrollEntry, { kind: 'tool' }>
   children?: ReactNode
 }) {
   const { useChatStore } = usePane()
   const current = useChatStore(s => !!s.sessionId && !s.guestIdentity && viewRuntime(s) === 'agy' &&
-    s.entries.findLast(e => e.kind === 'user' || e.kind === 'tool' && e.raw?.name === 'ask_question')?.id === entry.id)
+    s.conn !== 'busy' && !s.xaiRequests.length &&
+    s.entries.findLast(e => e.kind === 'user' || e.kind === 'tool' || e.kind === 'assistant')?.id === entry.id)
   const locked = useChatStore(s => hostDisconnected(s) || !!s.composerDraftLen)
   const [choices, setChoices] = useState<Record<number, string[]>>({})
   if (!current) return children

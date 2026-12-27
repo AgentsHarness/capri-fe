@@ -194,7 +194,8 @@ export function ToolEntry({
       {image && <GeneratedImage image={image} />}
     </>
   )
-  const question = failed && !chrome.inMini && !chrome.readonly && e.raw?.runtimeId === 'agy' && e.raw.name === 'ask_question'
+  const question = !chrome.inMini && !chrome.readonly && e.raw?.runtimeId === 'agy' && e.raw.name === 'ask_question' &&
+    (failed || e.status === 'waiting' || (e.status === 'completed' && e.raw.rawOutput == null && e.raw.content == null))
   return (
     <EntryShell {...shell}>
       {question ? <AgyQuestionDraft key={e.id} entry={e}>{body}</AgyQuestionDraft> : body}

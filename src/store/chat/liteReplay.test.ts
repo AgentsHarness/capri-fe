@@ -204,6 +204,25 @@ afterEach(() => {
   useChatStore.setState({ entries: [], sessionId: undefined, cwd: undefined })
 })
 
+it('agy 未答问题的全量窗口只有提问参数，补全后可查看选项', async () => {
+  const args = { questions: [{ question: '模块', options: ['甲', '乙'], is_multi_select: true }] }
+  const call = {
+    sessionUpdate: 'tool_call', runtimeId: 'agy', kind: 'other', name: 'ask_question',
+    title: 'Run ask_question', status: 'completed', toolCallId: 'q', args,
+  }
+  vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce(litePage({ updates: [
+    env(0, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '继续' } }),
+    env(1, { ...call, _meta: { lite: { omitted: 1340 } } }),
+    env(2, { sessionUpdate: 'turn_completed', stop_reason: 'end_turn' }),
+  ] })).mockResolvedValueOnce(fullPage({ updates: [env(1, { ...call, rawInput: args })] }))
+  await useChatStore.getState().loadHistory(SID, CWD)
+  await useChatStore.getState().fillToolEntryDetail(toolEntry()!.id)
+  expect(toolEntry()?.liteState).toBe('filled')
+  expect(extractToolDetail(toolEntry()!.raw!, 'other')).toMatchObject({
+    qaPairs: [{ question: '模块', multiSelect: true, options: [{ label: '甲' }, { label: '乙' }] }],
+  })
+})
+
 it('agy 精简回放从 args.steps 恢复最新待办，翻旧页不倒退、不补拉工具输出', async () => {
   const page = (start: number, status: string) => litePage({
     promptStarts: [0, 3], totalCount: 6, hasMore: start > 0,
@@ -1554,15 +1573,14 @@ describe('恢复会话统一走 resume', () => {
       vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
       vi.mocked(transport.status).mockResolvedValue({} as never)
       const resume = vi.mocked(transport.sessionResume).mockRejectedValue(new Error('no resume'))
-      const load = vi.mocked(transport.loadSession).mockResolvedValue({} as never)
 
       await useChatStore.getState().continueSession(SID, CWD)
-      expect(load).not.toHaveBeenCalled()
+      expect(resume).toHaveBeenCalledTimes(1)
 
       useChatStore.setState({ historyLoading: false, historyLoadingMore: false })
       resume.mockResolvedValue({} as never)
       await useChatStore.getState().continueSession(SID, CWD)
-      expect(load).not.toHaveBeenCalled()
+      expect(resume).toHaveBeenCalledTimes(2)
     } finally {
       clearContinueSessionTimer()
       vi.useRealTimers()

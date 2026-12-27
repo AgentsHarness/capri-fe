@@ -180,7 +180,7 @@ describe('Composer AgentModeMenu', () => {
   it('renders DSH presets in ComposerFooter left of permissions, lazy-loads, clears Plan when unsupported, and stays visible read-only after session creation', async () => {
     const dshRuntime = {
       id: 'dsh', name: 'DSH', available: true, capabilityVersion: CAPABILITY_VERSION,
-      capabilities: { sessionModes: true, permissions: true, agentPresets: true },
+      capabilities: { sessionModes: true, permissions: true, agentPresets: true, deferModelPreview: true },
     }
     const dshModes = {
       permission: 'auto',
@@ -249,7 +249,7 @@ describe('Composer AgentModeMenu', () => {
   it('clears DSH error on reopen, deduplicates in-flight reads, and keeps existing rows during refresh', async () => {
     const dshRuntime = {
       id: 'dsh', name: 'DSH', available: true, capabilityVersion: CAPABILITY_VERSION,
-      capabilities: { sessionModes: true, permissions: true, agentPresets: true },
+      capabilities: { sessionModes: true, permissions: true, agentPresets: true, deferModelPreview: true },
     }
     const modes = {
       permission: 'auto', options: [{ value: 'auto', name: 'Auto' }],

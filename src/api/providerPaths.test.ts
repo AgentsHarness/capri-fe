@@ -5,14 +5,14 @@ import { LocalTransport } from './localTransport'
 afterEach(() => vi.unstubAllGlobals())
 
 it('chooses the provider path before dispatch and keeps session, directory and device distinct', async () => {
-  const http = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ ok: true, agents: [] }))
+  const http = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ ok: true, personas: [] }))
   vi.stubGlobal('fetch', http)
   const api = new LocalTransport('https://device.test')
   api.setConnectionMode('hub', 'https://hub.test')
   await api.setHost('new host')
-  await api.providers.grok.agentsList('/a & b', 's?&')
+  await api.providers.grok.personasList('/a & b', 's?&')
   const url = new URL(http.mock.calls[0][0])
-  expect(url.pathname).toBe('/api/extensions/grok/agents')
+  expect(url.pathname).toBe('/api/extensions/grok/personas')
   expect(Object.fromEntries(url.searchParams)).toEqual({ host: 'new host', sessionId: 's?&', cwd: '/a & b' })
   expect(api.apiUrl('/api/session/commands')).toBe('https://hub.test/api/session/commands?host=new%20host')
   expect(api.urlForHost('other', SESSION_PATH.GrokModelsList)).toBe('https://hub.test/api/extensions/grok/models/list?host=other')
@@ -34,14 +34,14 @@ it('sends one mutation with its key, even if the reply is lost', async () => {
 })
 
 it('isolates provider methods from the shared API and binds them to one connection', async () => {
-  const http = vi.fn(async (_url: string) => Response.json({ ok: true, agents: [] }))
+  const http = vi.fn(async (_url: string) => Response.json({ ok: true, personas: [] }))
   vi.stubGlobal('fetch', http)
   const first = new LocalTransport('https://one.test')
   const second = new LocalTransport('https://two.test')
-  expect(first).not.toHaveProperty('agentsList')
+  expect(first).not.toHaveProperty('personasList')
   expect(first.providers.grok).not.toHaveProperty('setModel')
-  const { agentsList } = first.providers.grok
-  await second.providers.grok.agentsList('/two', 's2')
-  await agentsList('/one', 's1')
+  const { personasList } = first.providers.grok
+  await second.providers.grok.personasList('/two', 's2')
+  await personasList('/one', 's1')
   expect(http.mock.calls.map(([url]) => new URL(url).origin)).toEqual(['https://two.test', 'https://one.test'])
 })

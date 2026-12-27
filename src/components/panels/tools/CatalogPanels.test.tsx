@@ -70,7 +70,7 @@ beforeEach(() => {
 
 describe('native skill invocation', () => {
   it('uses an opaque selection for duplicate names and preserves arguments and attachments on the slash path', async () => {
-    connect(codex, { commands: true, 'codex.skills': true })
+    connect(codex, { commands: true, 'catalog.skills': true, skillBlockInput: true })
     respond([one, two], [one, two])
     await readCatalog(useChatStore.getState, useChatStore.setState, 'commands')
     expect(matchSlash('/audit')).toBeNull()
@@ -88,7 +88,7 @@ describe('native skill invocation', () => {
     await click('发送')
     expect(send).toHaveBeenLastCalledWith('$audit draft', blocks)
     expect(useUiStore.getState().overlay).toBeNull()
-    expect(requests().map(req => req.path)).toEqual([SESSION_PATH.Commands, SESSION_PATH.CodexSkills])
+    expect(requests().map(req => req.path)).toEqual([SESSION_PATH.Commands, SESSION_PATH.CatalogSkills])
     act(() => connect(codex, { commands: true }))
     await hit.cmd.run('stale')
     expect(send).toHaveBeenCalledTimes(2)
@@ -96,7 +96,7 @@ describe('native skill invocation', () => {
   })
 
   it('only toggles the selected registration, refreshes its state and keeps inactive entries out of the action', async () => {
-    connect(codex, { 'codex.skills': true, 'codex.skills.manage': true })
+    connect(codex, { 'catalog.skills': true, 'catalog.skills.manage': true, skillBlockInput: true })
     respond([one, two], { enabled: false }, [{ ...one, enabled: false }, two])
     render(<Panels />)
     open('skills')
@@ -105,14 +105,14 @@ describe('native skill invocation', () => {
     await screen.findByRole('button', { name: '启用' })
     expect(screen.getAllByRole('button', { name: '使用' })).toHaveLength(1)
     expect(requests()).toEqual([
-      { path: SESSION_PATH.CodexSkills, body: codex },
-      { path: SESSION_PATH.CodexSkillToggle, body: { ...codex, name: one.name, id: one.id, enabled: false }, key: expect.any(String) },
-      { path: SESSION_PATH.CodexSkills, body: codex },
+      { path: SESSION_PATH.CatalogSkills, body: codex },
+      { path: SESSION_PATH.CatalogSkillsManage, body: { ...codex, name: one.name, id: one.id, enabled: false }, key: expect.any(String) },
+      { path: SESSION_PATH.CatalogSkills, body: codex },
     ])
   })
 
   it('rejects malformed Codex entries without offering a text fallback', async () => {
-    connect(codex, { 'codex.skills': true })
+    connect(codex, { 'catalog.skills': true, skillBlockInput: true })
     respond([{ ...one, id: undefined, path: '/private/SKILL.md' }])
     render(<Panels />)
     open('skills')
@@ -122,7 +122,7 @@ describe('native skill invocation', () => {
   })
 
   it('drops a pending skill invocation after switching DSH sessions', async () => {
-    connect(dsh, { 'dsh.skills': true, commands: true })
+    connect(dsh, { 'catalog.skills': true, commands: true })
     respond([{ name: 'audit', userInvocable: true }])
     let resolve!: (response: Response) => void
     http.mockImplementationOnce(() => new Promise<Response>(done => { resolve = done }))
@@ -131,14 +131,14 @@ describe('native skill invocation', () => {
     await click('使用')
     await click('发送')
     expect(requests().at(-1)).toMatchObject({ path: SESSION_PATH.Commands, body: dsh })
-    act(() => connect({ ...dsh, sessionId: 'another' }, { 'dsh.skills': true, commands: true }))
+    act(() => connect({ ...dsh, sessionId: 'another' }, { 'catalog.skills': true, commands: true }))
     await act(async () => resolve(Response.json({ ok: true, result: [{ name: 'audit', source: 'skill' }] })))
     expect(send).not.toHaveBeenCalled()
     expect(matchSlash('/audit')).toBeNull()
   })
 
   it('requires an exact user-invocable DSH command and protects colliding native controls', async () => {
-    connect(dsh, { 'dsh.skills': true, commands: true })
+    connect(dsh, { 'catalog.skills': true, commands: true })
     respond([
       { name: 'audit', userInvocable: true }, { name: 'goal', userInvocable: true }, { name: 'private', userInvocable: false },
     ], [{ name: 'audit', source: 'skill' }, { name: 'goal', source: 'runtime' }, { name: 'goal', source: 'skill' }])
@@ -165,12 +165,12 @@ async function clickFirstSkill() {
 
 describe('session catalogs', () => {
   it('keeps Grok tool metadata but drops launch configuration from the visible catalog', async () => {
-    connect({ ...codex, runtimeId: 'grok' }, { 'grok.mcp': true, 'grok.mcp.manage': true })
-    http.mockResolvedValueOnce(Response.json({ servers: [
+    connect({ ...codex, runtimeId: 'grok' }, { catalogRuntimeScoped: true, 'catalog.mcp': true, 'catalog.mcp.manage': true, 'catalog.mcp.toggleTool': true })
+    respond([
       { name: 'fs', env: { EXAMPLE: 'value' }, command: 'node', args: ['server.js'],
-        session: { status: 'ready', tools: [{ name: 'read', inputSchema: { type: 'object' } }] } },
+        status: 'ready', tools: [{ name: 'read', inputSchema: { type: 'object' } }] },
       { name: 'other', tools: [{ name: 'lookup' }] },
-    ] }))
+    ])
     render(<Panels />)
     open('mcps')
     await click('read')
@@ -180,16 +180,18 @@ describe('session catalogs', () => {
     expect(files).not.toHaveProperty('env')
     expect(files).not.toHaveProperty('command')
     expect(files).not.toHaveProperty('args')
-    expect(http.mock.calls.map(([path]) => path)).toEqual([SESSION_PATH.GrokMCPList])
+    expect(http.mock.calls.map(([path]) => path)).toEqual([SESSION_PATH.CatalogMcp])
   })
 
   it('toggles Grok tools and servers independently and reloads the resulting list', async () => {
-    connect({ ...codex, runtimeId: 'grok' }, { 'grok.mcp': true, 'grok.mcp.manage': true })
-    http.mockResolvedValueOnce(Response.json({ servers: [server] }))
-      .mockResolvedValueOnce(Response.json({ ok: true }))
-      .mockResolvedValueOnce(Response.json({ servers: [{ ...server, tools: [{ name: 'echo', enabled: false }] }] }))
-      .mockResolvedValueOnce(Response.json({ ok: true }))
-      .mockResolvedValueOnce(Response.json({ servers: [{ ...server, enabled: false }] }))
+    connect({ ...codex, runtimeId: 'grok' }, { catalogRuntimeScoped: true, 'catalog.mcp': true, 'catalog.mcp.manage': true, 'catalog.mcp.toggleTool': true })
+    respond(
+      [server],
+      { ok: true },
+      [{ ...server, tools: [{ name: 'echo', enabled: false }] }],
+      { ok: true },
+      [{ ...server, enabled: false }],
+    )
     render(<Panels />)
     open('mcps')
     await click('echo')
@@ -201,17 +203,15 @@ describe('session catalogs', () => {
     fireEvent.click(service)
     await waitFor(() => expect(service).toHaveAttribute('aria-checked', 'false'))
     expect(screen.queryByRole('switch', { name: '工具 echo' })).toBeNull()
-    expect(http.mock.calls.filter(([, init]) => init?.method === 'POST').map(([path, init, opts]) => ({
-      path, body: JSON.parse(String(init.body)), key: opts?.idempotencyKey,
-    }))).toEqual([
-      { path: SESSION_PATH.GrokMCPToggleTool, body: { serverName: 'local', toolName: 'echo', enabled: false, sessionId: 'opaque' }, key: expect.any(String) },
-      { path: SESSION_PATH.GrokMCPToggle, body: { name: 'local', enabled: false }, key: expect.any(String) },
+    expect(requests().filter(r => r.path === SESSION_PATH.CatalogMcpManage)).toEqual([
+      { path: SESSION_PATH.CatalogMcpManage, body: { action: 'toggleTool', name: 'local', tool: 'echo', enabled: false, sessionId: 'opaque', cwd: '/a b', runtimeId: 'grok' }, key: expect.any(String) },
+      { path: SESSION_PATH.CatalogMcpManage, body: { action: 'toggle', name: 'local', enabled: false, sessionId: 'opaque', cwd: '/a b', runtimeId: 'grok' }, key: expect.any(String) },
     ])
   })
 
   it.each([codex, dsh])('enables a disabled server only when $runtimeId is idle', async target => {
     const runtime = target.runtimeId
-    connect(target, { [runtime + '.mcp']: true, [runtime + '.mcp.manage']: true })
+    connect(target, { 'catalog.mcp': true, 'catalog.mcp.manage': true, ...(runtime === 'codex' ? { 'catalog.mcp.toggleTool': true } : {}) })
     respond([{ ...server, status: 'disabled' }], {}, [server])
     render(<Panels />)
     open('mcps')
@@ -223,7 +223,7 @@ describe('session catalogs', () => {
     fireEvent.click(service)
     await waitFor(() => expect(service).toHaveAttribute('aria-checked', 'true'))
     expect(requests()[1]).toEqual({
-      path: runtime === 'codex' ? SESSION_PATH.CodexMcpManage : SESSION_PATH.DSHMcpManage,
+      path: SESSION_PATH.CatalogMcpManage,
       body: { ...target, action: 'toggle', name: 'local', enabled: true }, key: expect.any(String),
     })
     await click('echo')
@@ -231,11 +231,7 @@ describe('session catalogs', () => {
   })
 
   it.each([codex, dsh, { ...codex, runtimeId: 'pi' }])('only reads the catalog when inspecting tools and resources on $runtimeId', async target => {
-    const runtimeId = target.runtimeId
-    connect(target, {
-      [runtimeId + '.mcp']: true, [runtimeId + '.mcp.auth']: true,
-      [runtimeId + '.mcp.call']: true, [runtimeId + '.mcp.stream']: true,
-    })
+    connect(target, { 'catalog.mcp': true })
     respond([server])
     render(<Panels />)
     open('mcps')
@@ -250,12 +246,11 @@ describe('session catalogs', () => {
     expect(screen.queryByText('old')).toBeNull()
     fireEvent.change(search, { target: { value: 'Greeting' } })
     expect(screen.getByText('fixture://hi')).toBeVisible()
-    const paths: Record<string, string> = { codex: SESSION_PATH.CodexMcp, dsh: SESSION_PATH.DSHMcp, pi: SESSION_PATH.PiMcp }
-    expect(requests()).toEqual([{ path: paths[runtimeId], body: target }])
+    expect(requests()).toEqual([{ path: SESSION_PATH.CatalogMcp, body: target }])
   })
 
   it('shows native hook and plugin status read-only, with independent grants', async () => {
-    connect(codex, { 'codex.hooks': true, 'codex.plugins': true })
+    connect(codex, { 'catalog.hooks': true, 'catalog.plugins': true })
     respond({ hooks: [{ name: 'project/Stop', event: 'Stop', trustStatus: 'untrusted', handlerType: 'command' }] },
       [{ name: 'calendar', version: '1.2', enabled: true, description: 'Schedule meetings' }])
     render(<Panels />)
@@ -264,18 +259,18 @@ describe('session catalogs', () => {
     expect(screen.queryByRole('button', { name: '停用' })).toBeNull()
     await click('plugins')
     await screen.findByText('Schedule meetings')
-    expect(requests().map(req => req.path)).toEqual([SESSION_PATH.CodexHooks, SESSION_PATH.CodexPlugins])
+    expect(requests().map(req => req.path)).toEqual([SESSION_PATH.CatalogHooks, SESSION_PATH.CatalogPlugins])
     expect(mergedSlashCommands().some(cmd => cmd.name === 'skills')).toBe(false)
   })
 
   it('shows distinct workflow runs with member state and scoped, read-only DSH agent details', async () => {
-    connect(dsh, { 'dsh.workflows': true, 'dsh.agents': true })
+    connect(dsh, { 'catalog.workflows': true, 'catalog.agents': true })
     respond([
       { name: 'check', runId: 'r2', members: [{ label: 'reviewer', outcome: 'completed' }] },
-      { name: 'check', runId: 'r1', members: [], status: 'aborted' },
+      { name: 'check', runId: 'r1', status: 'aborted' },
     ], [{ name: 'fork', scope: 'delegation', enabled: true, toolName: 'subagent_fork' }])
     render(<Panels />)
-    open('workflow')
+    open('workflows')
     await screen.findByText('reviewer')
     expect(screen.getAllByText('check')).toHaveLength(2)
     expect(screen.getByText('completed')).toBeVisible()
@@ -284,9 +279,9 @@ describe('session catalogs', () => {
     fireEvent.click(await screen.findByText('fork'))
     expect(screen.getByText(/subagent_fork/)).toBeVisible()
     expect(screen.queryByRole('button', { name: '设为默认' })).toBeNull()
-    expect(requests().map(req => req.path)).toEqual([SESSION_PATH.DSHWorkflows, SESSION_PATH.DSHAgents])
+    expect(requests().map(req => req.path)).toEqual([SESSION_PATH.CatalogWorkflows, SESSION_PATH.CatalogAgents])
     respond([])
-    await act(async () => connect({ ...dsh, sessionId: 'second' }, { 'dsh.agents': true }))
+    await act(async () => connect({ ...dsh, sessionId: 'second' }, { 'catalog.agents': true }))
     expect(screen.queryByText(/subagent_fork/)).toBeNull()
   })
 })

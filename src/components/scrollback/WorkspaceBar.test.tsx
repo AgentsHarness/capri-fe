@@ -49,7 +49,7 @@ function resetChat(over: Record<string, unknown> = {}) {
   accessToken = ''
   useChatStore.setState({
     hostName: '',
-    ...connectedRuntime('grok', { modelCatalog: true, 'grok.mcp': true }), sessionId: 's1',
+    ...connectedRuntime('grok', { modelCatalog: true, 'catalog.mcp': true, catalogRuntimeScoped: true }), sessionId: 's1',
     hosts: [],
     feSubscribers: undefined,
     mode: 'local',

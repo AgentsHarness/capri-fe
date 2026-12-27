@@ -1,3 +1,4 @@
+import type { CatalogSkill } from './session.catalogs.generated'
 import type { ActivityProcess, Info, SessionPhase, Usage } from './session.payloads.generated'
 
 export type HostInfo = {
@@ -237,23 +238,7 @@ export type SessionUsageData = SessionUsageModel & Pick<Usage, 'usageIsIncomplet
   numTurns?: number
 }
 
-/**
- * One agent skill row from x.ai/skills/list (camelCase; the agent
- * registry carries a live `enabled` state — the host-side
- * GET /api/extensions scan does not). Parsed defensively.
- */
-export type AgentSkill = {
-  id?: string
-  qualifiedName?: string
-  argHint?: string
-  userInvocable?: boolean
-  name: string
-  enabled?: boolean
-  canToggle?: boolean
-  scope?: string
-  description?: string
-  content?: string
-}
+export type AgentSkill = Omit<CatalogSkill, 'source'>
 
 /**
  * One `x.ai/follow_ups` turn-end suggestion. Wire shape (TUI

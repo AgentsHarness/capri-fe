@@ -20,16 +20,16 @@ describe('tasksRpc.messageSubagent', () => {
       body: JSON.stringify({ ...target, agentAddress: 'child', content, queue: true }),
     }), expect.objectContaining({ idempotencyKey: expect.any(String) }))
   })
-  it('按 UTF-8 字节限定 Grok 单条纯文本消息，拒绝来自其他子代理的回执', async () => {
+  it('按 UTF-8 字节限定纯文本单条消息，拒绝来自其他子代理的回执', async () => {
     const grok = { ...target, runtimeId: 'grok' }
     const t = rpcThis({ ok: true, result: { subagentId: 'child', messageId: 'ack' } })
     const limit = '😀'.repeat(8192)
-    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'text', text: limit + 'a' }], false)).rejects.toThrow()
-    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [...content, ...content], true)).rejects.toThrow()
-    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'image', data: 'eA==' }], true)).rejects.toThrow()
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'text', text: limit + 'a' }], false, true)).rejects.toThrow()
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [...content, ...content], true, true)).rejects.toThrow()
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'image', data: 'eA==' }], true, true)).rejects.toThrow()
     expect(t.fetch).not.toHaveBeenCalled()
-    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'text', text: limit }], false)).resolves.toBe('ack')
-    await expect(tasksRpc.messageSubagent.call(t, grok, 'other', content, false)).rejects.toThrow()
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'child', [{ type: 'text', text: limit }], false, true)).resolves.toBe('ack')
+    await expect(tasksRpc.messageSubagent.call(t, grok, 'other', content, false, true)).rejects.toThrow()
   })
   it('拒绝无目标、空消息和缺少回执的请求', async () => {
     const t = rpcThis({ ok: true, result: {} })

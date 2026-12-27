@@ -78,7 +78,7 @@ describe('ModelMenu', () => {
   it('Codex 单独切换 Persistent，关闭时恢复原档位，Fast 独立选择', () => {
     const levels = ['low', 'high', 'persistent'].map(value => ({ value, label: value, id: value }))
     const models = [{ modelId: 'astra', supportsFast: true, fast: true, reasoningEfforts: levels }]
-    const renderMenu = (reasoningEffort: string) => <ModelMenu codex models={models} pos={pos}
+    const renderMenu = (reasoningEffort: string) => <ModelMenu models={models} pos={pos}
       menu={{ ...menu, activeId: 'astra', reasoningEffort }} />
     const view = render(renderMenu('high'))
     expect(screen.getByRole('slider')).toHaveAttribute('max', '1')
@@ -89,7 +89,7 @@ describe('ModelMenu', () => {
     expect(switchModel).toHaveBeenLastCalledWith('astra', 'persistent', { fast: false })
     fireEvent.click(screen.getByRole('button', { name: 'Persistent', pressed: true }))
     expect(switchModel).toHaveBeenLastCalledWith('astra', 'high')
-    view.rerender(<ModelMenu codex models={sampleModels} pos={pos} menu={menu} />)
+    view.rerender(<ModelMenu models={sampleModels} pos={pos} menu={menu} />)
     expect(screen.queryByRole('button', { name: /Fast|Persistent/ })).toBeNull()
   })
 

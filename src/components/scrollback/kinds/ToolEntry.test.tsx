@@ -3,6 +3,7 @@ import { render } from '@testing-library/react'
 import type { AcpEvent, ScrollEntry, ToolCall } from '../../../api/types'
 import { useChatStore } from '../../../store/chat'
 import { clearSuppressedTools } from '../../../store/chat/tools'
+import { connectedRuntime } from '../../../test/runtime'
 import { EntryView } from '../EntryView'
 
 // AccentRail 依赖 ResizeObserver / matchMedia（jsdom 均未实现）。
@@ -66,6 +67,21 @@ function headerText(container: HTMLElement): string {
 }
 
 describe('工具行的渲染（store → DOM）', () => {
+  it.each(['waiting', 'completed'])('agy 精简回放显示末尾的未答问题（%s），已有答案时收起回复入口', status => {
+    const e = {
+      id: 'ask', kind: 'tool' as const, title: 'Run ask_question', verb: 'Run', status,
+      expanded: true, liteOmitted: 1340, liteState: 'error' as const, msgSeq: 126, msgSeqEnd: 126,
+      raw: { name: 'ask_question', runtimeId: 'agy', args: { questions: [{ question: '颜色', options: ['红', '蓝'] }] } },
+    }
+    useChatStore.setState({ ...connectedRuntime('agy'), conn: 'ready', sessionId: 's', entries: [e] })
+    const view = render(<EntryView e={e} selected={false} pendingFreeze={false} now={0} />)
+    expect(view.getByRole('button', { name: '蓝' })).toBeVisible()
+    expect(view.queryByText(/工具输出加载失败/)).toBeNull()
+    const answered = { ...e, status: 'completed', raw: { ...e.raw, rawOutput: 'A1: 蓝' } }
+    view.rerender(<EntryView e={answered} selected={false} pendingFreeze={false} now={0} />)
+    expect(view.queryByRole('button', { name: '蓝' })).toBeNull()
+  })
+
   it('分阶段更新保留行头说明，完成后结束 Running，展开可看原命令', () => {
     const feed = useChatStore.getState().handleEvent
 

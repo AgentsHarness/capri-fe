@@ -640,7 +640,7 @@ describe('TopBar', () => {
 
   it('桌面操作按钮：mcp / git / ext / settings', () => {
     resetChat({ conn: 'ready', sessionId: 's1', workspace: { version: 1, gitRead: true, gitWrite: true },
-      runtimes: [runtimeInfo('grok', { 'grok.mcp': true, 'grok.hooks': true, 'grok.hooks.manage': true })] })
+      runtimes: [runtimeInfo('grok', { catalogRuntimeScoped: true, 'catalog.mcp': true, 'catalog.hooks': true, 'catalog.hooks.manage': true })] })
     const onOpenMcp = vi.fn()
     const onOpenGit = vi.fn()
     render(<TopBar onOpenMcp={onOpenMcp} onOpenGit={onOpenGit} />)
@@ -656,7 +656,7 @@ describe('TopBar', () => {
 
   it('桌面操作按钮：对应面板打开时共用选中高亮；再点关闭', () => {
     resetChat({ conn: 'ready', sessionId: 's1', workspace: { version: 1, gitRead: true, gitWrite: true },
-      runtimes: [runtimeInfo('grok', { 'grok.mcp': true, 'grok.hooks': true, 'grok.hooks.manage': true })] })
+      runtimes: [runtimeInfo('grok', { catalogRuntimeScoped: true, 'catalog.mcp': true, 'catalog.hooks': true, 'catalog.hooks.manage': true })] })
     render(<TopBar onOpenMcp={() => {}} onOpenGit={() => {}} mcpOpen gitOpen />)
     for (const title of [
       'MCP 服务器状态',

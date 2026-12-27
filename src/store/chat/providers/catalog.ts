@@ -2,42 +2,48 @@ import type { Transport } from '../../../api/client'
 import type { RuntimeInfo } from '../../../api/rpc/runtimes'
 import type { RuntimeFeatures } from '../runtimeFeatures'
 
-const pluginActions = ['catalog.plugins.toggle', 'catalog.plugins.check', 'catalog.plugins.update'] as const
-
-export function catalogPluginActions(id: string, caps: RuntimeInfo['capabilities'] = {}) {
-  // Hosts predating per-action grants only advertised plugins.manage.
-  if (!pluginActions.some(key => caps[key] !== undefined)) {
-    if (id === 'agy') return ['catalog.plugins.toggle']
-    if (id === 'opencode') return ['catalog.plugins.check', 'catalog.plugins.update']
-  }
-  return pluginActions.filter(key => caps[key])
-}
+export const catalogFeatureKeys = [
+  'catalog.plugins.toggle',
+  'catalog.plugins.check',
+  'catalog.plugins.update',
+  'catalog.mcp.toggleTool',
+  'catalogRuntimeScoped',
+  'catalogWorkspaceWrite',
+  'skillBlockInput',
+  'skillColonPrefix',
+] as const
 
 /**
  * Default catalog features shared by runtimes that declare `catalog.*`
- * capabilities. Adding a new runtime with standard MCP / Plugins / Skills /
- * Agents / Hooks / Workflows requires zero frontend provider wiring.
+ * capabilities. All runtime behavior variations (runtime-scoped catalogs,
+ * workspace writes, tool toggling, skill encoding) are driven by capabilities.
  */
-export function genericCatalogFeatures(transport: Transport, runtimeId: string, actions: readonly string[]): RuntimeFeatures {
+export function genericCatalogFeatures(transport: Transport, runtimeId: string, caps: RuntimeInfo['capabilities'] = {}): RuntimeFeatures {
   const rpc = () => transport.providers.catalog
+  const runtimeScoped = caps.catalogRuntimeScoped === true
+  const workspaceWrite = caps.catalogWorkspaceWrite === true
+  const session = runtimeScoped ? undefined : true
   return {
     mcp: {
-      key: 'catalog.mcp', session: true,
-      list: (sessionId, cwd) => rpc().mcpList({ sessionId: sessionId!, cwd, runtimeId }),
+      key: 'catalog.mcp', session,
+      list: (sessionId, cwd) => rpc().mcpList({ ...(sessionId ? { sessionId } : {}), cwd, runtimeId }),
     },
     manageMcp: {
-      key: 'catalog.mcp', session: true, idle: true, manage: true,
-      toggle: (name, enabled, target) => rpc().changeMcp(target ? { ...target, runtimeId } : undefined, { action: 'toggle', name, enabled }),
+      key: 'catalog.mcp', session: true, idle: session, manage: true, workspaceWrite: workspaceWrite || undefined,
+      toggle: (name, enabled, target) => rpc().changeMcp({ ...target, runtimeId }, { action: 'toggle', name, enabled }),
+      toggleTool: caps['catalog.mcp.toggleTool']
+        ? (name, tool, enabled, target) => rpc().changeMcp({ ...target, runtimeId }, { action: 'toggleTool', name, tool, enabled })
+        : undefined,
     },
     plugins: {
-      key: 'catalog.plugins', session: true,
-      load: (sessionId, cwd) => rpc().pluginsList({ sessionId, cwd, runtimeId }),
+      key: 'catalog.plugins', session,
+      load: (sessionId, cwd) => rpc().pluginsList({ ...(sessionId ? { sessionId } : {}), cwd, runtimeId }),
     },
     managePlugins: {
-      key: 'catalog.plugins', session: true, manage: true, idle: true,
-      toggle: actions.includes('catalog.plugins.toggle') ? params => rpc().togglePlugin({ ...params, runtimeId }) : undefined,
-      checkUpdates: actions.includes('catalog.plugins.check') ? params => rpc().checkPluginUpdates({ ...params, runtimeId }) : undefined,
-      update: actions.includes('catalog.plugins.update') ? params => rpc().updatePlugins({ ...params, runtimeId }) : undefined,
+      key: 'catalog.plugins', session: true, manage: true, idle: true, workspaceWrite: workspaceWrite || undefined,
+      toggle: caps['catalog.plugins.toggle'] ? params => rpc().togglePlugin({ ...params, runtimeId }) : undefined,
+      checkUpdates: caps['catalog.plugins.check'] ? params => rpc().checkPluginUpdates({ ...params, runtimeId }) : undefined,
+      update: caps['catalog.plugins.update'] ? params => rpc().updatePlugins({ ...params, runtimeId }) : undefined,
     },
     changes: {
       key: 'catalog.changes', session: true,
@@ -55,15 +61,32 @@ export function genericCatalogFeatures(transport: Transport, runtimeId: string, 
     },
     skills: {
       key: 'catalog.skills', session: true,
-      load: (sessionId, cwd) => rpc().skillsList({ sessionId, cwd, runtimeId }),
+      load: (sessionId, cwd) => rpc().skillsList({ sessionId, cwd, runtimeId }, caps.skillBlockInput ? { requireId: true } : undefined),
     },
     manageSkills: {
-      key: 'catalog.skills', session: true, manage: true, idle: true,
+      key: 'catalog.skills', session: true, manage: true, idle: true, workspaceWrite: workspaceWrite || undefined,
       toggle: params => rpc().toggleSkill({ ...params, runtimeId }),
     },
+    skillInput: {
+      key: 'catalog.skills', session: true,
+      ...(caps.skillColonPrefix ? { commandPrefix: 'skill:' } : {}),
+      ...(caps.skillBlockInput
+        ? {
+            blocks: (skill, args) => [
+              { type: 'text', text: ['$' + skill.name, args].filter(Boolean).join(' ') },
+              { type: 'skill', name: skill.name, id: skill.id },
+            ],
+          }
+        : {}),
+    },
     agents: {
-      key: 'catalog.agents', session: true,
-      list: (cwd, sessionId) => rpc().agentsList({ sessionId: sessionId!, cwd, runtimeId }),
+      key: 'catalog.agents', session,
+      list: (cwd, sessionId) => rpc().agentsList({ ...(sessionId ? { sessionId } : {}), cwd, runtimeId }),
+    },
+    manageAgents: {
+      key: 'catalog.agents', session, manage: true,
+      setDefault: name => rpc().agentsManage({ runtimeId }, { action: 'setDefault', name }),
+      toggle: (name, enabled) => rpc().agentsManage({ runtimeId }, { action: 'toggle', name, enabled }),
     },
     hooks: {
       key: 'catalog.hooks', session: true,
@@ -76,6 +99,16 @@ export function genericCatalogFeatures(transport: Transport, runtimeId: string, 
     workflows: {
       key: 'catalog.workflows', session: true,
       load: (sessionId, cwd) => rpc().workflowsList({ sessionId, cwd, runtimeId }),
+    },
+    manageWorkflows: {
+      key: 'catalog.workflows', session: true, manage: true,
+      control(name, action) {
+        const verb = action === 'pause' ? '暂停' : action === 'resume' ? '恢复' : '停止'
+        return {
+          prompt: `请${verb}工作流 ${name}（用 workflow 工具的 ${action}）`,
+          status: `工作流「${name}」${verb}指令已发送（等待 workflow_updated 校正）`,
+        }
+      },
     },
     inbox: {
       key: 'catalog.inbox', session: true,

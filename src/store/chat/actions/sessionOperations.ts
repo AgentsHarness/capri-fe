@@ -106,12 +106,8 @@ export function sessionOperations(set: SetState, get: () => ChatState) {
       // newly-focused session and create a fresh one).
       const isCurrent = sessionId === state.sessionId
       try {
-        if (runtimeId === 'grok') {
-          await transport.sessionDelete(sessionId, cwd)
-        } else {
-          if (!cwd) return
-          await transport.changeArchive({ action: 'deleteDirect', runtimeId, sessionId, cwd })
-        }
+        if (!cwd) return
+        await transport.changeArchive({ action: 'deleteDirect', runtimeId, sessionId, cwd })
         if (get().hostId !== state.hostId) return
         usePins.getState().removeSessionPrefs(sessionId)
         get().clearCompletedNotice?.(sessionId)
@@ -132,13 +128,7 @@ export function sessionOperations(set: SetState, get: () => ChatState) {
       } catch (e) {
         if (get().hostId !== state.hostId) return
         const msg = e instanceof Error ? e.message : String(e)
-        if (runtimeId !== 'grok') {
-          pushToast(`永久删除失败：${msg}`, { type: 'error' })
-          return
-        }
-        set({
-          entries: [...get().entries, { id: nid(), kind: 'error', text: `删除会话失败: ${msg}` }],
-        })
+        pushToast(`永久删除失败：${msg}`, { type: 'error' })
       }
     },
   } satisfies Partial<ChatState>

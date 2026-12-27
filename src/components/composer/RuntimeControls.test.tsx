@@ -86,7 +86,7 @@ describe('RuntimeControls', () => {
     const sessionId = runtimeId + '_0123456789abcdef0123456789abcdef'
     const id = runtimeId === 'dsh' ? '["provider","model-id"]' : 'model-id'
     useChatStore.setState({ sessionId, runtimeChoice: runtimeId, sessions: [{ sessionId, runtimeId }],
-      runtimes: [{ ...runtime, id: runtimeId }], currentModelId: id, modelName: id, reasoningEffort: 'high' })
+      runtimes: [{ ...runtime, id: runtimeId, capabilities: { ...runtime.capabilities, deferModelPreview: true } }], currentModelId: id, modelName: id, reasoningEffort: 'high' })
     vi.mocked(transport.runtimeModels).mockResolvedValueOnce({ currentModelId: 'other', reasoningEffort: 'low',
       availableModels: [{ modelId: 'other', name: 'Other' }, { modelId: id, name: 'Saved model' }] })
     render(<RuntimeControls runtimeId={runtimeId} sessionId={sessionId} guest={false} />)
@@ -99,7 +99,7 @@ describe('RuntimeControls', () => {
     const runtime = useChatStore.getState().runtimes![0]
     const sessionId = runtimeId + '_0123456789abcdef0123456789abcdef'
     useChatStore.setState({ sessionId, runtimeChoice: runtimeId, sessions: [{ sessionId, runtimeId }],
-      runtimes: [{ ...runtime, id: runtimeId, capabilities: { ...runtime.capabilities, sessionModes: true } }] })
+      runtimes: [{ ...runtime, id: runtimeId, capabilities: { ...runtime.capabilities, sessionModes: true, deferModelPreview: true } }] })
     vi.mocked(transport.runtimeModes).mockReset().mockResolvedValue({ permission: 'ask', options: [] })
     const modes = renderHook(() => useModeMenu())
     render(<RuntimeControls runtimeId={runtimeId} sessionId={sessionId} guest={false} />)
@@ -171,7 +171,7 @@ describe('RuntimeControls', () => {
 
   it('空白 Grok 对话打开菜单时才读模型，切换到 Pi 后自动预读', async () => {
     const pi = useChatStore.getState().runtimes![0]
-    const grok = { ...pi, id: 'grok', name: 'Grok Build' }
+    const grok = { ...pi, id: 'grok', name: 'Grok Build', capabilities: { ...pi.capabilities, deferModelPreview: true, catalogRuntimeScoped: true } }
     useChatStore.setState({ sessionId: undefined, runtimeChoice: 'grok', runtimes: [grok, pi] })
     vi.mocked(transport.runtimeModels).mockResolvedValueOnce({
       currentModelId: 'workbuddy/flash', reasoningEffort: 'max',

@@ -9,11 +9,9 @@ import type { ExtensionsPayload, McpListServer, SettingsPatch, SettingsPayload }
 import type { MemoryCommandOutcome, MemoryListing } from '../../lib/memory'
 import type { Extension } from './extensions'
 import type { RuntimeInfo } from '../../api/rpc/runtimes'
-import { catalogPluginActions, genericCatalogFeatures } from './providers/catalog'
+import { catalogFeatureKeys, genericCatalogFeatures } from './providers/catalog'
 import { dshFeatures } from './providers/dsh'
-import { codexCatalogs } from './providers/codexCatalogs'
 import { grokFeatures } from './providers/grok'
-import { piFeatures } from './providers/pi'
 
 export type SessionSearchHit = {
   sessionId: string
@@ -70,15 +68,14 @@ export type RuntimeFeatures = {
     togglePlan: (sessionId?: string) => Promise<unknown>
     reset: (sessionId?: string) => Promise<void>
   }
-  deviceAgent?: Slot
   scheduler?: Slot & { remove: (sessionId: string, taskId: string) => Promise<unknown> }
   recap?: Slot & { request: (sessionId: string) => Promise<unknown> }
   btw?: Slot & { ask: (sessionId: string, question: string) => Promise<string> }
   mcp?: Slot & { list: (sessionId?: string, cwd?: string) => Promise<McpListServer[]> }
   manageMcp?: Slot & {
     idle?: boolean
-    toggle: (name: string, enabled: boolean, target?: Target) => Promise<unknown>
-    toggleTool?: (server: string, tool: string, enabled: boolean, target?: Target) => Promise<unknown>
+    toggle: (name: string, enabled: boolean, target: Target) => Promise<unknown>
+    toggleTool?: (server: string, tool: string, enabled: boolean, target: Target) => Promise<unknown>
   }
   agents?: Slot & { list: (cwd?: string, sessionId?: string) => Promise<AgentRow[]> }
   manageAgents?: Slot & {
@@ -140,18 +137,16 @@ export type RuntimeFeatures = {
 
 const featuresFor = paneService(({ transport }) => {
   const overrides = new Map<string, RuntimeFeatures>([
-    ['codex', codexCatalogs(transport)],
     ['dsh', dshFeatures(transport)],
     ['grok', grokFeatures(transport)],
-    ['pi', piFeatures(transport)],
   ])
   const cache = new Map<string, RuntimeFeatures>()
   return (id: string, caps?: RuntimeInfo['capabilities']) => {
-    const actions = catalogPluginActions(id, caps)
-    const key = JSON.stringify([id, ...actions])
+    const flags = catalogFeatureKeys.map(k => caps?.[k] === true)
+    const key = JSON.stringify([id, ...flags])
     const existing = cache.get(key)
     if (existing) return existing
-    const features = { ...genericCatalogFeatures(transport, id, actions), ...overrides.get(id) }
+    const features = { ...genericCatalogFeatures(transport, id, caps), ...overrides.get(id) }
     cache.set(key, features)
     return features
   }

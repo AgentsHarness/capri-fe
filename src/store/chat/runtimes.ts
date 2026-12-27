@@ -99,12 +99,12 @@ export function currentRuntime(state: RuntimeView): RuntimeInfo | undefined {
   return runtimes.find(item => item.available && item.id === id)
 }
 
-// nativeDelete covers archived rows only. Older Pi Hosts only hide records.
+// nativeDelete covers archived rows only; nativeDirectDelete permits deleting visible sessions.
 export function canDeleteSessionDirectly(state: ChatState, sessionId = state.sessionId) {
   if (state.guestIdentity || !sessionId) return false
   const id = runtimeOf(sessionId, state)
   const runtime = hostRuntimes(state)?.find(item => item.id === id && item.available)
-  return !!runtime && (id === 'grok' || runtime.capabilities.nativeDirectDelete === true)
+  return !!runtime && runtime.capabilities.nativeDirectDelete === true
 }
 
 export function queueCapabilities(state: RuntimeView) {

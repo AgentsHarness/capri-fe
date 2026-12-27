@@ -2,7 +2,6 @@ import { newIdempotencyKey } from '../idempotency'
 import type { TransportCore } from '../transport'
 import { SESSION_PATH } from '../types/session.generated'
 import type { DSHTeamChange, DSHTeamState, DSHTeamTask, Target } from '../types/session.payloads.generated'
-import type { AgentSkill } from '../types/sessions'
 import { isJsonObject, postResult } from './core'
 
 function taskStrings(value: unknown, label: string): string[] | undefined {
@@ -48,22 +47,5 @@ export const dshRpc = {
       idempotencyKey: key ?? newIdempotencyKey(),
     })
     return teamState(result)
-  },
-
-  async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
-    const result = await postResult(this, SESSION_PATH.DSHSkills, { ...target, runtimeId: 'dsh' })
-    if (!Array.isArray(result)) throw new Error('技能列表格式错误')
-    return result.map((skill): AgentSkill => {
-      if (!isJsonObject(skill) || typeof skill.name !== 'string' || !skill.name.trim()) throw new Error('技能格式错误')
-      return {
-        name: skill.name,
-        qualifiedName: typeof skill.qualifiedName === 'string' ? skill.qualifiedName : undefined,
-        scope: typeof skill.scope === 'string' ? skill.scope : undefined,
-        enabled: typeof skill.enabled === 'boolean' ? skill.enabled : undefined,
-        description: typeof skill.description === 'string' ? skill.description : undefined,
-        argHint: typeof skill.argHint === 'string' ? skill.argHint : undefined,
-        userInvocable: typeof skill.userInvocable === 'boolean' ? skill.userInvocable : undefined,
-      }
-    })
   },
 }

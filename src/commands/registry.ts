@@ -26,7 +26,7 @@ export { parseBudgetTokens } from './shared'
 export { registerMcpPanelOpener } from './catalogs'
 
 export type SlashCommand = {
-  extension?: { key: Extension; when: 'ready' | 'session' | 'idle' | 'prompt' | 'mode'; manage?: boolean }
+  extension?: { key: Extension; when: 'ready' | 'session' | 'idle' | 'prompt' | 'mode' | 'catalog'; manage?: boolean }
   advanced?: boolean
   argumentCatalog?: 'workflows'
   preferTypedArgs?: (args: string) => boolean

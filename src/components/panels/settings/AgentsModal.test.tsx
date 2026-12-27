@@ -4,21 +4,21 @@ import type { AgentRow, PersonaRow } from '../../../api/types/extensions'
 
 const transportMock = vi.hoisted(() => ({
   agentsList: vi.fn(),
-  agentsSetDefault: vi.fn(async () => {}),
-  agentsToggle: vi.fn(async () => {}),
+  agentsManage: vi.fn(async () => {}),
   personasList: vi.fn(),
   personasCreate: vi.fn(async () => {}),
   personasDelete: vi.fn(async () => {}),
   onEvent: vi.fn(),
 }))
 
-vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock } } }))
+vi.mock('../../../api/client', () => ({ transport: { ...transportMock, providers: { grok: transportMock, catalog: transportMock } } }))
 
 vi.mock('../../../store/chat/store', async () => {
   const { connectedRuntime } = await import('../../../test/runtime')
   const state = {
     ...connectedRuntime('grok', {
-      'grok.agents': true, 'grok.agents.manage': true,
+      catalogRuntimeScoped: true,
+      'catalog.agents': true, 'catalog.agents.manage': true,
       'grok.personas': true, 'grok.personas.manage': true,
     }),
     cwd: '/ws', emptyCwd: '/ws', conn: 'ready',
@@ -95,7 +95,7 @@ function persona(over: Partial<PersonaRow> = {}): PersonaRow {
 }
 
 function openModal(rows: AgentRow[] = BUILTINS, personas: PersonaRow[] = []) {
-  transportMock.agentsList.mockResolvedValue({ agents: rows, configuredDefault: '' })
+  transportMock.agentsList.mockResolvedValue(rows)
   transportMock.personasList.mockResolvedValue(personas)
   render(<AgentsModal />)
   openAgentsModal('agents')
@@ -134,7 +134,7 @@ describe('AgentsModal 列表行', () => {
     const detail = screen.getByTestId('agent-detail')
     expect(detail.textContent).toContain('explore')
     fireEvent.click(screen.getByText('停用'))
-    await waitFor(() => expect(transportMock.agentsToggle).toHaveBeenCalledWith('explore', false))
+    await waitFor(() => expect(transportMock.agentsManage).toHaveBeenCalledWith({ runtimeId: 'grok' }, { action: 'toggle', name: 'explore', enabled: false }))
   })
 
   it('内置 agent 已停用时给的是「启用」，取反发出去', async () => {
@@ -142,7 +142,7 @@ describe('AgentsModal 列表行', () => {
     await waitFor(() => expect(screen.getByText('plan')).toBeTruthy())
     clickRow('plan')
     fireEvent.click(screen.getByText('启用'))
-    await waitFor(() => expect(transportMock.agentsToggle).toHaveBeenCalledWith('plan', true))
+    await waitFor(() => expect(transportMock.agentsManage).toHaveBeenCalledWith({ runtimeId: 'grok' }, { action: 'toggle', name: 'plan', enabled: true }))
   })
 
   it('内置 agent 也能设为默认', async () => {
@@ -150,7 +150,7 @@ describe('AgentsModal 列表行', () => {
     await waitFor(() => expect(screen.getByText('explore')).toBeTruthy())
     clickRow('explore')
     fireEvent.click(screen.getByText('设为默认'))
-    await waitFor(() => expect(transportMock.agentsSetDefault).toHaveBeenCalledWith('explore'))
+    await waitFor(() => expect(transportMock.agentsManage).toHaveBeenCalledWith({ runtimeId: 'grok' }, { action: 'setDefault', name: 'explore' }))
   })
 
   it('详情弹窗展示定义字段，而不是只剩名字和描述', async () => {
@@ -191,7 +191,7 @@ describe('AgentsModal 列表行', () => {
     await waitFor(() => expect(screen.getByText('auditor')).toBeTruthy())
     clickRow('auditor')
     fireEvent.click(screen.getByText('设为默认'))
-    await waitFor(() => expect(transportMock.agentsSetDefault).toHaveBeenCalledWith('auditor'))
+    await waitFor(() => expect(transportMock.agentsManage).toHaveBeenCalledWith({ runtimeId: 'grok' }, { action: 'setDefault', name: 'auditor' }))
     await waitFor(() => expect(screen.queryByTestId('agent-detail')).toBeNull())
     expect(toastMock).toHaveBeenCalledWith('新会话将使用 auditor')
   })
@@ -201,7 +201,7 @@ describe('AgentsModal 列表行', () => {
     await waitFor(() => expect(screen.getByText('auditor')).toBeTruthy())
     clickRow('auditor')
     fireEvent.click(screen.getByText('停用'))
-    await waitFor(() => expect(transportMock.agentsToggle).toHaveBeenCalledWith('auditor', false))
+    await waitFor(() => expect(transportMock.agentsManage).toHaveBeenCalledWith({ runtimeId: 'grok' }, { action: 'toggle', name: 'auditor', enabled: false }))
   })
 
   it('已是默认的行给的是「取消默认」，回传空名复位', async () => {
@@ -209,7 +209,7 @@ describe('AgentsModal 列表行', () => {
     await waitFor(() => expect(screen.getByText('lead')).toBeTruthy())
     clickRow('lead')
     fireEvent.click(screen.getByText('取消默认'))
-    await waitFor(() => expect(transportMock.agentsSetDefault).toHaveBeenCalledWith(''))
+    await waitFor(() => expect(transportMock.agentsManage).toHaveBeenCalledWith({ runtimeId: 'grok' }, { action: 'setDefault', name: '' }))
   })
 })
 

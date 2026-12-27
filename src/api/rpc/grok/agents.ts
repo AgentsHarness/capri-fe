@@ -1,5 +1,5 @@
 import { SESSION_PATH } from '../../types/session.generated'
-import type { AgentRow, PersonaRow } from '../../types/extensions'
+import type { PersonaRow } from '../../types/extensions'
 import type { TransportCore } from '../../transport'
 import { assertRpcOk, readRpcJson } from '../core'
 import { newIdempotencyKey } from '../../idempotency'
@@ -31,21 +31,6 @@ async function postJson(
 }
 
 export const agentsRpc = {
-  async agentsList(this: TransportCore, cwd?: string, sessionId?: string): Promise<{ agents: AgentRow[]; configuredDefault: string }> {
-    const params = new URLSearchParams({ ...(cwd && { cwd }), ...(sessionId && { sessionId }) })
-    const q = params.size ? `?${params}` : ''
-    const data = await getJson(this, SESSION_PATH.GrokAgents + q)
-    return {
-      agents: Array.isArray(data.agents) ? (data.agents as AgentRow[]) : [],
-      configuredDefault: typeof data.configuredDefault === 'string' ? data.configuredDefault : '',
-    }
-  },
-  async agentsSetDefault(this: TransportCore, name: string, idempotencyKey?: string) {
-    await postJson(this, SESSION_PATH.GrokAgentsDefault, { name }, idempotencyKey ?? newIdempotencyKey())
-  },
-  async agentsToggle(this: TransportCore, name: string, enabled: boolean, idempotencyKey?: string) {
-    await postJson(this, SESSION_PATH.GrokAgentsToggle, { name, enabled }, idempotencyKey ?? newIdempotencyKey())
-  },
   async personasList(this: TransportCore, cwd?: string, sessionId?: string): Promise<PersonaRow[]> {
     const params = new URLSearchParams({ ...(cwd && { cwd }), ...(sessionId && { sessionId }) })
     const q = params.size ? `?${params}` : ''

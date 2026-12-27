@@ -60,52 +60,11 @@ export class AccessTokenError extends Error {
 export type TransportMode = 'local' | 'hub'
 
 
-export type McpResourceInfo = {
-  name: string
-  description?: string
-  uri?: string
-  uriTemplate?: string
-}
-
-/** One configured server or a registration visible on this session. */
-export type McpListServer = {
-  name: string
-  resources?: McpResourceInfo[]
-  resourceTemplates?: McpResourceInfo[]
-  resourceError?: string
-  toolsError?: string
-  /** Agent `displayName` — human label; `name` stays the stable id. */
-  displayName?: string
-  enabled?: boolean
-  source?: string
-  /** Agent `sourceLabel` — display overlay for `source` (e.g. "plugin: foo"). */
-  sourceLabel?: string
-  status?: string
-  /** Session flags explaining WHY a server has no tools (agent wire
-   *  `session.authRequired` / `session.setupRequired`; the agent omits
-   *  them when false, so they are optional here). */
-  authRequired?: boolean
-  setupRequired?: boolean
-  /** Agent-side tool count; present even when `tools` is not. */
-  toolCount?: number
-  /**
-   * Tools of the server's live session (agent wire `session.tools`,
-   * camelCase). Undefined = the wire carried no tool info (config-only
-   * entry / older agent) — the list may still include a count.
-   */
-  tools?: McpToolInfo[]
-}
-
-
-/** One MCP tool row (mcps_modal.rs McpToolDetail — camelCase wire). */
-export type McpToolInfo = {
-  name: string
-  inputSchema?: Record<string, unknown>
-  displayName?: string
-  description?: string
-  enabled?: boolean
-}
-
+export type {
+  CatalogMcpResource as McpResourceInfo,
+  CatalogMcpServer as McpListServer,
+  CatalogMcpTool as McpToolInfo,
+} from './types/session.catalogs.generated'
 
 /** GET /api/extensions/grok/plugins — full payload (arrays always present, maybe empty). */
 export type ExtensionsPayload = {

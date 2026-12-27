@@ -1,30 +1,23 @@
 import type { MemoryListing } from '../../lib/memory'
+import type {
+  CatalogAgent, CatalogInboxItem, CatalogSettingItem, CatalogSettingSection,
+  CatalogSettingsPayload, CatalogWorkflow,
+} from './session.catalogs.generated'
 
-export type AgentRow = {
-  name: string
-  active?: boolean
-  description: string
-  scope: string
-  path?: string
-  enabled: boolean
-  builtin: boolean
-  isDefault: boolean
-  /** "inherit" or a model id. */
-  model: string
-  /** "extend" or "full". */
-  promptMode: string
-  /** Authored allowlist. Empty with toolsDeclared false means the default toolset. */
-  tools: string[]
-  toolsDeclared: boolean
-  disallowedTools: string[]
-  skills: string[]
-  effort?: string
-  isolation?: string
-  /** First 120 characters of the prompt body. */
-  promptPreview?: string
-  promptBody?: string
-  promptTruncated?: boolean
-}
+export type {
+  CatalogDiffFile as SessionDiffFile,
+  CatalogHook as ExtensionHook,
+  CatalogPermissionRule as PermissionRule,
+  CatalogPermissionsPayload as RuntimePermissionsData,
+  CatalogPlugin as ExtensionPlugin,
+  CatalogSavedPermission as SavedPermission,
+} from './session.catalogs.generated'
+
+// The catalog decoder supplies defaults for these optional wire fields.
+export type AgentRow = CatalogAgent & Required<Pick<CatalogAgent,
+  'description' | 'scope' | 'builtin' | 'isDefault' | 'model' | 'promptMode' |
+  'tools' | 'toolsDeclared' | 'disallowedTools' | 'skills'
+>>
 
 export type PersonaIO = {
   name: string
@@ -63,98 +56,11 @@ export type MemoryForgetResult =
   | { outcome: 'forgotten'; wasAlreadyForgotten: boolean }
   | { outcome: 'rejected'; reason: string; message: string }
 
-/** Grok hook registry entry. */
-export type ExtensionHook = {
-  name: string
-  trustStatus?: string
-  source?: string
-  pluginId?: string
-  /** TUI HookEvent wire name (e.g. "pre_tool_use"). */
-  event?: string
-  /** Handler type ("command" | "http") — TUI HookHandlerType. */
-  handlerType?: string
-  /** Raw matcher pattern from config; absent = matches all tools. */
-  matcher?: string
-  command?: string
-  /** HTTP handler URL (command hooks use `command` instead). */
-  url?: string
-  timeoutMs?: number
-  /** Definition file directory — the web modal's grouping key (TUI sourceDir). */
-  sourceDir?: string
-  /** Disabled via ~/.grok/disabled-hooks (TUI `[disabled]` badge). */
-  disabled?: boolean
-  /** Managed-policy enforced — disable refused (TUI `[policy]` badge). */
-  pinned?: boolean
-  canToggle?: boolean
-}
+export type InboxItem = CatalogInboxItem & { delivery: 'steer' | 'queue' }
 
-/** Runtime plugin registry entry. */
-export type ExtensionPlugin = {
-  id?: string
-  name: string
-  description?: string
-  status?: string
-  version?: string
-  source?: string
-  enabled?: boolean
-  canToggle?: boolean
-  updateTarget?: string
-  outdated?: boolean
-}
-
-export type InboxItem = {
-  id: string
-  type: string
-  delivery: 'steer' | 'queue'
-  text: string
-  imageCount?: number
-  promptId?: string
-  createdAt?: number
-}
-
-export type RuntimeSettingItem = {
-  key: string
-  label: string
-  value: string | number | boolean
-}
-
-export type RuntimeSettingsSection = {
-  title: string
-  items: RuntimeSettingItem[]
-}
-
-export type RuntimeSettingsData = {
-  readonly: boolean
-  source?: string
-  sections: RuntimeSettingsSection[]
-}
-
-export type SessionDiffFile = {
-  path: string
-  patch: string
-  additions: number
-  deletions: number
-  status?: string
-}
-
-export type PermissionRule = {
-  action: string
-  resource: string
-  effect: string
-}
-
-export type SavedPermission = {
-  id: string
-  action: string
-  resource: string
-  createdAt?: number
-  updatedAt?: number
-}
-
-export type RuntimePermissionsData = {
-  sessionRules: PermissionRule[]
-  saved: SavedPermission[]
-}
+export type RuntimeSettingItem = CatalogSettingItem & { value: string | number | boolean }
+export type RuntimeSettingsSection = Omit<CatalogSettingSection, 'items'> & { items: RuntimeSettingItem[] }
+export type RuntimeSettingsData = Omit<CatalogSettingsPayload, 'sections'> & { sections: RuntimeSettingsSection[] }
 
 /** Grok skill registry entry (path = SKILL.md location). */
 export type ExtensionSkill = {
@@ -165,22 +71,7 @@ export type ExtensionSkill = {
   enabled?: boolean
 }
 
-/**
- * POST /api/extensions/grok/workflows/list (x.ai/workflows/list) — one workflow catalog
- * entry. Mirrors the shell's `WorkflowListing`
- * (xai-grok-shell/src/session/workflow/registry.rs) and the pager's
- * `WorkflowInfo` (extensions_modal.rs): name / description always present;
- * when_to_use and path are skipped on the wire when absent.
- */
-export type WorkflowInfo = {
-  name: string
-  runId?: string
-  members?: { label: string; phase?: string; outcome?: string }[]
-  description: string
-  when_to_use?: string
-  source: string
-  path?: string
-}
+export type WorkflowInfo = CatalogWorkflow & Required<Pick<CatalogWorkflow, 'description' | 'source'>>
 
 /**
  * One `[model.<id>]` entry from config.toml — the custom BYOK model schema

@@ -17,7 +17,6 @@ type ModelMenuProps = {
   models: ModelOption[]
   pos: AnchoredMenuPos
   menu: Pick<ReturnType<typeof useModelMenu>, 'activeId' | 'reasoningEffort' | 'switchModel' | 'setModelOpen'>
-  codex?: boolean
   readOnly?: boolean
   writing?: boolean
   loading?: boolean
@@ -94,14 +93,14 @@ function EffortSlider({ levels, selected, disabled, preview, commit, codexTheme 
   )
 }
 
-export function ModelMenu({ models, pos, menu, codex, readOnly, writing, loading, loaded, onRetry }: ModelMenuProps) {
+export function ModelMenu({ models, pos, menu, readOnly, writing, loading, loaded, onRetry }: ModelMenuProps) {
   const codexTheme = useCodexTheme()
   const active = models.find(model => model.modelId === menu.activeId)
   const activeButton = useRef<HTMLButtonElement>(null)
   const [preview, setPreview] = useState<string>()
   const [previous, setPrevious] = useState<{ modelId: string; value: string }>()
   const efforts = active?.reasoningEfforts ?? []
-  const persistent = codex ? resolveEffort(efforts, 'persistent') : undefined
+  const persistent = resolveEffort(efforts, 'persistent')
   const levels = efforts.filter(level => level !== persistent)
     .sort((left, right) => effortWeight(left) - effortWeight(right))
   const current = resolveEffort(efforts, menu.reasoningEffort) ?? efforts.find(level => level.default)
@@ -111,7 +110,7 @@ export function ModelMenu({ models, pos, menu, codex, readOnly, writing, loading
   const displayed = resolveEffort(efforts, preview) ?? current
   const selected = displayed && displayed !== persistent ? displayed : normal
   const windows = contextWindowOptions(active)
-  const fast = codex && active?.supportsFast
+  const fast = !!active?.supportsFast
   const disabled = readOnly || writing
   const showSlider = levels.length > 1
   const showPersistent = !!persistent && !!normal
@@ -151,7 +150,7 @@ export function ModelMenu({ models, pos, menu, codex, readOnly, writing, loading
         {models.map(model => {
           const detail = modelRowDetail(models, model)
           const on = model === active
-          const adjustable = (model.reasoningEfforts?.length ?? 0) > 1 || contextWindowOptions(model).length > 0 || (codex && model.supportsFast)
+          const adjustable = (model.reasoningEfforts?.length ?? 0) > 1 || contextWindowOptions(model).length > 0 || !!model.supportsFast
           return (
             <button key={model.modelId} type="button" ref={on ? activeButton : undefined}
               aria-pressed={on} disabled={disabled} title={model.description || modelRowTitle(model)}

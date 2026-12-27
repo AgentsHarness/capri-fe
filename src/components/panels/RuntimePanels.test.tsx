@@ -4,14 +4,17 @@ import { openAgentsModal } from '../../commands/catalogs'
 import { RuntimePanels } from './RuntimePanels'
 
 const transportMock = vi.hoisted(() => ({
-  agentsList: vi.fn(async () => ({ agents: [], configuredDefault: '' })),
+  agentsList: vi.fn(async () => []),
   personasList: vi.fn(async () => []),
 }))
 
 vi.mock('../../api/client', () => ({
   transport: {
     onEvent: () => () => {},
-    providers: { grok: transportMock },
+    providers: {
+      grok: { personasList: transportMock.personasList },
+      catalog: { agentsList: transportMock.agentsList },
+    },
   },
 }))
 
@@ -19,8 +22,9 @@ vi.mock('../../store/chat/store', async () => {
   const { connectedRuntime } = await import('../../test/runtime')
   const state = {
     ...connectedRuntime('grok', {
-      'grok.agents': true,
-      'grok.agents.manage': true,
+      catalogRuntimeScoped: true,
+      'catalog.agents': true,
+      'catalog.agents.manage': true,
       'grok.personas': true,
       'grok.personas.manage': true,
     }),

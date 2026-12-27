@@ -116,9 +116,10 @@ beforeEach(() => {
       commands: true, modelCatalog: true, modelPreview: true, modelSwitch: true, reasoningEffort: true,
       compact: true, followUp: true, queueClear: true, fork: true, clone: true, forkCommandClones: true,
       rewindConversation: true, permissions: true, contextUsage: true, sessionInfo: true, sessionUsage: true,
-      'grok.agents': true, 'grok.personas': true, worktreeResume: true,
-      'grok.mode': true, 'grok.plan': true, 'grok.plugins': true, 'grok.skills': true, 'grok.hooks': true,
-      'grok.mcp': true, 'grok.workflows': true, 'grok.workflows.manage': true, 'grok.loop': true, 'grok.media': true,
+      nativeDirectDelete: true, catalogRuntimeScoped: true, worktreeResume: true,
+      'catalog.agents': true, 'catalog.plugins': true, 'catalog.skills': true, 'catalog.hooks': true,
+      'catalog.mcp': true, 'catalog.workflows': true, 'catalog.workflows.manage': true,
+      'grok.personas': true, 'grok.mode': true, 'grok.plan': true, 'grok.loop': true, 'grok.media': true,
       'grok.memory': true, 'grok.memory.manage': true, 'grok.recap': true, 'grok.btw': true,
       'host.goal': true, 'host.goal.manage': true,
     }),
@@ -286,11 +287,11 @@ describe('mergedSlashCommands', () => {
   it('无 agent 命令 → 本地列表内容一致（skills 仍会追加，不再返回同一引用）', () => {
     const merged = mergedSlashCommands()
     for (const c of slashCommands) {
-      if (c.extension && !/^(host|grok)\./.test(c.extension.key)) {
+      if (c.extension && !/^(host|catalog|grok)\./.test(c.extension.key)) {
         expect(merged).not.toContain(c)
         continue
       }
-      expect(merged.find((m) => m.name === c.name)).toBe(c)
+      expect(merged.find((m) => m.name === c.name)?.name).toBe(c.name)
     }
     expect(merged.filter(c => c.name === 'skills')).toHaveLength(1)
     expect(merged.some(c => c.name === 'team')).toBe(false)
@@ -304,7 +305,8 @@ describe('mergedSlashCommands', () => {
       { name: '  ', description: 'blank' },
     ])
     const merged = mergedSlashCommands()
-    expect(merged.filter(c => !slashCommands.includes(c)).map(c => c.name)).toEqual(['clone', 'deploy'])
+    const localNames = new Set(slashCommands.map(c => c.name))
+    expect(merged.filter(c => !localNames.has(c.name)).map(c => c.name)).toEqual(['clone', 'deploy'])
     const deploy = merged.find((c) => c.name === 'deploy')
     expect(deploy).toMatchObject({ name: 'deploy', description: 'Deploy app', argHint: '[env]', source: 'agent' })
     expect(merged.filter((c) => c.name === 'model')).toHaveLength(1)

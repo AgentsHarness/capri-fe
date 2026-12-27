@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { archiveFor, archiveRuntime } from '../../store/chat/archive'
-import { canDeleteSessionDirectly, runtimeOf } from '../../store/chat/runtimes'
+import { canDeleteSessionDirectly } from '../../store/chat/runtimes'
 import { useCodexTheme } from '../../store/theme'
 import { sessionGroupKey } from '../../store/historyGroups'
 import { usePins } from '../../store/historyPins'
@@ -62,10 +62,7 @@ export function SessionListMenu({
   const row = menu?.kind === 'row' ? menu.row : undefined
   const archiveHost = useChatStore(s => row?.cwd && archiveRuntime(s, row.runtimeId) ? s.hostId : undefined)
   const canDelete = useChatStore(s => !!row && canDeleteSessionDirectly(s, row.sessionId))
-  const deleteLabel = useChatStore(s => {
-    const target = deleteTarget ?? row
-    return target && runtimeOf(target.sessionId, s) !== 'grok' ? '永久删除' : '删除'
-  })
+  const deleteLabel = '永久删除'
   const hostName = useChatStore((s) => s.hostName)
   const continueSession = useChatStore((s) => s.continueSession)
   const pinnedSessions = usePins((s) => s.pinnedSessions)
@@ -311,7 +308,7 @@ export function SessionListMenu({
                 <span className="mx-1 font-semibold text-gn-fg">
                   「{deleteTarget.title || deleteTarget.sessionId.slice(0, 12)}」
                 </span>
-                {deleteLabel === '永久删除' ? '及其原生记录？删除后无法恢复。' : '？删除后不可恢复。'}
+                及其原生记录？删除后无法恢复。
               </div>
               <footer className="gn-modal-footer flex justify-end gap-2">
                 <button

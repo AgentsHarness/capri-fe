@@ -18,7 +18,6 @@ import type { TransportCore } from '../transport'
 /** 只读 POST：不发键（避免把会话/历史/列表这类大响应写进幂等缓存）。 */
 const READ_ONLY = new Set([
   '/api/extensions/pi/session/read',
-  '/api/extensions/pi/mcp/list',
   '/api/session/catalog/mcp/list',
   '/api/session/catalog/plugins/list',
   '/api/session/catalog/skills/list',
@@ -29,12 +28,9 @@ const READ_ONLY = new Set([
   '/api/session/catalog/permissions/list',
   '/api/session/catalog/inbox/list',
   '/api/session/catalog/settings/read',
-  '/api/extensions/pi/skills/list',
   '/api/extensions/grok/fs/read-file',
   '/api/extensions/dsh/share/read',
-  '/api/extensions/grok/changes',
   '/api/extensions/grok/terminal',
-  '/api/extensions/pi/plugins/list',
   '/api/extensions/dsh/documents/read',
   '/api/extensions/dsh/schedule/read',
   '/api/extensions/dsh/sidechat/read',
@@ -54,24 +50,13 @@ const READ_ONLY = new Set([
   '/api/git/stash/list',
   '/api/git/state',
   '/api/host/goal/status',
-  '/api/extensions/grok/hooks/list',
   '/api/host/detect-runtime',
   '/api/local/dirs',
-  '/api/extensions/grok/mcp/list',
   '/api/extensions/grok/memory/list',
   '/api/extensions/grok/models/filters',
   '/api/queue/status',
   '/api/runtime-models',
   '/api/runtime-modes',
-  '/api/extensions/dsh/skills/list',
-  '/api/extensions/dsh/mcp/list',
-  '/api/extensions/dsh/agents/list',
-  '/api/extensions/dsh/plugins/list',
-  '/api/extensions/dsh/workflows/list',
-  '/api/extensions/codex/skills/list',
-  '/api/extensions/codex/plugins/list',
-  '/api/extensions/codex/hooks/list',
-  '/api/extensions/codex/mcp/list',
   '/api/extensions/dsh/team',
   '/api/session/activity',
   '/api/session/commands',
@@ -96,9 +81,7 @@ const READ_ONLY = new Set([
   '/api/workspace/git/files',
   '/api/workspace/git/diffs',
   '/api/workspace/git/branches',
-  '/api/extensions/grok/skills/list',
   '/api/task-output',
-  '/api/extensions/grok/workflows/list',
 ])
 
 /** hub 管理端点：不经 host relay，host 的幂等中间件看不到这些请求。 */
@@ -116,14 +99,13 @@ const HUB_ONLY = new Set([
 ])
 
 /** GET / 非 POST 端点（出现在这里只是为了归类完整）。 */
-const NON_POST = new Set(['/api/extensions/grok/agents', '/api/extensions/grok/plugins', '/api/host/performance', '/api/host/magpie/usage', '/api/hosts', '/api/runtimes', '/api/session-overview', '/api/status'])
+const NON_POST = new Set(['/api/host/performance', '/api/host/magpie/usage', '/api/hosts', '/api/runtimes', '/api/session-overview', '/api/status'])
 
 /** 写操作和通过原请求键查询的回执：POST 调用点必须带 idempotencyKey。 */
 const MUTATIONS = new Set([
   '/api/extensions/dsh/share/manage',
   '/api/extensions/grok/terminal/manage',
-  '/api/extensions/pi/mcp/manage',
-  '/api/extensions/pi/packages/manage',
+  '/api/session/catalog/agents/manage',
   '/api/session/catalog/mcp/manage',
   '/api/session/catalog/plugins/manage',
   '/api/session/catalog/skills/manage',
@@ -139,11 +121,8 @@ const MUTATIONS = new Set([
   '/api/extensions/codex/realtime/manage',
   '/api/extensions/codex/turns/sample',
   '/api/extensions/codex/turns/manage',
-  '/api/extensions/codex/hooks/manage',
-  '/api/extensions/codex/mcp/manage',
   '/api/extensions/codex/memory/manage',
   '/api/extensions/codex/submissions/manage',
-  '/api/extensions/dsh/mcp/manage',
   '/api/session/archive',
   '/api/subagent/message',
   '/api/workspace/git/stage',
@@ -155,8 +134,6 @@ const MUTATIONS = new Set([
   '/api/workspace/git/stage-hunk',
   '/api/workspace/git/worktree/create',
   '/api/extensions/grok/restart',
-  '/api/extensions/grok/agents/default',
-  '/api/extensions/grok/agents/toggle',
   '/api/cancel',
   '/api/client-response',
   '/api/session/compact',
@@ -177,13 +154,9 @@ const MUTATIONS = new Set([
   '/api/host/goal/pause',
   '/api/host/goal/resume',
   '/api/host/goal/set',
-  '/api/extensions/grok/hooks/action',
   '/api/host/config',
   '/api/interject',
   '/api/local/mkdir',
-  '/api/extensions/grok/mcp/toggle',
-  '/api/extensions/codex/skills/toggle',
-  '/api/extensions/grok/mcp/toggle-tool',
   '/api/extensions/grok/memory/dream',
   '/api/extensions/grok/memory/flush',
   '/api/extensions/grok/memory/forget',
@@ -205,8 +178,6 @@ const MUTATIONS = new Set([
   '/api/extensions/grok/scheduler/delete',
   '/api/session',
   '/api/session-close',
-  '/api/session-delete',
-  '/api/session-load',
   '/api/session-rename',
   '/api/session-resume',
   '/api/extensions/grok/models/set-default',
@@ -216,7 +187,6 @@ const MUTATIONS = new Set([
   '/api/extensions/dsh/team/update',
   '/api/extensions/grok/models/set-filters',
   '/api/extensions/grok/settings',
-  '/api/extensions/grok/skills/toggle',
   '/api/subagent-cancel',
   '/api/task-kill',
   '/api/terminal/background',
@@ -340,9 +310,7 @@ describe('RPC mutation 幂等键静态覆盖', () => {
       if (!('native' in client)) throw new Error(`Missing native handler for ${action.key}`)
       await client.native(action, target, {})
     }
-    for (const provider of [clients.catalog, clients.codex, clients.dsh, clients.pi]) {
-      await provider.changeMcp(target, { action: 'toggle', name: 'fixture', enabled: false })
-    }
+    await clients.catalog.changeMcp(target, { action: 'toggle', name: 'fixture', enabled: false })
     expect([...MUTATIONS].filter((p) => !keyed.has(p))).toEqual([])
   })
 

@@ -291,7 +291,7 @@ function CardFrame({
             {cancelBusy ? <Spinner /> : <X size={14} aria-hidden />}
           </button>
         </header>
-        <div className="bg-gn-bg-base p-3.5">
+        <div className="max-h-[50dvh] overflow-y-auto break-words bg-gn-bg-base p-3.5">
           {message ? (
             <p className="mb-2.5 whitespace-pre-wrap text-[13.5px] font-semibold leading-snug text-gn-fg">
               {message}

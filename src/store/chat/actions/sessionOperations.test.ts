@@ -25,17 +25,20 @@ vi.mock('../../../api/client', () => ({
     gitWorktreeResumeSession: vi
       .fn()
       .mockResolvedValue({ sessionId: 'wt-1', worktreePath: '/wt', effectiveCwd: '/wt/x' }),
-    sessionDelete: vi.fn().mockResolvedValue({}),
     changeArchive: vi.fn().mockResolvedValue({}),
-    providers: { grok: {
-      mcpList: vi.fn().mockResolvedValue({ servers: [] }),
-      btw: vi.fn().mockResolvedValue({ answer: '**答案**' }),
-      memoryFlush: vi.fn().mockResolvedValue({ flushed: true, disposition: 'flushed', through_turn: 12 }),
-      memoryRewrite: vi.fn().mockResolvedValue({
-      ok: true,
-      result: { rewritten: '## 部署\n\n- eu-west 集群' },
-    }),
-    } },
+    providers: {
+      grok: {
+        btw: vi.fn().mockResolvedValue({ answer: '**答案**' }),
+        memoryFlush: vi.fn().mockResolvedValue({ flushed: true, disposition: 'flushed', through_turn: 12 }),
+        memoryRewrite: vi.fn().mockResolvedValue({
+          ok: true,
+          result: { rewritten: '## 部署\n\n- eu-west 集群' },
+        }),
+      },
+      catalog: {
+        mcpList: vi.fn().mockResolvedValue([]),
+      },
+    },
   },
 }))
 
@@ -55,7 +58,8 @@ function makeState(patch: Partial<ChatState> = {}): ChatState {
   const state = {
     sessionId: 's1',
     ...connectedRuntime('grok', { fork: true, clone: true, rewindConversation: true, worktreeResume: true,
-      'grok.memory': true, 'grok.memory.manage': true, 'grok.mcp': true, 'grok.btw': true }),
+      nativeDirectDelete: true, catalogRuntimeScoped: true, 'catalog.mcp': true,
+      'grok.memory': true, 'grok.memory.manage': true, 'grok.btw': true }),
     workspace: { version: 1, gitWrite: true, worktree: true },
     cwd: '/w',
     conn: 'ready',
@@ -131,7 +135,7 @@ describe('branchActions.forkSession', () => {
     const resetToEmpty = vi.fn()
     const state = makeState({ resetToEmpty })
     await bind(state).deleteSession('s1', '/w')
-    expect(transport.sessionDelete).toHaveBeenCalledWith('s1', '/w')
+    expect(transport.changeArchive).toHaveBeenCalledWith({ action: 'deleteDirect', runtimeId: 'grok', sessionId: 's1', cwd: '/w' })
     expect(resetToEmpty).toHaveBeenCalled()
     expect(refreshOrder(state)).toBeGreaterThan(resetToEmpty.mock.invocationCallOrder[0])
     expect(state.refreshSessionLists).toHaveBeenCalled()
@@ -139,27 +143,25 @@ describe('branchActions.forkSession', () => {
 
   it('在 Grok 会话内也不能直接删除另一条 Codex 记录', async () => {
     const state = makeState({
-      runtimes: [runtimeInfo('grok'), runtimeInfo('codex', { nativeArchive: true, nativeDelete: true })],
+      runtimes: [runtimeInfo('grok', { nativeDirectDelete: true }), runtimeInfo('codex', { nativeArchive: true, nativeDelete: true })],
       sessions: [{ sessionId: 's1', runtimeId: 'grok' }, { sessionId: 'other', runtimeId: 'codex' }],
     })
     await bind(state).deleteSession('other', '/w')
-    expect(transport.sessionDelete).not.toHaveBeenCalled()
     expect(transport.changeArchive).not.toHaveBeenCalled()
   })
 
   it('Pi 仅在 Host 支持时发出明确的永久删除请求', async () => {
     const state = makeState({
-      runtimes: [runtimeInfo('grok'), runtimeInfo('pi')],
+      runtimes: [runtimeInfo('grok', { nativeDirectDelete: true }), runtimeInfo('pi')],
       sessions: [{ sessionId: 's1', runtimeId: 'grok' }, { sessionId: 'other', runtimeId: 'pi' }],
     })
     await bind(state).deleteSession('other', '/w')
     expect(transport.changeArchive).not.toHaveBeenCalled()
-    state.runtimes = [runtimeInfo('grok'), runtimeInfo('pi', { nativeDirectDelete: true })]
+    state.runtimes = [runtimeInfo('grok', { nativeDirectDelete: true }), runtimeInfo('pi', { nativeDirectDelete: true })]
     await bind(state).deleteSession('other', '/w')
     expect(transport.changeArchive).toHaveBeenCalledExactlyOnceWith({
       sessionId: 'other', runtimeId: 'pi', cwd: '/w', action: 'deleteDirect',
     })
-    expect(transport.sessionDelete).not.toHaveBeenCalled()
   })
 
   it('删除历史会话：不 resetToEmpty，仍刷新列表', async () => {
@@ -352,7 +354,6 @@ describe('history writes on an opaque session', () => {
       throw new Error('offline')
     })
     await api.forkSession({ entryId: 'u' })
-    expect(transport.loadSession).not.toHaveBeenCalled()
     expect(s.pendingBranch).toBeUndefined()
     expect(s.sessionId).toBe('s1')
     expect(s.branchDraft).toBeUndefined()
@@ -815,29 +816,25 @@ describe('branchActions.rewindExecute', () => {
 
 describe('syncMcpServers', () => {
   beforeEach(() => {
-    vi.mocked(transport.providers.grok.mcpList).mockReset()
+    vi.mocked(transport.providers.catalog.mcpList).mockReset()
   })
 
-  it('拉取 /api/mcp/list 并沉淀为规范的 mcpServers 结构，保留已有的诊断信息', async () => {
-    ;(transport.providers.grok.mcpList as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-      servers: [
-        {
-          name: 'linear',
-          displayName: 'Linear Issue Tracker',
-          status: 'ready',
-          enabled: true,
-          command: 'npx',
-          args: ['-y', '@modelcontextprotocol/server-linear'],
-          tools: [{ name: 'create_issue', displayName: 'Create Issue' }],
-          toolCount: 1,
-        },
-        {
-          name: 'github',
-          status: 'unavailable',
-          enabled: false,
-        },
-      ],
-    })
+  it('拉取 /api/session/catalog/mcp/list 并沉淀为规范的 mcpServers 结构，保留已有的诊断信息', async () => {
+    ;(transport.providers.catalog.mcpList as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      {
+        name: 'linear',
+        displayName: 'Linear Issue Tracker',
+        status: 'ready',
+        enabled: true,
+        tools: [{ name: 'create_issue', displayName: 'Create Issue' }],
+        toolCount: 1,
+      },
+      {
+        name: 'github',
+        status: 'unavailable',
+        enabled: false,
+      },
+    ])
 
     const state = makeState({
       mcpServers: [{ name: 'linear', reason: 'initialized', detail: undefined }],
@@ -846,7 +843,7 @@ describe('syncMcpServers', () => {
     const actions = bind(state) as Pick<ChatState, 'syncMcpServers'>
 
     await actions.syncMcpServers()
-    expect(transport.providers.grok.mcpList).toHaveBeenCalled()
+    expect(transport.providers.catalog.mcpList).toHaveBeenCalled()
     expect(state.mcpServers.length).toBe(2)
     const linear = state.mcpServers.find((s) => s.name === 'linear')
     expect(linear?.displayName).toBe('Linear Issue Tracker')
@@ -863,15 +860,15 @@ describe('syncMcpServers', () => {
     await actions.syncMcpServers([
       { name: 'direct-server', status: 'ready', enabled: true },
     ])
-    expect(transport.providers.grok.mcpList).not.toHaveBeenCalled()
+    expect(transport.providers.catalog.mcpList).not.toHaveBeenCalled()
     expect(state.mcpServers.length).toBe(1)
     expect(state.mcpServers[0].name).toBe('direct-server')
   })
 
   it('切换会话后忽略旧 MCP 同步的响应和诊断', async () => {
-    vi.mocked(transport.providers.grok.mcpList).mockResolvedValueOnce({
-      servers: [{ name: 'previous', status: 'ready', enabled: true }],
-    })
+    vi.mocked(transport.providers.catalog.mcpList).mockResolvedValueOnce([
+      { name: 'previous', status: 'ready', enabled: true },
+    ])
     const state = makeState({ mcpServers: [], mcpVersion: 1 })
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
@@ -887,7 +884,7 @@ describe('syncMcpServers', () => {
   })
 
   it('网络异常时不崩溃，吞下错误并保持原有 mcpServers 不变', async () => {
-    ;(transport.providers.grok.mcpList as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('network error'))
+    ;(transport.providers.catalog.mcpList as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('network error'))
     const state = makeState({
       mcpServers: [{ name: 'existing', status: 'ready' }],
       mcpVersion: 1,

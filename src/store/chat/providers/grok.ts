@@ -67,7 +67,6 @@ export function grokFeatures(transport: Transport): RuntimeFeatures {
       togglePlan: id => rpc().togglePlanMode(id),
       reset: id => rpc().permissionsReset(id),
     },
-    deviceAgent: { key: 'grok.sessions' },
     scheduler: { key: 'grok.scheduler', session: true, get remove() { return rpc().schedulerDelete } },
     recap: { key: 'grok.recap', session: true, request: id => rpc().recap(false, id) },
     btw: {
@@ -76,24 +75,6 @@ export function grokFeatures(transport: Transport): RuntimeFeatures {
         const raw = await rpc().btw({ question, sessionId })
         return raw && typeof raw === 'object' ? String((raw as Record<string, unknown>).answer ?? '') : ''
       },
-    },
-    mcp: {
-      key: 'grok.mcp',
-      async list() { return (await rpc().mcpList()).servers ?? [] },
-    },
-    manageMcp: {
-      key: 'grok.mcp', manage: true,
-      toggle: (name, enabled) => rpc().mcpToggle(name, enabled),
-      toggleTool: (server, tool, enabled, target) => rpc().mcpToggleTool(server, tool, enabled, undefined, target?.sessionId),
-    },
-    agents: {
-      key: 'grok.agents',
-      async list(cwd, id) { return (await rpc().agentsList(cwd, id)).agents },
-    },
-    manageAgents: {
-      key: 'grok.agents', manage: true,
-      get setDefault() { return rpc().agentsSetDefault },
-      get toggle() { return rpc().agentsToggle },
     },
     personas: { key: 'grok.personas', get list() { return rpc().personasList } },
     managePersonas: {
@@ -119,42 +100,5 @@ export function grokFeatures(transport: Transport): RuntimeFeatures {
       },
     },
     plan: { key: 'grok.plan', session: true, get read() { return rpc().sessionPlan } },
-    manageHooks: {
-      key: 'grok.hooks', manage: true, session: true,
-      change(sessionId, hook) {
-        const action = hook
-          ? { type: hook.disabled ? 'enable' : 'disable', hook_name: hook.name }
-          : { type: 'reload' }
-        return rpc().hooksAction({ sessionId, action })
-      },
-    },
-    manageSkills: { key: 'grok.skills', manage: true, session: true, get toggle() { return rpc().skillsToggle } },
-    manageWorkflows: {
-      key: 'grok.workflows', manage: true, session: true,
-      control(name, action) {
-        const verb = action === 'pause' ? '暂停' : action === 'resume' ? '恢复' : '停止'
-        return {
-          prompt: `请${verb}工作流 ${name}（用 workflow 工具的 ${action}）`,
-          status: `工作流「${name}」${verb}指令已发送（等待 workflow_updated 校正）`,
-        }
-      },
-    },
-    plugins: { key: 'grok.plugins', load: () => rpc().extensions() },
-    hooks: {
-      key: 'grok.hooks', session: true,
-      load: sessionId => rpc().hooksList({ sessionId }),
-    },
-    skills: {
-      key: 'grok.skills', session: true,
-      load: (sessionId, cwd) => rpc().skillsList({ sessionId, cwd }),
-    },
-    workflows: {
-      key: 'grok.workflows', session: true,
-      async load(sessionId) {
-        const { workflows } = await rpc().workflowsList({ sessionId })
-        if (!Array.isArray(workflows)) throw new Error('工作流列表格式错误')
-        return workflows
-      },
-    },
   }
 }

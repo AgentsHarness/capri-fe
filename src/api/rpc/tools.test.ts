@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
+import { catalogRpc } from './catalogs'
 import { toolsRpc } from './grok/tools'
 import { runtimesRpc } from './runtimes'
+import type { CatalogWorkflow } from '../types/session.catalogs.generated'
 import type { TransportCore } from '../transport'
 
 /** Transport core whose fetch replies with a canned host body. */
@@ -21,10 +23,22 @@ function coreWithBody(
 
 describe('command catalog RPC', () => {
   it('distinguishes malformed lists from empty extension inventories', async () => {
-    await expect(toolsRpc.extensions.call(coreWithBody({}))).rejects.toThrow()
-    await expect(toolsRpc.hooksList.call(coreWithBody({ ok: true, result: { hooks: 'bad' } }))).rejects.toThrow()
-    await expect(toolsRpc.extensions.call(coreWithBody({ plugins: [] }))).resolves.toMatchObject({ plugins: [] })
-    await expect(toolsRpc.hooksList.call(coreWithBody({ ok: true, result: { hooks: [] } }))).resolves.toMatchObject({ hooks: [] })
+    await expect(catalogRpc.pluginsList.call(coreWithBody({ ok: true, result: {} }), { runtimeId: 'grok' })).rejects.toThrow()
+    await expect(catalogRpc.hooksList.call(coreWithBody({ ok: true, result: { hooks: 'bad' } }), { sessionId: 's1' })).rejects.toThrow()
+    await expect(catalogRpc.pluginsList.call(coreWithBody({ ok: true, result: [] }), { runtimeId: 'grok' })).resolves.toMatchObject({ plugins: [] })
+    await expect(catalogRpc.hooksList.call(coreWithBody({ ok: true, result: { hooks: [] } }), { sessionId: 's1' })).resolves.toMatchObject({ hooks: [] })
+  })
+
+  it('accepts omitted workflow members but rejects malformed run data', async () => {
+    const list = (result: unknown[]) => catalogRpc.workflowsList.call(coreWithBody({ ok: true, result }), { sessionId: 's1' })
+    const run: CatalogWorkflow = { name: 'check', runId: 'r1', status: 'aborted' }
+    await expect(list([run, { ...run, runId: 'r2', members: [] }])).resolves.toMatchObject([
+      { runId: 'r1', source: 'aborted', members: [] }, { runId: 'r2', members: [] },
+    ])
+    for (const members of [null, {}, [{ phase: 'pending' }]]) {
+      await expect(list([{ ...run, members }])).rejects.toThrow('工作流')
+    }
+    await expect(list([{ name: 'check', members: [] }])).rejects.toThrow('工作流记录格式错误')
   })
 
   it('binds the request to the exact session, runtime and workspace, and projects only public tokens', async () => {
@@ -46,20 +60,16 @@ describe('command catalog RPC', () => {
     await expect(runtimesRpc.runtimeCommands.call(coreWithBody({ ok: true }), 'opaque')).rejects.toThrow()
   })
 
-  it.each(['skills/toggle', 'hooks/action'])('retries %s with the same URI, payload and key', async (path) => {
-    const core = coreWithBody({ ok: true, result: {} })
-    const target = { sessionId: 'opaque', idempotencyKey: 'same-request' }
-    const change = () => path === 'skills/toggle'
-      ? toolsRpc.skillsToggle.call(core, { ...target, cwd: '/one', name: 'build', enabled: false })
-      : toolsRpc.hooksAction.call(core, { ...target, action: { type: 'reload' } })
-    core.fetch.mockRejectedValueOnce(new TypeError('connection lost'))
-    await expect(change()).rejects.toThrow('connection lost')
+  it.each(['skills/manage', 'hooks/manage'])('sends %s with an idempotency key', async (path) => {
+    const core = coreWithBody({ ok: true, result: { enabled: false } })
+    const change = () => path === 'skills/manage'
+      ? catalogRpc.toggleSkill.call(core, { sessionId: 'opaque', cwd: '/one', runtimeId: 'grok', name: 'build', enabled: false })
+      : catalogRpc.changeHook.call(core, 'opaque', undefined, 'grok')
     await change()
-    const [first, retry] = core.fetch.mock.calls
-    expect(retry).toEqual(first)
-    expect(first[0]).toBe(`http://host.test/api/extensions/grok/${path}`)
-    expect(JSON.parse(first[1].body)).not.toHaveProperty('idempotencyKey')
-    expect(first[2]).toEqual({ idempotencyKey: 'same-request' })
+    const [call] = core.fetch.mock.calls
+    expect(call[0]).toBe(`http://host.test/api/session/catalog/${path}`)
+    expect(JSON.parse(call[1].body)).not.toHaveProperty('idempotencyKey')
+    expect(call[2]).toEqual({ idempotencyKey: expect.any(String) })
   })
 })
 

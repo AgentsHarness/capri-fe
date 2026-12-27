@@ -33,7 +33,13 @@ export const commandRuntimeFor = paneService((pane) => {
   function available(rule: NonNullable<SlashCommand['extension']>, state = useChatStore.getState()) {
     if (!extension(state, rule.key, rule.manage)) return false
     if (rule.manage && (rule.key === 'dsh.schedule' || rule.key === 'dsh.sidechat') && !workspaceCan(state, 'mkdir')) return false
-    return rule.when === 'mode' ? canCycleMode(state) : commandAccess(state)[rule.when]
+    if (rule.when === 'mode') return canCycleMode(state)
+    if (rule.when === 'catalog') {
+      return currentRuntime(state)?.capabilities.catalogRuntimeScoped === true
+        ? commandAccess(state).ready
+        : commandAccess(state).session
+    }
+    return commandAccess(state)[rule.when]
   }
 
   // A picker can hold a command across an async read or a device switch.
@@ -76,6 +82,9 @@ export const commandRuntimeFor = paneService((pane) => {
         default: return false
       }
     }).map((cmd): SlashCommand => {
+      if (cmd.name === 'mcps' && (currentRuntime(s)?.capabilities.skillColonPrefix || currentRuntime(s)?.capabilities.catalogRuntimeScoped)) {
+        return { ...cmd, aliases: undefined }
+      }
       if (cmd.name === 'compact' && currentRuntime(s)?.capabilities.compactNoArgs) return { ...cmd, argHint: undefined }
       if (cmd.name !== 'fork') return cmd
       if (!history.forkClones && history.fork) {
@@ -114,14 +123,19 @@ export const commandRuntimeFor = paneService((pane) => {
         items.some(item => item.source === 'runtime' && item.name === 'goal' && item.invocation === '/goal')) return false
       if (!rule || rule.key.startsWith('host.')) return true
       if (rule.when === 'prompt' && caps?.reservedPromptCommands === true) return true
-      // Only the declaring provider can claim a name. Explicit denial and a
-      // read-only grant still reserve the action, including its aliases.
-      if (!runtime || !rule.key.startsWith(runtime.id + '.')) return false
+      // Only the declaring provider or a declared catalog can claim a name.
+      // Explicit denial and read-only grants still reserve the action and aliases.
+      if (!runtime || (!rule.key.startsWith('catalog.') && !rule.key.startsWith(runtime.id + '.'))) return false
       return caps?.[rule.key] !== undefined || caps?.[rule.key + '.manage'] !== undefined
-    }))
-    const skillSlot = runtimeFeatures(runtime?.id, state)?.skillInput
-    // Older Pi peers publish /skill:name through command discovery alone.
-    const authorized = !skillSlot || !!feature(state, 'skillInput') || (!!skillSlot.commandPrefix && caps?.[skillSlot.key] === undefined)
+    }).map(cmd => (
+      cmd.name === 'mcps' && (caps?.skillColonPrefix || caps?.catalogRuntimeScoped)
+        ? { ...cmd, aliases: undefined }
+        : cmd
+    )))
+    const skillSlot = runtimeFeatures(runtime?.id, state, caps)?.skillInput
+    // Runtimes publishing /skill:name through command discovery alone still allow
+    // skills unless catalog.skills is explicitly denied or block input is required.
+    const authorized = !skillSlot || !!feature(state, 'skillInput') || (!skillSlot.blocks && caps?.[skillSlot.key] === undefined)
     const skills = items.filter(item => item.source === 'skill' && authorized && (!skillSlot?.blocks || item.id))
     const counts = new Map<string, number>()
     const qualifiedCounts = new Map<string, number>()

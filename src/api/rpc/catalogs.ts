@@ -1,27 +1,23 @@
 import { newIdempotencyKey } from '../idempotency'
-import type { ExtensionsPayload, McpListServer, McpResourceInfo, TransportCore } from '../transport'
+import type { ExtensionsPayload, McpListServer, McpResourceInfo, McpToolInfo, TransportCore } from '../transport'
 import type { AgentRow, ExtensionHook, InboxItem, PermissionRule, RuntimePermissionsData, RuntimeSettingsData, SavedPermission, SessionDiffFile, WorkflowInfo } from '../types/extensions'
+import type {
+  CatalogAgent, CatalogHooksPayload, CatalogPlugin, CatalogSkill, CatalogWorkflow, CatalogWorkflowMember,
+} from '../types/session.catalogs.generated'
 import { SESSION_PATH } from '../types/session.generated'
-import type { Target } from '../types/session.payloads.generated'
 import type { AgentSkill } from '../types/sessions'
 import { isJsonObject, postResult } from './core'
-import { publicCommands } from './runtimes'
 
-type Row = Record<string, unknown> & { name: string }
+// Only name has been validated here. Check all other wire fields before use.
+type Row<T> = Partial<Record<keyof T, unknown>> & { name: string }
+type CatalogTarget = { runtimeId?: string; sessionId?: string; cwd?: string }
 
 type McpChange = { name: string; enabled: boolean } & (
   | { action: 'toggle' }
   | { action: 'toggleTool'; tool: string }
 )
 
-function mcpToggle(runtimeId: string, path: string) {
-  return async function (this: TransportCore, target: Target | undefined, change: McpChange) {
-    if (!target?.sessionId) throw new Error('请先打开会话')
-    return postResult(this, path, { ...change, ...target, runtimeId }, { idempotencyKey: newIdempotencyKey() })
-  }
-}
-
-function namedRows(input: unknown): Row[] {
+function namedRows<T extends { name: string }>(input: unknown): Row<T>[] {
   if (!Array.isArray(input) || input.some(item => !isJsonObject(item) || typeof item.name !== 'string' || !item.name.trim())) {
     throw new Error('运行时目录格式错误')
   }
@@ -32,21 +28,32 @@ function text(value: unknown) {
   return typeof value === 'string' && value ? value : undefined
 }
 
-function parseHooks(raw: unknown) {
+function strList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function parseHooks(raw: unknown): CatalogHooksPayload {
   if (!isJsonObject(raw)) throw new Error('Hooks 目录格式错误')
-  const hooks: ExtensionHook[] = namedRows(raw.hooks).map(row => ({
+  const hooks: ExtensionHook[] = namedRows<ExtensionHook>(raw.hooks).map(row => ({
     name: row.name, event: text(row.event), handlerType: text(row.handlerType), matcher: text(row.matcher),
-    command: text(row.command), source: text(row.source), trustStatus: text(row.trustStatus), pluginId: text(row.pluginId),
-    timeoutMs: typeof row.timeoutMs === 'number' ? row.timeoutMs : undefined,
+    command: text(row.command), url: text(row.url), sourceDir: text(row.sourceDir),
+    source: text(row.source), trustStatus: text(row.trustStatus), pluginId: text(row.pluginId),
+    timeoutMs: typeof row.timeoutMs === 'number' && row.timeoutMs > 0 ? row.timeoutMs : undefined,
     disabled: row.disabled === true, pinned: row.pinned === true,
     canToggle: typeof row.canToggle === 'boolean' ? row.canToggle : undefined,
   }))
-  return { hooks, loadErrors: Array.isArray(raw.loadErrors) ? raw.loadErrors.filter(error => typeof error === 'string') : undefined }
+  return {
+    hooks,
+    ...(typeof raw.projectTrusted === 'boolean' ? { projectTrusted: raw.projectTrusted } : {}),
+    ...(Array.isArray(raw.loadErrors)
+      ? { loadErrors: raw.loadErrors.filter((error): error is string => typeof error === 'string') }
+      : {}),
+  }
 }
 
 function plugins(raw: unknown): ExtensionsPayload {
   return {
-    plugins: namedRows(raw).map(item => ({
+    plugins: namedRows<CatalogPlugin>(raw).map(item => ({
       id: text(item.id),
       name: item.name, source: text(item.source), enabled: typeof item.enabled === 'boolean' ? item.enabled : undefined,
       description: text(item.description), status: text(item.status), version: text(item.version),
@@ -60,237 +67,166 @@ function plugins(raw: unknown): ExtensionsPayload {
 
 function resources(raw: unknown, field: 'uri' | 'uriTemplate'): McpResourceInfo[] | undefined {
   if (raw == null) return
-  return namedRows(raw).map(row => {
+  return namedRows<McpResourceInfo>(raw).map(row => {
     const uri = text(row[field])
     if (!uri) throw new Error('MCP 资源地址格式错误')
     return { name: row.name, description: text(row.description), [field]: uri }
   })
 }
 
+function parseTools(raw: unknown): McpToolInfo[] | undefined {
+  if (raw == null) return
+  return namedRows<McpToolInfo>(raw).map(tool => ({
+    name: tool.name,
+    displayName: text(tool.displayName),
+    description: text(tool.description),
+    enabled: typeof tool.enabled === 'boolean' ? tool.enabled : undefined,
+    inputSchema: isJsonObject(tool.inputSchema) ? tool.inputSchema : undefined,
+  }))
+}
+
 function servers(raw: unknown): McpListServer[] {
-  return namedRows(raw).map(row => {
+  return namedRows<McpListServer>(raw).map(row => {
     const state = text(row.status)
-    const authRequired = state === 'authenticationRequired' || state === 'waiting-authorization'
-    const setupRequired = state === 'waiting-credentials'
-    const status = authRequired ? 'needs_auth' : setupRequired ? 'setup_required' : state
+    const authRequired = row.authRequired === true || state === 'authenticationRequired' || state === 'waiting-authorization'
+    const setupRequired = row.setupRequired === true || state === 'waiting-credentials'
+    const status = (state === 'authenticationRequired' || state === 'waiting-authorization')
+      ? 'needs_auth'
+      : state === 'waiting-credentials'
+        ? 'setup_required'
+        : state
+    const enabled = typeof row.enabled === 'boolean' ? row.enabled : (state !== undefined ? state !== 'disabled' : undefined)
     return {
-      name: row.name, source: text(row.source),
-      enabled: state !== 'disabled', status, setupRequired, authRequired,
-      tools: namedRows(row.tools).map(tool => ({
-        name: tool.name, description: text(tool.description),
-        enabled: typeof tool.enabled === 'boolean' ? tool.enabled : undefined,
-        inputSchema: isJsonObject(tool.inputSchema) ? tool.inputSchema : undefined,
-      })),
+      name: row.name,
+      displayName: text(row.displayName),
+      source: text(row.source),
+      sourceLabel: text(row.sourceLabel),
+      enabled,
+      status,
+      setupRequired,
+      authRequired,
+      tools: parseTools(row.tools),
       toolCount: typeof row.toolCount === 'number' ? row.toolCount : undefined,
-      resources: resources(row.resources, 'uri'), resourceTemplates: resources(row.resourceTemplates, 'uriTemplate'),
-      resourceError: text(row.resourceError), toolsError: text(row.toolsError),
+      resources: resources(row.resources, 'uri'),
+      resourceTemplates: resources(row.resourceTemplates, 'uriTemplate'),
+      resourceError: text(row.resourceError),
+      toolsError: text(row.toolsError),
     }
   })
 }
 
-export const codexCatalogRpc = {
-  changeMcp: mcpToggle('codex', SESSION_PATH.CodexMcpManage),
-
-  async changeHook(this: TransportCore, sessionId: string, hook?: ExtensionHook) {
-    const change = hook ? { action: 'toggle', name: hook.name, enabled: hook.disabled === true } : { action: 'reload' }
-    return postResult(this, SESSION_PATH.CodexHooksManage, { sessionId, runtimeId: 'codex', ...change }, {
-      idempotencyKey: newIdempotencyKey(),
-    })
-  },
-  async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
-    const result = namedRows(await postResult(this, SESSION_PATH.CodexSkills, { ...target, runtimeId: 'codex' }))
-    const rows = publicCommands(result)
-    if (rows.length !== result.length || rows.some(row => !row.id || row.source !== 'skill' || row.enabled === undefined)) {
-      throw new Error('Codex 技能标识不完整')
-    }
-    const seen = new Set<string>()
-    const duplicates = new Set<string>()
-    for (const row of rows) {
-      const name = row.name.toLowerCase()
-      if (seen.has(name)) duplicates.add(name)
-      seen.add(name)
-    }
-    return rows.map(({ name, id, enabled, scope, description, qualifiedName }) => ({
-      name, id, enabled, scope, description, userInvocable: true,
-      qualifiedName: duplicates.has(name.toLowerCase()) ? qualifiedName : undefined,
-    }))
-  },
-
-  async toggleSkill(this: TransportCore, params: Target & { name: string; enabled: boolean; id?: string }) {
-    if (!params.id) throw new Error('缺少技能标识')
-    const result = await postResult(this, SESSION_PATH.CodexSkillToggle, { ...params, runtimeId: 'codex' }, {
-      idempotencyKey: newIdempotencyKey(),
-    })
-    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('Codex 未确认技能启用状态')
-  },
-
-  async hooksList(this: TransportCore, target: Target) {
-    return parseHooks(await postResult(this, SESSION_PATH.CodexHooks, { ...target, runtimeId: 'codex' }))
-  },
-
-  async pluginsList(this: TransportCore, target: Target) {
-    return plugins(await postResult(this, SESSION_PATH.CodexPlugins, { ...target, runtimeId: 'codex' }))
-  },
-
-  async mcpList(this: TransportCore, target: Target) {
-    return servers(await postResult(this, SESSION_PATH.CodexMcp, { ...target, runtimeId: 'codex' }))
-  },
-}
-
-export const dshCatalogRpc = {
-  changeMcp: mcpToggle('dsh', SESSION_PATH.DSHMcpManage),
-
-  async mcpList(this: TransportCore, target: Target) {
-    return servers(await postResult(this, SESSION_PATH.DSHMcp, { ...target, runtimeId: 'dsh' }))
-  },
-
-  async pluginsList(this: TransportCore, target: Target) {
-    return plugins(await postResult(this, SESSION_PATH.DSHPlugins, { ...target, runtimeId: 'dsh' }))
-  },
-
-  async agentsList(this: TransportCore, target: Target): Promise<AgentRow[]> {
-    const rows = namedRows(await postResult(this, SESSION_PATH.DSHAgents, { ...target, runtimeId: 'dsh' }))
-    return rows.map(row => ({
-      name: row.name, scope: text(row.scope) ?? 'preset', description: text(row.description) ?? '',
-      active: row.active === true, isDefault: row.isDefault === true, enabled: row.enabled === true,
-      tools: text(row.toolName) ? [String(row.toolName)] : [], toolsDeclared: !!text(row.toolName),
-      model: '', promptMode: '', builtin: false, disallowedTools: [], skills: [],
-    }))
-  },
-
-  async workflowsList(this: TransportCore, target: Target): Promise<WorkflowInfo[]> {
-    const rows = namedRows(await postResult(this, SESSION_PATH.DSHWorkflows, { ...target, runtimeId: 'dsh' }))
-    return rows.map(row => {
-      if (!text(row.runId) || !Array.isArray(row.members)) throw new Error('工作流记录格式错误')
-      const members = row.members.map(member => {
-        if (!isJsonObject(member) || typeof member.label !== 'string') throw new Error('工作流成员格式错误')
-        return { label: member.label, phase: text(member.phase), outcome: text(member.outcome) }
-      })
-      return { name: row.name, runId: text(row.runId), source: text(row.status) ?? '未结束', members, description: '' }
-    })
-  },
-}
-
-export const piCatalogRpc = {
-  changeMcp: mcpToggle('pi', SESSION_PATH.PiMcpManage),
-
-  async mcpList(this: TransportCore, target: Target) {
-    return servers(await postResult(this, SESSION_PATH.PiMcp, { ...target, runtimeId: 'pi' }))
-  },
-
-  async pluginsList(this: TransportCore, target: Target) {
-    return plugins(await postResult(this, SESSION_PATH.PiPlugins, { ...target, runtimeId: 'pi' }))
-  },
-
-  async skillsList(this: TransportCore, target: Target): Promise<AgentSkill[]> {
-    const rawRows = namedRows(await postResult(this, SESSION_PATH.PiSkills, { ...target, runtimeId: 'pi' }))
-    const extraByKey = new Map<string, { content?: string; canToggle?: boolean }>()
-    for (const row of rawRows) {
-      const key = text(row.id) ?? row.name
-      extraByKey.set(key, {
-        content: text(row.content),
-        canToggle: typeof row.canToggle === 'boolean' ? row.canToggle : undefined,
-      })
-    }
-    return publicCommands(rawRows).filter(row => row.source === 'skill').map(({ name, id, scope, description, enabled }) => {
-      const extra = extraByKey.get(id ?? name)
-      return {
-        name, id, scope, description, enabled, userInvocable: true,
-        content: extra?.content,
-        canToggle: extra?.canToggle,
-      }
-    })
-  },
-
-  async toggleSkill(this: TransportCore, params: Target & { name: string; enabled: boolean; id?: string }) {
-    const result = await postResult(this, SESSION_PATH.PiPackagesManage, {
-      action: 'toggle', kind: 'skills', path: params.id, name: params.name, enabled: params.enabled,
-      reload: true, sessionId: params.sessionId, cwd: params.cwd, runtimeId: 'pi',
-    }, { idempotencyKey: newIdempotencyKey() })
-    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('Pi 未确认技能启用状态')
-  },
-
-  async togglePlugin(this: TransportCore, params: Target & { name: string; enabled: boolean; id?: string }) {
-    const result = await postResult(this, SESSION_PATH.PiPackagesManage, {
-      action: 'toggle', kind: 'extensions', path: params.id, name: params.name, enabled: params.enabled,
-      reload: true, sessionId: params.sessionId, cwd: params.cwd, runtimeId: 'pi',
-    }, { idempotencyKey: newIdempotencyKey() })
-    if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('Pi 未确认插件启用状态')
-  },
-}
-
 export const catalogRpc = {
-  async changeMcp(this: TransportCore, target: (Target & { runtimeId?: string }) | undefined, change: McpChange) {
+  async changeMcp(this: TransportCore, target: CatalogTarget & { sessionId: string }, change: McpChange) {
     if (!target?.sessionId) throw new Error('请先打开会话')
     return postResult(this, SESSION_PATH.CatalogMcpManage, { ...change, ...target }, { idempotencyKey: newIdempotencyKey() })
   },
 
-  async mcpList(this: TransportCore, target: Target & { runtimeId?: string }) {
+  async mcpList(this: TransportCore, target: CatalogTarget) {
     return servers(await postResult(this, SESSION_PATH.CatalogMcp, target))
   },
 
-  async pluginsList(this: TransportCore, target: Target & { runtimeId?: string }) {
+  async pluginsList(this: TransportCore, target: CatalogTarget) {
     return plugins(await postResult(this, SESSION_PATH.CatalogPlugins, target))
   },
 
-  async togglePlugin(this: TransportCore, params: Target & { runtimeId?: string; name: string; enabled: boolean }) {
+  async togglePlugin(this: TransportCore, params: CatalogTarget & { name: string; id?: string; enabled: boolean }) {
     const result = await postResult(this, SESSION_PATH.CatalogPluginsManage, { action: 'toggle', ...params }, {
       idempotencyKey: newIdempotencyKey(),
     })
     if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('未确认插件启用状态')
   },
 
-  async checkPluginUpdates(this: TransportCore, target: Target & { runtimeId?: string }) {
+  async checkPluginUpdates(this: TransportCore, target: CatalogTarget) {
     return plugins(await postResult(this, SESSION_PATH.CatalogPluginsManage, { action: 'check', ...target }, {
       idempotencyKey: newIdempotencyKey(),
     }))
   },
 
-  async updatePlugins(this: TransportCore, params: Target & { runtimeId?: string; targets: string[] }) {
+  async updatePlugins(this: TransportCore, params: CatalogTarget & { targets: string[] }) {
     return postResult(this, SESSION_PATH.CatalogPluginsManage, { action: 'update', ...params }, {
       idempotencyKey: newIdempotencyKey(),
     })
   },
 
-  async skillsList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<AgentSkill[]> {
-    const rawRows = namedRows(await postResult(this, SESSION_PATH.CatalogSkills, target))
-    const contentByKey = new Map<string, string>()
-    for (const row of rawRows) {
-      const content = text(row.content)
-      if (!content) continue
-      const key = text(row.id) ?? row.name
-      contentByKey.set(key, content)
+  async skillsList(this: TransportCore, target: CatalogTarget, opts?: { requireId?: boolean }): Promise<AgentSkill[]> {
+    const rawRows = namedRows<CatalogSkill>(await postResult(this, SESSION_PATH.CatalogSkills, target))
+      .filter(row => row.source === undefined || row.source === 'skill')
+    if (opts?.requireId && rawRows.some(row => !text(row.id) || typeof row.enabled !== 'boolean')) {
+      throw new Error('技能标识不完整')
     }
-    return publicCommands(rawRows).filter(row => row.source === 'skill').map(({ name, id, scope, description, enabled }) => ({
-      name, id, scope, description, enabled, userInvocable: true,
-      content: contentByKey.get(id ?? name),
-    }))
+    const seen = new Set<string>()
+    const duplicates = new Set<string>()
+    for (const row of rawRows) {
+      const key = row.name.toLowerCase()
+      if (seen.has(key)) duplicates.add(key)
+      seen.add(key)
+    }
+    return rawRows.map((row): AgentSkill => {
+      const id = text(row.id)
+      const q = text(row.qualifiedName)
+      const synthetic = !!q && !!id && q === `skill:${row.name}:${id.slice(0, 8)}`
+      return {
+        name: row.name,
+        id,
+        scope: text(row.scope),
+        description: text(row.description),
+        enabled: typeof row.enabled === 'boolean' ? row.enabled : undefined,
+        argHint: text(row.argHint),
+        qualifiedName: q && (!synthetic || duplicates.has(row.name.toLowerCase())) ? q : undefined,
+        userInvocable: typeof row.userInvocable === 'boolean' ? row.userInvocable : true,
+        content: text(row.content),
+        canToggle: typeof row.canToggle === 'boolean' ? row.canToggle : undefined,
+      }
+    })
   },
 
-  async toggleSkill(this: TransportCore, params: Target & { runtimeId?: string; name: string; enabled: boolean; id?: string }) {
+  async toggleSkill(this: TransportCore, params: CatalogTarget & { name: string; enabled: boolean; id?: string }) {
     const result = await postResult(this, SESSION_PATH.CatalogSkillsManage, params, {
       idempotencyKey: newIdempotencyKey(),
     })
     if (!isJsonObject(result) || result.enabled !== params.enabled) throw new Error('未确认技能启用状态')
   },
 
-  async agentsList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<AgentRow[]> {
-    const rows = namedRows(await postResult(this, SESSION_PATH.CatalogAgents, target))
-    const strList = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-    return rows.map(row => ({
-      name: row.name, scope: text(row.scope) ?? 'primary', description: text(row.description) ?? '',
-      active: row.active === true, isDefault: row.isDefault === true, enabled: row.enabled === true,
-      tools: strList(row.tools), toolsDeclared: row.toolsDeclared === true,
-      model: text(row.model) ?? '', effort: text(row.effort),
-      promptMode: text(row.promptMode) ?? '',
-      promptBody: text(row.promptBody),
-      promptTruncated: row.promptTruncated === true,
-      builtin: row.builtin === true, disallowedTools: strList(row.disallowedTools), skills: strList(row.skills),
-      path: text(row.path),
-    }))
+  async agentsList(this: TransportCore, target: CatalogTarget): Promise<AgentRow[]> {
+    const rows = namedRows<CatalogAgent & { toolName?: string }>(await postResult(this, SESSION_PATH.CatalogAgents, target))
+    return rows.map(row => {
+      const toolName = text(row.toolName)
+      const tools = Array.isArray(row.tools) ? strList(row.tools) : toolName ? [toolName] : []
+      return {
+        name: row.name,
+        scope: text(row.scope) ?? 'primary',
+        description: text(row.description) ?? '',
+        active: row.active === true,
+        isDefault: row.isDefault === true,
+        enabled: row.enabled === true,
+        tools,
+        toolsDeclared: row.toolsDeclared === true || !!toolName,
+        model: text(row.model) ?? '',
+        effort: text(row.effort),
+        isolation: text(row.isolation),
+        promptMode: text(row.promptMode) ?? '',
+        promptPreview: text(row.promptPreview),
+        promptBody: text(row.promptBody),
+        promptTruncated: row.promptTruncated === true,
+        builtin: row.builtin === true,
+        disallowedTools: strList(row.disallowedTools),
+        skills: strList(row.skills),
+        path: text(row.path),
+      }
+    })
   },
 
-  async sessionChanges(this: TransportCore, target: Target & { runtimeId?: string }): Promise<SessionDiffFile[]> {
+  async agentsManage(
+    this: TransportCore,
+    target: CatalogTarget,
+    change: { action: 'setDefault'; name: string } | { action: 'toggle'; name: string; enabled: boolean },
+  ): Promise<void> {
+    await postResult(this, SESSION_PATH.CatalogAgentsManage, { ...target, ...change }, {
+      idempotencyKey: newIdempotencyKey(),
+    })
+  },
+
+  async sessionChanges(this: TransportCore, target: CatalogTarget): Promise<SessionDiffFile[]> {
     const raw = await postResult(this, SESSION_PATH.CatalogChanges, target)
     if (!isJsonObject(raw) || !Array.isArray(raw.files)) return []
     const out: SessionDiffFile[] = []
@@ -310,7 +246,7 @@ export const catalogRpc = {
     return out
   },
 
-  async permissionsList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<RuntimePermissionsData> {
+  async permissionsList(this: TransportCore, target: CatalogTarget): Promise<RuntimePermissionsData> {
     const raw = await postResult(this, SESSION_PATH.CatalogPermissions, target)
     if (!isJsonObject(raw)) return { sessionRules: [], saved: [] }
     const sessionRules: PermissionRule[] = []
@@ -343,7 +279,7 @@ export const catalogRpc = {
 
   async managePermissions(
     this: TransportCore,
-    target: Target & { runtimeId?: string },
+    target: CatalogTarget,
     change: { action: 'remove'; id: string } | { action: 'update'; id: string; ruleAction?: string; resource?: string } | { action: 'clearSession' },
   ) {
     return postResult(this, SESSION_PATH.CatalogPermissionsManage, { ...change, ...target }, {
@@ -351,7 +287,7 @@ export const catalogRpc = {
     })
   },
 
-  async hooksList(this: TransportCore, target: Target & { runtimeId?: string }) {
+  async hooksList(this: TransportCore, target: CatalogTarget) {
     return parseHooks(await postResult(this, SESSION_PATH.CatalogHooks, target))
   },
 
@@ -362,7 +298,7 @@ export const catalogRpc = {
     })
   },
 
-  async inboxList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<InboxItem[]> {
+  async inboxList(this: TransportCore, target: CatalogTarget): Promise<InboxItem[]> {
     const raw = await postResult(this, SESSION_PATH.CatalogInbox, target)
     if (!Array.isArray(raw)) return []
     const out: InboxItem[] = []
@@ -383,19 +319,19 @@ export const catalogRpc = {
     return out
   },
 
-  async inboxSetDelivery(this: TransportCore, target: Target & { runtimeId?: string }, id: string, delivery: 'steer' | 'queue') {
+  async inboxSetDelivery(this: TransportCore, target: CatalogTarget, id: string, delivery: 'steer' | 'queue') {
     return postResult(this, SESSION_PATH.CatalogInboxManage, { ...target, action: 'delivery', id, delivery }, {
       idempotencyKey: newIdempotencyKey(),
     })
   },
 
-  async inboxCancel(this: TransportCore, target: Target & { runtimeId?: string }, id: string) {
+  async inboxCancel(this: TransportCore, target: CatalogTarget, id: string) {
     return postResult(this, SESSION_PATH.CatalogInboxManage, { ...target, action: 'cancel', id }, {
       idempotencyKey: newIdempotencyKey(),
     })
   },
 
-  async settingsRead(this: TransportCore, target: { runtimeId: string; sessionId?: string; cwd?: string }): Promise<RuntimeSettingsData> {
+  async settingsRead(this: TransportCore, target: CatalogTarget): Promise<RuntimeSettingsData> {
     const raw = await postResult(this, SESSION_PATH.CatalogSettings, target)
     if (!isJsonObject(raw)) return { readonly: true, sections: [] }
     const sections: RuntimeSettingsData['sections'] = []
@@ -418,15 +354,32 @@ export const catalogRpc = {
     return { readonly: raw.readonly !== false, source: text(raw.source), sections }
   },
 
-  async workflowsList(this: TransportCore, target: Target & { runtimeId?: string }): Promise<WorkflowInfo[]> {
-    const rows = namedRows(await postResult(this, SESSION_PATH.CatalogWorkflows, target))
+  async workflowsList(this: TransportCore, target: CatalogTarget): Promise<WorkflowInfo[]> {
+    const rows = namedRows<CatalogWorkflow>(await postResult(this, SESSION_PATH.CatalogWorkflows, target))
     return rows.map(row => {
-      if (!text(row.runId) || !Array.isArray(row.members)) throw new Error('工作流记录格式错误')
-      const members = row.members.map(member => {
-        if (!isJsonObject(member) || typeof member.label !== 'string') throw new Error('工作流成员格式错误')
-        return { label: member.label, phase: text(member.phase), outcome: text(member.outcome) }
-      })
-      return { name: row.name, runId: text(row.runId), source: text(row.status) ?? '未结束', members, description: '' }
+      if (row.runId !== undefined || row.members !== undefined) {
+        const { members: rawMembers = [] } = row
+        const runId = text(row.runId)
+        if (!runId || !Array.isArray(rawMembers)) throw new Error('工作流记录格式错误')
+        const members = rawMembers.map((member): CatalogWorkflowMember => {
+          if (!isJsonObject(member) || typeof member.label !== 'string') throw new Error('工作流成员格式错误')
+          return { label: member.label, phase: text(member.phase), outcome: text(member.outcome) }
+        })
+        return {
+          name: row.name,
+          runId,
+          source: text(row.status) ?? text(row.source) ?? '未结束',
+          members,
+          description: text(row.description) ?? '',
+        }
+      }
+      return {
+        name: row.name,
+        description: text(row.description) ?? '',
+        when_to_use: text(row.when_to_use),
+        source: text(row.source) ?? text(row.scope) ?? '',
+        path: text(row.path),
+      }
     })
   },
 }

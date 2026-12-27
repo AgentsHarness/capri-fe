@@ -1,6 +1,6 @@
 import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
-import { feature } from '../../store/chat/extensions'
+import { currentRuntime } from '../../store/chat/runtimes'
 import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
@@ -56,7 +56,7 @@ export function SessionInfoModal() {
     setError(undefined)
     setLoading(false)
     if (!sid) return
-    const device = feature(state, 'deviceAgent') ? state.deviceAgent : undefined
+    const device = currentRuntime(state)?.capabilities.deviceAgentDisplay === true ? state.deviceAgent : undefined
     setShellVersion(device?.version)
     setShowResolved(device?.showResolvedModel ?? true)
     if (row && state.hostId) {

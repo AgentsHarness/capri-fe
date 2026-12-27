@@ -60,7 +60,7 @@ beforeEach(() => {
   for (const k of Object.keys(h.chatState)) delete h.chatState[k]
   setStore({
     ...connectedRuntime('grok', {
-      'grok.mcp': true, 'grok.mcp.manage': true, 'grok.mcp.auth': true, 'grok.mcp.call': true,
+      catalogRuntimeScoped: true, 'catalog.mcp': true, 'catalog.mcp.manage': true, 'catalog.mcp.toggleTool': true,
     }),
     sessionId: 'target', conn: 'ready',
     mcpServers: [],

@@ -2,7 +2,7 @@ import { SESSION_PATH, type ExtensionKey } from '../types/session.generated'
 import type { Target } from '../types/session.payloads.generated'
 import type { TransportCore } from '../transport'
 import { newIdempotencyKey } from '../idempotency'
-import { postResult, unwrapExtResult } from './core'
+import { postResult } from './core'
 
 export type NativeAction = {
   key: ExtensionKey
@@ -53,7 +53,6 @@ export const native = {
   retryState: { key: 'pi.session', path: SESSION_PATH.PiSession, action: 'state' },
   stopRetry: { key: 'pi.session.manage', path: SESSION_PATH.PiRetryAbort, action: 'abort', write: true, live: true },
 
-  hunks: { key: 'grok.changes', path: SESSION_PATH.GrokChanges, action: 'hunks' },
   grokTerminals: { key: 'grok.terminal', path: SESSION_PATH.GrokTerminal, action: 'list' },
   stopTerminal: { key: 'grok.terminal.manage', path: SESSION_PATH.GrokTerminalManage, action: 'stop', write: true, live: true, workspace: 'mkdir' },
 } satisfies Record<string, NativeAction>
@@ -64,9 +63,8 @@ export function nativeRpc(runtimeId: string) {
     if (!allowed.has(item) || item.path.split('/')[3] !== runtimeId || !target.sessionId || !target.cwd) {
       throw new Error('操作与当前会话不匹配')
     }
-    const result = await postResult(this, item.path, { ...params, action: item.action || undefined, ...target, runtimeId }, {
+    return postResult(this, item.path, { ...params, action: item.action || undefined, ...target, runtimeId }, {
       signal, timeoutMs: 120000, idempotencyKey: item.write ? newIdempotencyKey() : undefined,
     })
-    return item.key === 'grok.changes' ? unwrapExtResult<unknown>(result) : result
   }
 }

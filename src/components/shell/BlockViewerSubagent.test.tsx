@@ -10,7 +10,7 @@ describe('BlockViewer Subagent Composer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      ...connectedRuntime('grok', { subagentList: true, subagentMessage: true, images: true }),
+      ...connectedRuntime('grok', { subagentList: true, subagentMessage: true, subagentMessageTextOnly: true, images: true }),
       sessionId: 'parent',
       sessions: [{ sessionId: 'parent', runtimeId: 'grok', cwd: '/work' }],
       viewerEntryId: 'sub-1',

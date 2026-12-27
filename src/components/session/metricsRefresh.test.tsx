@@ -127,7 +127,7 @@ it('requires the selected catalog, honors explicit vetoes, and only permits a pi
   }
   set({ runtimeHost: 'h', runtimes: [{ ...catalog, capabilities: {} }] })
   expect(statsScope(get())).toBeUndefined()
-  expect(sessionExtension(get(), 'grok.billing')).toBe(false)
+  expect(sessionExtension(get(), 'grok.memory')).toBe(false)
   set({ runtimes: [{ ...catalog, capabilities: { sessionStats: false } }] })
   expect(statsScope(get())).toBeUndefined()
   const sessions = [{ hostId: 'h', sessionId: 'a', cwd: '/repo', title: 'a', hostName: 'H' }]

@@ -1,6 +1,5 @@
 import { paneService } from '../../store/paneScope'
 import { chatFor } from '../../store/chat/store'
-import type { ExtensionsTab } from '../../store/chat/types'
 import { catalog } from '../../store/chat/commandCatalog'
 import { uiFor } from '../../store/ui'
 import type { SlashCommand, SlashArgItem } from '../registry'
@@ -87,12 +86,7 @@ export const grokCommandsFor = paneService((pane) => {
   const { useChatStore } = chatFor(pane)
   const { useUiStore } = uiFor(pane)
   const { currentModel, effortItems, err, note, sendPrompt } = sharedFor(pane)
-  const { openAgentsModal, openMcpCatalog } = catalogsFor(pane)
-
-  /** /hooks /plugins /skills /workflows — extensions modal on its tab. */
-  function openExtensionsCmd(tab: ExtensionsTab) {
-    useChatStore.getState().openExtensions(tab)
-  }
+  const { openAgentsModal } = catalogsFor(pane)
 
   /** run handle 按 runId 或名称匹配（TUI 建议填充的是 run.name）。 */
   function findWorkflowRun(handle: string) {
@@ -363,7 +357,7 @@ export const grokCommandsFor = paneService((pane) => {
     // ── workflow（TUI /workflow 单数 + /workflows 复数语义）──────────────
     {
       name: 'workflow',
-      extension: { key: 'grok.workflows', when: 'prompt', manage: true },
+      extension: { key: 'catalog.workflows', when: 'prompt', manage: true },
       argumentCatalog: 'workflows',
       preferTypedArgs: () => true,
       description: '启动已保存的 workflow、查看运行列表、管理运行（pause/resume/stop/save）',
@@ -397,12 +391,6 @@ export const grokCommandsFor = paneService((pane) => {
         // PassThrough("/workflow [args]") 一致；busy 时 sendPrompt 进队列。
         sendPrompt(trimmed ? `/workflow ${trimmed}` : '/workflow')
       },
-    },
-    {
-      name: 'workflows',
-      extension: { key: 'grok.workflows', when: 'session' },
-      description: '浏览已安装的 workflow 目录',
-      run: () => openExtensionsCmd('workflows'),
     },
     // ── memory system (TUI /memory /flush /dream /remember) ────────────
     {
@@ -454,39 +442,6 @@ export const grokCommandsFor = paneService((pane) => {
         // 反馈呈现。
         void useChatStore.getState().rememberNote(note)
       },
-    },
-    {
-      name: 'mcps',
-      extension: { key: 'grok.mcp', when: 'ready' },
-      description: '查看 MCP 服务器状态和工具列表',
-      run: openMcpCatalog,
-    },
-    // ── 扩展模态（TUI /hooks /plugins /skills）─────────────
-    {
-      name: 'hooks',
-      extension: { key: 'grok.hooks', when: 'session' },
-      description: '打开扩展面板 — Hooks',
-      run: () => openExtensionsCmd('hooks'),
-    },
-    {
-      name: 'plugins',
-      extension: { key: 'grok.plugins', when: 'ready' },
-      description: '打开扩展面板 — Plugins',
-      run: () => openExtensionsCmd('plugins'),
-    },
-    {
-      name: 'skills',
-      extension: { key: 'grok.skills', when: 'session' },
-      description: '打开扩展面板 — Skills',
-      run: () => openExtensionsCmd('skills'),
-    },
-    {
-      name: 'agents',
-      extension: { key: 'grok.agents', when: 'ready' },
-      advanced: true,
-      aliases: ['config-agents'],
-      description: '查看 agent 定义，设置默认、启停（对新会话生效）',
-      run: () => openAgentsModal('agents'),
     },
     {
       name: 'personas',

@@ -1,6 +1,6 @@
 import type { TransportCore } from '../transport'
 import { dshRpc } from './dsh'
-import { catalogRpc, codexCatalogRpc, dshCatalogRpc, piCatalogRpc } from './catalogs'
+import { catalogRpc } from './catalogs'
 import { actionsRpc } from './grok/actions'
 import { agentsRpc } from './grok/agents'
 import { memoryRpc } from './grok/memory'
@@ -31,8 +31,8 @@ export function providerClients(core: TransportCore) {
   return {
     grok: bindRpc(core, grokRpc),
     catalog: bindRpc(core, catalogRpc),
-    dsh: bindRpc(core, { ...dshRpc, ...dshCatalogRpc, native: nativeRpc('dsh') }),
-    pi: bindRpc(core, { ...piCatalogRpc, native: nativeRpc('pi') }),
-    codex: bindRpc(core, { ...codexCatalogRpc, native: nativeRpc('codex') }),
+    dsh: bindRpc(core, { ...dshRpc, native: nativeRpc('dsh') }),
+    pi: bindRpc(core, { native: nativeRpc('pi') }),
+    codex: bindRpc(core, { native: nativeRpc('codex') }),
   }
 }

@@ -40,12 +40,6 @@ export const dshCommandsFor = paneService((pane) => {
         if (feature(useChatStore.getState(), 'team')) useUiStore.getState().openOverlay({ kind: 'dsh-team' })
       },
     },
-    {
-      name: 'skills',
-      extension: { key: 'dsh.skills', when: 'session' },
-      description: '浏览和调用当前会话的技能',
-      run: () => useChatStore.getState().openExtensions('skills'),
-    },
   ]
 
   return { dshCommands }

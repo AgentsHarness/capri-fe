@@ -32,7 +32,7 @@ const HOST = {
 
 beforeEach(() => {
   useChatStore.setState({
-    ...connectedRuntime('grok', { sessionInfo: true, contextUsage: true, 'grok.sessions': true }),
+    ...connectedRuntime('grok', { sessionInfo: true, contextUsage: true, deviceAgentDisplay: true }),
     conn: 'ready',
     sessionId: HOST.sessionId,
     sessions: [],

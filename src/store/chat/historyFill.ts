@@ -1,12 +1,9 @@
-import { paneOf } from '../paneScope'
-import { paneService, type PaneOwner } from '../paneScope'
+import { paneOf, paneService, type PaneOwner } from '../paneScope'
 import type { ScrollEntry, SessionHistoryPage, ToolCall } from '../../api/types'
 import { isEditToolKind } from '../../theme/toolFamily'
 import { mergeToolInput, toolRawInput } from '../../scrollback/toolInput'
-import {
-  liteStubIn,
-  toolBodyStillOwed,
-} from '../../scrollback/toolDetail'
+import { agyQuestions } from '../../scrollback/agyQuestions'
+import { liteStubIn, toolBodyStillOwed } from '../../scrollback/toolDetail'
 import { currentLiteReplay } from '../historyPins'
 import type { ChatState, SetState } from './types'
 import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
@@ -184,11 +181,12 @@ export type ToolBody = {
   rawInput?: unknown
 }
 
-/**
- * 桶里到底有没有正文。
- */
-function bodyFilled(b: ToolBody | undefined): b is ToolBody {
-  return !!b && (b.hasRawOutput || b.hasContent)
+// An unanswered agy question has only input, even in a full replay.
+function bodyFilled(b: ToolBody | undefined, raw?: ToolCall): b is ToolBody {
+  if (!b) return false
+  if (b.hasRawOutput || b.hasContent) return true
+  return raw?.runtimeId === 'agy' && raw.name === 'ask_question' &&
+    isPlainObj(b.rawInput) && agyQuestions({ rawInput: b.rawInput }).length > 0
 }
 
 /**
@@ -466,13 +464,13 @@ export function applyToolBodies<T extends ScrollEntry>(
     // 幂等：已经填过的行直接跳过——再补一次既不重复写、也不换引用。
     if (e.liteState === 'filled') return e
     const hit = e.toolCallId ? bodies.get(e.toolCallId) : undefined
-    const own = bodyFilled(hit) ? hit : undefined
+    const own = bodyFilled(hit, e.raw) ? hit : undefined
     let mergedRaws: ToolCall[] | undefined
     if (e.mergedRaws?.length) {
       mergedRaws = e.mergedRaws.map((m) => {
         const id = toolCallIdOf(m) ?? ''
         const b = id ? bodies.get(id) : undefined
-        if (!bodyFilled(b)) return m
+        if (!bodyFilled(b, m)) return m
         changed = true
         return fillRaw(m, b)
       })

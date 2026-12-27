@@ -5,8 +5,8 @@ import { useWorkspaceMenu } from './useWorkspaceMenu'
 import { useRuntimeModes } from './useRuntimeModes'
 import { draftPermissionControl } from '../../store/chat/commandAccess'
 import { feature } from '../../store/chat/extensions'
-import { selectAgentPreset } from '../../store/chat/runtimeModes'
-import { viewRuntime } from '../../store/chat/runtimes'
+import { canChooseAgentPreset, canSwitchAgentPreset, selectAgentPreset } from '../../store/chat/runtimeModes'
+import { currentRuntime } from '../../store/chat/runtimes'
 import { workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import { useCodexTheme } from '../../store/theme'
 import { useAnchoredMenu } from '../../hooks/useAnchoredMenu'
@@ -105,7 +105,8 @@ export function useModeMenu() {
   const agentBtnRef = useRef<HTMLButtonElement>(null)
 
   const grokDraft = useChatStore(s => !!draftPermissionControl(s))
-  const grokAgentDraft = useChatStore(s => !s.sessionId && !s.guestIdentity && viewRuntime(s) === 'grok' && !!feature(s, 'agents') && !!feature(s, 'manageAgents'))
+  const processSharedMode = useChatStore(s => currentRuntime(s)?.capabilities.processSharedMode === true)
+  const grokAgentDraft = useChatStore(s => !s.sessionId && !s.guestIdentity && !canChooseAgentPreset(s) && !canSwitchAgentPreset(s) && !!feature(s, 'agents') && !!feature(s, 'manageAgents'))
   const grokAgentsFeature = useChatStore(s => feature(s, 'agents'))
   const grokManageAgents = useChatStore(s => feature(s, 'manageAgents'))
   const grokCwd = useChatStore(workspaceCwd)
@@ -251,7 +252,7 @@ export function useModeMenu() {
   const options = runtime.state?.options.map(option => ({
     id: option.value,
     disabled: runtime.live && !option.duringTurn,
-    label: codex && runtime.runtimeId === 'codex' ? permissionPresetLabel(option.value, option.name) : option.name,
+    label: codex ? permissionPresetLabel(option.value, option.name) : option.name,
     desc: option.description || '',
     unrestricted: option.unrestricted,
   }))
@@ -294,7 +295,7 @@ export function useModeMenu() {
     retry: () => { setModeOpen(true); runtime.retry() },
     disabled: runtime.writing || (runtime.enabled && (!!runtime.reason || (modeOpen && !runtime.state))),
     notice: runtime.enabled ? runtime.reason ?? (!runtime.state ? '读取权限…' : undefined)
-      : grokDraft ? '所选权限将在发送时应用。' : runtime.runtimeId === 'grok' ? '切换权限会影响同一 Grok 进程中的所有对话。' : undefined,
+      : grokDraft ? '所选权限将在发送时应用。' : processSharedMode ? '切换权限会影响同一进程中的所有对话。' : undefined,
     hasPlan: !grokDraft && (!runtime.enabled || runtime.state?.plan !== undefined),
     planDisabled: runtime.enabled && runtime.live,
     options: runtime.enabled ? options ?? [] : PERMISSION_OPTIONS,

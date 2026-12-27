@@ -10,7 +10,12 @@ import { workspaceScope } from './workspace'
 import { chooseRuntime, sessionCapability } from './runtimes'
 
 vi.mock('../../api/client', () => ({ transport: {
-  onEvent: vi.fn(), providers: { grok: { settings: vi.fn(async () => ({})), mcpList: vi.fn(), memoryList: vi.fn() } }, goalSet: vi.fn(), goalStatus: vi.fn(), prompt: vi.fn(),
+  onEvent: vi.fn(),
+  providers: {
+    grok: { settings: vi.fn(async () => ({})), memoryList: vi.fn() },
+    catalog: { mcpList: vi.fn() },
+  },
+  goalSet: vi.fn(), goalStatus: vi.fn(), prompt: vi.fn(),
 } }))
 
 const { getState: get, setState: set } = useChatStore
@@ -23,8 +28,8 @@ function session(id: string, caps: Record<string, boolean>) {
 
 beforeEach(() => { vi.clearAllMocks() })
 
-it('requires an active session for the session catalog but permits the Grok device list', () => {
-  session('codex', { 'codex.mcp': true })
+it('requires an active session for the session catalog but permits runtime-scoped catalogs', () => {
+  session('codex', { 'catalog.mcp': true })
   const catalog = currentFeature(get, 'mcp')
   expect(catalog()).toBeDefined()
   set({ historyLoading: true })
@@ -33,9 +38,17 @@ it('requires an active session for the session catalog but permits the Grok devi
   expect(catalog()).toBeUndefined()
   set({ newSessionPending: false, sessionId: undefined })
   expect(feature(get(), 'mcp')).toBeUndefined()
-  session('grok', { 'grok.mcp': true })
+  session('grok', {
+    catalogRuntimeScoped: true, 'catalog.mcp': true, 'catalog.mcp.manage': true,
+    'catalog.plugins': true, 'catalog.plugins.manage': true, 'catalog.plugins.toggle': true,
+    'catalog.agents': true, 'catalog.agents.manage': true,
+  })
   set({ sessionId: undefined })
   expect(feature(get(), 'mcp')).toBeDefined()
+  expect(feature(get(), 'manageMcp')).toBeUndefined()
+  expect(feature(get(), 'plugins')).toBeDefined()
+  expect(feature(get(), 'managePlugins')).toBeUndefined()
+  expect(feature(get(), 'manageAgents')).toBeDefined()
 })
 
 it('only allows note previews with both file access and an active memory grant', () => {
@@ -57,13 +70,14 @@ it('only allows note previews with both file access and an active memory grant',
 })
 
 it('gates every private read, management path and fallback on a matching handshake', async () => {
-  const caps = { 'grok.memory': true, 'host.goal': true, 'grok.mcp': true, 'grok.mcp.auth': true }
+  const caps = { 'grok.memory': true, 'host.goal': true, 'catalog.mcp': true, 'catalog.mcp.manage': true, 'catalog.mcp.toggleTool': true }
   session('grok', caps)
   expect(matchSlash('/memory')).toBeTruthy()
   expect(matchSlash('/dream')).toBeNull()
-  expect(extension(get(), 'grok.mcp.auth')).toBe(true)
-  expect(extension(get(), 'grok.mcp.call')).toBe(false)
+  expect(extension(get(), 'catalog.mcp.toggleTool')).toBe(true)
+  expect(extension(get(), 'catalog.plugins.toggle')).toBe(false)
   await get().goalSet('blocked')
+  session('grok', { 'grok.memory': true, 'host.goal': true, 'catalog.mcp': true })
   await expect(get().mcpToggle('one', true)).rejects.toThrow()
   expect(transport.goalSet).not.toHaveBeenCalled()
   for (const patch of [{ runtimeHost: undefined }, { selectedHostId: 'other' }, { guestIdentity: {} as never }, { conn: 'offline' as const }]) {
@@ -119,28 +133,26 @@ it('requires explicit opt-in and all provider dependencies', () => {
   session('grok', {})
   expect(extension(get(), 'grok.memory')).toBe(false)
   expect(sessionCapability(get(), 'compact')).toBe(false)
-  session('grok', { 'grok.memory': false, 'grok.memory.manage': true, 'grok.billing': true,
-    'grok.mode': true, 'grok.mcp.auth': true, 'host.goal.manage': true })
+  session('grok', { 'grok.memory': false, 'grok.memory.manage': true,
+    'grok.mode': true, 'catalog.mcp.toggleTool': true, 'host.goal.manage': true })
   expect(extension(get(), 'grok.memory', true)).toBe(false)
-  expect(sessionExtension(get(), 'grok.billing')).toBe(false)
   expect(extension(get(), 'grok.mode')).toBe(false)
-  expect(extension(get(), 'grok.mcp.auth')).toBe(false)
+  expect(extension(get(), 'catalog.mcp.toggleTool')).toBe(false)
   expect(extension(get(), 'host.goal', true)).toBe(false)
-  session('grok', { 'grok.memory': true, 'grok.memory.manage': true, billing: true, 'grok.billing': true,
-    permissions: true, 'grok.mode': true, 'grok.mcp': true, 'grok.mcp.auth': true, 'host.goal': true, 'host.goal.manage': true })
+  session('grok', { 'grok.memory': true, 'grok.memory.manage': true,
+    permissions: true, 'grok.mode': true, 'catalog.mcp': true, 'catalog.mcp.manage': true, 'catalog.mcp.toggleTool': true, 'host.goal': true, 'host.goal.manage': true })
   expect(matchSlash('/dream')).toBeTruthy()
-  expect(sessionExtension(get(), 'grok.billing')).toBe(true)
   expect(extension(get(), 'grok.mode')).toBe(true)
-  expect(extension(get(), 'grok.mcp.auth')).toBe(true)
+  expect(extension(get(), 'catalog.mcp.toggleTool')).toBe(true)
   expect(extension(get(), 'host.goal', true)).toBe(true)
 })
 
 it('hides another provider’s actions even if a driver advertises all their grants', async () => {
   session('sample', { commands: true, 'grok.memory': true, 'grok.memory.manage': true,
-    'grok.billing': true, billing: true, 'host.goal': true })
+    'grok.personas': true, 'host.goal': true })
   expect(matchSlash('/memory')).toBeNull()
   expect(matchSlash('/dream')).toBeNull()
-  expect(sessionExtension(get(), 'grok.billing')).toBe(false)
+  expect(sessionExtension(get(), 'grok.personas')).toBe(false)
   expect(sessionExtension(get(), 'host.goal')).toBe(true)
   set({ catalogs: { commands: { key: catalogKey(get(), 'commands')!, data: [{ name: 'workflow' }] } } })
   expect(matchSlash('/workflow')?.cmd.source).toBe('agent')
@@ -155,10 +167,10 @@ it('rejects unregistered management actions even when a Host advertises them', (
 })
 
 it('requires the plugin inventory grant before managing installed plugins', () => {
-  session('grok', { 'grok.plugins.manage': true })
-  expect(extension(get(), 'grok.plugins', true)).toBe(false)
-  session('grok', { 'grok.plugins': true, 'grok.plugins.manage': true })
-  expect(extension(get(), 'grok.plugins', true)).toBe(true)
+  session('grok', { 'catalog.plugins.manage': true })
+  expect(extension(get(), 'catalog.plugins', true)).toBe(false)
+  session('grok', { 'catalog.plugins': true, 'catalog.plugins.manage': true })
+  expect(extension(get(), 'catalog.plugins', true)).toBe(true)
 })
 
 it('lets an independent goal engine opt in with no provider grants', () => {
@@ -204,12 +216,12 @@ it.each(['dsh', 'any-id'])('requires image handshake and current model support f
   expect(canUseImages(get())).toBe(false)
 })
 
-it('keeps legacy plugin controls and refreshes individual grants on the same runtime', () => {
+it('gates plugin controls strictly by per-action grants and refreshes on capability changes', () => {
   const manage = { 'catalog.plugins': true, 'catalog.plugins.manage': true }
-  session('agy', manage)
+  session('agy', { ...manage, 'catalog.plugins.toggle': true })
   expect(feature(get(), 'managePlugins')?.toggle).toBeDefined()
   expect(feature(get(), 'managePlugins')?.checkUpdates).toBeUndefined()
-  session('opencode', manage)
+  session('opencode', { ...manage, 'catalog.plugins.check': true, 'catalog.plugins.update': true })
   expect(feature(get(), 'managePlugins')?.toggle).toBeUndefined()
   expect(feature(get(), 'managePlugins')?.update).toBeDefined()
   session('opencode', { ...manage, 'catalog.plugins.check': true, 'catalog.plugins.update': false })

@@ -189,7 +189,7 @@ async function readSearchStream(res: Response, request: NativeSearchRequest, pre
 export const sessionsRpc = {
   async searchNativeHistory(this: TransportCore, request: NativeSearchRequest, signal?: AbortSignal, preview?: SearchPreview) {
     const path = SESSION_PATH.NativeSearch
-    if (preview && request.runtimeId === 'codex') {
+    if (preview) {
       const res = await this.fetch(this.url(path), {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(request),
       }, { signal })
@@ -319,38 +319,6 @@ export const sessionsRpc = {
     return { groups, count: rows.length }
   },
 
-  async loadSession(this: TransportCore, 
-    sessionId: string,
-    cwd: string,
-    meta?: Record<string, unknown>,
-    idempotencyKey?: string,
-  ): Promise<{
-    runtimeId?: string
-    models?: unknown
-    modes?: unknown
-    configOptions?: unknown
-    busy?: boolean
-    compacting?: boolean
-  }> {
-    const res = await this.fetch(this.url(SESSION_PATH.Load), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd, ...(meta ? { meta } : {}) } satisfies LoadRequest),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json()
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `load session failed (${res.status})`)
-    }
-    return {
-      ...(typeof data.runtimeId === 'string' && data.runtimeId ? { runtimeId: data.runtimeId } : {}),
-      models: data.models,
-      modes: data.modes,
-      configOptions: data.configOptions,
-      busy: data.busy === true,
-      ...(data.compacting === true ? { compacting: true } : {}),
-    }
-  },
-
   /**
    * POST /api/session-updates — 一页历史信封。`detail` 见
    * {@link UpdatesRequest.detail}：缺省 = full = 信封逐字节原样（今天的
@@ -424,19 +392,6 @@ export const sessionsRpc = {
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
     const data = await res.json()
     if (!res.ok || data.ok === false) throw new Error(data.error || 'rename failed')
-    return data
-  },
-
-  async sessionDelete(this: TransportCore, sessionId: string, cwd: string, idempotencyKey?: string) {
-    const res = await this.fetch(this.url(SESSION_PATH.Delete), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, cwd } satisfies Target),
-    }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json()
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `session delete failed (${res.status})`)
-    }
     return data
   },
 

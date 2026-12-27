@@ -5,12 +5,13 @@ import type { ModePatch, RuntimeModes } from '../../api/types/session.payloads.g
 import { useAgentDefaults } from '../../store/agentDefaults'
 import { agentModeAccess, canChooseAgentPreset, canSwitchAgentPreset, canViewAgentPreset, changeRuntimeMode, draftMode, modeAccess, readRuntimeModes } from '../../store/chat/runtimeModes'
 import { markSessionInUse, workspaceScope } from '../../store/chat/workspace'
-import { runtimeReadError, viewRuntime } from '../../store/chat/runtimes'
+import { currentRuntime, runtimeReadError, viewRuntime } from '../../store/chat/runtimes'
 
 export function useRuntimeModes(open: boolean) {
   const { pushToast, useChatStore } = usePane()
   const runtimeId = useChatStore(viewRuntime)
-  const deferred = !open && (runtimeId === 'codex' || runtimeId === 'dsh')
+  const deferModes = useChatStore(s => currentRuntime(s)?.capabilities.deferModelPreview === true)
+  const deferred = !open && deferModes
   const scope = useChatStore(workspaceScope)
   const restored = useChatStore(s => s.runtimeModeSnapshot?.scope === scope ? s.runtimeModeSnapshot : undefined)
   const draft = useChatStore(draftMode)

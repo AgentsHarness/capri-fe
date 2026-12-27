@@ -5,14 +5,14 @@ import type { ContentBlock } from '../../api/types/core'
 import { imageBlock } from '../../lib/promptAttachments'
 import { activityAccess, activityScope } from '../../store/chat/activity'
 import { canUseImages } from '../../store/chat/modelCatalog'
-import { viewRuntime } from '../../store/chat/runtimes'
+import { currentRuntime, viewRuntime } from '../../store/chat/runtimes'
 import { fileToDataUrl } from '../composer/pasteChips'
 import { ModalShell } from '../panels/host/ModalShell'
 import { InlineAction } from '../ui/InlineAction'
 
 export function SubagentMessage({ id, title, canMessage }: { id: string; title: string; canMessage?: boolean }) {
   const { useChatStore } = usePane()
-  const allowed = useChatStore(s => activityAccess(s).message && (canMessage ?? viewRuntime(s) !== 'grok'))
+  const allowed = useChatStore(s => activityAccess(s).message && (canMessage ?? currentRuntime(s)?.capabilities.subagentMessageTextOnly !== true))
   const current = useChatStore(activityScope)
   const [scope, setScope] = useState<string>()
   if (!allowed) return null
@@ -35,7 +35,7 @@ function MessageForm({ id, title, scope, close }: { id: string; title: string; s
   const [images, setImages] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const allowImages = useChatStore(s => viewRuntime(s) !== 'grok' && canUseImages(s))
+  const allowImages = useChatStore(s => currentRuntime(s)?.capabilities.subagentMessageTextOnly !== true && canUseImages(s))
   const send = async () => {
     if (busy || (!draft.trim() && !images.length)) return
     setBusy(true)
@@ -49,7 +49,8 @@ function MessageForm({ id, title, scope, close }: { id: string; title: string; s
       const state = useChatStore.getState()
       if (!state.sessionId || scope !== activityScope(state) || !activityAccess(state).message) return
       if (images.length && !canUseImages(state)) throw new Error('当前模型不支持图片')
-      await transport.messageSubagent({ sessionId: state.sessionId, cwd: state.cwd, runtimeId: viewRuntime(state) }, id, content, queue)
+      const textOnly = currentRuntime(state)?.capabilities.subagentMessageTextOnly === true
+      await transport.messageSubagent({ sessionId: state.sessionId, cwd: state.cwd, runtimeId: viewRuntime(state) }, id, content, queue, textOnly)
       if (scope !== activityScope(useChatStore.getState())) return
       pushToast(queue ? '消息已加入子代理队列' : '已投递给子代理', { type: 'success' })
       close()

@@ -114,7 +114,7 @@ it('保留工作区摘要和恢复响应中的运行时标识', async () => {
   const t = rpcThis({ ok: true, result: { all_sessions: { '/repo': [row] } } })
   const groups = await sessionsRpc.workspaceList.call(t)
   expect(groups[0]?.sessions[0]?.runtimeId).toBe('example')
-  const loaded = await sessionsRpc.loadSession.call(rpcThis({ ok: true, runtimeId: 'example' }), 'opaque', '/repo')
+  const loaded = await sessionsRpc.sessionResume.call(rpcThis({ ok: true, result: { runtimeId: 'example' } }), { sessionId: 'opaque', cwd: '/repo' })
   expect(loaded.runtimeId).toBe('example')
 })
 

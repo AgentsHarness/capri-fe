@@ -21,11 +21,15 @@ vi.mock('../../api/client', () => ({
     sessionResume: vi.fn(),
     sessionState: vi.fn().mockRejectedValue(new Error('unsupported')),
     loadSession: vi.fn(),
-    providers: { grok: {
-      mcpList: vi.fn().mockResolvedValue({ servers: [] }),
-      setMode: vi.fn().mockResolvedValue({}),
-      settings: vi.fn().mockResolvedValue({}),
-    } },
+    providers: {
+      grok: {
+        setMode: vi.fn().mockResolvedValue({}),
+        settings: vi.fn().mockResolvedValue({}),
+      },
+      catalog: {
+        mcpList: vi.fn().mockResolvedValue([]),
+      },
+    },
     sessionStats: vi.fn(),
     sessionActivity: vi.fn(),
     gitInfo: vi.fn(),
@@ -108,7 +112,7 @@ beforeEach(() => {
   useChatStore.setState({
     sessionId: SID,
     cwd: CWD,
-    ...connectedRuntime('grok', { taskList: true, taskProbe: true, subagentList: true, permissions: true, 'grok.mode': true, 'grok.mcp': true }),
+    ...connectedRuntime('grok', { taskList: true, taskProbe: true, subagentList: true, permissions: true, 'grok.mode': true, 'catalog.mcp': true, catalogRuntimeScoped: true }),
     conn: 'ready', sessions: [], workspaces: [],
     selectedHostId: undefined,
     entries: [],
@@ -254,7 +258,7 @@ describe('continueSession 并行切会话', () => {
   it('慢启动时先显示已有历史，原生操作等会话恢复后再开放', async () => {
     vi.useFakeTimers()
     const { getState: get, setState: set } = useChatStore
-    set(connectedRuntime('grok', { 'grok.changes': true }))
+    set(connectedRuntime('grok', { 'grok.terminal': true }))
     const resume = deferred<Awaited<ReturnType<typeof transport.sessionResume>>>()
     vi.mocked(transport.sessionResume).mockReturnValue(resume.p)
     vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage())
@@ -262,12 +266,12 @@ describe('continueSession 并行切会话', () => {
       const pending = get().continueSession(SID, CWD)
       await vi.advanceTimersByTimeAsync(1200)
       expect(get().entries.length).toBeGreaterThan(0)
-      expect(nativeAllowed(get(), native.hunks)).toBe(false)
+      expect(nativeAllowed(get(), native.grokTerminals)).toBe(false)
       expect(transport.queueStatus).not.toHaveBeenCalled()
       resume.resolve({ runtimeId: 'grok' })
       await pending
       await vi.advanceTimersByTimeAsync(500)
-      expect(nativeAllowed(get(), native.hunks)).toBe(true)
+      expect(nativeAllowed(get(), native.grokTerminals)).toBe(true)
     } finally {
       vi.useRealTimers()
     }
@@ -369,18 +373,16 @@ describe('continueSession 并行切会话', () => {
     vi.mocked(transport.sessionStats).mockResolvedValue({} as never)
     vi.mocked(transport.gitInfo).mockResolvedValue({} as never)
     vi.mocked(transport.status).mockResolvedValue({} as never)
-    vi.mocked(transport.providers.grok.mcpList).mockResolvedValue({
-      servers: [
-        { name: 'server-a', status: 'ready', enabled: true },
-        { name: 'server-b', status: 'unavailable', enabled: false },
-      ],
-    })
+    vi.mocked(transport.providers.catalog.mcpList).mockResolvedValue([
+      { name: 'server-a', status: 'ready', enabled: true },
+      { name: 'server-b', status: 'unavailable', enabled: false },
+    ])
 
     await useChatStore.getState().continueSession(SID, CWD)
-    expect(transport.providers.grok.mcpList).not.toHaveBeenCalled()
+    expect(transport.providers.catalog.mcpList).not.toHaveBeenCalled()
     useChatStore.setState({ hostId: 'device', runtimeHost: 'device', selectedHostId: 'device', conn: 'ready' })
     await Promise.all([useChatStore.getState().syncMcpServers(), useChatStore.getState().mcpList()])
-    expect(transport.providers.grok.mcpList).toHaveBeenCalledTimes(1)
+    expect(transport.providers.catalog.mcpList).toHaveBeenCalledTimes(1)
     const servers = useChatStore.getState().mcpServers
     expect(servers.length).toBe(2)
     expect(servers[0].name).toBe('server-a')
@@ -563,7 +565,6 @@ describe('continueSession 恢复会话带上权限模式', () => {
     await useChatStore.getState().continueSession(SID, CWD)
     expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
     expect(useChatStore.getState().permissionMode).toBeUndefined()
-    expect(transport.loadSession).not.toHaveBeenCalled()
     expect(transport.sessionActivity).not.toHaveBeenCalled()
     expect(useChatStore.getState().historyLoadError).toBeTruthy()
   })

@@ -19,7 +19,7 @@ vi.mock('../../../api/client', async () => {
 })
 
 const target = { sessionId: 'opaque', runtimeId: 'dsh', cwd: '/my folder' }
-const capabilities = { 'dsh.team': true, 'dsh.team.manage': true, 'dsh.skills': true }
+const capabilities = { 'dsh.team': true, 'dsh.team.manage': true, 'catalog.skills': true }
 const pending: DSHTeamTask = {
   id: 't1', subject: 'Review', description: 'Read the diff', status: 'pending', ready: true, revision: 7, blockedBy: [],
 }
@@ -65,7 +65,7 @@ describe('DSH command panels', () => {
     expect(await screen.findByText('review')).toBeVisible()
     expect(screen.getByText('Review pull requests')).toBeVisible()
     expect(screen.queryByRole('button', { name: '禁用' })).toBeNull()
-    expect(requests()).toEqual([{ path: SESSION_PATH.DSHSkills, body: target, key: undefined }])
+    expect(requests()).toEqual([{ path: SESSION_PATH.CatalogSkills, body: target, key: undefined }])
   })
 
   it('requires the provider grant and a ready session, even for an already resolved command', async () => {
@@ -77,7 +77,7 @@ describe('DSH command panels', () => {
     expect(useUiStore.getState().overlay).toBeNull()
     useChatStore.setState({ ...connectedRuntime('dsh', { 'dsh.team.manage': true }), historyLoading: false })
     expect(matchSlash('/team')).toBeNull()
-    useChatStore.setState({ ...connectedRuntime('other', capabilities), sessions: [{ ...target, runtimeId: 'other' }] })
+    useChatStore.setState({ ...connectedRuntime('other', { 'dsh.team': true, 'dsh.team.manage': true }), sessions: [{ ...target, runtimeId: 'other' }] })
     expect(matchSlash('/team')).toBeNull()
     expect(matchSlash('/skills')).toBeNull()
     expect(http).not.toHaveBeenCalled()

@@ -21,7 +21,8 @@ export function extensionActions(set: SetState, get: () => ChatState) {
   const mcpKey = () => JSON.stringify([extensionScope(get()), get().mcpVersion])
   const mcpTarget = () => {
     const { sessionId, cwd } = get()
-    return sessionId ? { sessionId, cwd } : undefined
+    if (!sessionId) throw new Error('请先打开会话')
+    return { sessionId, cwd }
   }
   const manageMcp = async (write: (mcp: NonNullable<RuntimeFeatures['manageMcp']>) => Promise<unknown>) => {
     const mcp = feature(get(), 'manageMcp')

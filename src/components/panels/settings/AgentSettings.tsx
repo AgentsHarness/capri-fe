@@ -49,18 +49,18 @@ function AgentPreferences({ scope, runtimeId }: Target) {
   const customModels = !!feature(view, 'models')
   const native = !!feature(view, 'settings')
   const runtimeSettings = !!feature(view, 'runtimeSettings')
-  const codex = runtimeId === 'codex'
+  const supportsPrediction = currentRuntime(view)?.capabilities.inputPrediction === true
   const prediction = useFePrefs(s => s.fePrefs.codexPrediction !== false)
   const setFePrefs = useFePrefs(s => s.setFePrefs)
   const [customOpen, setCustomOpen] = useState(false)
   const modelTarget = useMemo(() => ({ runtimeId }), [runtimeId])
 
-  if (!codex && !native && !runtimeSettings && !customModels) {
+  if (!supportsPrediction && !native && !runtimeSettings && !customModels) {
     return <div className="px-4 py-5 text-center text-[12px] text-gn-muted">此 Agent 暂无可配置的选项</div>
   }
   return (
     <>
-      {codex && (
+      {supportsPrediction && (
         <SettingRow label="Codex 输入预测" hint="每次预测会额外请求一次模型。按 Tab、→ 或 Enter 填入草稿。">
           <ToggleTabs on={prediction} title="Codex 输入预测" onClick={() => setFePrefs({ codexPrediction: !prediction })} />
         </SettingRow>

@@ -35,12 +35,12 @@ export function restoreRuntimeMode(get: () => ChatState, set: SetState, raw: unk
     set({ runtimeModeSnapshot: snapshot })
     return
   }
-  if (viewRuntime(state) !== 'codex' || !modeAccess(state).enabled) return
+  if (currentRuntime(state)?.capabilities.sessionModes !== true || !commandAccess(state).ready) return
   const scope = workspaceScope(state)
   void transport.sessionState(state.sessionId).then(row => {
     const now = get()
     if (workspaceScope(now) !== scope || now.runtimeModeRevision !== state.runtimeModeRevision) return
-    if (row.runtimeId === 'codex' && row.runtimeMode) set({ runtimeModeSnapshot: runtimeModeSnapshot(now, row.runtimeMode) })
+    if ((!row.runtimeId || row.runtimeId === viewRuntime(now)) && row.runtimeMode) set({ runtimeModeSnapshot: runtimeModeSnapshot(now, row.runtimeMode) })
   }, () => { /* The menu can still query the runtime on demand. */ })
 }
 
