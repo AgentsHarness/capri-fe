@@ -131,6 +131,11 @@ describe('magpieUsage', () => {
     try {
       const read = () => t.magpieUsage('alpha', '7d')
       expect(await read()).toEqual(snapshot)
+      fetchMock.mockImplementationOnce((url: string) => {
+        expect(Object.fromEntries(new URL(url).searchParams)).toEqual({ period: '7d', host: 'alpha', mode: 'refresh' })
+        return json({ ...snapshot, refreshing: true })
+      })
+      expect((await t.magpieUsage('alpha', '7d', undefined, 'refresh')).refreshing).toBe(true)
       const partial = { hostId: 'alpha', usageError: 'unavailable', quotas }
       fetchMock.mockImplementationOnce(() => json(partial))
       expect(await read()).toEqual(partial)
@@ -138,7 +143,7 @@ describe('magpieUsage', () => {
         { hostId: 'beta' }, { usage: { ...usage, period: 'today' } }, { usage: { ...usage, models: [null] } },
         { quotas: [{ provider: 'test', windows: [{ name: 'x', remaining: '0' }] }] },
         { quotas: [{ provider: 'test', usage: { ...totals, input: -1 } }] },
-        { usage: { ...usage, sessionCount: '3' } },
+        { usage: { ...usage, sessionCount: '3' } }, { refreshing: 'false' },
       ]) {
         fetchMock.mockImplementationOnce(() => json({ ...snapshot, ...invalid }))
         await expect(read()).rejects.toThrow()

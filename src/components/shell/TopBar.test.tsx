@@ -1,5 +1,5 @@
 import { runtimeInfo } from '../../test/runtime'
-import type { MagpieSnapshot } from '../../api/types/session.magpie.generated'
+import type { MagpieMode, MagpieSnapshot } from '../../api/types/session.magpie.generated'
 import type { HostSession } from '../../api/types/sessions'
 import { describe, expect, it, vi, beforeEach, beforeAll, afterAll } from 'vitest'
 import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react'
@@ -14,7 +14,7 @@ import { useThemeStore } from '../../store/theme'
 const { listSubscribers, magpieUsage, hostOverview } = vi.hoisted(() => ({
   hostOverview: vi.fn<(id: string, signal: AbortSignal) => Promise<HostSession[]>>(),
   listSubscribers: vi.fn(async () => [] as unknown[]),
-  magpieUsage: vi.fn<(id: string, period: string, signal: AbortSignal) => Promise<MagpieSnapshot>>(),
+  magpieUsage: vi.fn<(id: string, period: string, signal: AbortSignal, mode: MagpieMode) => Promise<MagpieSnapshot>>(),
 }))
 
 /** 已验证的本机近路候选（hostId → route），TopBar 用它逐行标「直连 / 中继」。 */
@@ -111,6 +111,36 @@ describe('TopBar', () => {
   })
   beforeEach(() => resetChat())
 
+  it('用量先显示，自动补齐额度，刷新完成或关闭后停止读取', async () => {
+    vi.useFakeTimers()
+    magpieUsage.mockClear()
+    const usage = { period: 'today' as const, calls: 4321, errors: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0, unpriced: 0 }
+    const pending = { hostId: 'local', usage, quotas: [], refreshing: true }
+    magpieUsage.mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce({ ...pending, quotas: [{ provider: 'example', balance: '¥12' }] })
+      .mockResolvedValueOnce({ ...pending, refreshing: false, quotas: [{ provider: 'example', balance: '¥10' }, { provider: 'agy' }] })
+      .mockResolvedValueOnce(pending)
+    try {
+      render(<TopBar />)
+      await act(async () => { fireEvent.click(screen.getByTitle(/Magpie/)) })
+      expect(screen.getByText('4,321')).toBeInTheDocument()
+      expect(screen.queryByText(/暂无可查询/)).toBeNull()
+      await act(() => vi.advanceTimersByTimeAsync(750))
+      expect(screen.getByText(/¥12/)).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      expect(screen.getByText(/¥10/)).toBeInTheDocument()
+      expect(screen.getByText('agy')).toBeInTheDocument()
+      expect(magpieUsage.mock.calls.map(call => call[3])).toEqual(['open', 'read', 'read'])
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '刷新' })) })
+      fireEvent.keyDown(window, { key: 'Escape' })
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      expect(magpieUsage.mock.calls.map(call => call[3])).toEqual(['open', 'read', 'read', 'refresh'])
+    } finally {
+      vi.useRealTimers()
+      magpieUsage.mockClear()
+    }
+  })
+
   it('按选中设备加载额度，切换查询和关闭时丢弃未完成的结果', async () => {
     const pending: ((snapshot: MagpieSnapshot) => void)[] = []
     magpieUsage.mockImplementation(() => new Promise(resolve => pending.push(resolve)))
@@ -131,12 +161,14 @@ describe('TopBar', () => {
     await act(async () => pending[0]({ hostId: 'first', quotas: [{ provider: 'outdated' }] }))
     expect(screen.queryByText('outdated')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
+    expect(magpieUsage.mock.calls[2][3]).toBe('refresh')
     const usage = { calls: 18, errors: 0, input: 2500, output: 320, cache_read: 0, cache_write: 0, reasoning: 0, unpriced: 0 }
     await act(async () => pending[2]({
       hostId: 'first', usage: { ...usage, period: '7d' }, quotas: [{ provider: 'first-provider', usage: { ...usage, input: 1357 } }],
     }))
     expect(screen.getByText(/1,357/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /30 天/ }))
+    expect(magpieUsage.mock.calls[3][3]).toBe('read')
     expect(screen.queryByText(/1,357/)).toBeNull()
     expect(screen.getByText('first-provider')).toBeInTheDocument()
     act(() => useChatStore.setState({ selectedHostId: 'second' }))

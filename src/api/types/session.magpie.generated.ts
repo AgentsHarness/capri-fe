@@ -1,6 +1,9 @@
 // Generated from acp-hub/wire/session. Do not edit.
 // From that directory run go run ./gen to update or go run ./gen -check to verify.
 
+export const MagpieModeValues = ["open","read","refresh"] as const
+export type MagpieMode = typeof MagpieModeValues[number]
+
 export const MagpiePeriodValues = ["today","7d","30d"] as const
 export type MagpiePeriod = typeof MagpiePeriodValues[number]
 
@@ -20,12 +23,14 @@ export type MagpieQuota = {
   windows?: MagpieWindow[]
   usage?: MagpieTotals
   readAt?: string
+  stale?: boolean
   until?: string
   unavailable?: boolean
 }
 
 export type MagpieSnapshot = {
   hostId: string
+  refreshing?: boolean
   quotas: MagpieQuota[]
   usage?: MagpieUsage
   quotaError?: string

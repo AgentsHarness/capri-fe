@@ -1,7 +1,7 @@
 import { usePane } from '../../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { Gauge } from 'lucide-react'
-import { MagpiePeriodValues, type MagpiePeriod, type MagpieQuota, type MagpieSnapshot, type MagpieUsage, type MagpieWindow } from '../../../api/types/session.magpie.generated'
+import { MagpiePeriodValues, type MagpieMode, type MagpiePeriod, type MagpieQuota, type MagpieSnapshot, type MagpieUsage, type MagpieWindow } from '../../../api/types/session.magpie.generated'
 import { formatAmount, magpieTime, quotaWindow } from '../../../lib/magpie'
 import { ModalShell } from './ModalShell'
 
@@ -59,7 +59,7 @@ function Account({ row, period }: { row: MagpieQuota; period?: MagpiePeriod }) {
         </div>
       )}
       <div className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-gn-muted">
-        {row.readAt && <span>更新于 {magpieTime(row.readAt)}</span>}
+        {row.readAt && <span>{row.stale ? '上次读数' : '更新于'} {magpieTime(row.readAt)}</span>}
         {expires && <span>{expires} 到期</span>}
       </div>
     </li>
@@ -133,8 +133,8 @@ function Usage({ usage }: { usage: MagpieUsage }) {
 export function MagpiePanel({ hostId }: { hostId?: string }) {
   const { surface, transport, useUiStore } = usePane()
   const close = useUiStore(s => s.closeOverlay)
-  const [period, setPeriod] = useState<MagpiePeriod>('today')
-  const [attempt, setAttempt] = useState(0)
+  const [query, setQuery] = useState<{ period: MagpiePeriod; mode: MagpieMode }>({ period: 'today', mode: 'open' })
+  const { period } = query
   const [data, setData] = useState<MagpieSnapshot>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -153,24 +153,45 @@ export function MagpiePanel({ hostId }: { hostId?: string }) {
     if (!hostId) return
     const controller = new AbortController()
     const { signal } = controller
+    let timer: ReturnType<typeof setTimeout>
+    let delay = 500
+    const deadline = Date.now() + 25_000
     setLoading(true)
     setError('')
-    transport.magpieUsage(hostId, period, signal).then(snapshot => {
-      if (!signal.aborted) setData(snapshot)
-    }).catch(err => {
-      if (!signal.aborted) setError(err instanceof Error ? err.message : '读取 Magpie 失败')
-    }).finally(() => {
-      if (!signal.aborted) setLoading(false)
-    })
-    return () => controller.abort()
-  }, [transport, hostId, period, attempt])
+    async function load(id: string, mode: MagpieMode) {
+      try {
+        const snapshot = await transport.magpieUsage(id, query.period, signal, mode)
+        if (signal.aborted) return
+        setData(snapshot)
+        if (!snapshot.refreshing) return
+        if (Date.now() >= deadline) {
+          setError('额度更新超时，请稍后刷新。')
+          return
+        }
+        // Only observe the Host's existing refresh, never restart it on a timer.
+        timer = setTimeout(() => void load(id, 'read'), delay)
+        delay = Math.min(delay * 2, 3000)
+      } catch (err) {
+        if (!signal.aborted) setError(err instanceof Error ? err.message : '读取 Magpie 失败')
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+    }
+    void load(hostId, query.mode)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [transport, hostId, query])
+  const refreshing = data?.refreshing && !error
   return (
     <ModalShell icon={Gauge} title="Magpie 额度与用量" onClose={() => close('magpie')}
-      refresh={{ loading, disabled: !hostId, onClick: () => setAttempt(v => v + 1) }}>
+      refresh={{ loading, disabled: !hostId, onClick: () => setQuery({ period, mode: 'refresh' }) }}>
       <div className="max-h-[min(76cqh,calc(100cqh-120px))] overflow-y-auto overscroll-contain px-4 pb-2 text-[12px] text-gn-fg" aria-busy={loading}>
         <div className="gn-filters sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-gn-bg-base py-2">
           {MagpiePeriodValues.map(p => (
-            <button type="button" key={p} aria-pressed={p === period} onClick={() => setPeriod(p)}
+            <button type="button" key={p} aria-pressed={p === period}
+              onClick={() => { if (p !== period) setQuery({ period: p, mode: data ? 'read' : 'open' }) }}
               className="min-h-8 rounded px-2 text-gn-muted hover:text-gn-fg aria-pressed:bg-gn-bg-highlight aria-pressed:text-gn-fg">
               {periods[p]}
             </button>
@@ -181,9 +202,9 @@ export function MagpiePanel({ hostId }: { hostId?: string }) {
         {error && <p role="alert" className="pb-3 text-gn-red">{error}</p>}
         {data?.usage?.period === period && <Usage usage={data.usage} />}
         {!loading && !error && data?.usageError && <p role="alert" className="mb-3 text-gn-red">用量 · {data.usageError}</p>}
-        {data && <h3 className="pb-1 text-[11px] text-gn-muted">当前额度</h3>}
+        {data && <h3 className="pb-1 text-[11px] text-gn-muted">当前额度{refreshing && <span role="status"> · 更新中…</span>}</h3>}
         {!loading && !error && data?.quotaError && <p role="alert" className="mb-3 text-gn-red">额度 · {data.quotaError}</p>}
-        {data && !data.quotaError && data.quotas.length === 0 && <p className="pb-3 text-gn-muted">暂无可查询的账号。</p>}
+        {data && !refreshing && !error && !data.quotaError && data.quotas.length === 0 && <p className="pb-3 text-gn-muted">暂无可查询的账号。</p>}
         <ul>{data?.quotas.map((row, i) => <Account key={row.provider + i} row={row} period={data.usage?.period === period ? period : undefined} />)}</ul>
       </div>
     </ModalShell>
