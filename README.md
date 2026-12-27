@@ -13,7 +13,7 @@
   <a href="https://github.com/AgentsHarness/capri-fe/issues">反馈</a>
 </p>
 
-**Capri 是轻量级的多 Agent 远程协作平台。** FE 是它的浏览器端，支持 **Pi、Grok Build、Codex、DeepSeek Harness 和 Antigravity CLI**。同一套界面适配桌面和手机。Agent 在你选中的 Host 上读写文件、执行命令。
+**Capri 是轻量级的多 Agent 远程协作平台。** FE 是它的浏览器端，支持 **Pi、Grok Build、Codex、DeepSeek Harness、Antigravity CLI 和 OpenCode V2**。同一套界面适配桌面和手机。Agent 在你选中的 Host 上读写文件、执行命令。
 
 <p align="center">
   <img src="docs/screenshot.png" width="76%" alt="Grok 深色主题：按工作区排列的会话、子 Agent 进度和逐行代码差异">
@@ -53,6 +53,8 @@
 | 在手机上快速切换会话 | 在「设置 → 通用 → 会话行为」开启「移动端实例悬浮按钮」。拖动调整位置，轻点添加或切换实例，含当前实例最多 4 个。各实例持续接收回复，切回时保留草稿和阅读位置。关闭悬浮按钮后，仍可从「更多操作 → 切换实例」管理已打开的多个实例。 |
 | 跟进多台设备的任务 | 分屏时点「任务总览」，查看在线 Host 的待处理、已完成和运行中会话，点任务跳转。拖动手柄移动总览，双击手柄归位。 |
 | Agent 还在工作 | 排队发送下一条消息，调整顺序或立即引导；展开子 Agent 和后台任务查看进展。 |
+| 切换工作模式 | 点击输入框下方的当前模式。可选项和执行中能否切换取决于当前 Agent。 |
+| 只看这次对话改了什么 | 当 Agent 提供会话差异时，在 Git 面板切换到「本会话」，按文件查看增删行和补丁。切回「工作区」可继续暂存和提交。 |
 | 给 Agent 补充上下文 | 用 `@` 引用项目文件，输入 `/search` 搜索工作区。支持图片的模型还可以接收粘贴或拖入的图片。 |
 | 管理模型与开销 | 用 `/model`、`/effort` 选择模型和推理强度，查看上下文占用、工具耗时和 Token 用量。 |
 | 新对话沿用上次选择 | 连接 Hub 后默认开启，可在「通用设置」中关闭。Hub 按账号、Host 和 Agent 记住上次成功选择的权限、模型和思考强度，跨端同步。草稿中的手动选择优先。 |
@@ -74,6 +76,8 @@ FE 按当前 Agent、工作区及用户权限显示可用操作。输入 `/` 查
 ## 独立部署
 
 **使用中继必须在自己的服务器上部署 [Capri Hub](https://github.com/AgentsHarness/capri-hub#部署中继)。** Hub 不内置网页。请将 FE 的生产构建产物部署在同一站点，由反向代理区分静态文件和接口。
+
+v1.0.9 使用会话协议 v13。从 v1.0.8 升级时，请同步更新 Host、Hub 和独立部署的 FE，然后刷新浏览器。
 
 1. 使用 Node.js 24 和 [`package.json`](package.json) 指定的 pnpm 版本构建：
 
