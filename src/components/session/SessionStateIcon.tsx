@@ -1,6 +1,7 @@
-import type { ReactElement } from 'react'
+import { useContext, type ReactElement } from 'react'
 import { Diamond, LoaderCircle, Terminal } from 'lucide-react'
 import { usePane } from '../../hooks/usePane'
+import { HostOverviews } from '../../hooks/hostOverviews'
 import { sessionActivityKind, type ActivityKind } from '../../store/chat/sessionActivity'
 
 const thinking = (
@@ -28,7 +29,10 @@ const activityIcons = {
 
 function SessionActivityIcon({ sessionId }: { sessionId: string }) {
   const { useChatStore } = usePane()
-  const activity = useChatStore(state => sessionActivityKind(state, sessionId))
+  const hostId = useChatStore(state => state.selectedHostId)
+  const overview = useContext(HostOverviews).get(hostId ?? '')
+  const row = overview?.stale ? undefined : overview?.rows?.find(item => item.sessionId === sessionId)
+  const activity = useChatStore(state => sessionActivityKind(state, sessionId, row))
   const [glyph, label] = activityIcons[activity]
   return (
     <span

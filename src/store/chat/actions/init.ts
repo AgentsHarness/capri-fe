@@ -21,7 +21,7 @@ import {
 import { applySubagentViewEvent } from '../subagentView'
 import { handleResyncRebuild } from '../resync'
 import { watchRecovery } from '../recovery'
-import { trackSessionActivity, watchActivityRoster } from '../sessionActivity'
+import { seedSessionActivity, trackSessionActivity, watchActivityRoster } from '../sessionActivity'
 import { resolvedPatch, syncPendingForSession, watchPending } from '../pending'
 import { dropsForeignEvent } from '../events/attribution'
 import { notifSessionId, type WireEvent } from '../events/wire'
@@ -214,6 +214,7 @@ export function initChat(
         return
       }
       s.handleEvent(ev)
+      if (ev.type === 'hello' && ev.service !== 'hub') seedSessionActivity(get(), set, ev)
     })
     // Persist mode flags. Permission mode (ask/auto/always-approve) is
     // process-global on the agent side (client-scoped yolo_mode_changed

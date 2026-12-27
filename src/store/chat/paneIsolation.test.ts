@@ -7,6 +7,7 @@ import { PaneScope } from '../paneScope'
 import { queueFor } from '../promptQueue'
 import { uiFor } from '../ui'
 import { feature } from './extensions'
+import { resetSessionState } from './reset'
 import { sessionActivityKind } from './sessionActivity'
 import { chatFor } from './store'
 
@@ -57,6 +58,70 @@ describe('原生分屏并发隔离', () => {
     expect(kind('left')).toBe('waiting')
     chat.setState({ hostId: 'two' })
     expect(kind('right')).toBe('waiting')
+  })
+
+  it('切走后只收到 Hub 占位事件，仍能跟踪思考与并行工具，切回后用完整事件收尾', () => {
+    const { chat, client, scope } = pane('run')
+    const sessionId = 'run'
+    const kind = () => sessionActivityKind(chat.getState(), sessionId)
+    client.emitLocal({ type: 'thought', sessionId, text: '推理', thoughtId: 'a' })
+    resetSessionState(chat.setState, { sessionId: 'other', historyLoading: true }, scope)
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'tool', activityId: 'b', toolKind: 'tool' })
+    expect(kind()).toBe('tool')
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'tool', activityId: 'c', toolKind: 'waiting' })
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'tool', activityId: 'c' })
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'none' })
+    expect(kind()).toBe('waiting')
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'tool_end', activityId: 'c' })
+    expect(kind()).toBe('tool')
+    chat.setState({ historyLoading: false })
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'thinking', activityId: 'd' })
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'thought_end', activityId: 'a' })
+    expect(kind()).toBe('thinking')
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'thought_end', activityId: 'd' })
+    expect(kind()).toBe('tool')
+    expect(sessionActivityKind(chat.getState(), 'other')).toBe('waiting')
+    chat.setState({ sessionId })
+    client.emitLocal({ type: 'tool_call_update', sessionId, toolCallUpdate: { toolCallId: 'b', status: 'completed' } })
+    expect(kind()).toBe('waiting')
+  })
+
+  it('旧 Host 只有序号时舍弃切走前的状态，概览只能补本会话的缺失阶段', () => {
+    const { chat, client, chunk } = pane('open')
+    const sessionId = 'run'
+    const row = { sessionId, action: 'tool_call', state: 'running', runtimeId: 'grok', agent: 'Grok', title: 'task', cwd: '/', at: 1 } as const
+    chunk('回复', sessionId)
+    expect(sessionActivityKind(chat.getState(), sessionId, row)).toBe('replying')
+    client.emitLocal({ type: 'trimmed', sessionId, seq: 19 })
+    expect(sessionActivityKind(chat.getState(), sessionId, row)).toBe('tool')
+    expect(sessionActivityKind(chat.getState(), 'another', row)).toBe('waiting')
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'replying' })
+    expect(sessionActivityKind(chat.getState(), sessionId, row)).toBe('replying')
+    client.emitLocal({ type: 'gen_rate', sessionId, active: false })
+    expect(sessionActivityKind(chat.getState(), sessionId, row)).toBe('waiting')
+  })
+
+  it('直连首帧用在跑会话的最后动作补齐后台阶段，实时结束后回到等待', () => {
+    const { chat, client } = pane('open')
+    const sessionId = 'run'
+    const row = { sessionId, state: 'active', busy: true, lastAction: 'tool_call', awaitingInput: false } as const
+    client.emitLocal({ type: 'hello', hostId: 'one', ready: true, roster: [row] })
+    expect(sessionActivityKind(chat.getState(), sessionId)).toBe('tool')
+    client.emitLocal({ type: 'tool_call_update', sessionId, toolCallUpdate: { toolCallId: 'a', status: 'completed' } })
+    expect(sessionActivityKind(chat.getState(), sessionId)).toBe('waiting')
+  })
+
+  it('从历史恢复的长调用切到后台后仍显示工具，收到精简结束事件后回到等待', () => {
+    const { chat, client, scope } = pane('run')
+    const sessionId = 'run'
+    chat.setState({
+      sessions: [{ sessionId, status: { state: 'active', busy: true } }],
+      entries: [{ id: 't', kind: 'tool', title: 'read', verb: 'Read', toolCallId: 'a', status: 'in_progress' }],
+    })
+    resetSessionState(chat.setState, { sessionId: 'other' }, scope)
+    expect(sessionActivityKind(chat.getState(), sessionId)).toBe('tool')
+    client.emitLocal({ type: 'trimmed', sessionId, activity: 'tool_end', activityId: 'a' })
+    expect(sessionActivityKind(chat.getState(), sessionId)).toBe('waiting')
   })
 
   it('并行工具按调用结算，迟到的结束事件不能打断后续输出', () => {

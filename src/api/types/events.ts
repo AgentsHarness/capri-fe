@@ -506,12 +506,15 @@ type ExplicitEvent =
   | { type: 'leader_reconnected'; sessionId?: string; params?: Record<string, unknown> }
   /** Fallback: any other x.ai/* notification, forwarded verbatim. */
   | { type: 'ext_notification'; method?: string; params?: Record<string, unknown> }
-  /**
-   * Host uplink占位：capri-host 对「没有页面在查看」的会话不发正文，只发
-   * 这条保序号的空事件（见 acp-host client.go 的 trimUnwatched）。FE 不
-   * 消费它——切到该会话时正文从宿主持久化历史重建。
-   */
-  | { type: 'trimmed'; sessionId?: string; seq?: number }
+  /** 后台会话保序号的占位事件。可选阶段只供列表使用，正文仍从历史重建。 */
+  | {
+      type: 'trimmed'
+      sessionId?: string
+      seq?: number
+      activity?: 'thinking' | 'thought_end' | 'replying' | 'tool' | 'tool_end' | 'none'
+      activityId?: string
+      toolKind?: 'tool' | 'waiting' | 'subagent'
+    }
 
 // Status reads can arrive before the runtime handshake or through the guest projection.
 export type HostStatus = SnapshotFields<Status> &

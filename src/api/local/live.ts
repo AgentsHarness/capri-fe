@@ -138,8 +138,8 @@ export const liveMixin = defineMixin({
 
   /**
    * 声明本页正在看的会话，供 hub 的在线订阅者面板（GET /api/subscribers）
-   * 展示。只读台账：hub 不拿它做事件过滤，所以单独一帧、不换订阅、不回
-   * 执——用 subscribe 帧捎带会多打一次 seq 对齐，会话切换频繁时纯属噪声。
+   * 展示。Hub 也据此通知 Host 精简无人查看的会话正文。
+   * 单独一帧，不换订阅，避免切会话时重复做 seq 对齐。
    *
    * null / 空串 = 当前没有会话（切 host、新建会话前），hub 会把该行清空。
    */

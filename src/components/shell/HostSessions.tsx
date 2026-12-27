@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useContext, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { Check, ChevronDown, ChevronUp, CircleAlert, LoaderCircle, MessageCircleQuestion, Pin, ShieldQuestion } from 'lucide-react'
 import type { HostInfo, HostSession } from '../../api/types/sessions'
 import { usePane } from '../../hooks/usePane'
+import { HostOverviews, type Overviews } from '../../hooks/hostOverviews'
 import { hostTime } from '../../lib/hostState'
 import { sanitizeTitle, workspaceGroupLabel } from '../../store/historyGroups'
 import { useFePrefs, usePins } from '../../store/historyPins'
@@ -21,9 +22,6 @@ const statuses = {
   compacting: { rank: 2, label: '压缩中', icon: LoaderCircle, color: 'text-gn-cyan' },
   finished: { rank: 3, label: '已结束', icon: Check, color: 'text-gn-muted' },
 }
-
-type Overviews = Map<string, { rows?: HostSession[]; stale: boolean }>
-const HostOverviews = createContext<Overviews>(new Map())
 
 /** 概览属于当前登录的 Hub 账号，所有分屏共用，切换面板开关不影响订阅。 */
 export function HostOverviewProvider({ children }: { children: ReactNode }) {
