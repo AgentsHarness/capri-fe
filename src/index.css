@@ -413,6 +413,14 @@ dialog.gn-link-dialog {
     &::-webkit-progress-value { background: var(--color-gn-link); border-radius: inherit; }
     &::-moz-progress-bar { background: var(--color-gn-link); border-radius: inherit; }
   }
+  @container capri (width < 480px) {
+    &[data-preview='false'] footer:has(> a) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      > a + button { margin-inline: auto 0; }
+      > button { justify-content: center; }
+    }
+  }
   @container capri (width <= 420px) {
     footer { padding-inline: 10px; gap: 6px; font-size: 13px; }
     footer > button { padding-inline: 10px; }
