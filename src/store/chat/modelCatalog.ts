@@ -63,9 +63,9 @@ export function imageInputSupport(s: ChatState): boolean | undefined {
   const loaded = s.modelCatalogScope === workspaceScope(s)
   const negotiated = loaded ? s.modelImages : undefined
   if (caps.imageHandshake) {
-    if (!s.sessionId) return false
+    // 草稿态按预览目录判断；会话建立后 Host 会按实际握手复核。
     if (!loaded && modelAccess(s).read) return undefined
-    if (negotiated !== true) return false
+    if (negotiated !== true || (!s.sessionId && !caps.modelPreview)) return false
   }
   return negotiated !== false && activeModel(s)?.supportsImages !== false
 }

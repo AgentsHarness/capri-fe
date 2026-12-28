@@ -389,11 +389,11 @@ it('preserves existing context window when switching to a model without catalog 
   expect(get().usage).toEqual({ used: 600, size: 128_000 })
 })
 
-it.each(['agy', 'dsh'])('enforces imageHandshake consistently in draft state and after session establishment for %s', runtimeId => {
+it.each(['agy', 'dsh'])('allows preview-negotiated images in draft and enforces live handshake after session for %s', runtimeId => {
   const handshakeCaps = { images: true, imageHandshake: true, modelPreview: true, modelCatalog: true }
   const runtime = { id: runtimeId, name: runtimeId, available: true, capabilities: handshakeCaps }
 
-  // Draft state (!sessionId): even when preview catalog reports supportsImages: true, images stay disabled until a session is established.
+  // Draft state (!sessionId): the preview catalog governs the picker and the host re-checks on send.
   set({
     sessionId: undefined,
     cwd: undefined,
@@ -406,11 +406,29 @@ it.each(['agy', 'dsh'])('enforces imageHandshake consistently in draft state and
     supportsImages: true,
     availableModels: [{ modelId: 'vision', name: 'Vision', supportsImages: true }],
   })
-  expect(imageInputSupport(get())).toBe(false)
+  expect(imageInputSupport(get())).toBe(true)
+  expect(canUseImages(get())).toBe(true)
+
+  // The previewed model row can still explicitly disable images.
+  applyCatalog(get(), set, {
+    currentModelId: 'text-only',
+    supportsImages: true,
+    availableModels: [{ modelId: 'text-only', name: 'Text', supportsImages: false }],
+  })
   expect(canUseImages(get())).toBe(false)
+
+  // Draft state without model preview cannot admit images.
+  set({ runtimes: [{ ...runtime, capabilities: { ...handshakeCaps, modelPreview: false } }] })
+  applyCatalog(get(), set, {
+    currentModelId: 'vision',
+    supportsImages: true,
+    availableModels: [{ modelId: 'vision', name: 'Vision', supportsImages: true }],
+  })
+  expect(imageInputSupport(get())).toBe(false)
 
   // Established session: undefined before live catalog load, then true once negotiated supportsImages is true.
   set({
+    runtimes: [runtime],
     sessionId: 'established-1',
     cwd: '/project',
     sessions: [{ sessionId: 'established-1', cwd: '/project', runtimeId }],
