@@ -181,7 +181,9 @@ export const SessionRowView = memo(function SessionRowView({
       {((s.bgRunning ?? 0) > 0) && (
         <span
           className="shrink-0 rounded border border-gn-gutter/70 px-1 font-mono text-[9px] leading-[13px] text-gn-muted"
-          title={`该会话有 ${s.bgRunning} 个仍在运行的后台任务（历史共 ${s.bgCount ?? 0} 个）`}
+          title={typeof s.bgCount === 'number'
+            ? `该会话有 ${s.bgRunning} 个仍在运行的后台任务（历史共 ${s.bgCount} 个）`
+            : `该会话有 ${s.bgRunning} 个仍在运行的后台任务`}
         >
           bg
         </span>

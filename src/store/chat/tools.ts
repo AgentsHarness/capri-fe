@@ -8,6 +8,8 @@ import { nonBlankStr, wireTaskId } from './util'
 export { isExecuteToolFunctionName, toolRawInput }
 
 export function extractTarget(tc: ToolCall): string {
+  const count = tc.toolFormat === 'patch.v1' && resultFields(tc).fileCount
+  if (count && count > 1) return `${count} files`
   const ri = toolRawInput(tc)
   if (!ri) return tc.title || ''
   const s =

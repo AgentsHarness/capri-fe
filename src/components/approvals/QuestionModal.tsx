@@ -46,6 +46,23 @@ export function QuestionModal() {
   return <QuestionCard key={identity} req={req} />
 }
 
+function PermissionTitle({ text }: { text: string }) {
+  const [open, setOpen] = useState(true)
+  const [title, summary, ...lines] = text.split('\n')
+  const count = Number(/^(\d+) 个文件$/.exec(summary)?.[1])
+  if (title !== 'Codex 请求修改文件' || !(count > 1 && count <= lines.length)) return text
+  return (
+    <>
+      {title}{' '}
+      <button type="button" className="text-gn-link" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? '▾' : '▸'} {summary}
+      </button>
+      {open && <span className="block">{lines.slice(0, count).join('\n')}</span>}
+      {lines.length > count && <span className="block">{lines.slice(count).join('\n')}</span>}
+    </>
+  )
+}
+
 function QuestionCard({ req }: { req: PendingReq }) {
   const { surface, useChatStore } = usePane()
   const respondXai = useChatStore((s) => s.respondXai)
@@ -391,7 +408,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
           <fieldset className="min-w-0" disabled={submitting !== null || expired}>
             <legend className="mb-2.5 max-w-full text-[13.5px] font-semibold leading-snug text-gn-fg">
               <span className={permission ? 'block max-h-[28cqh] select-text overflow-auto whitespace-pre-wrap break-all font-mono' : undefined}>
-                {q.question}
+                {permission ? <PermissionTitle text={q.question} /> : q.question}
               </span>
             </legend>
             {/* 选项区（含自由输入行）内部滚动；当存在预览时限制高度以容纳预览窗 */}

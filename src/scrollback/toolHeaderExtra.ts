@@ -172,6 +172,11 @@ function headerForTool(
         }
       }
       case 'edit': {
+        if (d.fileCount && d.fileCount > 1) {
+          const target = `${d.fileCount} files`
+          const suffix = d.insertions || d.deletions ? ` (+${d.insertions}/−${d.deletions})` : undefined
+          return surface === 'fullscreen' ? { target: target + (suffix ?? '') } : { target, suffix }
+        }
         // Merged same-file edits (collapsed_edit_blocks): sum the stats and
         // count the contributing edit calls (TUI `edit_count`).
         let ins = d.insertions

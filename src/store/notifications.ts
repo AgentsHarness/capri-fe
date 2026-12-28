@@ -1,3 +1,4 @@
+import { sessionGroupKey } from './historyGroups'
 import { useChatStore } from './chat'
 import { canRespond } from './chat/pending'
 import { currentRuntime } from './chat/runtimes'
@@ -139,26 +140,16 @@ function startTitleManager(): void {
     // 与侧边栏 sessionGroupKey 同口径统计会话列表状态。
     let pending = 0
     let thinking = 0
+    let selfCounted = false
     for (const s of st.sessions) {
-      const stt = s.status
-      if (stt?.state === 'awaiting' || stt?.awaitingInput === true) {
-        pending++
-      } else if (stt?.state === 'active') {
-        thinking++
-      } else if ((s.bgRunning ?? 0) > 0) {
-        // 后台任务运行中的会话也计入"思考中"（侧边栏 bg 组）。
-        thinking++
-      }
+      const group = sessionGroupKey(s)
+      if (group === 'idle') continue
+      if (group === 'awaiting') pending++
+      else thinking++
+      if (s.sessionId === st.sessionId) selfCounted = true
     }
-    // 当前会话的回合在跑但列表尚未同步成 active → 兜底计入思考中。
-    if (st.conn === 'busy') {
-      const selfActive = st.sessions.some(
-        (s) =>
-          s.sessionId === st.sessionId &&
-          (s.status?.state === 'active' || s.status?.busy === true),
-      )
-      if (!selfActive) thinking++
-    }
+    // 名册还没反映新回合时兜底。已有后台任务的会话只计一次。
+    if (st.conn === 'busy' && !selfCounted) thinking++
     // 当前会话完成时不写记录；这里排除 st.sessionId 只是兜底，避免旧
     // 状态或竞态让标题显示 "[1 已完成]"。
     const completed = Object.keys(st.completedNotices).filter(

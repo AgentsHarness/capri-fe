@@ -32,7 +32,8 @@
 import type { ScrollEntry } from '../api/types'
 import { isCreateToolKind, toolFamily } from '../theme/toolFamily'
 import { currentTaskCommand, entryFailed, entryRunning } from './entryState'
-import { extractToolDetail, readPathOf } from './toolDetail'
+import { readPathOf } from './toolDetail'
+import { summarizeEdits } from './editSummary'
 import { generatedImage } from './toolImages'
 import { thoughtDisplayMode } from './thoughtMode'
 
@@ -378,12 +379,22 @@ function buildLabel(
     if (isFailed(e)) failed = true
   }
 
+  let insertions = 0
+  let deletions = 0
+  let hasEdits = false
   const parts: string[] = []
   let lastVerb: string | undefined
   for (const vg of BUCKET_ORDER) {
     const b = buckets.get(vg)
     if (!b) continue
-    const count = b.members.length
+    let count = b.members.length
+    if (vg === 'edit' || vg === 'create') {
+      hasEdits = true
+      const edits = summarizeEdits(b.members)
+      insertions += edits.insertions
+      deletions += edits.deletions
+      count = edits.count || count
+    }
     const p = PHRASES[vg]
     const verb = verbOf(vg)
     // 同一动词的相邻桶省略重复动词：`Explored 1 directory, 1 file, 1 search`。
@@ -407,22 +418,6 @@ function buildLabel(
     .map((part, i) => (i === 0 ? part : part.charAt(0).toLowerCase() + part.slice(1)))
     .join(', ')
 
-  // 段内编辑的 diffstat（官方密度预览：`Edited report.py, … ran 2 commands +1 -1`）。
-  let insertions = 0
-  let deletions = 0
-  let hasEdits = false
-  for (const vg of ['edit', 'create'] as const) {
-    const b = buckets.get(vg)
-    if (!b) continue
-    hasEdits = true
-    for (const m of b.members) {
-      if (m.kind !== 'tool' || !m.raw) continue
-      const d = extractToolDetail(m.raw, m.kindName)
-      if (d.kind !== 'edit') continue
-      insertions += d.insertions
-      deletions += d.deletions
-    }
-  }
   return {
     text: text || 'Tools',
     running,

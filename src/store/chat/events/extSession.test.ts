@@ -59,6 +59,19 @@ describe('sessions_changed 的分流', () => {
     expect(loadHistory).toHaveBeenCalledWith('s1', '/w', expect.objectContaining({ awaitBeforeReplay: expect.any(Promise) }))
   })
 
+  it('另一会话最后一个后台任务结束时立即清除徽标并保留历史状态', () => {
+    const refreshSessionLists = vi.fn()
+    const { set, get } = makeStore({
+      sessions: [{ sessionId: 'other', runtimeId: 'codex', cwd: '/w', bgRunning: 1, hasTasks: true }],
+      refreshSessionLists,
+    })
+    handleExtSessionEvent(set, get, sessionsChanged({
+      upserted: [{ sessionId: 'other', runtimeId: 'codex', bgRunning: 0, hasTasks: true }],
+    }))
+    expect(get().sessions[0]).toMatchObject({ cwd: '/w', bgRunning: 0, hasTasks: true })
+    expect(refreshSessionLists).not.toHaveBeenCalled()
+  })
+
   it('带 upserted 的行级补丁：合并进列表，不触发整表重拉', () => {
     const refreshSessionLists = vi.fn()
     const { set, get, state } = makeStore({

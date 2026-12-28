@@ -570,6 +570,23 @@ describe('verbGroupLabel — 1.0.62 词表', () => {
     expect(label(entries).text).toBe('Explored a.py')
   })
 
+  it('按实际路径统计多文件编辑，包含合并的修改和 lite 调用', () => {
+    const raw = { kind: 'edit', toolFormat: 'patch.v1', rawInput: { path: 'a' } }
+    const multi = tool({ kindName: 'edit', raw: { ...raw, content: [{ type: 'content', content: {
+      type: 'text', text: '--- a\n+++ a\n@@ -1 +1 @@\n-x\n+y\n--- b\n+++ b\n@@ -1 +1 @@\n-z\n+w',
+    } }] } })
+    const one = { ...raw, rawOutput: { fileCount: 1, insertions: 3 } }
+    const merged = tool({ kindName: 'edit', raw: one, mergedRaws: [one] })
+    expect(label([multi, merged])).toMatchObject({ text: 'Edited 2 files', diffstat: { insertions: 8, deletions: 2 } })
+    const lite = tool({ kindName: 'edit', raw: { ...raw, rawOutput: { fileCount: 3 } } })
+    expect(label([lite, merged]).text).toBe('Edited 3 files')
+    const known = tool({ kindName: 'edit', raw: {
+      ...raw, status: 'completed', locations: [{ path: 'a' }, { path: 'b' }, { path: 'c' }],
+      rawOutput: { fileCount: 3, insertions: 2, deletions: 1 },
+    } })
+    expect(label([multi, known])).toMatchObject({ text: 'Edited 3 files', diffstat: { insertions: 4, deletions: 3 } })
+  })
+
   it('edit 单值用文件名（路径末段）', () => {
     const scope = groupScopeForDensity('compact-all-grouped')
     const entries = [

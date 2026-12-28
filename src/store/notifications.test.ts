@@ -113,6 +113,16 @@ describe('完成提醒：sessions 状态转移的统一订阅', () => {
 })
 
 describe('浏览器标题的已完成计数', () => {
+  it('后台任务和新回合同时存在时同一会话只计一次，最后一个任务结束后归零', () => {
+    const active = { ...row('cur', false), bgRunning: 2 }
+    useChatStore.setState({ sessionId: 'cur', conn: 'busy', sessions: [active], completedNotices: {} })
+    expect(document.title).toBe('[1 思考中] Agents Harness')
+    useChatStore.setState({ conn: 'ready', sessions: [active, { ...row('other', false), bgRunning: 1 }] })
+    expect(document.title).toBe('[2 思考中] Agents Harness')
+    useChatStore.setState({ sessions: [{ ...active, bgRunning: 0 }] })
+    expect(document.title).toBe('[空闲] Agents Harness')
+  })
+
   it('当前会话跑完不留"待查看"记录，切走后标题仍是空闲', async () => {
     useChatStore.setState({
       sessionId: 'cur',

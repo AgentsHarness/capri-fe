@@ -6,12 +6,15 @@
  * Extractors are defensive and try several common layouts.
  */
 
+import { hunkGapSeparator, type PatchFile } from './patchEdits'
 import { simpleDiffLines } from './lineDiff'
 import type { ToolCall } from '../api/types'
 import { isExecuteToolFunctionName, toolRawInput } from './toolInput'
 import { agyReadImageMime, toolImages } from './toolImages'
 import { dshQuestionAnswers, fileEditFallback, normalizeResult, resultEdits, resultFields } from './toolResult'
 import { splitMcpToolName, uniqueDomains, workflowScriptName } from './toolPaths'
+
+export { hunkGapSeparator } from './patchEdits'
 
 /** Truncation windows matching TUI defaults. */
 export const READ_FIRST = 5
@@ -104,6 +107,8 @@ export type ToolDetail =
       /** Workflow script stem — TUI shows "Editing/Creating workflow {name}"
        *  instead of the `.rhai` path. */
       workflow?: string
+      files?: PatchFile[]
+      fileCount?: number
       lines: DiffLine[]
       output?: string
       insertions: number
@@ -417,7 +422,7 @@ export function detailIsEmpty(d: ToolDetail): boolean {
     case 'execute':
       return !d.output && !d.error
     case 'edit':
-      return !d.lines.length && !d.output && !d.error
+      return !d.files?.length && !d.lines.length && !d.output && !d.error
     case 'search':
       return (
         !d.error &&
@@ -853,24 +858,7 @@ function extractListDir(raw: unknown): string | null {
 
 // ── edit / diff ──────────────────────────────────────────────────────
 
-/**
- * 两个 hunk 之间的分隔行文案（TUI edit.rs hunk_separator + hunk_gap_lines）：
- * 被跳过的不变行数可算时显示 `… N unchanged lines`（单数 `… 1 unchanged line`），
- * 否则退回裸 `…`。行数用新文件行号（Equal/Insert 的 newNo）计算——上一 hunk
- * 最后一个非删除行到下一 hunk 第一个非删除行之间；后一个 hunk 没有新文件行、
- * 或行号非单调（合并多调用时后一次编辑落在前面）都退回裸 `…`。
- */
-export function hunkGapSeparator(prevLines: DiffLine[], nextLines: DiffLine[]): string {
-  const prevLast = [...prevLines].reverse().find((l) => l.newNo != null)?.newNo
-  const nextFirst = nextLines.find((l) => l.newNo != null)?.newNo
-  if (prevLast != null && nextFirst != null) {
-    const gap = nextFirst - prevLast - 1
-    if (gap > 0) return gap === 1 ? '… 1 unchanged line' : `… ${gap} unchanged lines`
-  }
-  return '…'
-}
-
-function extractEditHunks(tc: ToolCall): { lines: DiffLine[]; ins: number; del: number; output?: string } {
+function extractEditHunks(tc: ToolCall): { lines: DiffLine[]; ins: number; del: number; files?: PatchFile[]; output?: string } {
   const edits = resultEdits(tc, contentText)
   if (edits) return edits
   const raw = tc.rawOutput ?? tc.raw_output
@@ -1260,7 +1248,8 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
         lines: [],
         insertions: 0,
         deletions: 0,
-        error: fields.interrupted || contentText(tc) || 'Edit failed',
+        fileCount: fields.fileCount,
+        error: fields.interrupted || (tc.toolFormat !== 'patch.v1' && contentText(tc)) || 'Edit failed',
       }
     }
     const hunk = extractEditHunks(tc)
@@ -1272,6 +1261,8 @@ export function extractToolDetail(tc: ToolCall, kindName?: string): ToolDetail {
       path,
       creating,
       workflow,
+      files: hunk.files,
+      fileCount: fields.fileCount ?? hunk.files?.length,
       lines: hunk.lines,
       output: hunk.output,
       insertions: fold?.ins ?? hunk.ins,

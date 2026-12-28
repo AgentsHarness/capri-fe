@@ -37,6 +37,19 @@ describe('handleNotifCore — auto_compact 的相位文案', () => {
 })
 
 describe('handleNotifCore — 后台任务生命周期刷新会话名册', () => {
+  it('有实时计数的 Codex 行使用推送，Grok 继续刷新', () => {
+    for (const runtimeId of ['codex', 'grok']) {
+      const refreshSessions = vi.fn().mockResolvedValue(undefined)
+      const { set, get } = makeStore({
+        sessions: [{ sessionId: 's1', runtimeId, bgRunning: 1 }], topTasks: [], bgTaskIndex: {}, refreshSessions,
+      })
+      const event = { type: 'session_notification', sessionId: 's1' } as WireEvent
+      handleNotifCore(set, get, event, 'task_backgrounded', { task_id: 't-1', command: 'sleep 100' })
+      handleNotifCore(set, get, event, 'task_completed', { task_snapshot: { task_id: 't-1', exit_code: 0 } })
+      expect(refreshSessions).toHaveBeenCalledTimes(runtimeId === 'grok' ? 2 : 0)
+    }
+  })
+
   it('task_backgrounded 触发一次 refreshSessions（侧栏 bg 徽标）', () => {
     const refreshSessions = vi.fn().mockResolvedValue(undefined)
     const { set, get } = makeStore({

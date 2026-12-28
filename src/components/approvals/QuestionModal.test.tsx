@@ -64,6 +64,18 @@ afterEach(() => {
   document.body.querySelectorAll('input').forEach((el) => el.remove())
 })
 
+it('多文件审批只折叠路径，保留授权范围和单次决策', () => {
+  renderCard({ interactionKind: 'permission', questions: [{
+    question: 'Codex 请求修改文件\n2 个文件\na.ts\nb.ts → c.ts\n工作目录：/repo',
+    options: [{ id: 'accept', label: '仅允许本次' }],
+  }] })
+  expect(screen.getByText(/b.ts → c.ts/)).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: /2 个文件/ }))
+  expect(screen.queryByText(/b.ts → c.ts/)).toBeNull()
+  expect(screen.getByText('工作目录：/repo')).toBeVisible()
+  expect(screen.getAllByText('仅允许本次')).toHaveLength(1)
+})
+
 it('标准提问只按 Host 给出的绝对截止时间倒计时，无需读取原生设置', () => {
   vi.useFakeTimers()
   try {

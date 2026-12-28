@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatState, SetState } from './types'
 import type { SessionInfo } from '../../api/types'
-import { applyRosterPatch, parseRosterPatch } from './rosterPatch'
+import { applyRosterPatch, parseRosterPatch, preserveRosterCensus, beginRosterRead } from './rosterPatch'
 
 function stateWith(sessions: SessionInfo[]): ChatState {
   return { sessions } as unknown as ChatState
@@ -109,5 +109,51 @@ describe('applyRosterPatch', () => {
     // 未携带的字段仍然保留。
     expect(state.sessions[0].title).toBe('older title')
     expect(state.sessions[0].bgRunning).toBe(2)
+  })
+})
+
+describe('preserveRosterCensus', () => {
+  it('请求在途期间到达的显式 bgRunning:0 补丁不被旧快照盖回，status 仍取新响应', () => {
+    const prev = [live({ sessionId: 'race-a', hasTasks: true, bgRunning: 2, bgCount: undefined })]
+    delete prev[0].bgCount
+    const state = stateWith(prev)
+    const read = beginRosterRead(() => state)
+    applyRosterPatch(bind(state), () => state, {
+      upserted: [{ sessionId: 'race-a', bgRunning: 0 } as SessionInfo],
+      removed: [],
+    })
+    expect(state.sessions[0].bgRunning).toBe(0)
+
+    const stale = [
+      { sessionId: 'race-a', cwd: '/w', bgRunning: 2, hasTasks: false, status: { state: 'idle', busy: false } as never },
+      { sessionId: 'other', cwd: '/w', bgRunning: 1 },
+    ]
+    const out = preserveRosterCensus(state.sessions, stale, read.changed)
+    read.finish()
+    expect(out[0]).toMatchObject({ bgRunning: 0, hasTasks: true, status: { state: 'idle', busy: false } })
+    expect('bgCount' in out[0]).toBe(false)
+    // 未收到补丁的会话保留响应原对象（引用不变）
+    expect(out[1]).toBe(stale[1])
+  })
+
+  it('非 census 补丁不推进会话的 census 标记', () => {
+    const prev = [live({ sessionId: 'meta-only' })]
+    const state = stateWith(prev)
+    const read = beginRosterRead(() => state)
+    applyRosterPatch(bind(state), () => state, {
+      upserted: [{ sessionId: 'meta-only', title: 'renamed' } as SessionInfo],
+      removed: [],
+    })
+    const stale = [live({ sessionId: 'meta-only', bgRunning: 9 })]
+    expect(preserveRosterCensus(state.sessions, stale, read.changed)).toBe(stale)
+    read.finish()
+  })
+
+  it('补丁晚到顺序保护：请求结束后才到达的补丁照常由 applyRosterPatch 覆盖', () => {
+    const prev = [live({ sessionId: 'late-a', bgRunning: 1 })]
+    const next = [live({ sessionId: 'late-a', bgRunning: 4 })]
+    const read = beginRosterRead(() => stateWith(prev))
+    expect(preserveRosterCensus(prev, next, read.changed)).toBe(next)
+    read.finish()
   })
 })

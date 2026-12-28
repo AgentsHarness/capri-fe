@@ -60,6 +60,22 @@ function makeStore(seed?: Partial<ChatState>) {
 
 beforeEach(() => clearSuppressedTools())
 
+it('首路径相同的多文件补丁保持独立，单文件连续编辑仍合并', () => {
+  const { state, feed } = makeStore()
+  const edit = (toolCallId: string, fileCount: number) => feed({ type: 'tool_call', toolCall: {
+    kind: 'edit', toolCallId, title: 'Edit a', toolFormat: 'patch.v1', runtimeId: 'codex',
+    rawInput: { path: 'a' }, rawOutput: { fileCount },
+  } })
+  edit('first', 2)
+  edit('second', 2)
+  edit('third', 1)
+  edit('last', 1)
+  expect(state.entries).toHaveLength(3)
+  expect(state.entries[0]).toMatchObject({ title: '2 files' })
+  expect(state.toolIndex.first).not.toBe(state.toolIndex.second)
+  expect(state.toolIndex.third).toBe(state.toolIndex.last)
+})
+
 describe('agy update_steps', () => {
   const call = {
     runtimeId: 'agy', name: 'update_steps', title: 'Run update_steps', toolCallId: 'steps',

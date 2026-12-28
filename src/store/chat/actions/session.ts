@@ -18,6 +18,7 @@ import { toolsFor } from '../tools'
 import { resetSessionState } from '../reset'
 import { streamFor } from '../stream'
 import { preserveLiveSessionSummary } from '../sessionIdentity'
+import { beginRosterRead, preserveRosterCensus } from '../rosterPatch'
 import { KEY } from '../../../lib/keys'
 import { pendingPrefsSync, usePins } from '../../historyPins'
 import { blockGuestWrite, isGuestState } from '../guestMode'
@@ -199,6 +200,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
     // 避免启动期无效请求。
     if (transport.getConnectionMode() === 'hub' && !transport.getHost()) return
     const archiveRev = archiveMask.revision()
+    const read = beginRosterRead(get)
     try {
       const { sessions } = await transport.listSessions()
       if (!isAsyncScopeCurrent(get, scope) || isGuestState(get())) return
@@ -218,7 +220,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       const rows = active?.runtimeId && !visible.some(row => row.sessionId === active.sessionId)
         ? [...visible, { sessionId: active.sessionId, runtimeId: active.runtimeId, cwd: active.cwd }]
         : visible
-      set({ sessions: preserveLiveSessionSummary(current.sessions, rows) })
+      set({ sessions: preserveRosterCensus(current.sessions, preserveLiveSessionSummary(current.sessions, rows), read.changed) })
       if (restoredExternally) void refreshWorkspaces(0)
     } catch (e) {
       // 主动 abort（StrictMode 双挂载的 disconnect / host 切换）：请求
@@ -228,6 +230,8 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       // authenticate）可能超过 fetch 超时，隔一会儿补一次再放弃，避免
       // 首屏会话列表为空。
       if (retry > 0) retryLater(() => { if (epochCurrent()) void refreshSessions(0) }, scope)
+    } finally {
+      read.finish()
     }
   }
 

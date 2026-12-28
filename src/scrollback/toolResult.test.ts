@@ -42,20 +42,45 @@ describe('文件工具卡', () => {
     if (result.kind !== 'edit') throw new Error('expected edit')
     expect(result.insertions).toBe(3)
     expect(result.deletions).toBe(3)
-    expect(result.lines).toEqual(expect.arrayContaining([
+    expect(result.fileCount).toBe(3)
+    expect(result.files).toMatchObject([
+      { path: '/src/a b', changeType: 'modify', insertions: 2, deletions: 2 },
+      { path: '/src/new file', changeType: 'add', insertions: 1, deletions: 0 },
+      { path: '/src/removed', changeType: 'delete', insertions: 0, deletions: 1 },
+    ])
+    expect(result.files?.flatMap(file => file.lines)).toEqual([
       { kind: 'equal', text: 'line', oldNo: 3, newNo: 4 },
       { kind: 'delete', text: 'old', oldNo: 4 },
       { kind: 'insert', text: 'new', newNo: 5 },
+      { kind: 'gap', text: '…' },
       { kind: 'delete', text: '-- literal', oldNo: 16 },
       { kind: 'insert', text: '++ literal', newNo: 22 },
       { kind: 'insert', text: 'fresh', newNo: 1 },
       { kind: 'delete', text: 'gone', oldNo: 1 },
-    ]))
-    expect(result.lines.filter(row => row.kind === 'gap').map(row => row.text).join('\n')).toContain('/src/new file')
-    expect(result.lines.filter(row => row.kind === 'gap').map(row => row.text).join('\n')).toContain('/src/removed')
+    ])
+    expect(toolHasExpandableBody(tool)).toBe(true)
+    expect(toolHeaderExtra(tool, 'edit', false)).toMatchObject({ target: '3 files', suffix: ' (+3/−3)' })
     expect(extractToolDetail({ ...tool, toolFormat: 'unrecognized' })).toMatchObject({ lines: [], insertions: 0 })
   })
+  it('同一路径的多个块合为一个文件，纯移动可展开，裸 hunk 保留正文', () => {
+    const move = '--- /src/old name\n+++ /src/new name\n'
+    const one = '--- a/t.txt\told\n+++ b/t.txt\tnew\n@@ -1 +1 @@\n-x\n+y\n'
+    expect(extractToolDetail({ ...tool, content: content(move + one + one) })).toMatchObject({
+      fileCount: 2, files: [
+        { path: '/src/new name', oldPath: '/src/old name', changeType: 'rename', lines: [] },
+        { path: 't.txt', insertions: 2, deletions: 2 },
+      ],
+    })
+    expect(toolHasExpandableBody({ ...tool, content: content(move) })).toBe(true)
+    expect(extractToolDetail({ ...tool, content: content('@@ -0,0 +9 @@\n+one') })).toMatchObject({
+      lines: [{ kind: 'insert', newNo: 9, text: 'one' }],
+    })
+  })
   it('lite 保留统计，拒绝时不将补丁误报为已生效', () => {
+    const lite = { ...tool, content: undefined, rawOutput: { fileCount: 3, insertions: 3, deletions: 2 } }
+    expect(toolHeaderExtra(lite, 'edit', false, [], { surface: 'collapsed' }))
+      .toMatchObject({ target: '3 files', suffix: ' (+3/−2)' })
+    expect(toolHeaderExtra(lite, 'edit', false, [], { surface: 'fullscreen' })?.target).toBe('3 files (+3/−2)')
     expect(extractToolDetail({ ...tool, content: [{ omitted: 620 }], rawOutput: { insertions: 3, deletions: 2 } }))
       .toMatchObject({ lines: [], insertions: 3, deletions: 2 })
     expect(extractToolDetail({ ...tool, status: 'failed', rawOutput: { declined: true } }))

@@ -16,6 +16,12 @@ import {
   taskEventFields,
 } from '../tasks'
 
+// Grok 依赖磁盘扫描。支持实时计数的 host 已在任务事件前推送名册行。
+function refreshTaskRoster(state: ChatState) {
+  const row = state.sessions?.find(s => s.sessionId === state.sessionId)
+  if (!row?.runtimeId || row.runtimeId === 'grok' || row.bgRunning == null) state.refreshSessions?.()
+}
+
 export function handleNotifCore(
   set: SetState,
   get: () => ChatState,
@@ -55,10 +61,7 @@ export function handleNotifCore(
             handleTaskBackgrounded(get, set, fields)
             // 后台任务行出现 → 让轮询跑起来，否则它的终态没有收口来源。
             get().ensureTopTaskPolling?.()
-            // [bg] 徽标读的是 /api/sessions 的 census（bgRunning/bgCount/
-            // hasTasks）；task_backgrounded 不改会话 busy 态，host 不会发
-            // sessions_changed，侧栏只有重拉名册才能看到这枚徽标。
-            get().refreshSessions?.()
+            refreshTaskRoster(get())
             break
           case 'background_tasks':
             // 多会话归属已由分发层统一处理（events/sessionNotif.ts）。
@@ -70,8 +73,7 @@ export function handleNotifCore(
             break
           case 'task_completed':
             handleTaskCompleted(get, set, fields)
-            // 任务收口后 bgRunning 归零，同样要重拉名册撤掉侧栏徽标。
-            get().refreshSessions?.()
+            refreshTaskRoster(get())
             break
           case 'monitor_event': {
             // Stdout accumulation for BOTH live rows (bgTaskIndex) and

@@ -1,6 +1,6 @@
 import type { ToolCall } from '../api/types/tools'
 import type { AskUserQaPair, DiffLine } from './toolDetail'
-import { parseUnifiedDiffBlocks } from '../lib/gitPanel'
+import { parsePatchEdits } from './patchEdits'
 import { formatTurnDuration } from '../store/chat/format'
 import { normalizePiTool, piEditHunks } from './piTool'
 
@@ -37,34 +37,9 @@ export function resultEdits(tc: ToolCall, content: (tc: ToolCall) => string) {
   if (tc.toolFormat !== 'patch.v1') return
   const patch = content(tc)
   if (!patch) return
-  const lines: DiffLine[] = []
-  let ins = 0
-  let del = 0
-  for (const block of parseUnifiedDiffBlocks(patch)) {
-    const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(block.header)
-    let oldNo = match ? Number(match[1]) : undefined
-    let newNo = match ? Number(match[2]) : undefined
-    if (match && lines.length && lines.at(-1)?.kind !== 'gap') lines.push({ kind: 'gap', text: '…' })
-    for (const { kind, text } of block.rows) {
-      if (kind === 'header' || text === '\\ No newline at end of file') {
-        lines.push({ kind: 'gap', text })
-        continue
-      }
-      if (kind === 'insert') {
-        lines.push({ kind, newNo, text })
-        ins++
-      } else if (kind === 'delete') {
-        lines.push({ kind, oldNo, text })
-        del++
-      } else {
-        lines.push({ kind: 'equal', oldNo, newNo, text: text.replace(/^ /, '') })
-      }
-      if (oldNo != null && kind !== 'insert') oldNo++
-      if (newNo != null && kind !== 'delete') newNo++
-    }
-  }
+  const edits = parsePatchEdits(patch)
   const fields = resultFields(tc)
-  return { lines, ins: fields.insertions ?? ins, del: fields.deletions ?? del }
+  return { ...edits, ins: fields.insertions ?? edits.ins, del: fields.deletions ?? edits.del }
 }
 
 function fileBody(output: string) {

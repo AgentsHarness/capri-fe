@@ -4,6 +4,8 @@ import type { ChatState, SetState } from '../types'
 import { nid } from '../ids'
 import { collapsedEditBlocks } from '../modePersist'
 import { toolCallDensity } from '../../settings'
+import { readPathOf } from '../../../scrollback/toolDetail'
+import { resultFields } from '../../../scrollback/toolResult'
 import { toolDefaultDisplay } from '../../../scrollback/toolDefault'
 import { isEditToolKind } from '../../../theme/toolFamily'
 import { planTodos, toolVerb } from '../format'
@@ -28,6 +30,15 @@ import {
 import { busyPlausibleForView } from '../turnStatus'
 import { liteAfterLiveBody } from '../historyFill'
 import { globalsFor } from '../globals'
+
+// Patch-capable providers may only disclose the other paths on completion.
+function singleEditPath(call: ToolCall) {
+  if (call.toolFormat === 'patch.v1' || call.runtimeId === 'opencode' || call.runtimeId === 'agy' || call.runtimeId === 'codex') {
+    if (resultFields(call).fileCount !== 1) return
+  }
+  if (Array.isArray(call.locations) && call.locations.length > 1) return
+  return readPathOf(call)
+}
 
 function todoPatch(entries: unknown) {
   const { items, counts } = planTodos(entries)
@@ -165,11 +176,12 @@ export function handleToolEvent(
         // merge into one row (default false = diffs expanded, no merge).
         if (isEditToolKind(kindName) && collapsedEditBlocks()) {
           const prev = sealed.entries[sealed.entries.length - 1]
+          const path = singleEditPath(tc)
           if (
             prev &&
             prev.kind === 'tool' &&
             isEditToolKind(prev.kindName) &&
-            prev.title === title
+            path && prev.raw && singleEditPath(prev.raw) === path
           ) {
             const toolIndex = draftToolIndex ?? { ...get().toolIndex }
             // Route the new call's updates into the merged row.

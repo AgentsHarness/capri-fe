@@ -1,5 +1,45 @@
+import { paneService } from '../paneScope'
 import type { SessionInfo } from '../../api/types'
 import type { ChatState, SetState } from './types'
+
+const CENSUS_KEYS = ['bgRunning', 'bgCount', 'hasTasks'] as const
+
+// 每个窗格只跟踪在途请求期间更新过的行，请求完成即释放。
+const pendingReads = paneService(() => new Set<Set<string>>())
+
+export function beginRosterRead(get: () => ChatState) {
+  const pending = pendingReads(get)
+  const changed = new Set<string>()
+  pending.add(changed)
+  return { changed, finish: () => pending.delete(changed) }
+}
+
+/**
+ * `/api/sessions` 在途期间若有会话收到了更新的 census 行补丁，保留补丁后的
+ * census 三字段，避免旧响应把刚归零的 `bgRunning`（或刚点亮的 BG）盖回去。
+ */
+export function preserveRosterCensus(
+  prev: SessionInfo[],
+  next: SessionInfo[],
+  changed: ReadonlySet<string>,
+): SessionInfo[] {
+  if (prev.length === 0 || next.length === 0 || !changed.size) return next
+  const prevById = new Map(prev.map((s) => [s.sessionId, s] as const))
+  return next.map((row) => {
+    if (!changed.has(row.sessionId)) return row
+    const old = prevById.get(row.sessionId)
+    if (!old || (old.runtimeId && row.runtimeId && old.runtimeId !== row.runtimeId)) return row
+    const merged: SessionInfo = { ...row }
+    for (const key of CENSUS_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(old, key)) {
+        Object.assign(merged, { [key]: old[key] })
+      } else {
+        delete merged[key]
+      }
+    }
+    return merged
+  })
+}
 
 /**
  * `sessions_changed` 的行级补丁（wire shape）。
@@ -62,7 +102,7 @@ export function parseRosterPatch(
  *
  * 行的字段是**部分**的（例如模型切换的行只带 modelId），所以合并方向是
  * 「用新值覆盖同名键，未出现的键保留」，不是整行替换。census 三兄弟
- * （hasTasks / bgCount / bgRunning）由磁盘扫描得出，行里通常没有——缺失
+ * （hasTasks / bgCount / bgRunning）来自原生任务状态或磁盘扫描，缺失
  * 不等于清零。`changed` 只看补丁行实际携带的键，保留字段与旧值相同，
  * 因此不会把「没带 census」误判成变化。
  */
@@ -83,6 +123,9 @@ export function applyRosterPatch(
   const byId = new Map(next.map((s) => [s.sessionId, s] as const))
   let unknown = 0
   for (const row of upserted) {
+    if (CENSUS_KEYS.some((key) => row[key] !== undefined)) {
+      for (const changedIds of pendingReads(get)) changedIds.add(row.sessionId)
+    }
     const prev = byId.get(row.sessionId)
     if (!prev) {
       unknown += 1

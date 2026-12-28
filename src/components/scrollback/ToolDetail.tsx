@@ -29,6 +29,7 @@ import { makeRelativePath, mcpTitleizeSegment } from '../../scrollback/toolPaths
 import { IconGlyph } from '../ui/IconGlyph'
 import { ZoomableImage } from '../ui/ImageLightbox'
 import { AssistantImage } from '../ui/AssistantImage'
+import { EditFile } from './EditFiles'
 import { AssistantLink } from '../ui/AssistantLink'
 import { OmittedToolBody } from './LiteToolFill'
 import { fmtBytes } from '../../format'
@@ -430,8 +431,12 @@ function EditBody({
   /** Additional merged same-file edits (collapsed_edit_blocks row). */
   extra?: Array<Extract<Detail, { kind: 'edit' }>>
 }) {
-  // Combined diffstat across every merged hunk (TUI merged row sums
-  // insertions/deletions); each hunk renders its own diff panel.
+  if (d.fileCount && d.fileCount > 1 && detailIsEmpty(d)) return null
+  if (d.files && (d.files.length > 1 || d.files[0]?.oldPath || !d.lines.length)) {
+    return d.files.map(file => (
+      <EditFile key={file.path} file={file}><EditHunkPanel d={file} full={full} /></EditFile>
+    ))
+  }
   const all = [d, ...extra]
   const ins = all.reduce((s, x) => s + x.insertions, 0)
   const del = all.reduce((s, x) => s + x.deletions, 0)
@@ -463,7 +468,7 @@ function EditHunkPanel({
   d,
   full,
 }: {
-  d: Extract<Detail, { kind: 'edit' }>
+  d: Pick<Extract<Detail, { kind: 'edit' }>, 'lines' | 'error' | 'output'>
   full: boolean
 }) {
   const [visible, setVisible] = useState(VIEWER_PAGE_LINES)

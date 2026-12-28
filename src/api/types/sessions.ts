@@ -68,10 +68,9 @@ export type SessionInfo = {
     lastActiveAt?: number
   }
   /**
-   * [bg] badge census — host scan of the session's persisted updates:
-   * hasTasks (any task/scheduled event), bgCount (task_backgrounded
-   * events), bgRunning (backgrounded without a completion in the file
-   * AND whose output log was written recently — liveness-probed).
+   * [bg] badge census. Grok rows come from persisted-update scan; other
+   * runtimes report their Host live task set. bgCount is omitted when the
+   * runtime cannot confirm a full historical total (tooltip omits it then).
    */
   hasTasks?: boolean
   bgCount?: number

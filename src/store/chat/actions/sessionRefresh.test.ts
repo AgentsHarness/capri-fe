@@ -15,6 +15,8 @@ vi.mock('../../../api/client', () => ({
 
 import { transport } from '../../../api/client'
 import { sessionActions } from './session'
+import { applyRosterPatch } from '../rosterPatch'
+import type { SessionInfo } from '../../../api/types'
 
 const asMock = (fn: unknown) => fn as ReturnType<typeof vi.fn>
 
@@ -163,5 +165,34 @@ describe('sessionActions.refreshSessionLists', () => {
     releaseWorkspaces()
     await p
     expect(done).toBe(true)
+  })
+
+  it('在途 /api/sessions 旧响应不会覆盖请求发出后到达的 bgRunning=0 行补丁', async () => {
+    const s = state({
+      sessions: [{ sessionId: 'a', cwd: '/w', bgRunning: 1, hasTasks: true }],
+    })
+    let release!: () => void
+    asMock(transport.listSessions).mockImplementationOnce(
+      () => new Promise((resolve) => {
+        release = () => resolve({
+          sessions: [{ sessionId: 'a', cwd: '/w', bgRunning: 1, hasTasks: true, title: 'stale-snapshot' }],
+        })
+      }),
+    )
+    const p = bind(s).refreshSessions(1, { immediate: true })
+    // listSessions 在 pullSessions 内同步调用（闸门 immediate），补丁在请求发出后到达。
+    await new Promise((r) => setTimeout(r, 0))
+    applyRosterPatch(
+      (partial) => {
+        Object.assign(s, typeof partial === 'function' ? partial(s) : partial)
+      },
+      () => s,
+      { upserted: [{ sessionId: 'a', bgRunning: 0, hasTasks: true } as SessionInfo], removed: [] },
+    )
+    expect(s.sessions[0].bgRunning).toBe(0)
+    release()
+    await p
+    expect(s.sessions[0].bgRunning).toBe(0)
+    expect(s.sessions[0].title).toBe('stale-snapshot')
   })
 })
