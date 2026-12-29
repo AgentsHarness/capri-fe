@@ -1,7 +1,7 @@
-import type { CancelRequest, ClientResponse, PromptRequest } from '../types/session.payloads.generated'
+import type { CancelRequest, ClientResponse, PromptRequest, RecoverStallRequest } from '../types/session.payloads.generated'
 import type { TransportCore } from '../transport'
 import { AgentTurnError } from '../transport'
-import { assertRpcOk, readRpcJson } from './core'
+import { assertRpcOk, postResult, readRpcJson } from './core'
 import type { ContentBlock, PendingReq } from '../types'
 import { SESSION_PATH } from '../types/session.generated'
 
@@ -140,6 +140,12 @@ export const promptRpc = {
     // Empty/invalid success bodies remain valid for this command-style RPC;
     // non-2xx and explicit {ok:false} responses must still reach callers.
     assertRpcOk(res, data, 'cancel failed')
+  },
+
+  async recoverStall(this: TransportCore, request: RecoverStallRequest): Promise<void> {
+    await postResult(this, SESSION_PATH.RecoverStall, request, {
+      idempotencyKey: newIdempotencyKey(), timeoutMs: 45_000,
+    })
   },
 
   async respondClientRequest(this: TransportCore, target: ResponseTarget, answer: ClientAnswer, idempotencyKey?: string) {

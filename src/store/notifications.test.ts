@@ -26,6 +26,38 @@ const row = (sessionId: string, busy: boolean) => ({
 // 订阅只装一次（inited 保护），与 App 挂载时同款。
 beforeAll(() => initUiNotifications())
 
+it('停滞提醒按一次停滞去重，状态恢复后旧通知不能再跳转', async () => {
+  const previous = useChatStore.getState()
+  const open = vi.fn()
+  const stalled = { ...row('stuck', true), cwd: '/w', stallId: 'one' }
+  try {
+    vi.mocked(systemNotify).mockClear()
+    vi.mocked(shouldNotify).mockImplementation(event => event === 'turn_stalled')
+    useChatStore.setState({ hostId: undefined, sessionId: 'other', sessions: [stalled], continueSession: open })
+    await Promise.resolve()
+    expect(systemNotify).not.toHaveBeenCalled()
+    useChatStore.setState({ hostId: 'h' })
+    await Promise.resolve()
+    expect(systemNotify).toHaveBeenCalledTimes(1)
+    useChatStore.setState({ sessions: [{ ...stalled }] })
+    await Promise.resolve()
+    expect(systemNotify).toHaveBeenCalledTimes(1)
+    const click = vi.mocked(systemNotify).mock.calls[0][2]!.open
+    click()
+    expect(open).toHaveBeenCalledWith('stuck', '/w')
+    useChatStore.setState({ sessions: [{ ...stalled, stallId: '' }] })
+    click()
+    expect(open).toHaveBeenCalledTimes(1)
+    useChatStore.setState({ sessions: [{ ...stalled, stallId: 'two' }] })
+    await Promise.resolve()
+    expect(systemNotify).toHaveBeenCalledTimes(2)
+  } finally {
+    useChatStore.setState(previous)
+    vi.mocked(systemNotify).mockClear()
+    vi.mocked(shouldNotify).mockReset()
+  }
+})
+
 it('普通权限和范围审批按会话与收到时间去重，遵循通知设置并排除普通问题', async () => {
   const req = { sessionId: 's', requestId: 'r', method: 'provider/confirm', receivedAt: 5,
     interactionKind: 'permission', params: { questions: [{ question: 'run', options: [{ label: 'Yes' }, { label: 'No' }] }] } }

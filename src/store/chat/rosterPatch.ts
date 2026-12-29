@@ -5,32 +5,33 @@ import type { ChatState, SetState } from './types'
 const CENSUS_KEYS = ['bgRunning', 'bgCount', 'hasTasks'] as const
 
 // 每个窗格只跟踪在途请求期间更新过的行，请求完成即释放。
-const pendingReads = paneService(() => new Set<Set<string>>())
+type LiveKeys = Set<typeof CENSUS_KEYS[number] | 'stallId'>
+const pendingReads = paneService(() => new Set<Map<string, LiveKeys>>())
 
 export function beginRosterRead(get: () => ChatState) {
   const pending = pendingReads(get)
-  const changed = new Set<string>()
+  const changed = new Map<string, LiveKeys>()
   pending.add(changed)
   return { changed, finish: () => pending.delete(changed) }
 }
 
 /**
- * `/api/sessions` 在途期间若有会话收到了更新的 census 行补丁，保留补丁后的
- * census 三字段，避免旧响应把刚归零的 `bgRunning`（或刚点亮的 BG）盖回去。
+ * 在途列表请求只保留收到补丁的字段，后台任务和停滞提醒独立更新。
  */
 export function preserveRosterCensus(
   prev: SessionInfo[],
   next: SessionInfo[],
-  changed: ReadonlySet<string>,
+  changed: ReadonlyMap<string, LiveKeys>,
 ): SessionInfo[] {
   if (prev.length === 0 || next.length === 0 || !changed.size) return next
   const prevById = new Map(prev.map((s) => [s.sessionId, s] as const))
   return next.map((row) => {
-    if (!changed.has(row.sessionId)) return row
+    const keys = changed.get(row.sessionId)
+    if (!keys) return row
     const old = prevById.get(row.sessionId)
     if (!old || (old.runtimeId && row.runtimeId && old.runtimeId !== row.runtimeId)) return row
     const merged: SessionInfo = { ...row }
-    for (const key of CENSUS_KEYS) {
+    for (const key of keys) {
       if (Object.prototype.hasOwnProperty.call(old, key)) {
         Object.assign(merged, { [key]: old[key] })
       } else {
@@ -123,13 +124,19 @@ export function applyRosterPatch(
   const byId = new Map(next.map((s) => [s.sessionId, s] as const))
   let unknown = 0
   for (const row of upserted) {
-    if (CENSUS_KEYS.some((key) => row[key] !== undefined)) {
-      for (const changedIds of pendingReads(get)) changedIds.add(row.sessionId)
-    }
     const prev = byId.get(row.sessionId)
     if (!prev) {
       unknown += 1
       continue
+    }
+    const census = CENSUS_KEYS.some(key => row[key] !== undefined)
+    if (census || row.stallId !== undefined) {
+      for (const changes of pendingReads(get)) {
+        const keys: LiveKeys = changes.get(row.sessionId) ?? new Set()
+        if (census) for (const key of CENSUS_KEYS) keys.add(key)
+        if (row.stallId !== undefined) keys.add('stallId')
+        changes.set(row.sessionId, keys)
+      }
     }
     const merged: SessionInfo = { ...prev }
     const keys: string[] = []

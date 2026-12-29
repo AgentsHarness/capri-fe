@@ -44,6 +44,7 @@ export type HostSession = {
 
 
 export type SessionInfo = {
+  stallId?: string
   runtimeId?: string
   sessionId: string
   cwd?: string

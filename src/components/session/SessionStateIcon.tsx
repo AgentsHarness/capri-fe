@@ -1,5 +1,5 @@
 import { useContext, type ReactElement } from 'react'
-import { Diamond, LoaderCircle, Terminal } from 'lucide-react'
+import { Diamond, LoaderCircle, Terminal, TriangleAlert } from 'lucide-react'
 import { usePane } from '../../hooks/usePane'
 import { HostOverviews } from '../../hooks/hostOverviews'
 import { sessionActivityKind, type ActivityKind } from '../../store/chat/sessionActivity'
@@ -33,6 +33,11 @@ function SessionActivityIcon({ sessionId }: { sessionId: string }) {
   const overview = useContext(HostOverviews).get(hostId ?? '')
   const row = overview?.stale ? undefined : overview?.rows?.find(item => item.sessionId === sessionId)
   const activity = useChatStore(state => sessionActivityKind(state, sessionId, row))
+  const stalled = useChatStore(state => !state.guestIdentity && !!state.sessions.find(s => s.sessionId === sessionId)?.stallId)
+  if (stalled) return <span role="img" aria-label="会话可能已停滞" title="已 5 分钟没有新进展"
+    className="inline-flex w-[1.25em] shrink-0 items-center justify-center text-gn-orange">
+    <TriangleAlert size={14} aria-hidden />
+  </span>
   const [glyph, label] = activityIcons[activity]
   return (
     <span

@@ -46,6 +46,38 @@ export function initUiNotifications(): void {
   }
   startTitleManager()
 
+  // Host issues a new ID only after progress and another full quiet period.
+  const notifiedStalls = new Set<string>()
+  useChatStore.subscribe((s, prev) => {
+    // A direct connection may receive the roster before hello identifies the host.
+    if (!s.hostId || s.guestIdentity || (s.sessions === prev.sessions && s.hostId === prev.hostId)) return
+    for (const { sessionId, stallId } of s.sessions) {
+      if (!stallId || notifiedStalls.has(stallId)) continue
+      queueMicrotask(() => {
+        const live = useChatStore.getState()
+        if (live.guestIdentity || live.hostId !== s.hostId || notifiedStalls.has(stallId)) return
+        const row = live.sessions.find(item => item.sessionId === sessionId)
+        if (row?.stallId !== stallId) return
+        if (notifiedStalls.size >= 256) notifiedStalls.delete(notifiedStalls.values().next().value!)
+        notifiedStalls.add(stallId)
+        const title = row.title || sessionId.slice(0, 12)
+        const open = () => {
+          const state = useChatStore.getState()
+          if (!state.guestIdentity && state.hostId === s.hostId && state.sessionId !== sessionId &&
+            state.sessions.some(item => item.sessionId === sessionId && item.stallId === stallId)) {
+            void state.continueSession(sessionId, row.cwd || '')
+          }
+        }
+        if (notificationsSettings().method === 'none') return
+        const notify = shouldNotify('turn_stalled')
+        if (notify && systemNotify('会话可能已停滞', title + ' · 已 5 分钟没有新进展', { tag: stallId, open })) return
+        if (notify || (live.sessionId !== sessionId && shouldNotify('turn_stalled', true))) {
+          pushToast('「' + title + '」已 5 分钟没有新进展', { type: 'warning' })
+        }
+      })
+    }
+  })
+
   // ── approval_required: a permission request just appeared ─────────
   useChatStore.subscribe((s, prev) => {
     if (s.pending === prev.pending && s.xaiRequests === prev.xaiRequests) return
@@ -144,7 +176,7 @@ function startTitleManager(): void {
     for (const s of st.sessions) {
       const group = sessionGroupKey(s)
       if (group === 'idle') continue
-      if (group === 'awaiting') pending++
+      if (group === 'awaiting' || s.stallId) pending++
       else thinking++
       if (s.sessionId === st.sessionId) selfCounted = true
     }

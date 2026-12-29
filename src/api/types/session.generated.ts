@@ -134,6 +134,7 @@ export const SESSION_PATH = {
   "QueueRemove": "/api/queue/remove",
   "QueueReorder": "/api/queue/reorder",
   "Recent": "/api/session-summaries/workspace-list-recent",
+  "RecoverStall": "/api/session/recover-stall",
   "Rename": "/api/session-rename",
   "Respond": "/api/client-response",
   "Resume": "/api/session-resume",

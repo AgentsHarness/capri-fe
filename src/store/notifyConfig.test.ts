@@ -30,6 +30,7 @@ describe('shouldNotify', () => {
   it('always + 事件命中 → true；未知/未列事件 → false', () => {
     applyUiSettings({ notifications: { condition: 'always' } })
     expect(shouldNotify('turn_complete')).toBe(true)
+    expect(shouldNotify('turn_stalled')).toBe(true)
     expect(shouldNotify('session_ready')).toBe(false)
     expect(shouldNotify('unknown_event' as never)).toBe(false)
   })
@@ -39,6 +40,7 @@ describe('shouldNotify', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     expect(shouldNotify('approval_required')).toBe(false)
+    expect(shouldNotify('turn_stalled', true)).toBe(false)
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
     expect(shouldNotify('approval_required')).toBe(true)
   })

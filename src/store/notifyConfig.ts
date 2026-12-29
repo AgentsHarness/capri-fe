@@ -8,11 +8,11 @@ import { notificationsSettings } from './settings'
  *   method    → web Notification API (no protocol choice; "none" disables)
  *   condition → "unfocused" (default) | "always" | "never"
  *   events    → turn_complete / approval_required / session_ready /
- *               task_complete / agent_error (default turn_complete +
- *               approval_required)
+ *               task_complete / agent_error / turn_stalled
  */
 
 export type NotifEvent =
+  | 'turn_stalled'
   | 'turn_complete'
   | 'approval_required'
   | 'session_ready'
@@ -20,13 +20,14 @@ export type NotifEvent =
   | 'agent_error'
 
 const ALL_EVENTS: NotifEvent[] = [
+  'turn_stalled',
   'turn_complete',
   'approval_required',
   'session_ready',
   'task_complete',
   'agent_error',
 ]
-const DEFAULT_EVENTS: NotifEvent[] = ['turn_complete', 'approval_required']
+const DEFAULT_EVENTS: NotifEvent[] = ['turn_complete', 'approval_required', 'turn_stalled']
 
 function eventList(): NotifEvent[] {
   const cfg = notificationsSettings()
@@ -52,17 +53,17 @@ export function tabUnfocused(): boolean {
 }
 
 /** Whether an event should fire a notification right now. */
-export function shouldNotify(ev: NotifEvent): boolean {
+export function shouldNotify(ev: NotifEvent, inApp = false): boolean {
   const cond = condition()
   if (cond === 'never') return false
   if (!eventList().includes(ev)) return false
-  if (cond === 'always') return true
+  if (cond === 'always' || inApp) return true
   return tabUnfocused()
 }
 
 /** Fire a system notification; false when unavailable / not permitted
  *  (caller falls back to an in-page toast). */
-export function systemNotify(title: string, body: string): boolean {
+export function systemNotify(title: string, body: string, action?: { tag: string; open: () => void }): boolean {
   if (
     typeof Notification === 'undefined' ||
     Notification.permission !== 'granted'
@@ -70,7 +71,12 @@ export function systemNotify(title: string, body: string): boolean {
     return false
   }
   try {
-    new Notification(title, { body })
+    const notification = new Notification(title, action ? { body, tag: action.tag } : { body })
+    if (action) notification.onclick = () => {
+      window.focus()
+      notification.close()
+      action.open()
+    }
     return true
   } catch {
     return false

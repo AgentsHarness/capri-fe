@@ -113,6 +113,15 @@ describe('applyRosterPatch', () => {
 })
 
 describe('preserveRosterCensus', () => {
+  it('旧快照不能恢复已撤回的停滞提醒，独立的后台任务计数仍需更新', () => {
+    const state = stateWith([live({ stallId: 'old' })])
+    const read = beginRosterRead(() => state)
+    applyRosterPatch(bind(state), () => state, { upserted: [{ sessionId: 's1', stallId: '' }], removed: [] })
+    const result = preserveRosterCensus(state.sessions, [live({ stallId: 'old', bgRunning: 0 })], read.changed)
+    read.finish()
+    expect(result[0]).toMatchObject({ stallId: '', bgRunning: 0 })
+  })
+
   it('请求在途期间到达的显式 bgRunning:0 补丁不被旧快照盖回，status 仍取新响应', () => {
     const prev = [live({ sessionId: 'race-a', hasTasks: true, bgRunning: 2, bgCount: undefined })]
     delete prev[0].bgCount

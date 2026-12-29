@@ -1,5 +1,6 @@
 import { usePane } from '../../hooks/usePane'
 import { PendingDeliveries } from './PendingDeliveries'
+import { StalledTurn } from './StalledTurn'
 import { useLocalDraft } from './useLocalDraft'
 import { useShallow } from 'zustand/react/shallow'
 import type { ContentBlock } from '../../api/types'
@@ -616,6 +617,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     >
       <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
         {!guest && <PendingDeliveries />}
+        {!guest && <StalledTurn />}
         {savedDraft.warning}
         <fieldset disabled={disconnected} className="contents">
         <ModeSwitchBanner />

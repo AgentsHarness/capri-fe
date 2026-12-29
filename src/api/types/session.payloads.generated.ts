@@ -494,6 +494,11 @@ export type ReadySnapshot = {
   models?: unknown
 }
 
+export type RecoverStallRequest = {
+  sessionId: string
+  stallId: string
+}
+
 export type RenameRequest = {
   sessionId: string
   title: string
@@ -613,6 +618,7 @@ export type SessionState = {
   title?: string
   updatedAt?: string
   busy: boolean
+  stallId?: string
   compacting?: boolean
   awaitingInput: boolean
   lastActiveAt?: number
