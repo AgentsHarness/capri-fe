@@ -120,6 +120,30 @@ it('保留工作区摘要和恢复响应中的运行时标识', async () => {
 
 describe('history contract', () => {
   const target = { runtimeId: 'other', cwd: '/ws' }
+  it.each([
+    ['loadSessionHistory', '/api/session-updates', 502],
+    ['sessionStats', '/api/session-stats', 500],
+  ] as const)('%s 保留 Host 的原始错误，网关错误页回退到接口和状态码', async (method, path, status) => {
+    const t = rpcThis(undefined)
+    const read = () => method === 'loadSessionHistory'
+      ? sessionsRpc.loadSessionHistory.call(t, 's', '/ws')
+      : sessionsRpc.sessionStats.call(t, 's', '/ws')
+    const error = 'sqlite3: unable to open database file: CreateFile /C:: invalid filename'
+    for (const httpStatus of [status, 200]) {
+      vi.mocked(t.fetch).mockResolvedValueOnce(Response.json({ ok: false, error, code: 'db' }, { status: httpStatus }))
+      await expect(read()).rejects.toMatchObject({ message: error, httpStatus, code: 'db' })
+    }
+    for (const body of [null, '<html>Bad gateway</html>']) {
+      vi.mocked(t.fetch).mockResolvedValueOnce(new Response(body, { status }))
+      await expect(read()).rejects.toMatchObject({
+        httpStatus: status,
+        message: expect.stringMatching(new RegExp(`${path}.*${status}`)),
+      })
+    }
+    vi.mocked(t.fetch).mockResolvedValueOnce(new Response('{'))
+    await expect(read()).rejects.toThrow(path)
+  })
+
   it('distinguishes empty history from metadata and rejects unowned or malformed pages', async () => {
     const read = (page: object) => sessionsRpc.loadSessionHistory.call(rpcThis({ ok: true, ...page }), 's', '/ws')
     const empty = { sessionId: 's', updates: [] }

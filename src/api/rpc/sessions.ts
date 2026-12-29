@@ -189,6 +189,14 @@ async function readSearchStream(res: Response, request: NativeSearchRequest, pre
   }
 }
 
+// 网关可能用 HTML 或空响应替换 Host 的 JSON 错误，保留接口和 HTTP 状态供排查。
+async function readHistoryResponse(res: Response, path: string) {
+  const raw = await readRpcJson(res)
+  assertRpcOk(res, raw, `${path} 请求失败`)
+  if (!isJsonObject(raw)) throw new Error(`${path} 返回了无效的 JSON 响应 (HTTP ${res.status})`)
+  return raw
+}
+
 export const sessionsRpc = {
   async searchNativeHistory(this: TransportCore, request: NativeSearchRequest, signal?: AbortSignal, preview?: SearchPreview) {
     const path = SESSION_PATH.NativeSearch
@@ -342,9 +350,9 @@ export const sessionsRpc = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd, ...opts } satisfies UpdatesRequest),
     })
-    const data = await res.json()
-    if (!res.ok || data?.ok !== true) {
-      throw new Error(data?.error || `history failed (${res.status})`)
+    const data = await readHistoryResponse(res, SESSION_PATH.Updates)
+    if (data.ok !== true) {
+      throw new Error(responseError(data) || '会话历史响应缺少成功确认')
     }
     if (data.sessionId !== sessionId) throw new Error('会话历史归属不匹配')
     if (data.projected === 'meta' ? 'updates' in data : !Array.isArray(data.updates)) {
@@ -471,10 +479,7 @@ export const sessionsRpc = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, cwd } satisfies Target),
     })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || data.ok === false) {
-      throw new Error(data.error || `session stats failed (${res.status})`)
-    }
+    const data = await readHistoryResponse(res, SESSION_PATH.Stats)
     return parseSessionStats(data.stats)
   },
 }
