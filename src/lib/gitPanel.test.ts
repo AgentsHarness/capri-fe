@@ -7,9 +7,12 @@ import {
   clampLogColWidth,
   computeDividerWidths,
   formatGitDate,
+  numberDiffBlock,
   parseUnifiedDiffBlocks,
+  splitHunkHeader,
   statusBadge,
   toRows,
+  visibleDiffBlocks,
   type DiffHunkBlock,
 } from './gitPanel'
 
@@ -137,5 +140,30 @@ describe('toRows / statusBadge', () => {
     expect(statusBadge(staged).label).toBe('M')
     expect(statusBadge(modified).label).toBe('D')
     expect(statusBadge(untracked).label).toBe('U')
+  })
+})
+
+describe('numberDiffBlock / splitHunkHeader / visibleDiffBlocks', () => {
+  it('按 hunk 起始行号递增推导旧/新行号，并拆分上下文函数名', () => {
+    const blocks = parseUnifiedDiffBlocks(
+      'diff --git a/x b/x\n@@ -10,3 +20,3 @@ export function demo()\n ctx\n-old\n+new\n tail\n',
+    )
+    const shown = visibleDiffBlocks(blocks)
+    expect(shown).toHaveLength(1)
+    expect(splitHunkHeader(shown[0].header)).toEqual({
+      range: '@@ -10,3 +20,3 @@',
+      context: 'export function demo()',
+    })
+    expect(numberDiffBlock(shown[0])).toEqual([
+      { kind: 'equal', text: ' ctx', oldLine: 10, newLine: 20 },
+      { kind: 'delete', text: 'old', oldLine: 11 },
+      { kind: 'insert', text: 'new', newLine: 21 },
+      { kind: 'equal', text: ' tail', oldLine: 12, newLine: 22 },
+    ])
+  })
+
+  it('仅有 File Header（如二进制/纯重命名）时保留该块', () => {
+    const blocks = parseUnifiedDiffBlocks('diff --git a/a.bin b/a.bin\nBinary files differ\n')
+    expect(visibleDiffBlocks(blocks)).toEqual(blocks)
   })
 })

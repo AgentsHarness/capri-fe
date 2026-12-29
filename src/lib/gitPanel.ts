@@ -100,6 +100,62 @@ export type DiffHunkBlock = {
   rows: { kind: DiffRowKind; text: string }[]
 }
 
+export type NumberedDiffRow = {
+  kind: DiffRowKind
+  text: string
+  oldLine?: number
+  newLine?: number
+}
+
+const HUNK_HEADER_RE = /^(@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@)(.*)$/
+
+/** 拆分 hunk 头为范围段与上下文函数名，便于 Diff 块头层次化渲染。 */
+export function splitHunkHeader(header: string): { range: string; context: string } {
+  const m = HUNK_HEADER_RE.exec(header)
+  if (!m) return { range: header, context: '' }
+  return { range: m[1], context: m[4].trim() }
+}
+
+/** 为 unified diff 块内的每一行推导旧/新文件行号（不改变原块数据结构）。 */
+export function numberDiffBlock(block: DiffHunkBlock): NumberedDiffRow[] {
+  const m = HUNK_HEADER_RE.exec(block.header)
+  let oldLine = m ? Number(m[2]) : undefined
+  let newLine = m ? Number(m[3]) : undefined
+  return block.rows.map((row) => {
+    if (row.kind === 'delete') {
+      const cur = oldLine
+      if (oldLine !== undefined) oldLine++
+      return { ...row, oldLine: cur }
+    }
+    if (row.kind === 'insert') {
+      const cur = newLine
+      if (newLine !== undefined) newLine++
+      return { ...row, newLine: cur }
+    }
+    if (row.kind === 'equal') {
+      const curOld = oldLine
+      const curNew = newLine
+      if (oldLine !== undefined) oldLine++
+      if (newLine !== undefined) newLine++
+      return { ...row, oldLine: curOld, newLine: curNew }
+    }
+    return row
+  })
+}
+
+/** 若存在正文 hunk，则隐藏纯元信息 File Header 块；仅含元信息（重命名/二进制）时保留。 */
+export function visibleDiffBlocks(blocks: DiffHunkBlock[]): DiffHunkBlock[] {
+  const content = blocks.filter((b) => b.header !== 'File Header')
+  return content.length > 0 ? content : blocks
+}
+
+/** 键盘 ↑/↓ 在列表中循环步进下一索引；未选中时 ↓ 取首项、↑ 取末项。 */
+export function stepListIndex(current: number, length: number, delta: 1 | -1): number {
+  if (length <= 0) return -1
+  if (current < 0) return delta > 0 ? 0 : length - 1
+  return (current + delta + length) % length
+}
+
 export function parseUnifiedDiffBlocks(patch: string): DiffHunkBlock[] {
   const blocks: DiffHunkBlock[] = []
   const raw = patch.replace(/\n$/, '').split('\n')

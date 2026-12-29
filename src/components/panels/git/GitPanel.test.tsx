@@ -152,7 +152,7 @@ describe('GitPanel — 打开/关闭与状态', () => {
     expect(
       screen.getByTitle('落后本地跟踪分支的提交')?.textContent,
     ).toContain('1')
-    expect(screen.getByText('1 staged · 1 modified · 1 untracked')).not.toBeNull()
+    expect(screen.getByRole('tab', { name: '变更' }).textContent).toContain('3')
     expect(screen.getByText('已暂存')).not.toBeNull()
     expect(screen.getByText('已修改')).not.toBeNull()
     expect(screen.getByText('未跟踪')).not.toBeNull()
@@ -242,10 +242,11 @@ describe('GitPanel — diff 预览', () => {
     })
     render(<GitPanel open onClose={() => {}} />)
     fireEvent.click(await screen.findByText('a.ts'))
-    expect(await screen.findByText(/diff · a.ts/)).not.toBeNull()
+    expect(await screen.findByRole('button', { name: '复制文件路径' })).not.toBeNull()
     expect(screen.getByText('old line')).not.toBeNull()
     expect(screen.getByText('new line')).not.toBeNull()
-    // 验证 @@ 块信息不重复出现（之前曾出现 hunk header 与 diff row 双重渲染）
+    // 跳过冗余 File Header 行（diff --git / index / --- / +++），并验证 @@ 块头只出现一次
+    expect(screen.queryByText(/diff --git/)).toBeNull()
     expect(screen.getAllByText(/@@ -1 \+1 @@/)).toHaveLength(1)
     expect(transport.workspaceGitDiff).toHaveBeenCalledWith({
       cwd: '/work',
@@ -296,7 +297,7 @@ describe('GitPanel — diff 预览', () => {
     render(<GitPanel open onClose={() => {}} />)
     const row = await screen.findByText('a.ts')
     fireEvent.click(row)
-    await screen.findByText(/diff · a.ts/)
+    await screen.findByText('y')
     fireEvent.click(row)
     expect(await screen.findByText('选择左侧文件查看 diff')).not.toBeNull()
   })
@@ -354,12 +355,16 @@ describe('GitPanel — 操作按钮', () => {
     )
   })
 
-  it('commit：按钮与 Enter 提交；amend 附带 amend 标记', async () => {
+  it('commit：按钮与 Enter 提交；Shift+Enter 不提交；amend 附带 amend 标记', async () => {
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
-    const input = screen.getByPlaceholderText('提交信息（Enter 提交）')
+    const input = screen.getByPlaceholderText(/提交信息/)
     fireEvent.change(input, { target: { value: 'fix: 修 bug' } })
-    fireEvent.click(screen.getByRole('button', { name: 'commit' }))
+    // Shift+Enter 仅换行，不触发提交
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+    expect(transport.gitCommit).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交 (1)' }))
     await waitFor(() =>
       expect(transport.gitCommit).toHaveBeenCalledWith({
         cwd: '/work',
@@ -367,7 +372,7 @@ describe('GitPanel — 操作按钮', () => {
       }),
     )
     fireEvent.change(input, { target: { value: 'amend it' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: 'amend' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '修订上次' }))
     fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() =>
       expect(transport.gitCommit).toHaveBeenCalledWith({
@@ -381,7 +386,7 @@ describe('GitPanel — 操作按钮', () => {
   it('stash 按钮 → gitStash', async () => {
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
-    fireEvent.click(screen.getByRole('button', { name: 'stash' }))
+    fireEvent.click(screen.getByRole('button', { name: '贮藏' }))
     await waitFor(() => expect(transport.gitStash).toHaveBeenCalledWith({ cwd: '/work' }))
   })
 
@@ -452,14 +457,40 @@ describe('GitPanel — 操作按钮', () => {
     }
   })
 
-  it('当前分支按钮禁用；操作失败 → opError 行', async () => {
+  it('当前分支按钮禁用；操作失败 → 可关闭的 opError 行', async () => {
     transport.gitStage.mockRejectedValue(new Error('stage boom'))
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
     fireEvent.click(screen.getAllByRole('button', { name: 'stage' })[0])
     expect(await screen.findByText(/stage c\.ts 失败: stage boom/)).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '关闭错误提示' }))
+    expect(screen.queryByText(/stage c\.ts 失败: stage boom/)).toBeNull()
     fireEvent.click(screen.getByRole('tab', { name: '分支与同步' }))
     expect(screen.getByRole('button', { name: /main/ })).toBeDisabled()
+  })
+
+  it('diff 顶栏直操作可直接取消暂存/暂存当前预览文件，键盘上下键切换选中文件', async () => {
+    transport.workspaceGitDiff.mockResolvedValue({
+      files: [{ path: 'a.ts', type: 'edit', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-a\n+b' }],
+    })
+    render(<GitPanel open onClose={() => {}} />)
+    await screen.findByText('a.ts')
+
+    // 键盘 ↓ 选中首个文件 a.ts
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    const unstageHeaderBtn = await screen.findByRole('button', { name: '取消暂存当前文件' })
+    fireEvent.click(unstageHeaderBtn)
+    await waitFor(() =>
+      expect(transport.gitUnstage).toHaveBeenCalledWith({ cwd: '/work', paths: ['a.ts'] }),
+    )
+
+    // 键盘 ↓ 切到下一个文件 c.ts
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    const stageHeaderBtn = await screen.findByRole('button', { name: '暂存当前文件' })
+    fireEvent.click(stageHeaderBtn)
+    await waitFor(() =>
+      expect(transport.gitStage).toHaveBeenCalledWith({ cwd: '/work', paths: ['c.ts'] }),
+    )
   })
 })
 
@@ -513,9 +544,7 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
     const { container } = render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
     fireEvent.click(screen.getByRole('tab', { name: '历史' }))
-    const detailPlaceholder = await screen.findByText('选择左侧提交查看详细信息')
-    expect(detailPlaceholder).toHaveClass('sm:w-[320px]', 'sm:shrink-0')
-    // HEAD 锚点 chip 与提交行可能出现同文案（同一提交），用 getAllByText
+    expect(await screen.findByText('选择左侧提交查看详情')).not.toBeNull()
     expect((await screen.findAllByText('feat: add awesome feature')).length).toBeGreaterThanOrEqual(1)
     expect(container.querySelector('svg circle')).not.toBeNull()
     expect(screen.getAllByText('1234567').length).toBeGreaterThanOrEqual(1)
@@ -542,14 +571,14 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
     await waitFor(() => expect(transport.gitPush).toHaveBeenCalledWith({ cwd: '/work' }))
   })
 
-  it('新建分支与删除分支', async () => {
+  it('新建分支（含回车提交）与两步确认删除分支', async () => {
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
     fireEvent.click(screen.getByRole('tab', { name: '分支与同步' }))
 
     const input = await screen.findByPlaceholderText('新分支名称')
     fireEvent.change(input, { target: { value: 'feature/mobile-git' } })
-    fireEvent.click(screen.getByRole('button', { name: '新建' }))
+    fireEvent.keyDown(input, { key: 'Enter' })
     await waitFor(() =>
       expect(transport.gitBranchCreate).toHaveBeenCalledWith({
         cwd: '/work',
@@ -558,9 +587,11 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
       }),
     )
 
-    // 删除 dev 分支（非当前分支）
-    const deleteBtns = screen.getAllByTitle('删除此分支')
-    fireEvent.click(deleteBtns[0])
+    // 删除 dev 分支需两步确认：首次点击仅武装，不直接删除
+    const deleteBtn = screen.getByRole('button', { name: '删除此分支' })
+    fireEvent.click(deleteBtn)
+    expect(transport.gitBranchDelete).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '确认删除分支' }))
     await waitFor(() =>
       expect(transport.gitBranchDelete).toHaveBeenCalledWith({
         cwd: '/work',
@@ -570,13 +601,13 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
     )
   })
 
-  it('Stash 列表管理：Pop 与 Drop', async () => {
+  it('Stash 列表管理：应用与两步删除', async () => {
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
     fireEvent.click(screen.getByRole('tab', { name: '分支与同步' }))
 
     expect(await screen.findByText('WIP on main')).not.toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Pop' }))
+    fireEvent.click(screen.getByRole('button', { name: '应用' }))
     await waitFor(() =>
       expect(transport.gitStashPop).toHaveBeenCalledWith({
         cwd: '/work',
@@ -584,8 +615,8 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
       }),
     )
 
-    // Drop 两段确认
-    fireEvent.click(screen.getByRole('button', { name: 'Drop' }))
+    // 删除两段确认
+    fireEvent.click(screen.getByRole('button', { name: '删除' }))
     expect(screen.getByRole('button', { name: '确认？' })).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '确认？' }))
     await waitFor(() =>
@@ -674,13 +705,13 @@ describe('GitPanel — 移动端多Tab与高级特性', () => {
     fireEvent.change(searchInput, { target: { value: '' } })
     expect(screen.getAllByText('feat(ui): idea git log layout').length).toBeGreaterThanOrEqual(1)
 
-    // 点击提交查看详情与 diff
+    // 点击提交查看详情与 diff，并支持桌面关闭详情
     const selectedCommitText = screen
       .getAllByText('feat(ui): idea git log layout')
       .find((el) => el.closest('button.group'))!
     fireEvent.click(selectedCommitText)
-    expect(await screen.findByText(/提交：/)).not.toBeNull()
-    expect(selectedCommitText.closest('button')).toHaveClass('ring-1', 'ring-inset', 'ring-gn-cyan/60')
+    expect(await screen.findByRole('button', { name: '关闭提交详情' })).not.toBeNull()
+    expect(selectedCommitText.closest('button')).toHaveAttribute('aria-current', 'true')
     // 完整提交信息 body 展示（RTL 默认归一化换行，用正则匹配）
     expect(screen.getByText(/多行 body 说明第一行/)).not.toBeNull()
     expect(screen.getByText(/第二行$/)).not.toBeNull()
@@ -843,7 +874,7 @@ describe('GitPanel — Host 工作区', () => {
       : { commits: [commit], hasMore: true })
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
-    expect(screen.queryAllByRole('button', { name: /^(stage|unstage|discard|commit|stash)$/ })).toHaveLength(0)
+    expect(screen.queryAllByRole('button', { name: /^(stage|unstage|discard|提交|贮藏)/ })).toHaveLength(0)
     fireEvent.click(screen.getByRole('tab', { name: '历史' }))
     fireEvent.click(await screen.findByRole('button', { name: '加载更多' }))
     expect(await screen.findByText('older commit')).toBeInTheDocument()
@@ -851,7 +882,7 @@ describe('GitPanel — Host 工作区', () => {
     fireEvent.click(screen.getByRole('tab', { name: '分支与同步' }))
     expect(await screen.findByText('WIP on main')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /dev/ })).toBeDisabled()
-    expect(screen.queryAllByRole('button', { name: /Fetch|Pull|Push|Pop|Drop/ })).toHaveLength(0)
+    expect(screen.queryAllByRole('button', { name: /Fetch|Pull|Push|应用|删除|贮藏当前改动/ })).toHaveLength(0)
     expect(transport.gitFetch).not.toHaveBeenCalled()
   })
 
@@ -886,10 +917,10 @@ describe('GitPanel — Host 工作区', () => {
     transport.workspaceGitStatus.mockResolvedValueOnce(repo).mockResolvedValue({ ...repo, commit: 'first' })
     render(<GitPanel open onClose={() => {}} />)
     await screen.findByText('a.ts')
-    expect(screen.getByRole('checkbox', { name: 'amend' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'stash' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: '修订上次' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '贮藏' })).toBeDisabled()
     fireEvent.click(screen.getByTitle('重新拉取 git 状态'))
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'amend' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: '修订上次' })).toBeEnabled())
     fireEvent.click(screen.getByRole('tab', { name: '分支与同步' }))
     expect(screen.getByRole('button', { name: /Pull/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /Push/ })).toBeEnabled()
