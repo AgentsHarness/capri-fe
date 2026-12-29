@@ -62,8 +62,9 @@ describe('ToastStack', () => {
     const { container } = render(<ToastStack />)
     const region = container.querySelector('[role="region"]')
     expect(region).not.toBeNull()
-    // 移动端：top-3 居中
-    expect(region?.className).toContain('top-3')
+    // 移动端：顶部居中并避让安全区，层级高于顶栏与嵌套弹窗（z-[60]），低于全屏访客门禁（z-[70]）
+    expect(region?.className).toContain('top-[max(0.75rem,env(safe-area-inset-top))]')
+    expect(region?.className).toContain('z-[65]')
     expect(region?.className).toContain('left-1/2')
     expect(region?.className).toContain('-translate-x-1/2')
     // 网页端：sm:top-14 sm:right-6

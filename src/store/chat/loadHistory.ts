@@ -11,7 +11,7 @@ import { modesFor } from './modePersist'
 import { workspaceScope } from './workspace'
 import { formatTurnDuration } from './format'
 import { toolCallIdOf, toolsFor } from './tools'
-import { streamFor, flushLiveStream, sealThought } from './stream'
+import { streamFor, flushLiveStream, sealThought, sealThoughtVisual } from './stream'
 import { settleTurnEntries } from './turnLifecycle'
 import { hasLiveRunningWork } from './topTasks'
 import { topTaskFrom } from './tasks'
@@ -454,7 +454,19 @@ export async function loadHistory(
       // loadMore 的首条 user 触发 sealThought 会删掉空壳，length 收缩，
       // 新 user 落入「已加载区」被 merge 甩到时间线末尾。
       const flushed = flushLiveStream(get())
-      const sealed = sealThought(flushed)
+      const openThought =
+        flushed.openThoughtId != null
+          ? flushed.entries.findLast(
+              (e): e is Extract<ScrollEntry, { kind: 'thought' }> =>
+                e.id === flushed.openThoughtId && e.kind === 'thought',
+            )
+          : undefined
+      const keepOpenThought =
+        replayMeta.turnOpen && openThought != null && !openThought.liteOmitted
+      // 进行中回合的非精简思考保留 openThoughtId（仅视觉收口），重连后
+      // 同 thoughtId 的后续分片才能续写同一块并收到完整耗时；已结束回合
+      // 或精简占位行（正文为 '…'）仍照常彻底封口。
+      const sealed = keepOpenThought ? sealThoughtVisual(flushed) : sealThought(flushed)
       // 回放条目补盖信封 msgSeq；全部带 msgSeq 时按其稳定排序（契约：
       // 任一条目缺失则完全保持现有行为，不排序）。lite 投影过的工具行再补
       // 盖 msgSeqEnd / liteOmitted（展开时按区间回拉全量正文的坐标）。

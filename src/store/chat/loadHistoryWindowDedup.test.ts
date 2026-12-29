@@ -390,5 +390,112 @@ describe('loadHistory 窗口缓冲去重（snapTail 毫秒边界）', () => {
       '最终回复真正新内容',
     )
   })
+
+  it('进行中回合重连快照保留未完成思考的 openThoughtId，后续同 thoughtId 分片续写并补上耗时', async () => {
+    const snap = [
+      envelope(
+        'user_message_chunk',
+        { type: 'text', text: '问题' },
+        { agentTimestampMs: T - 2000, turnStartMs: T - 2000 },
+      ),
+      envelope(
+        'agent_thought_chunk',
+        { type: 'text', text: '第一段\n\n' },
+        {
+          thoughtId: 'turn:0',
+          thoughtStartMs: T - 1500,
+          streamStartMs: T - 1500,
+          turnStartMs: T - 2000,
+          agentTimestampMs: T - 1000,
+        },
+      ),
+    ]
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue({
+      updates: snap,
+      promptStarts: [0],
+      totalCount: snap.length,
+      hasMore: false,
+    } as never)
+
+    await useChatStore.getState().loadHistory(SID, CWD)
+    const afterLoad = useChatStore.getState()
+    const first = afterLoad.entries.find((e) => e.kind === 'thought')
+    expect(first).toBeDefined()
+    expect(first?.kind === 'thought' && first.streaming).toBe(false)
+    expect(afterLoad.openThoughtId).toBe(first?.id)
+
+    useChatStore.getState().handleEvent({
+      type: 'thought',
+      text: '第二段',
+      thoughtId: 'turn:0',
+      thoughtStartMs: T - 1500,
+      streamStartMs: T - 1500,
+      turnStartMs: T - 2000,
+      agentTimestampMs: T + 100,
+      sessionId: SID,
+    } as AcpEvent)
+    await new Promise((r) => requestAnimationFrame(r))
+
+    useChatStore.getState().handleEvent({
+      type: 'thought',
+      text: '',
+      thoughtId: 'turn:0',
+      thoughtStartMs: T - 1500,
+      thoughtEndMs: T + 10_011,
+      streamStartMs: T - 1500,
+      turnStartMs: T - 2000,
+      sessionId: SID,
+    } as AcpEvent)
+
+    const thoughts = useChatStore.getState().entries.filter((e) => e.kind === 'thought')
+    expect(thoughts).toHaveLength(1)
+    expect(thoughts[0]).toMatchObject({
+      thoughtId: 'turn:0',
+      text: '第一段\n\n第二段',
+      streaming: false,
+      elapsed: '11s',
+    })
+    expect(useChatStore.getState().openThoughtId).toBeUndefined()
+  })
+
+  it('进行中回合末尾是精简占位思考时仍封口，避免把 live 分片拼进占位符', async () => {
+    const snap = [
+      envelope(
+        'user_message_chunk',
+        { type: 'text', text: '问题' },
+        { agentTimestampMs: T - 2000, turnStartMs: T - 2000 },
+      ),
+      {
+        timestamp: coarseSec,
+        method: 'session/update',
+        params: {
+          sessionId: SID,
+          update: {
+            sessionUpdate: 'agent_thought_chunk',
+            content: { type: 'text', text: '…' },
+            _meta: { lite: { omitted: 120 } },
+          },
+          _meta: {
+            thoughtId: 'turn:0',
+            thoughtStartMs: T - 1500,
+            streamStartMs: T - 1500,
+            turnStartMs: T - 2000,
+            agentTimestampMs: T - 1000,
+          },
+        },
+      },
+    ]
+    vi.mocked(transport.loadSessionHistory).mockResolvedValue({
+      updates: snap,
+      promptStarts: [0],
+      totalCount: snap.length,
+      hasMore: false,
+    } as never)
+
+    await useChatStore.getState().loadHistory(SID, CWD)
+    const thought = useChatStore.getState().entries.find((e) => e.kind === 'thought')
+    expect(thought?.kind === 'thought' && (thought.liteOmitted ?? 0) > 0).toBe(true)
+    expect(useChatStore.getState().openThoughtId).toBeUndefined()
+  })
 }
 )
