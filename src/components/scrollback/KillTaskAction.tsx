@@ -98,7 +98,7 @@ export function KillTaskAction({
           codexIcon={{ icon: CircleStop, label: '终止后台任务' }}
           busyLabel="kill"
           busy={killing}
-          title="x.ai/task/kill"
+          title="终止后台任务"
           onRun={() => setOpen((v) => !v)}
         />
       </span>

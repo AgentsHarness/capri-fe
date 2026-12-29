@@ -62,7 +62,7 @@ describe('refreshTaskOutput', () => {
 
   it('Codex 重开已退出的终端时保留完成事件的输出，只查询仍在运行的终端', async () => {
     const h = bind(makeState({
-      ...connectedRuntime('codex', { taskOutput: true }),
+      ...connectedRuntime('codex', { taskOutput: true, taskOutputLiveOnly: true }),
       activityFinished: new Set(['t1']),
       viewerTask: { taskId: 't1', running: false, completed: true, output: 'final' },
     }))

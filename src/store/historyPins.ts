@@ -10,7 +10,6 @@ import { clampGroupHoldMs } from '../scrollback/groupHold'
 import {
   alive,
   createSiteId,
-  entriesFromView,
   feKey,
   hubOnlyKey,
   maxAt,
@@ -152,28 +151,6 @@ function project(entries: PrefsEntries): PrefsView {
   }
 }
 
-function toStringList(v: unknown): string[] {
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-}
-
-function toTodoMap(v: unknown): Record<string, string> {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
-  const out: Record<string, string> = {}
-  for (const [k, val] of Object.entries(v)) {
-    if (val === 'todo' || val === 'completed') out[k] = val
-  }
-  return out
-}
-
-function toBoolMap(v: unknown): Record<string, boolean> {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
-  const out: Record<string, boolean> = {}
-  for (const [k, val] of Object.entries(v)) {
-    if (typeof val === 'boolean') out[k] = val
-  }
-  return out
-}
-
 /** 来路不明的 entries 先过类型闸（手改存储 / 半截写入都不能进内存）。 */
 function sanitizeEntries(v: unknown): PrefsEntries {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
@@ -200,31 +177,14 @@ function loadSiteId(): string {
   return fresh
 }
 
-/**
- * 读本地缓存：v3（{v:3, entries}）直接用；v2（带 todos 的快照）与 v1（只有
- * 置顶的 {workspaces, sessions}）物化成条目并标 `at = 0`（理由见文件头）。
- */
+/** 读本地缓存：只接受 v3（{v:3, entries}）。 */
 function load(): { entries: PrefsEntries; site: string } {
   const site = loadSiteId()
   const parsed = loadJSON<Record<string, unknown>>(PIN_KEY, {})
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { entries: {}, site }
-  if (parsed.v === 3) return { entries: readCache(parsed.entries), site }
-  const view =
-    'todos' in parsed
-      ? {
-          pinnedWorkspaces: toStringList(parsed.pinnedWorkspaces),
-          pinnedSessions: toStringList(parsed.pinnedSessions),
-          todos: toTodoMap(parsed.todos),
-          fePrefs: toBoolMap(parsed.fePrefs),
-        }
-      : {
-          // v1：{ workspaces, sessions } —— 旧版置顶本来就是全 host 共享的。
-          pinnedWorkspaces: toStringList(parsed.workspaces),
-          pinnedSessions: toStringList(parsed.sessions),
-          todos: {},
-          fePrefs: {},
-        }
-  return { entries: entriesFromView(view, 0, `${site}-legacy`), site }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.v !== 3) {
+    return { entries: {}, site }
+  }
+  return { entries: readCache(parsed.entries), site }
 }
 
 function cacheableEntries(entries: PrefsEntries): PrefsEntries {

@@ -1,6 +1,6 @@
 import { currentRuntime, viewRuntime } from '../runtimes'
 import { modelAccess } from '../modelCatalog'
-import { runtimeModeSnapshot } from '../runtimeModes'
+import { observedRuntimeMode } from '../runtimeModes'
 import { applyCommandUpdate } from '../commandCatalog'
 import type { AcpEvent } from '../../../api/types'
 import { queueFor } from '../../promptQueue'
@@ -8,15 +8,8 @@ import type { ChatState, SetState } from '../types'
 import { globalsFor } from '../globals'
 import { extractModeFlags, sessionModesPatch } from '../modeApply'
 import { modesFor } from '../modePersist'
-import { adoptTurn, finalizeTurn, turnFailureMarkerSuppressed } from '../turnLifecycle'
-import {
-  promptIdMismatch,
-  turnIsLive,
-  turnEndMarkerText,
-  cancellationContextText,
-  cancelTriggerOf,
-  tailHasCancellationDetail,
-} from '../turnStatus'
+import { adoptTurn } from '../turnLifecycle'
+import { turnIsLive } from '../turnStatus'
 import { parseConfigOptions } from '../model'
 import { appendEntry } from '../entries'
 import { flushLiveStream, sealThought } from '../stream'
@@ -56,115 +49,45 @@ export function handleExtMiscEvent(
       // scheduled_task_created / _deleted / _fired 与 follow_ups 已由归一入口
       // （events/normalize.ts）转交到 events/sessionNotif.ts 的唯一分发点
       // （notifApps），本文件不再重复注册。
-      case 'scheduled_task_inject_prompt':
-        // TUI enqueues the cron prompt (driver-only); scrollback comes from
-        // the resulting UserMessageChunk, classified as is_cron. FE is not
-        // the driver — ignore the inject signal and wait for user_chunk.
-        break
-      case 'prompt_complete': {
-        // 多会话广播（host withSid 约定）：非当前会话的回合终态忽略——
-        // 否则后台回合的 prompt_complete 会把当前会话的回合错误收尾。
+      case 'mcp_elicit_complete': {
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
-        // Agent-side turn end: x.ai/session/prompt_complete fires for EVERY
-        // prompt turn — user-sent turns also get a host `done`, but
-        // scheduled injections end with only this.
-        //
-        // 回合身份校验（TUI finalize_turn_from_terminal exact-pid 匹配）：
-        // payload 带 promptId（v2 host 保证回显）且与当前回合不符或缺失
-        // → 上一个回合的迟到广播（RPC 与 live 通道乱序、hub 缓冲重放、
-        // 队列收养窗口）——绝不能收口新回合：新回合刚锚定
-        // （conn=busy、turnStartedAt=现在），被它收口会渲染
-        // "Worked for 0.0s" 假标记并清掉新回合的锚。
-        const s = get()
-        if (s.conn !== 'busy') break
-        if (promptIdMismatch(ev.params, s.currentPromptId)) break
-        // stop_reason 原样携带（shell PromptCompletePayload）——失败/取消
-        // 回合必须渲染 TurnFailed / TurnCancelled，而不是 "Worked for"。
-        const p = (ev.params ?? {}) as Record<string, unknown>
-        const stopReason =
-          typeof p.stopReason === 'string'
-            ? p.stopReason
-            : typeof p.stop_reason === 'string'
-              ? p.stop_reason
-              : undefined
-        const agentResult =
-          typeof p.agentResult === 'string'
-            ? p.agentResult
-            : typeof p.agent_result === 'string'
-              ? p.agent_result
-              : undefined
-        // 与 `done` 同款收口（finalizeTurn：hasOutput / bashTurn / turnIsLive
-        // 守卫 + 幂等 settle）；失败/取消标记是本 rail 的职责（done 对
-        // error/rate_limit 不追加标记），收口后按 tailAlreadyTurnEnded
-        // 去重补渲染（TUI viewer 的 stop_reason 映射同款）。
-        // cancellationContext（1.0.9+ agent 顶层新增）：hook/tool 级取消
-        // 原因，取消标记后补一行细节；旧 agent 无该键，静默跳过。
-        // send_now 是「取消并立即发送」，TUI terminal_marker 的
-        // send_now_cancel 臂不画任何取消行——这里同样全抑制。
-        const sendNowCancel = cancelTriggerOf(p) === 'send_now'
-        const railEndTs = s.turnStartedAt
-        finalizeTurn(set, get, stopReason)
-        if (
-          (stopReason === 'error' ||
-            stopReason === 'rate_limit' ||
-            stopReason === 'cancelled') &&
-          !sendNowCancel &&
-          // 失败回合若 retry 横幅已报过 reason，标记让位（TUI 抑制臂；
-          // cancelled 走 tailAlreadyTurnEnded 那一半，不受横幅影响）。
-          !turnFailureMarkerSuppressed(get().entries, stopReason)
-        ) {
-          const { text, warning } = turnEndMarkerText(
-            stopReason,
-            agentResult,
-            railEndTs != null ? Date.now() - railEndTs : undefined,
+        if (ev.elicitationId) {
+          elicitationFor(get).dismissUrlWait(
+            get().hostId,
+            ev.sessionId ?? get().sessionId,
+            ev.elicitationId,
+            ev.serverName,
           )
-          appendEntry(set, {
-            kind: 'session_event',
-            text,
-            ...(warning ? { warning } : {}),
-          })
-        }
-        // cancellationContext（1.0.9+ agent 顶层新增）：hook/tool 级取消
-        // 原因，取消标记后补一行细节；旧 agent 无该键，静默跳过。
-        // turn_completed rail 同回合也会渲染同文本行，按尾部去重。
-        const cancelDetail = sendNowCancel ? undefined : cancellationContextText(p)
-        if (
-          cancelDetail &&
-          !tailHasCancellationDetail(get().entries, cancelDetail)
-        ) {
-          appendEntry(set, { kind: 'session_event', text: cancelDetail })
         }
         break
       }
       case 'ext_notification': {
-        // 新建会话的阶段进度只用于诊断，最终状态由创建响应提供。
-        if (ev.method === 'x.ai/session/setup') break
-        // x.ai/mcp/elicit_complete 没有 typed 事件：URL 征询在接受之后还
-        // 留着等待卡，服务器完成时用这条通知关掉。
-        if (ev.method === 'x.ai/mcp/elicit_complete') {
-          const p = ev.params ?? {}
-          const id = typeof p.elicitationId === 'string' ? p.elicitationId : ''
-          const server = typeof p.serverName === 'string' ? p.serverName : undefined
-          const sessionId = typeof p.sessionId === 'string' ? p.sessionId : get().sessionId
-          if (id) elicitationFor(get).dismissUrlWait(get().hostId, sessionId, id, server)
-          break
-        }
-        // Unknown x.ai/* notification — render a dim status line so nothing
+        // Unknown extension notification — render a dim status line so nothing
         // is silently dropped (matches the host's generic forwarding).
         appendEntry(set, {
           kind: 'status',
-          text: `扩展通知: ${ev.method ?? 'x.ai/*'}`,
+          text: `扩展通知: ${ev.method ?? 'unknown'}`,
         })
         break
       }
-      case 'search_fuzzy_status': break
       case 'modes_update': {
         const sid = ev.sessionId
         if (currentRuntime(get())?.capabilities.sessionModes) {
-          if (sid && sid === get().sessionId) set(s => ({
-            runtimeModeRevision: (s.runtimeModeRevision ?? 0) + 1,
-            runtimeModeSnapshot: runtimeModeSnapshot(s, ev.modes),
-          }))
+          if (sid && sid !== get().sessionId) {
+            const flags = extractModeFlags(ev.modes)
+            if (typeof flags?.planMode === 'boolean') savePlanMode(sid, flags.planMode)
+            break
+          }
+          if (!sid || sid === get().sessionId) {
+            const snap = observedRuntimeMode(get(), ev.modes).runtimeModeSnapshot
+            const patch = sessionModesPatch(get, ev.modes)
+            if (sid && typeof patch?.planMode === 'boolean') savePlanMode(sid, patch.planMode)
+            set(s => ({
+              runtimeModeRevision: (s.runtimeModeRevision ?? 0) + 1,
+              ...(snap ? { runtimeModeSnapshot: snap } : {}),
+              ...(patch ?? {}),
+            }))
+          }
           break
         }
         // 多会话广播守卫（同 ready/model）：非当前会话的 modes 快照

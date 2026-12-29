@@ -1,5 +1,8 @@
 import { paneService } from '../paneScope'
 import { currentExtension, feature } from './extensions'
+import { currentRuntime, viewRuntime } from './runtimes'
+import { confirmedRuntimeMode } from './modeSnapshot'
+import type { RuntimeModes } from '../../api/types/session.payloads.generated'
 import {
   loadJSON,
   loadStr,
@@ -28,21 +31,14 @@ export const MODE_FLAGS_KEY = KEY.modeFlags
 /** Per-session plan-mode copies (replay/current_mode_update is the authority). */
 export const PLAN_FLAGS_KEY = KEY.planModes
 
-/** 旧记录 / 旧调用方还会带 yoloMode、autoMode；读入时归一到 permissionMode。 */
-export type LegacyModeFlags = ModeFlags & {
-  yoloMode?: boolean
-  autoMode?: boolean
-}
-
 /**
  * Normalize mode flags for persistence: only a confirmed non-ask write
  * (permissionMode auto / always-approve) or an explicit ask write
  * (`confirmedAsk`) is a record. Hello-ask echos land as ask — those are
  * the agent's default, not a client write, and must not shadow
- * config.toml on maybeReseed. Old four-field records ({yoloMode, autoMode,
- * permissionMode}) migrate here.
+ * config.toml on maybeReseed.
  */
-export function normalizeModeFlags(flags: LegacyModeFlags): ModeFlags {
+export function normalizeModeFlags(flags: ModeFlags): ModeFlags {
   const permission = permissionOf(flags)
   if (permission !== 'ask') return { permissionMode: permission }
   return flags.confirmedAsk === true ? { confirmedAsk: true } : {}
@@ -107,7 +103,7 @@ export function permissionFlagsFromUi(ui?: Record<string, unknown>): ModeFlags {
 export type PermissionModeLabel = PermissionMode
 
 /** Canonical label for flags — same function the settings row and `_meta` share. */
-export function permissionLabelFromFlags(flags: LegacyModeFlags): PermissionModeLabel {
+export function permissionLabelFromFlags(flags: ModeFlags): PermissionModeLabel {
   return permissionOf(flags)
 }
 
@@ -130,12 +126,8 @@ export function permissionModeFromSnapshot(mode: unknown): ModeFlags {
   return { permissionMode: normalizePermissionMode(mode) }
 }
 
-function hasModeSignal(flags: LegacyModeFlags): boolean {
-  return (
-    flags.permissionMode !== undefined ||
-    typeof flags.yoloMode === 'boolean' ||
-    typeof flags.autoMode === 'boolean'
-  )
+function hasModeSignal(flags: ModeFlags): boolean {
+  return flags.permissionMode !== undefined
 }
 
 /**
@@ -148,8 +140,8 @@ function hasModeSignal(flags: LegacyModeFlags): boolean {
  * appeared.
  */
 export function sessionModeFlags(
-  saved: LegacyModeFlags,
-  defaults: LegacyModeFlags,
+  saved: ModeFlags,
+  defaults: ModeFlags,
 ): ModeFlags {
   const savedFlags = normalizeModeFlags(saved)
   if (savedFlags.permissionMode !== undefined) return savedFlags
@@ -165,8 +157,8 @@ export function sessionModeFlags(
  * Never paints config.toml. A failed / in-flight seed stays ask.
  */
 export function resolveDisplayModeFlags(
-  saved: LegacyModeFlags,
-  snap: LegacyModeFlags,
+  saved: ModeFlags,
+  snap: ModeFlags,
   opts?: { confirmedWrite?: boolean },
 ): ModeFlags {
   const snapshot = permissionOf(snap)
@@ -273,7 +265,7 @@ export function applyDensityDefaults(
  * silently switching an always-approve-configured agent to auto.
  */
 export function permissionSeedMeta(
-  flags: LegacyModeFlags,
+  flags: ModeFlags,
 ): { yoloMode: boolean; autoMode: boolean } | undefined {
   const permission = permissionOf(flags)
   if (permission === 'always-approve') return { yoloMode: true, autoMode: false }
@@ -310,15 +302,13 @@ export const modesFor = paneService((pane) => {
     // map）或未知结构读出来就是 {}，绝不把杂散 key 展开进 store。
     const o = parsed as Record<string, unknown>
     return normalizeModeFlags({
-      yoloMode: typeof o.yoloMode === 'boolean' ? o.yoloMode : undefined,
-      autoMode: typeof o.autoMode === 'boolean' ? o.autoMode : undefined,
       permissionMode: typeof o.permissionMode === 'string' ? o.permissionMode : undefined,
       confirmedAsk: o.confirmedAsk === true,
     })
   }
 
   /** Persist the GLOBAL permission-mode flags (shared by every session). */
-  function saveModeFlags(flags: LegacyModeFlags): void {
+  function saveModeFlags(flags: ModeFlags): void {
     const n = normalizeModeFlags(flags)
     if (n.permissionMode === undefined && n.confirmedAsk !== true) {
       // Empty / hello-ask: drop the key so sessionModeFlags falls through
@@ -334,7 +324,7 @@ export const modesFor = paneService((pane) => {
    * yolo_mode_changed echo). Non-ask → permissionMode; ask/normal →
    * `confirmedAsk` so a later maybeReseed does not re-push config.toml.
    */
-  function persistConfirmedPermission(flags: LegacyModeFlags): void {
+  function persistConfirmedPermission(flags: ModeFlags): void {
     const n = normalizeModeFlags(flags)
     if (n.permissionMode !== undefined) {
       saveModeFlags(n)
@@ -380,9 +370,10 @@ export const modesFor = paneService((pane) => {
       return {}
     }
   }
-  let planExitApprovedAt = 0
-  function planOnWithinGrace(): boolean {
-    return Date.now() - planExitApprovedAt < PLAN_EXIT_GRACE_MS
+  let planExit: { at: number; hostId?: string; sessionId?: string } | undefined
+  function planOnWithinGrace(state?: ChatState): boolean {
+    if (!planExit || Date.now() - planExit.at >= PLAN_EXIT_GRACE_MS) return false
+    return !state || !planExit.sessionId || (planExit.hostId === state.hostId && planExit.sessionId === state.sessionId)
   }
 
   let cachedDefaultModeFlags: ModeFlags | undefined
@@ -469,7 +460,7 @@ export const modesFor = paneService((pane) => {
     if (pane.target) return
     const state = get()
     const modes = feature(state, 'mode')
-    if (!modes) return
+    if (!modes || !state.sessionId || currentRuntime(state)?.capabilities.sessionModes !== true) return
     const gen = ++reseedGen
     const current = currentExtension(get, modes.key)
     const defaults = await ensureDefaultModeFlags()
@@ -485,17 +476,23 @@ export const modesFor = paneService((pane) => {
     const stamp = currentAgentStamp()
     if (alreadyReseeded(stamp)) return
     if (gen !== reseedGen || !current()) return
-    const paint = (flags: ModeFlags) => {
+    const paint = (flags: ModeFlags, confirmed?: RuntimeModes) => {
       if (gen !== reseedGen || !current()) return
       markReseeded(stamp)
-      set({ ...flags })
+      const now = get()
+      set({
+        ...flags,
+        ...confirmedRuntimeMode(now, confirmed),
+      })
       // historyLoading skips the store subscriber — persist here so the
       // successful write survives a refresh even if replay is in flight.
-      persistConfirmedPermission(flags)
+      persistConfirmedPermission({ permissionMode: permissionOf(get()) })
     }
     try {
-      await modes.set(seed.yoloMode ? 'always-approve' : 'auto', state.sessionId)
-      paint(seed.yoloMode ? YOLO_FLAGS : AUTO_FLAGS)
+      const confirmed = await transport.setRuntimeMode(viewRuntime(state), state.sessionId, {
+        permission: seed.yoloMode ? 'always-approve' : 'auto',
+      })
+      paint(seed.yoloMode ? YOLO_FLAGS : AUTO_FLAGS, confirmed)
     } catch {
       /* leave the badge as the agent echo; do not paint a failed write */
     }
@@ -505,17 +502,24 @@ export const modesFor = paneService((pane) => {
     bumpReseedGen()
     const state = get()
     const modes = feature(state, 'mode')
-    if (!state.sessionId || !modes) return
+    if (!state.sessionId || !modes || currentRuntime(state)?.capabilities.sessionModes !== true) return
     const current = currentExtension(get, modes.key)
+    let confirmed: RuntimeModes | undefined
     try {
-      await modes.set(mode === 'ask' ? 'normal' : mode, state.sessionId)
+      confirmed = await transport.setRuntimeMode(viewRuntime(state), state.sessionId, {
+        permission: mode === 'ask' ? 'normal' : mode,
+      })
     } catch {
       if (current()) throw new Error('默认已写入，但当前会话未能切到 ' + mode + '，请核对状态')
       return
     }
     if (!current()) return
-    set({ permissionMode: mode === 'ask' ? undefined : mode })
-    persistConfirmedPermission({ permissionMode: mode })
+    const now = get()
+    set({
+      permissionMode: mode === 'ask' ? undefined : mode,
+      ...confirmedRuntimeMode(now, confirmed),
+    })
+    persistConfirmedPermission({ permissionMode: permissionOf(get()) })
     markReseeded(currentAgentStamp())
   }
 
@@ -527,13 +531,13 @@ export const modesFor = paneService((pane) => {
     return reseedGen
   }
 
-  function markPlanExitApproved(): void {
-    planExitApprovedAt = Date.now()
+  function markPlanExitApproved(state?: ChatState): void {
+    planExit = { at: Date.now(), hostId: state?.hostId, sessionId: state?.sessionId }
   }
 
   /** 测试用：清掉 exit_plan_mode 宽限期，避免用例互相污染。 */
   function resetPlanExitApprovedForTest(): void {
-    planExitApprovedAt = 0
+    planExit = undefined
   }
 
   return {

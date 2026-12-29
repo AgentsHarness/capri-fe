@@ -231,6 +231,19 @@ describe('handleConnEvent — hello 触发的历史回放带任务探活', () =>
     }
   })
 
+  it.each([undefined, { permission: 'auto', plan: false }])('重连只恢复当前名册行的模式 %o', runtimeMode => {
+    const { set, get } = makeStore({ hostId: 'h1', sessionId: 'b', cwd: '/b', historyLoading: true, planMode: false })
+    handleChatEvent(set, get, hostHello({
+      sessionId: 'a', cwd: '/a', modes: { permission: 'always-approve', plan: true },
+      runtimes: [runtimeInfo('grok', { sessionModes: true })],
+      roster: [{ sessionId: 'b', cwd: '/b', runtimeId: 'grok', runtimeMode, state: 'idle', busy: false, awaitingInput: false }],
+    }))
+    expect(get()).toMatchObject({ sessionId: 'b', planMode: false })
+    expect(get().runtimeModeSnapshot?.permission).toBe(runtimeMode?.permission)
+    expect(get().runtimeModeSnapshot?.plan).toBe(runtimeMode?.plan)
+    expect(get().permissionMode).toBe(runtimeMode?.permission)
+  })
+
   it.each([true, false])('会话列表尚未返回时按本次快照恢复选中会话 busy=%s', busy => {
     const { set, get } = makeStore({ sessions: [], historyLoading: true })
     handleConnEvent(set, get, hostHello({ sessionId: 'current', busy, roster: [

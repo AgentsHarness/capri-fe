@@ -41,6 +41,22 @@ export function completedTurnStamp(
   }
 }
 
+/** 回合收口时同步把当前会话名册行状态切回 idle，避免标题栏短暂残留 [1 思考中]。 */
+export function settleSessionRowStatus(
+  sessions: ChatState['sessions'],
+  sessionId: string | undefined,
+): ChatState['sessions'] {
+  if (!sessionId || !Array.isArray(sessions)) return sessions
+  let changed = false
+  const next = sessions.map((row) => {
+    if (row.sessionId !== sessionId || !row.status) return row
+    if (!row.status.busy && row.status.state !== 'active' && !row.status.awaitingInput) return row
+    changed = true
+    return { ...row, status: { ...row.status, busy: false, awaitingInput: false, state: 'idle' as const } }
+  })
+  return changed ? next : sessions
+}
+
 export function finalizeTurn(
   set: SetState,
   get: () => ChatState,
@@ -93,6 +109,7 @@ export function finalizeTurn(
     const flushed = flushLiveStream(s)
     return {
       conn: 'ready',
+      sessions: settleSessionRowStatus(s.sessions, s.sessionId),
       // Blue "待处理" until the next user message.
       phaseText: '待处理',
       awaitingNext: true,
@@ -241,7 +258,6 @@ export const PARENT_TURN_ACTIVITY_TYPES = new Set([
   'done',
   'turn_completed',
   'cancelled',
-  'prompt_complete',
   'client_request',
   'client_request_resolved',
   'busy',

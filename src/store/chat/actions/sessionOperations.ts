@@ -22,8 +22,24 @@ export function sessionOperations(set: SetState, get: () => ChatState) {
       try {
         await transport.renameSession(title, scope.sessionId)
         if (!isAsyncScopeCurrent(get, scope)) return
-        set({ sessionTitle: title, statusText: `已重命名为「${title}」` })
-        void get().refreshSessionLists()
+        set((s) => ({
+          sessionTitle: title,
+          statusText: `已重命名为「${title}」`,
+          sessions: s.sessions.map((row) =>
+            row.sessionId === scope.sessionId ? { ...row, title } : row,
+          ),
+          workspaces: s.workspaces.map((group) =>
+            group.sessions.some((row) => row.sessionId === scope.sessionId)
+              ? {
+                  ...group,
+                  sessions: group.sessions.map((row) =>
+                    row.sessionId === scope.sessionId ? { ...row, title } : row,
+                  ),
+                }
+              : group,
+          ),
+        }))
+        void get().refreshSessionLists(1, { immediate: true })
       } catch (e) {
         if (!isAsyncScopeCurrent(get, scope)) return
         const msg = e instanceof Error ? e.message : String(e)

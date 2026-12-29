@@ -6,14 +6,15 @@ import { usePins } from '../historyPins'
 import { agentDefaultKey } from '../prefsEntries'
 import { handleExtMiscEvent } from './events/extMisc'
 import { chooseRuntime } from './runtimes'
-import { changeRuntimeMode, modeAccess, restoreRuntimeMode, selectAgentPreset } from './runtimeModes'
+import { approvedPlanExit, changeRuntimeMode, modeAccess, restoreRuntimeMode, selectAgentPreset } from './runtimeModes'
+import { modesFor } from './modePersist'
 import { workspaceScope } from './workspace'
 import { canUseImages } from './modelCatalog'
 
 vi.mock('../../api/client', () => ({ transport: {
   prefsOrigin: () => 'https://hub.test', putPrefs: async (prefs: unknown) => ({ prefs }), getPrefs: vi.fn(), reportViewingSession: vi.fn(),
   onEvent: vi.fn(), runtimeModes: vi.fn(), setRuntimeMode: vi.fn(), newSession: vi.fn(), prompt: vi.fn(), sessionState: vi.fn(),
-  providers: { grok: { setMode: vi.fn() } },
+  providers: { grok: { permissionsReset: vi.fn() } },
 } }))
 const get = useChatStore.getState
 const set = useChatStore.setState
@@ -31,6 +32,24 @@ beforeEach(() => {
     newSessionPending: false, historyLoading: false, compaction: undefined, turnStartedAt: undefined,
     permissionMode: 'normal', planMode: false, refreshSessions: vi.fn(), refreshSessionStats: vi.fn(), refreshGitInfo: vi.fn(),
   })
+})
+
+it('退出 Plan 后迟到的快照不能重新开启 Plan，切换到另一会话仍能恢复它的 Plan', () => {
+  const plan = { plan: true, permission: 'auto' }
+  set({ sessionId: 's' })
+  restoreRuntimeMode(get, set, plan)
+  try {
+    set(approvedPlanExit(get()))
+    restoreRuntimeMode(get, set, plan)
+    expect(get().planMode).toBe(false)
+    expect(get().runtimeModeSnapshot).toMatchObject({ plan: false, permission: 'auto' })
+    set({ sessionId: 'other' })
+    restoreRuntimeMode(get, set, plan)
+    expect(get().planMode).toBe(true)
+    expect(get().runtimeModeSnapshot?.plan).toBe(true)
+  } finally {
+    modesFor(get).resetPlanExitApprovedForTest()
+  }
 })
 
 it('新建会话等待 Hub 返回权限，即使 Agent 不支持模型记忆', async () => {
@@ -75,17 +94,21 @@ it('blocks an obsolete permission until a draft overrides it', async () => {
   }
 })
 
-it('seeds Grok normal explicitly even when the shared process was in always-approve mode', async () => {
+it('seeds Grok normal via standard runtimeMode even when the shared process was in always-approve mode', async () => {
   set({ runtimeChoice: 'grok', permissionMode: 'always-approve', runtimes: [
-    { ...runtimes[0], id: 'grok', capabilities: { permissions: true, 'grok.mode': true } },
+    { ...runtimes[0], id: 'grok', capabilities: { permissions: true, sessionModes: true, 'grok.mode': true } },
   ] })
   setAgentDefaults('test', 'grok', { permission: 'normal' })
   try {
+    vi.mocked(transport.runtimeModes).mockResolvedValue({
+      permission: 'always-approve',
+      options: [{ value: 'normal', name: 'Normal' }, { value: 'auto', name: '帮我审批' }, { value: 'always-approve', name: 'Always-Approve' }],
+    })
     vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'grok' })
     await get().newSession()
     const request = vi.mocked(transport.newSession).mock.calls[0][0]
-    expect(request?.meta).toEqual({ yoloMode: false, autoMode: false })
-    expect(request?.runtimeMode).toBeUndefined()
+    expect(request?.runtimeMode).toEqual({ permission: 'normal' })
+    expect(request?.meta).toBeUndefined()
   } finally {
     setAgentDefaults('test', 'grok', { permission: undefined })
   }
@@ -201,16 +224,12 @@ it('retries with the chosen DSH preset after creation fails and omits an empty p
   expect(transport.prompt).toHaveBeenCalledOnce()
 })
 
-it.each([
-  ['normal', { yoloMode: false, autoMode: false }],
-  ['auto', { yoloMode: false, autoMode: true }],
-  ['always-approve', { yoloMode: true, autoMode: false }],
-] as const)('stages Grok %s until sending without changing the shared mode', async (permission, meta) => {
+it.each(['normal', 'auto', 'always-approve'] as const)('stages Grok %s until sending via standard runtimeMode without changing the shared mode', async (permission) => {
   set({ runtimeChoice: 'grok', permissionMode: 'always-approve', runtimes: [
-    { ...runtimes[0], id: 'grok', capabilities: { permissions: true, 'grok.mode': true } },
+    { ...runtimes[0], id: 'grok', capabilities: { permissions: true, sessionModes: true, 'grok.mode': true } },
   ] })
-  await get().selectMode(permission)
-  expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+  await changeRuntimeMode(get, set, workspaceScope(get()), { permission })
+  expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   expect(get().permissionMode).toBe('always-approve')
   expect(get().pendingMode?.patch?.permission).toBe(permission)
   get().handleEvent({ type: 'yolo_mode_changed', runtimeId: 'grok', params: { permission_mode: 'ask' } })
@@ -218,9 +237,9 @@ it.each([
   vi.mocked(transport.newSession).mockResolvedValue({ sessionId: 'new', runtimeId: 'grok', cwd: '/project' })
   await get().send('hello')
   const config = vi.mocked(transport.newSession).mock.calls[0][0]
-  expect(config?.meta).toEqual(meta)
+  expect(config?.runtimeMode).toEqual({ permission })
+  expect(config?.meta).toBeUndefined()
   expect(agentDefaults('test', 'grok')).toEqual({ permission })
-  expect(config).not.toHaveProperty('runtimeMode')
   expect(transport.prompt).toHaveBeenCalledOnce()
 })
 
@@ -269,6 +288,19 @@ it('restores the current mode on reconnect and rejects a stale state response af
   handleExtMiscEvent(set, get, { type: 'modes_update', sessionId: 's', modes: { permission: 'workspace-write', plan: true } })
   await Promise.resolve()
   expect(get().runtimeModeSnapshot).toEqual({ scope: workspaceScope(get()), permission: 'workspace-write', plan: true })
+  expect(get().planMode).toBe(true)
+})
+
+it('ignores a session-state result carrying a different session ID', async () => {
+  set({ sessionId: 's', runtimeModeSnapshot: undefined, planMode: false })
+  vi.mocked(transport.sessionState).mockResolvedValueOnce({
+    sessionId: 'foreign', state: 'idle', busy: false, awaitingInput: false, runtimeMode: { permission: 'auto', plan: true },
+  })
+  restoreRuntimeMode(get, set, undefined)
+  await Promise.resolve()
+  expect(transport.sessionState).toHaveBeenCalledWith('s')
+  expect(get().runtimeModeSnapshot).toBeUndefined()
+  expect(get().planMode).toBe(false)
 })
 
 it('supports live agentPresetSwitch on drafts, cold sessions, live sessions, and blocks it during busy turns', async () => {

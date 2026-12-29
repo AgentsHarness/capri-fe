@@ -1,7 +1,10 @@
+import { paneOf } from '../../paneScope'
+import type { ModePatch, RuntimeModes } from '../../../api/types/session.payloads.generated'
 import { currentExtension } from '../extensions'
 import { setAgentDefaults } from '../../agentDefaults'
 import { viewRuntime } from '../runtimes'
-import { draftPermissionControl, modeControl } from '../commandAccess'
+import { canCycleMode, modeControl } from '../commandAccess'
+import { confirmedRuntimeMode } from '../modeSnapshot'
 import { workspaceScope } from '../workspace'
 import type { ChatState, SetState } from '../types'
 import { modesFor } from '../modePersist'
@@ -19,7 +22,9 @@ import {
 } from '../modeView'
 
 export function modeActions(set: SetState, get: () => ChatState) {
+  const { transport } = paneOf(get)
   const { bumpReseedGen, currentReseedGen, persistConfirmedPermission, savePlanMode } = modesFor(get)
+
   function rememberPermission(permission: PermissionMode) {
     const state = get()
     if (permissionOf(state) !== permission) return
@@ -27,369 +32,247 @@ export function modeActions(set: SetState, get: () => ChatState) {
     setAgentDefaults(state.hostId, viewRuntime(state), { permission: permissionModeId(permission) })
   }
 
-  const actions = {
-  cycleMode: async () => {
-    if (blockGuestWrite(get())) return
-    const modes = modeControl(get())
-    if (!modes) return
-    const live = currentExtension(get, modes.key)
-    const cycle = bumpReseedGen()
-    const s = get()
-    // 会话级 RPC：请求锁定发起时的会话（缺省 = host active，多 tab /
-    // 在飞切换时会打错会话）。
-    const sid = s.sessionId
-    const prev = {
-      planMode: s.planMode,
-      permissionMode: s.permissionMode,
-      statusText: s.statusText,
-    }
-    const planOn = inPlan(s)
-    const autoOn = inAuto(s)
-    const alwaysOn = inAlwaysApprove(s)
-    const paint = (banner: string, patch: typeof prev) => {
-      get().showModeBanner(banner)
-      set(patch)
-    }
-    const persist = async (
-      run: () => Promise<unknown>,
-      write?: PermissionMode,
-    ) => {
-      try {
-        await run()
-        if (!live()) return
-        if (write) rememberPermission(write)
-      } catch (e) {
-        if (!live()) return
-        if (cycle !== currentReseedGen()) return
-        set(prev)
-        appendEntry(set, {
-          kind: 'error',
-          text: `切换模式失败: ${e instanceof Error ? e.message : String(e)}`,
-        })
-      }
-    }
-    if (!planOn && !autoOn && !alwaysOn) {
-      // normal → plan
-      paint('Switched to mode: Plan', {
-        ...prev,
-        planMode: true,
-        permissionMode: undefined,
-        statusText: '已切换到 plan 模式',
-      })
-      await persist(() => modes.set('plan', sid))
-    } else if (planOn && !autoOn && !alwaysOn) {
-      // plan → auto (leave plan)
-      paint('Switched to mode: Auto', {
-        planMode: false,
-        permissionMode: 'auto',
-        statusText: '已切换到 auto 模式',
-      })
-      await persist(async () => {
-        await modes.set('default', sid)
-        if (!live()) return
-        await modes.set('auto', sid)
-        if (!live()) return
-      }, 'auto')
-    } else if (planOn && autoOn) {
-      // plan·auto → always (leave plan)
-      paint('Switched to mode: Always-Approve', {
-        planMode: false,
-        permissionMode: 'always-approve',
-        statusText: '已切换到 always-approve 模式',
-      })
-      await persist(async () => {
-        await modes.set('default', sid)
-        if (!live()) return
-        await modes.set('always-approve', sid)
-        if (!live()) return
-      }, 'always-approve')
-    } else if (planOn) {
-      // plan·always → normal (leave plan)
-      paint('Switched to mode: Normal', {
-        planMode: false,
-        permissionMode: undefined,
-        statusText: '已切换到 normal 模式',
-      })
-      await persist(async () => {
-        await modes.set('default', sid)
-        if (!live()) return
-        await modes.set('normal', sid)
-        if (!live()) return
-      }, 'ask')
-    } else if (autoOn) {
-      // auto → always
-      paint('Switched to mode: Always-Approve', {
-        ...prev,
-        permissionMode: 'always-approve',
-        statusText: '已切换到 always-approve 模式',
-      })
-      await persist(() => modes.set('always-approve', sid), 'always-approve')
-    } else {
-      // always → normal
-      paint('Switched to mode: Normal', {
-        ...prev,
-        permissionMode: undefined,
-        statusText: '已切换到 normal 模式',
-      })
-      await persist(() => modes.set('normal', sid), 'ask')
-    }
-  },
+  function applyConfirmedSnapshot(result: RuntimeModes | undefined) {
+    if (!result) return
+    set(confirmedRuntimeMode(get(), result))
+  }
 
-  selectMode: async (target: 'normal' | 'plan' | 'auto' | 'always-approve') => {
-    if (blockGuestWrite(get())) return
-    const s = get()
-    const sid = s.sessionId
-    if (sid && s.modelDeferred && modeControl(s)) {
-      if (s.modeWriting || s.modelWriting) return
-      if (target === 'plan') {
-        await actions.togglePlanMode()
+  const actions = {
+    cycleMode: async () => {
+      if (blockGuestWrite(get())) return
+      if (!canCycleMode(get())) return
+      const s = get()
+      const sid = s.sessionId
+      if (!sid) return
+      const scope = workspaceScope(s)
+      const runtimeId = viewRuntime(s)
+      const isCurrent = () => workspaceScope(get()) === scope && canCycleMode(get())
+      const cycle = bumpReseedGen()
+      const prev = {
+        planMode: s.planMode,
+        permissionMode: s.permissionMode,
+        statusText: s.statusText,
+      }
+      const planOn = inPlan(s)
+      const autoOn = inAuto(s)
+      const alwaysOn = inAlwaysApprove(s)
+      const paint = (banner: string, patch: typeof prev) => {
+        get().showModeBanner(banner)
+        set(patch)
+      }
+      const persist = async (patch: ModePatch, write?: PermissionMode) => {
+        try {
+          const result = await transport.setRuntimeMode(runtimeId, sid, patch)
+          if (!isCurrent() || cycle !== currentReseedGen()) return
+          applyConfirmedSnapshot(result)
+          if (write) rememberPermission(write)
+        } catch (e) {
+          if (!isCurrent()) return
+          if (cycle !== currentReseedGen()) return
+          set(prev)
+          appendEntry(set, {
+            kind: 'error',
+            text: `切换模式失败: ${e instanceof Error ? e.message : String(e)}`,
+          })
+        }
+      }
+      if (!planOn && !autoOn && !alwaysOn) {
+        paint('Switched to mode: Plan', {
+          ...prev,
+          planMode: true,
+          permissionMode: undefined,
+          statusText: '已切换到 plan 模式',
+        })
+        await persist({ plan: true })
+      } else if (planOn && !autoOn && !alwaysOn) {
+        paint('Switched to mode: Auto', {
+          planMode: false,
+          permissionMode: 'auto',
+          statusText: '已切换到 auto 模式',
+        })
+        await persist({ plan: false, permission: 'auto' }, 'auto')
+      } else if (planOn && autoOn) {
+        paint('Switched to mode: Always-Approve', {
+          planMode: false,
+          permissionMode: 'always-approve',
+          statusText: '已切换到 always-approve 模式',
+        })
+        await persist({ plan: false, permission: 'always-approve' }, 'always-approve')
+      } else if (planOn) {
+        paint('Switched to mode: Normal', {
+          planMode: false,
+          permissionMode: undefined,
+          statusText: '已切换到 normal 模式',
+        })
+        await persist({ plan: false, permission: 'normal' }, 'ask')
+      } else if (autoOn) {
+        paint('Switched to mode: Always-Approve', {
+          ...prev,
+          permissionMode: 'always-approve',
+          statusText: '已切换到 always-approve 模式',
+        })
+        await persist({ permission: 'always-approve' }, 'always-approve')
+      } else {
+        paint('Switched to mode: Normal', {
+          ...prev,
+          permissionMode: undefined,
+          statusText: '已切换到 normal 模式',
+        })
+        await persist({ permission: 'normal' }, 'ask')
+      }
+    },
+
+    togglePlanMode: async () => {
+      if (blockGuestWrite(get())) return
+      if (!canCycleMode(get())) return
+      const s = get()
+      const sid = s.sessionId
+      if (!sid) return
+      const scope = workspaceScope(s)
+      const runtimeId = viewRuntime(s)
+      const isCurrent = () => workspaceScope(get()) === scope && canCycleMode(get())
+      const planOn = inPlan(s)
+      if (s.modelDeferred) {
+        if (s.modeWriting || s.modelWriting) return
+        const plan = !(s.pendingMode?.patch?.plan ?? planOn)
+        set({ pendingMode: { scope, patch: { ...s.pendingMode?.patch, plan } } })
         return
       }
-      set({ pendingMode: { scope: workspaceScope(s), patch: { ...s.pendingMode?.patch, permission: target } } })
-      return
-    }
-    if (!sid) {
-      const modes = draftPermissionControl(s)
-      if (!modes || target === 'plan' || s.modeWriting || s.emptyWorktreeBusy || s.modelWriting) return
-      set({ pendingMode: { scope: workspaceScope(s), patch: { permission: target } } })
-      return
-    }
-    const modes = modeControl(s)
-    if (!modes) return
-    const live = currentExtension(get, modes.key)
-    const planOn = inPlan(s)
+      const targetPlan = !planOn
+      const prev = {
+        planMode: s.planMode,
+        permissionMode: s.permissionMode,
+        statusText: s.statusText,
+      }
 
-    if (target === 'plan') {
-      // Plan 作为独立开关：点选 plan 即 toggle 开关（若已开则关闭，若关则开启）
-      await actions.togglePlanMode()
-      return
-    }
-
-    const currentPerm = permissionModeId(permissionOf(s))
-    if (currentPerm === target && !planOn) return
-
-    const prev = {
-      planMode: s.planMode,
-      permissionMode: s.permissionMode,
-      statusText: s.statusText,
-    }
-
-    if (target === 'normal') {
-      get().showModeBanner('Switched to mode: Normal')
       set({
-        planMode: false,
-        permissionMode: undefined,
-        statusText: '已切换到 normal 模式',
+        planMode: targetPlan,
+        ...(targetPlan || !isPlanPermissionSignal(s.permissionMode)
+          ? {}
+          : { permissionMode: undefined }),
+        statusText: targetPlan ? '已开启 plan 模式' : '已退出 plan 模式',
       })
-      if (sid) savePlanMode(sid, false)
+      get().showModeBanner(targetPlan ? 'Switched to mode: Plan' : 'Exited mode: Plan')
+      savePlanMode(sid, targetPlan)
+
       try {
-        if (planOn) {
-          await modes.togglePlan(sid)
-          if (!live()) return
-        }
-        await modes.set('normal', sid)
-        if (!live()) return
-        rememberPermission('ask')
+        const result = await transport.setRuntimeMode(runtimeId, sid, { plan: targetPlan })
+        if (!isCurrent()) return
+        applyConfirmedSnapshot(result)
       } catch (e) {
-        if (!live()) return
+        if (!isCurrent()) return
         set(prev)
-        if (sid) savePlanMode(sid, prev.planMode)
+        savePlanMode(sid, prev.planMode)
         appendEntry(set, {
           kind: 'error',
-          text: `切换 normal 模式失败: ${e instanceof Error ? e.message : String(e)}`,
+          text: '切换 plan 模式失败: ' + (e instanceof Error ? e.message : String(e)),
         })
       }
-    } else if (target === 'auto') {
-      get().showModeBanner('Switched to mode: Auto')
-      set({
-        permissionMode: 'auto',
-        statusText: planOn ? '已切换到 plan·auto 模式' : '已切换到 auto 模式',
-      })
+    },
+
+    setAutoMode: async () => {
+      if (blockGuestWrite(get())) return
+      if (!canCycleMode(get())) return
+      const s = get()
+      const sid = s.sessionId
+      if (!sid) return
+      const scope = workspaceScope(s)
+      const runtimeId = viewRuntime(s)
+      const isCurrent = () => workspaceScope(get()) === scope && canCycleMode(get())
+      const planOn = inPlan(s)
+      const autoOn = inAuto(s)
+      const prev = { permissionMode: s.permissionMode }
       try {
-        await modes.set('auto', sid)
-        if (!live()) return
-        rememberPermission('auto')
+        if (autoOn) {
+          set({
+            permissionMode: undefined,
+            statusText: planOn ? '已退出 auto（plan 保持）' : '已切换到 normal 模式',
+          })
+          const result = await transport.setRuntimeMode(runtimeId, sid, { permission: 'normal' })
+          if (!isCurrent()) return
+          applyConfirmedSnapshot(result)
+          rememberPermission('ask')
+        } else {
+          set({
+            permissionMode: 'auto',
+            statusText: planOn ? '已切换到 plan·auto 模式' : '已切换到 auto 模式',
+          })
+          const result = await transport.setRuntimeMode(runtimeId, sid, { permission: 'auto' })
+          if (!isCurrent()) return
+          applyConfirmedSnapshot(result)
+          rememberPermission('auto')
+        }
       } catch (e) {
-        if (!live()) return
+        if (!isCurrent()) return
         set(prev)
         appendEntry(set, {
           kind: 'error',
           text: `切换 auto 模式失败: ${e instanceof Error ? e.message : String(e)}`,
         })
       }
-    } else if (target === 'always-approve') {
-      get().showModeBanner('Switched to mode: Always-Approve')
-      set({
-        permissionMode: 'always-approve',
-        statusText: planOn ? '已切换到 plan·always-approve 模式' : '已切换到 always-approve 模式',
-      })
+    },
+
+    setAlwaysApproveMode: async () => {
+      if (blockGuestWrite(get())) return
+      if (!canCycleMode(get())) return
+      const s = get()
+      const sid = s.sessionId
+      if (!sid) return
+      const scope = workspaceScope(s)
+      const runtimeId = viewRuntime(s)
+      const isCurrent = () => workspaceScope(get()) === scope && canCycleMode(get())
+      const planOn = inPlan(s)
+      const alwaysOn = inAlwaysApprove(s)
+      const prev = { permissionMode: s.permissionMode }
       try {
+        if (alwaysOn) {
+          set({
+            permissionMode: undefined,
+            statusText: planOn ? '已退出 always-approve（plan 保持）' : '已切换到 normal 模式',
+          })
+          const result = await transport.setRuntimeMode(runtimeId, sid, { permission: 'normal' })
+          if (!isCurrent()) return
+          applyConfirmedSnapshot(result)
+          rememberPermission('ask')
+          return
+        }
         const ok = await turnOnAlwaysApprove(set, get)
-        if (!ok) throw new Error('host 暂不支持切换 always-approve')
+        if (!isCurrent()) return
+        if (!ok) {
+          set(prev)
+          appendEntry(set, {
+            kind: 'error',
+            text: 'host 暂不支持运行时切换 always-approve',
+          })
+        }
       } catch (e) {
-        if (!live()) return
+        if (!isCurrent()) return
         set(prev)
         appendEntry(set, {
           kind: 'error',
           text: `切换 always-approve 模式失败: ${e instanceof Error ? e.message : String(e)}`,
         })
       }
-    }
-  },
+    },
 
-  togglePlanMode: async () => {
-    if (blockGuestWrite(get())) return
-    const modes = modeControl(get())
-    if (!modes) return
-    const live = currentExtension(get, modes.key)
-    const s = get()
-    const sid = s.sessionId
-    const planOn = inPlan(s)
-    if (s.modelDeferred && sid) {
-      if (s.modeWriting || s.modelWriting) return
-      const plan = !(s.pendingMode?.patch?.plan ?? planOn)
-      set({ pendingMode: { scope: workspaceScope(s), patch: { ...s.pendingMode?.patch, plan } } })
-      return
-    }
-    const targetPlan = !planOn
-    const prev = {
-      planMode: s.planMode,
-      permissionMode: s.permissionMode,
-      statusText: s.statusText,
-    }
-
-    set({
-      planMode: targetPlan,
-      ...(targetPlan || !isPlanPermissionSignal(s.permissionMode)
-        ? {}
-        : { permissionMode: undefined }),
-      statusText: targetPlan ? '已开启 plan 模式' : '已退出 plan 模式',
-    })
-    get().showModeBanner(targetPlan ? 'Switched to mode: Plan' : 'Exited mode: Plan')
-    if (sid) {
-      savePlanMode(sid, targetPlan)
-    }
-
-    try {
-      await modes.togglePlan(sid)
-    } catch (e) {
-      if (!live()) return
-      set(prev)
-      if (sid) savePlanMode(sid, prev.planMode)
-      appendEntry(set, {
-        kind: 'error',
-        text: '切换 plan 模式失败: ' + (e instanceof Error ? e.message : String(e)),
-      })
-    }
-  },
-
-  /**
-   * /auto — toggle auto permission mode. Off plan: normal ↔ auto; in plan:
-   * plan ↔ plan·auto (plan mode is preserved — the permission notification
-   * does not touch it, and planMode is kept so the composer shows plan·auto).
-   */
-  setAutoMode: async () => {
-    if (blockGuestWrite(get())) return
-    const modes = modeControl(get())
-    if (!modes) return
-    const live = currentExtension(get, modes.key)
-    const s = get()
-    const planOn = inPlan(s)
-    const autoOn = inAuto(s)
-    const prev = {
-      permissionMode: s.permissionMode,
-    }
-    try {
-      if (autoOn) {
-        set({
-          permissionMode: undefined,
-          statusText: planOn ? '已退出 auto（plan 保持）' : '已切换到 normal 模式',
-        })
-        await modes.set('normal', s.sessionId)
+    /** Forget every remembered permission rule (always-allow patterns…). */
+    resetPermissions: async () => {
+      if (blockGuestWrite(get())) return
+      const modes = modeControl(get())
+      if (!modes) return
+      const live = currentExtension(get, modes.key)
+      try {
+        await modes.reset(get().sessionId)
         if (!live()) return
-        rememberPermission('ask')
-      } else {
-        set({
-          permissionMode: 'auto',
-          statusText: planOn ? '已切换到 plan·auto 模式' : '已切换到 auto 模式',
-        })
-        await modes.set('auto', s.sessionId)
+        set({ statusText: '已重置已记忆的权限规则' })
+      } catch (e) {
         if (!live()) return
-        rememberPermission('auto')
-      }
-    } catch (e) {
-      if (!live()) return
-      set(prev)
-      appendEntry(set, {
-        kind: 'error',
-        text: `切换 auto 模式失败: ${e instanceof Error ? e.message : String(e)}`,
-      })
-    }
-  },
-
-  /**
-   * /always — toggle always-approve. Same shape as /auto: normal ↔
-   * always-approve off plan, plan ↔ plan·always in plan.
-   */
-  setAlwaysApproveMode: async () => {
-    if (blockGuestWrite(get())) return
-    const modes = modeControl(get())
-    if (!modes) return
-    const live = currentExtension(get, modes.key)
-    const s = get()
-    const planOn = inPlan(s)
-    const alwaysOn = inAlwaysApprove(s)
-    const prev = {
-      permissionMode: s.permissionMode,
-    }
-    try {
-      if (alwaysOn) {
-        set({
-          permissionMode: undefined,
-          statusText: planOn ? '已退出 always-approve（plan 保持）' : '已切换到 normal 模式',
-        })
-        await modes.set('normal', s.sessionId)
-        if (!live()) return
-        rememberPermission('ask')
-        return
-      }
-      const ok = await turnOnAlwaysApprove(set, get)
-      if (!live()) return
-      if (!ok) {
-        set(prev)
         appendEntry(set, {
           kind: 'error',
-          text: 'host 暂不支持运行时切换 always-approve',
+          text: `重置权限规则失败: ${e instanceof Error ? e.message : String(e)}`,
         })
       }
-    } catch (e) {
-      if (!live()) return
-      set(prev)
-      appendEntry(set, {
-        kind: 'error',
-        text: `切换 always-approve 模式失败: ${e instanceof Error ? e.message : String(e)}`,
-      })
-    }
-  },
-
-  /** Forget every remembered permission rule (always-allow patterns…). */
-  resetPermissions: async () => {
-    if (blockGuestWrite(get())) return
-    const modes = modeControl(get())
-    if (!modes) return
-    const live = currentExtension(get, modes.key)
-    try {
-      await modes.reset(get().sessionId)
-      if (!live()) return
-      set({ statusText: '已重置已记忆的权限规则' })
-    } catch (e) {
-      if (!live()) return
-      appendEntry(set, {
-        kind: 'error',
-        text: `重置权限规则失败: ${e instanceof Error ? e.message : String(e)}`,
-      })
-    }
-  },
+    },
   } satisfies Partial<ChatState>
 
   return actions

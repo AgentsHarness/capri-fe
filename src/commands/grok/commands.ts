@@ -317,23 +317,6 @@ export const grokCommandsFor = paneService((pane) => {
         void useChatStore.getState().togglePlanMode()
       },
     },
-    {
-      name: 'view-plan',
-      extension: { key: 'grok.plan', when: 'session' },
-      aliases: ['show-plan', 'plan-view'],
-      description: '查看当前会话的 plan 正文（弹窗）',
-      run: () => {
-        const st = useChatStore.getState()
-        if (!st.sessionId) {
-          err('查看失败: 无活动会话')
-          return
-        }
-        // 弹窗自己按优先级取正文（host plan.md → 待应答审批请求 → 滚动区
-        // exit_plan_mode 工具输出），都没有才显示空态/任务清单兜底；这里不
-        // 预设「有没有 plan」的判断——TUI 也是先打开预览再报 no plan。
-        useUiStore.getState().openOverlay({ kind: 'plan-viewer' })
-      },
-    },
     // ── 模式 / 权限（Shift+Tab 循环的斜杠入口）────────────────────────
     {
       name: 'always',

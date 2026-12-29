@@ -135,11 +135,9 @@ export function isTodoTool(tc: ToolCall): boolean {
   return v === 'TodoWrite' || v === 'todo_write' || v === 'UpdateTodos'
 }
 
-/** agy sends the whole plan as tool input. Lite history retains args even when rawInput is omitted. */
+/** Extract plan steps from a plan.steps.v1 tool call. Lite history retains args even when rawInput is omitted. */
 export function agySteps(tc: ToolCall): unknown[] | undefined {
-  if (tc.runtimeId !== 'agy' || tc.status === 'failed') return
-  const name = nonBlankStr(tc.name) ?? toolTitle(tc).replace(/^Run /, '')
-  if (name !== 'update_steps') return
+  if (tc.status === 'failed' || tc.toolFormat !== 'plan.steps.v1') return
   const args = tc.args
   const steps = toolRawInput(tc)?.steps ??
     (args && typeof args === 'object' && 'steps' in args ? args.steps : undefined)

@@ -1,6 +1,7 @@
 import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { currentRuntime } from '../../store/chat/runtimes'
+import { formatModelIdDetail } from '../../store/chat/model'
 import { useSessionDetails, useMetricScope } from './useMetricRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
@@ -43,6 +44,9 @@ export function SessionInfoModal() {
   const [shellVersion, setShellVersion] = useState<string>()
   const [showResolved, setShowResolved] = useState(true)
   const [copied, setCopied] = useState(false)
+  const liveTitle = useChatStore((s) =>
+    open && s.sessionId && s.sessionId === data?.sessionId ? s.sessionTitle : undefined,
+  )
   const panelRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
   const sessionDetails = useSessionDetails()
@@ -60,7 +64,8 @@ export function SessionInfoModal() {
     setShellVersion(device?.version)
     setShowResolved(device?.showResolvedModel ?? true)
     if (row && state.hostId) {
-      setData({ sessionId: sid, runtimeId: row.runtimeId, cwd: state.cwd ?? row.cwd, title: row.title,
+      const title = state.sessionTitle?.trim() || row.title
+      setData({ sessionId: sid, runtimeId: row.runtimeId, cwd: state.cwd ?? row.cwd, title,
         hostId: state.hostId, hostName: state.hostName ?? '', homeDir: state.homeDir,
         gitBranch: state.gitInfo?.branch ?? undefined, gitIsWorktree: state.gitInfo?.isWorktree,
         contextUsed: state.usage?.used, contextSize: state.usage?.size,
@@ -154,16 +159,17 @@ export function SessionInfoModal() {
   const mBase = ext?.model
     ? ext.modelDisplayName ||
       (showResolved && ext.resolvedModelId && ext.resolvedModelId !== ext.model
-        ? `${ext.model} (${ext.resolvedModelId})`
-        : ext.model)
+        ? `${formatModelIdDetail(ext.model)} (${formatModelIdDetail(ext.resolvedModelId)})`
+        : formatModelIdDetail(ext.model))
     : data?.model
-      ? data.model.name || data.model.modelId
+      ? data.model.name || formatModelIdDetail(data.model.modelId)
       : undefined
   const effort = ext?.reasoningEffort || data?.model?.reasoningEffort
   const modelText = mBase
     ? `${mBase}${effort ? ` · ${effort}` : ''}`
     : undefined
   const cwd = data?.cwd || ext?.cwd
+  const title = liveTitle?.trim() || data?.title
 
   // 行序/标签对齐 TUI session_info_fields（xai-grok-pager effects/mod.rs）：
   // Title · Shell version · Session ID · Conversation ID · Working directory ·
@@ -172,7 +178,7 @@ export function SessionInfoModal() {
   // xai_grok_sandbox::profile_name()，host 端点与 x.ai 快照均不暴露 → Web
   // 端无数据源，不渲染该行。
   const rows: Array<{ label: string; value: React.ReactNode; mono?: boolean }> = [
-    ...(data?.title ? [{ label: codex ? '标题' : 'title', value: data.title }] : []),
+    ...(title ? [{ label: codex ? '标题' : 'title', value: title }] : []),
     ...(data?.runtimeId ? [{ label: codex ? '运行时' : 'runtime', value: <><AgentIcon id={data.runtimeId} /> {data.runtimeId}</> }] : []),
     ...(shellVersion ? [{ label: codex ? 'Shell 版本' : 'shell version', value: shellVersion, mono: true }] : []),
     ...(sid

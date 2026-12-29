@@ -33,7 +33,7 @@ type CommandEntry = Extract<ScrollEntry, { kind: 'tool' }>
 type TaskEntry = Extract<ScrollEntry, { kind: 'bg_task' }>
 
 export function matchesTaskCommand(command: ScrollEntry | undefined, task: TaskEntry): command is CommandEntry {
-  return command?.kind === 'tool' && command.kindName === 'execute' && command.raw?.runtimeId === 'codex' &&
+  return command?.kind === 'tool' && command.kindName === 'execute' && command.raw?.taskFold === true &&
     !!task.taskId && !!task.toolCallId && command.toolCallId === task.toolCallId &&
     (!command.backgroundTaskId || command.backgroundTaskId === task.taskId) &&
     !task.isMonitor && !task.outputFile && !task.crossedTurn

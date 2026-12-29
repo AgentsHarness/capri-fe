@@ -15,7 +15,13 @@ describe('ModeMenu', () => {
     currentPermId: 'normal',
     currentPermLabel: 'normal',
     currentModeLabel: 'plan',
+    hasPlan: true,
     inPlan: true,
+    options: [
+      { id: 'normal', label: 'Normal', desc: '标准模式，敏感操作按需审批' },
+      { id: 'auto', label: '帮我审批', desc: '自动模式，自动执行常用安全工具' },
+      { id: 'always-approve', label: 'Always-Approve', desc: '始终允许，完全自主执行所有操作', unrestricted: true },
+    ],
     switchPerm,
     togglePlan,
   } as unknown as ReturnType<typeof useModeMenu>

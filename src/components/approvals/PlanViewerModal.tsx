@@ -3,7 +3,7 @@ import { usePane } from '../../hooks/usePane'
 import { useCodexTheme } from '../../store/theme'
 import { useEffect, useRef, useState } from 'react'
 import { ListChecks } from 'lucide-react'
-import { feature } from '../../store/chat/extensions'
+import { canReadSessionPlan } from '../../store/chat/runtimes'
 import { planDocFromEntries, planDocFromRequests } from '../../scrollback/planDoc'
 import { Markdown } from '../ui/Markdown'
 import { hasOpenLightbox } from '../../lib/lightboxState'
@@ -26,11 +26,12 @@ import { CheckMarkIcon, TodoMark } from '../scrollback/todoMark'
  * such — a todo list is not a plan.
  */
 export function PlanViewerModal() {
-  const { surface, useChatStore, useUiStore } = usePane()
+  const { surface, transport, useChatStore, useUiStore } = usePane()
   const codex = useCodexTheme()
   const open = useUiStore((s) => s.overlay?.kind === 'plan-viewer')
   const close = useUiStore((s) => s.closeOverlay)
-  const source = useChatStore(s => feature(s, 'plan'))
+  const canReadPlan = useChatStore(canReadSessionPlan)
+  const hostId = useChatStore((s) => s.hostId)
   const sessionId = useChatStore((s) => s.sessionId)
   const cwd = useChatStore((s) => s.cwd)
   const todos = useChatStore((s) => s.todos)
@@ -62,13 +63,13 @@ export function PlanViewerModal() {
   useEffect(() => {
     if (!open) return
     setFilePlan(null)
-    if (!sessionId || !cwd || !source) {
+    if (!sessionId || !cwd || !canReadPlan) {
       setLoading(false)
       return
     }
     let dead = false
     setLoading(true)
-    source.read(sessionId, cwd)
+    transport.sessionPlan(sessionId, cwd)
       .then((content) => {
         if (!dead) setFilePlan(content)
       })
@@ -82,7 +83,7 @@ export function PlanViewerModal() {
     return () => {
       dead = true
     }
-  }, [open, sessionId, cwd, source])
+  }, [open, hostId, sessionId, cwd, canReadPlan, transport])
 
   if (!open) return null
 

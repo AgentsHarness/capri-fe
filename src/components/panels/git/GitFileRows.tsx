@@ -74,7 +74,7 @@ export function FileRow({
   const op = busyOp === `stage ${row.path}` || busyOp === `unstage ${row.path}` || busyOp === `discard ${row.path}`
   return (
     <div
-      className={`group flex items-center gap-1.5 border-b border-gn-prompt-border/20 px-2.5 py-1.5 min-h-10 sm:min-h-0 sm:py-1.5 transition-colors ${
+      className={`group flex items-center gap-1.5 border-b border-gn-prompt-border/20 px-2.5 transition-colors ${
         selected
           ? 'bg-gn-bg-highlight font-medium border-l-2 border-l-gn-cyan'
           : 'border-l-2 border-l-transparent hover:bg-gn-bg-highlight/60'
@@ -83,7 +83,7 @@ export function FileRow({
       <button
         type="button"
         onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        className="flex min-h-10 min-w-0 flex-1 items-center gap-2 py-1.5 text-left sm:min-h-0"
         title={row.path}
       >
         <span

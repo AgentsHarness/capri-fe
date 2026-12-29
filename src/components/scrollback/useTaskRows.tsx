@@ -8,12 +8,11 @@ import { CreateSchedule, ScheduleRow, type Schedule } from './DshSchedules'
 
 type Stream = { kind: string; streamId: string; label?: string; active: boolean }
 type PanelState = { tools: boolean; items: Stream[] }
-const activeOnly = { activeOnly: true }
 
 // Only discover handles that already exist. Once the last one finishes there
 // is no launcher in Capri, so we can stop polling this resource entirely.
 export function useStreams(read: NativeAction, stop: NativeAction, title: string) {
-  const { data, scope, refresh } = useNativeRead<Stream[] | PanelState>(read, read.key.startsWith('dsh.') ? activeOnly : undefined)
+  const { data, scope, refresh } = useNativeRead<Stream[] | PanelState>(read, read.params)
   const rows = Array.isArray(data) ? data : data?.items ?? []
   const active = rows.filter(row => row.active && row.streamId)
   const polling = active.length > 0

@@ -16,9 +16,15 @@ import {
 } from './model'
 
 describe('modelDisplayName / modelLabel', () => {
-  it('目录命中返回 name，miss 返回 id', () => {
+  it('目录命中返回 name，miss 返回 id（DSH JSON 元组清洗为可读标识）', () => {
     expect(modelDisplayName(() => ({ models: [{ modelId: 'm1', name: 'Grok' }] }) as never, 'm1')).toBe('Grok')
     expect(modelDisplayName(() => ({ models: [] }) as never, 'm2')).toBe('m2')
+    expect(
+      modelDisplayName(() => ({ models: [] }) as never, '["magpie","mba/deepseek/deepseek-flash"]'),
+    ).toBe('magpie / mba/deepseek/deepseek-flash')
+    expect(
+      applySessionModelState({ currentModelId: '["magpie","mba/deepseek/deepseek-flash"]' }).modelName,
+    ).toBe('magpie / mba/deepseek/deepseek-flash')
   })
 
   it('effort 括号拼接', () => {

@@ -65,14 +65,13 @@ const READ_ONLY = new Set([
   '/api/workspace/git/status',
   '/api/workspace/git/diff',
   '/api/session-info',
-  '/api/extensions/grok/plan',
+  '/api/session/plan',
   '/api/session-state',
   '/api/session-stats',
   '/api/session-summaries/workspace-list',
   '/api/session-summaries/workspace-list-recent',
   '/api/session-updates',
   '/api/session/info',
-  '/api/extensions/grok/session/search',
   '/api/session/usage',
   '/api/sessions',
   '/api/stats',
@@ -180,8 +179,8 @@ const MUTATIONS = new Set([
   '/api/session-close',
   '/api/session-rename',
   '/api/session-resume',
+  '/api/session/recover-stall',
   '/api/extensions/grok/models/set-default',
-  '/api/extensions/grok/mode/set',
   '/api/set-model',
   '/api/session/set-mode',
   '/api/extensions/dsh/team/update',
@@ -190,7 +189,6 @@ const MUTATIONS = new Set([
   '/api/subagent-cancel',
   '/api/task-kill',
   '/api/terminal/background',
-  '/api/extensions/grok/mode/toggle-plan',
 ])
 
 const KNOWN = new Set([...READ_ONLY, ...HUB_ONLY, ...NON_POST, ...MUTATIONS])

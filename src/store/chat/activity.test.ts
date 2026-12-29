@@ -50,7 +50,7 @@ afterEach(() => {
 
 describe('session activity', () => {
   it('keeps native task controls while running and merges the terminal into only its own Run', () => {
-    const command = { kind: 'execute', runtimeId: 'codex', title: 'build', status: 'completed', content: 'first' }
+    const command = { kind: 'execute', runtimeId: 'codex', taskFold: true, title: 'build', status: 'completed', content: 'first' }
     for (const toolCallId of ['original', 'parallel']) {
       get().handleEvent({ type: 'tool_call', toolCall: { ...command, toolCallId } })
     }
@@ -80,7 +80,7 @@ describe('session activity', () => {
 
   it('retains standalone tasks across turns, with missing IDs or from other runtimes', () => {
     const command = { kind: 'execute', title: 'build', status: 'completed' }
-    get().handleEvent({ type: 'tool_call', toolCall: { ...command, runtimeId: 'codex', toolCallId: 'cmd' } })
+    get().handleEvent({ type: 'tool_call', toolCall: { ...command, runtimeId: 'codex', taskFold: true, toolCallId: 'cmd' } })
     handleTaskBackgrounded(get, set, { ...running, toolCallId: 'cmd' })
     handleTaskCompleted(get, set, { taskId: 'legacy', command: 'build' })
     get().handleEvent({ type: 'tool_call', toolCall: { ...command, runtimeId: 'dsh', toolCallId: 'other' } })
@@ -194,9 +194,15 @@ describe('activity freshness and replay', () => {
     ])
   })
 
-  it.each(['codex', 'agy'])('opens a new live turn for a resumed %s child, preserving the finished turn across replay', runtimeId => {
-    set({ sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId }], runtimes: [{ ...catalog, id: runtimeId }] })
-    const canMessage = runtimeId === 'codex'
+  it.each([
+    { runtimeId: 'codex', guest: false }, { runtimeId: 'agy', guest: false }, { runtimeId: 'codex', guest: true },
+  ])('opens a new live turn for a resumed $runtimeId child across replay (guest=$guest)', ({ runtimeId, guest }) => {
+    set({
+      guestIdentity: guest ? { guest: { id: 'guest' } } as never : undefined,
+      sessions: [{ sessionId: 'opaque', cwd: '/w', runtimeId }],
+      runtimes: [{ ...catalog, id: runtimeId, capabilities: { ...catalog.capabilities, subagentReuse: true } }],
+    })
+    const canMessage = !guest && runtimeId === 'codex'
     const child = { subagentId: 'reply', parentSessionId: 'opaque', canMessage }
     handleSubagentEvent(get, set, 'subagent_spawned', child)
     handleSubagentEvent(get, set, 'subagent_finished', { ...child, status: 'cancelled' })

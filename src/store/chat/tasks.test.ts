@@ -418,14 +418,11 @@ describe('直播序列 task_backgrounded → background_tasks 快照', () => {
       command: 'sleep 99',
       description: '长任务',
     }) as AcpEvent)
-    // 2) 同一事件的 x.ai 独立通道载体
+    // 2) 同一事件的重复推送（已由 Host 归一化为统一 update 形状）
     handleChatEvent(set, get, {
       type: 'task_backgrounded',
       sessionId: 's1',
-      params: {
-        session_id: 's1',
-        update: { sessionUpdate: 'task_backgrounded', task_id: 't-1', command: 'sleep 99' },
-      },
+      update: { sessionUpdate: 'task_backgrounded', task_id: 't-1', command: 'sleep 99' },
     } as AcpEvent)
     // 3) 后台化时立刻请求的全量快照
     handleChatEvent(set, get, update('background_tasks', {

@@ -117,11 +117,11 @@ beforeEach(() => {
     ...connectedRuntime('grok', {
       commands: true, modelCatalog: true, modelPreview: true, modelSwitch: true, reasoningEffort: true,
       compact: true, followUp: true, queueClear: true, fork: true, clone: true, forkCommandClones: true,
-      rewindConversation: true, permissions: true, contextUsage: true, sessionInfo: true, sessionUsage: true,
+      rewindConversation: true, permissions: true, contextUsage: true, sessionInfo: true, sessionPlan: true, sessionUsage: true,
       nativeDirectDelete: true, catalogRuntimeScoped: true, worktreeResume: true,
       'catalog.agents': true, 'catalog.plugins': true, 'catalog.skills': true, 'catalog.hooks': true,
       'catalog.mcp': true, 'catalog.workflows': true, 'catalog.workflows.manage': true,
-      'grok.personas': true, 'grok.mode': true, 'grok.plan': true, 'grok.loop': true, 'grok.media': true,
+      'grok.personas': true, sessionModes: true, 'grok.mode': true, 'grok.loop': true, 'grok.media': true,
       'grok.memory': true, 'grok.memory.manage': true, 'grok.recap': true, 'grok.btw': true,
       'host.goal': true, 'host.goal.manage': true,
     }),
@@ -1330,5 +1330,14 @@ describe('slashCommandInsertText（尾空格 = 进下一层）', () => {
       '/effort ',
     )
     expect(slashCommandInsertText(slashCommands.find((c) => c.name === 'new')!)).toBe('/new')
+  })
+
+  it('/goal 支持剥离可选 set 前缀，且自由描述不被控制子命令补全劫持', () => {
+    const goal = slashCommands.find((c) => c.name === 'goal')!
+    expect(goal.preferTypedArgs?.('set Test Windows goal --budget 5000')).toBe(true)
+    expect(goal.preferTypedArgs?.('st')).toBe(false)
+    expect(goal.preferTypedArgs?.('pau')).toBe(false)
+    goal.run('set Test Windows goal --budget 5000')
+    expect(fake.goalSet).toHaveBeenCalledWith('Test Windows goal', 5000)
   })
 })

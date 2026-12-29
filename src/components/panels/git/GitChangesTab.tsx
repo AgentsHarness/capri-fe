@@ -107,44 +107,18 @@ export function GitChangesTab({
                       selectedPath ? 'hidden sm:flex sm:w-[320px] lg:w-[360px]' : 'flex w-full sm:w-[320px] lg:w-[360px]'
                     }`}
                   >
-                    <div className="flex shrink-0 flex-col gap-2 border-b border-gn-prompt-border/50 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex shrink-0 flex-col gap-2 border-b border-gn-prompt-border/50 px-3 py-2">
                       <div className="flex min-w-0 items-center justify-between gap-2">
-                        <span className="text-[10px] uppercase tracking-wider text-gn-gutter">
+                        <span className="truncate text-[10px] uppercase tracking-wider text-gn-gutter">
                           工作区状态 · {rows.length}
                         </span>
-
-                      </div>
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <div className="flex min-w-0 flex-1 gap-1 rounded bg-gn-bg-dark/50 p-0.5" role="group" aria-label="筛选工作区文件">
-                          {([
-                            ['all', '全部', rows.length],
-                            ['staged', '暂存', stagedRows.length],
-                            ['unstaged', '待暂存', unstagedRows.length],
-                          ] as const).map(([filter, label, count]) => (
-                            <button
-                              key={filter}
-                              type="button"
-                              aria-pressed={changeFilter === filter}
-                              aria-label={`${label}文件 ${count}`}
-                              onClick={() => setChangeFilter(filter)}
-                              className={`flex min-h-7 min-w-0 flex-1 items-center justify-center gap-1 rounded px-1.5 text-[10px] transition-colors sm:min-h-0 sm:flex-none sm:px-2 sm:py-0.5 sm:text-[10.5px] ${
-                                changeFilter === filter
-                                  ? 'bg-gn-bg-highlight font-medium text-gn-fg'
-                                  : 'text-gn-muted hover:bg-gn-bg-highlight/60 hover:text-gn-fg'
-                              }`}
-                            >
-                              <span className="truncate">{label}</span>
-                              <span className="font-mono text-[10px] text-gn-gutter">{count}</span>
-                            </button>
-                          ))}
-                        </div>
-                        <div className="flex items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1">
                           {!readOnly && unstagedRows.length > 0 && (
                             <button
                               type="button"
                               onClick={onStageAll}
                               disabled={busy}
-                              className="inline-flex items-center gap-1 rounded bg-gn-bg-highlight px-2 py-1 text-[10.5px] text-gn-green hover:bg-gn-green/20 disabled:cursor-not-allowed disabled:opacity-40 sm:px-1.5 sm:py-0.5 sm:text-[10px]"
+                              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-gn-bg-highlight px-2 py-1 text-[10.5px] text-gn-green hover:bg-gn-green/20 disabled:cursor-not-allowed disabled:opacity-40 sm:px-1.5 sm:py-0.5 sm:text-[10px]"
                               title="一键暂存所有修改"
                             >
                               {busyOp === 'stage all' ? <Spinner size={10} /> : null}
@@ -156,7 +130,7 @@ export function GitChangesTab({
                               type="button"
                               onClick={onUnstageAll}
                               disabled={busy}
-                              className="inline-flex items-center gap-1 rounded bg-gn-bg-highlight px-2 py-1 text-[10.5px] text-gn-muted hover:bg-gn-bg-base disabled:cursor-not-allowed disabled:opacity-40 sm:px-1.5 sm:py-0.5 sm:text-[10px]"
+                              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-gn-bg-highlight px-2 py-1 text-[10.5px] text-gn-muted hover:bg-gn-bg-base disabled:cursor-not-allowed disabled:opacity-40 sm:px-1.5 sm:py-0.5 sm:text-[10px]"
                               title="一键取消暂存全部文件"
                             >
                               {busyOp === 'unstage all' ? <Spinner size={10} /> : null}
@@ -164,6 +138,29 @@ export function GitChangesTab({
                             </button>
                           )}
                         </div>
+                      </div>
+                      <div className="flex min-w-0 gap-1 rounded bg-gn-bg-dark/50 p-0.5" role="group" aria-label="筛选工作区文件">
+                        {([
+                          ['all', '全部', rows.length],
+                          ['staged', '暂存', stagedRows.length],
+                          ['unstaged', '待暂存', unstagedRows.length],
+                        ] as const).map(([filter, label, count]) => (
+                          <button
+                            key={filter}
+                            type="button"
+                            aria-pressed={changeFilter === filter}
+                            aria-label={`${label}文件 ${count}`}
+                            onClick={() => setChangeFilter(filter)}
+                            className={`flex min-h-7 min-w-0 flex-1 items-center justify-center gap-1 rounded px-1.5 text-[10px] transition-colors sm:min-h-0 sm:px-2 sm:py-0.5 sm:text-[10.5px] ${
+                              changeFilter === filter
+                                ? 'bg-gn-bg-highlight font-medium text-gn-fg'
+                                : 'text-gn-muted hover:bg-gn-bg-highlight/60 hover:text-gn-fg'
+                            }`}
+                          >
+                            <span className="truncate">{label}</span>
+                            <span className="font-mono text-[10px] text-gn-gutter">{count}</span>
+                          </button>
+                        ))}
                       </div>
                     </div>
 

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useModeMenu } from './useModeMenu'
 import { useChatStore } from '../../store/chat'
+import { workspaceScope } from '../../store/chat/workspace'
 import { connectedRuntime } from '../../test/runtime'
 import { transport } from '../../api/client'
 
@@ -12,8 +13,6 @@ vi.mock('../../api/client', () => ({
     setRuntimeMode: vi.fn(),
     providers: {
       grok: {
-        setMode: vi.fn(async () => ({ ok: true })),
-        togglePlanMode: vi.fn(async () => ({ ok: true })),
         permissionsReset: vi.fn(async () => {}),
       },
     },
@@ -33,7 +32,21 @@ beforeEach(() => {
  * 这里只管名字本身对得上。
  */
 describe('useModeMenu 模式标签', () => {
-  const labels = () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useChatStore.setState({
+      ...connectedRuntime('grok', { permissions: true, sessionModes: true, deferModelPreview: true }),
+      sessionId: 'grok-label',
+      cwd: '/project',
+      conn: 'ready',
+      pendingMode: undefined,
+      runtimeModeSnapshot: undefined,
+    })
+  })
+
+  const labels = (permission: string, plan = false) => {
+    const scope = workspaceScope(useChatStore.getState())
+    useChatStore.setState({ runtimeModeSnapshot: { scope, permission, plan } })
     const { currentModeLabel, currentModeShortLabel } = renderHook(() =>
       useModeMenu(),
     ).result.current
@@ -41,44 +54,50 @@ describe('useModeMenu 模式标签', () => {
   }
 
   it('always-approve（规范值）', () => {
-    useChatStore.setState({ permissionMode: 'always-approve' })
-    expect(labels()).toBe('always-approve|always')
-  })
-
-  it('always-approve 的 wire 别名同样归一', () => {
-    useChatStore.setState({ permissionMode: 'always_approve' })
-    expect(labels()).toBe('always-approve|always')
-    useChatStore.setState({ permissionMode: 'yolo' })
-    expect(labels()).toBe('always-approve|always')
+    expect(labels('always-approve')).toBe('always-approve|always')
   })
 
   it('auto / normal 两种写法相同，不会被缩写', () => {
-    useChatStore.setState({ permissionMode: 'auto' })
-    expect(labels()).toBe('帮我审批|帮我审批')
-    useChatStore.setState({ permissionMode: undefined })
-    expect(labels()).toBe('normal|normal')
-    useChatStore.setState({ permissionMode: 'ask' })
-    expect(labels()).toBe('normal|normal')
+    expect(labels('auto')).toBe('帮我审批|帮我审批')
+    expect(labels('normal')).toBe('normal|normal')
   })
 
   it('plan 叠加：完整名 plan·always-approve，短名 plan·always', () => {
-    useChatStore.setState({ planMode: true, permissionMode: 'always-approve' })
-    expect(labels()).toBe('plan·always-approve|plan·always')
-    useChatStore.setState({ planMode: true, permissionMode: 'auto' })
-    expect(labels()).toBe('plan·帮我审批|plan·帮我审批')
+    expect(labels('always-approve', true)).toBe('plan·always-approve|plan·always')
+    expect(labels('auto', true)).toBe('plan·帮我审批|plan·帮我审批')
   })
 
-  it('plan + 无附加权限：两种写法都是 plan', () => {
-    useChatStore.setState({ planMode: true, permissionMode: undefined })
-    expect(labels()).toBe('plan|plan')
+  it('plan + normal：两种写法都是 plan', () => {
+    expect(labels('normal', true)).toBe('plan|plan')
   })
 })
 
 describe('useModeMenu Plan 开关二次点击关闭', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    let livePlan = false
+    const options = [
+      { value: 'normal', name: 'Normal', duringTurn: true },
+      { value: 'auto', name: '帮我审批', duringTurn: true },
+      { value: 'always-approve', name: 'Always-Approve', unrestricted: true, duringTurn: true },
+    ]
+    vi.mocked(transport.runtimeModes).mockImplementation(async () => ({
+      permission: 'normal',
+      plan: livePlan,
+      planDuringTurn: true,
+      options,
+    }))
+    vi.mocked(transport.setRuntimeMode).mockImplementation(async (_rt, _sid, patch) => {
+      if (patch.plan !== undefined) livePlan = patch.plan
+      return {
+        permission: patch.permission ?? 'normal',
+        plan: livePlan,
+        planDuringTurn: true,
+        options,
+      }
+    })
     useChatStore.setState({
-      ...connectedRuntime('grok', { permissions: true, 'grok.mode': true }),
+      ...connectedRuntime('grok', { permissions: true, sessionModes: true, 'grok.mode': true }),
       sessionId: 'grok-s1',
       cwd: '/project',
       conn: 'ready',
@@ -94,21 +113,22 @@ describe('useModeMenu Plan 开关二次点击关闭', () => {
 
   it('Grok 活动会话点击 Plan 开启后再点一次可关闭', async () => {
     const { result } = renderHook(() => useModeMenu())
-    expect(result.current.hasPlan).toBe(true)
+    await waitFor(() => expect(result.current.hasPlan).toBe(true))
     expect(result.current.inPlan).toBe(false)
 
     await act(async () => {
       result.current.togglePlan()
     })
-    expect(result.current.inPlan).toBe(true)
+    await waitFor(() => expect(result.current.inPlan).toBe(true))
     expect(useChatStore.getState().planMode).toBe(true)
 
     await act(async () => {
       result.current.togglePlan()
     })
-    expect(result.current.inPlan).toBe(false)
+    await waitFor(() => expect(result.current.inPlan).toBe(false))
     expect(useChatStore.getState().planMode).toBe(false)
-    expect(transport.providers.grok.togglePlanMode).toHaveBeenCalledTimes(2)
+    expect(transport.setRuntimeMode).toHaveBeenNthCalledWith(1, 'grok', 'grok-s1', { plan: true })
+    expect(transport.setRuntimeMode).toHaveBeenNthCalledWith(2, 'grok', 'grok-s1', { plan: false })
   })
 
   it('sessionModes 运行时切换 Plan 依据当前展示态反转（非停留在旧 state）', async () => {

@@ -9,26 +9,55 @@ function toMs(v: string | number | undefined): number {
   return 0
 }
 
+const WIN_VERBATIM = /^(?:\\\\\?\\|\/\/\?\/|\\\\\.\\|\/\/\.\/)/
+const WIN_DRIVE = /^([a-zA-Z]):([\\/]|$)/
+
+function normalizeWorkspaceCwd(raw: string): { display: string; key: string } {
+  let p = raw.trim()
+  let isWin = false
+  if (WIN_VERBATIM.test(p)) {
+    isWin = true
+    const rest = p.slice(4)
+    p = /^UNC[\\/]/i.test(rest) ? `\\\\${rest.slice(4)}` : rest
+  }
+  if (isWin || WIN_DRIVE.test(p) || p.startsWith('\\\\')) {
+    isWin = true
+    p = p.replaceAll('/', '\\')
+    const unc = p.startsWith('\\\\')
+    const body = (unc ? p.slice(2) : p).replace(/\\+/g, '\\').replace(/\\+$/, '')
+    p = unc ? `\\\\${body}` : body
+    if (/^[a-zA-Z]:$/.test(p)) p += '\\'
+    if (WIN_DRIVE.test(p)) p = p[0].toUpperCase() + p.slice(1)
+    return { display: p, key: p.toLowerCase() }
+  }
+  return { display: p, key: p }
+}
+
 /**
  * 空状态「工作目录」下拉的候选目录：按最近使用时间从新到旧排序。
  * 时间取目录里最近一条会话的 updatedAt（live 会话还看 status.lastActiveAt）。
- * 时间相同保持传入顺序；去重、去掉空串，截断到 `limit` 条。
+ * 时间相同保持传入顺序；去重（Windows 下归一化 `\\?\` 与盘符/大小写差异）、去掉空串，截断到 `limit` 条。
  */
 export function recentWorkspaceDirs(
   workspaces: WorkspaceGroup[],
   sessions: SessionInfo[],
   limit = 8,
 ): string[] {
-  const byCwd = new Map<string, { at: number; index: number }>()
+  const byKey = new Map<string, { display: string; at: number; index: number }>()
   const push = (cwd: string | undefined, at: number) => {
-    const p = cwd?.trim()
-    if (!p) return
-    const e = byCwd.get(p)
+    const raw = cwd?.trim()
+    if (!raw) return
+    const { display, key } = normalizeWorkspaceCwd(raw)
+    if (!display) return
+    const e = byKey.get(key)
     if (e) {
-      if (at > e.at) e.at = at
+      if (at > e.at) {
+        e.at = at
+        e.display = display
+      }
       return
     }
-    byCwd.set(p, { at, index: byCwd.size })
+    byKey.set(key, { display, at, index: byKey.size })
   }
   for (const g of workspaces) {
     let at = 0
@@ -36,8 +65,8 @@ export function recentWorkspaceDirs(
     push(g.cwd, at)
   }
   for (const s of sessions) push(s.cwd, Math.max(toMs(s.updatedAt), toMs(s.status?.lastActiveAt)))
-  return [...byCwd.entries()]
-    .sort(([, a], [, b]) => b.at - a.at || a.index - b.index)
+  return [...byKey.values()]
+    .sort((a, b) => b.at - a.at || a.index - b.index)
     .slice(0, limit)
-    .map(([cwd]) => cwd)
+    .map((entry) => entry.display)
 }

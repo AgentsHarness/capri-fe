@@ -20,10 +20,10 @@ vi.mock('../../api/client', () => ({
     queueStatus: vi.fn().mockResolvedValue({ queue: [] }),
     sessionResume: vi.fn(),
     sessionState: vi.fn().mockRejectedValue(new Error('unsupported')),
+    setRuntimeMode: vi.fn().mockResolvedValue({ permission: 'normal', plan: false, options: [] }),
     loadSession: vi.fn(),
     providers: {
       grok: {
-        setMode: vi.fn().mockResolvedValue({}),
         settings: vi.fn().mockResolvedValue({}),
       },
       catalog: {
@@ -140,6 +140,20 @@ it('回放恢复会话权限和 Plan，旧 Host 无快照时清掉上一条会�
   expect(get().runtimeModeSnapshot).toEqual({ scope: workspaceScope(get()), permission: 'read-only', plan: true })
   await get().continueSession('other', CWD)
   expect(get().runtimeModeSnapshot).toBeUndefined()
+})
+
+it('搜索命中尚未绑定运行时的会话，ready 先到时快照仍绑定恢复后的运行时', async () => {
+  const get = useChatStore.getState
+  useChatStore.setState({ sessionId: 'old', runtimes: [runtimeInfo('pi'), runtimeInfo('grok', { sessionModes: true })] })
+  const modes = { permission: 'auto', plan: true }
+  vi.mocked(transport.sessionResume).mockImplementationOnce(async () => {
+    get().handleEvent({ type: 'ready', sessionId: SID, hostId: get().hostId, cwd: CWD, modes })
+    return { runtimeId: 'grok', modes }
+  })
+  vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce(simplePage())
+  await get().continueSession(SID, CWD)
+  expect(get().runtimeModeSnapshot).toMatchObject({ scope: workspaceScope(get()), ...modes })
+  expect(get()).toMatchObject({ permissionMode: 'auto', planMode: true })
 })
 
 it('Codex 恢复响应缺少权限时通过只读会话状态补齐', async () => {
@@ -466,7 +480,7 @@ describe('continueSession 恢复会话带上权限模式', () => {
     await loading
     await tick()
     expect(useChatStore.getState().permissionMode).toBe('always-approve')
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })
 
   it('忙碌 Grok 的权限与 Plan 快照优先于默认 Codex 的 ask 和忽略的恢复参数', async () => {
@@ -478,7 +492,7 @@ describe('continueSession 恢复会话带上权限模式', () => {
     await useChatStore.getState().continueSession(SID, CWD)
     await tick()
     expect(useChatStore.getState()).toMatchObject({ planMode: true, permissionMode: 'always-approve' })
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })
 
   it('刷新收到已确认的会话权限，进程 ask 和默认配置不能触发另一次全局写入', async () => {
@@ -491,7 +505,7 @@ describe('continueSession 恢复会话带上权限模式', () => {
     })
     await tick()
     expect(useChatStore.getState()).toMatchObject({ permissionMode: 'always-approve', planMode: true })
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })
 
   it('等待 Grok 配置时切换设备，旧请求不能向新设备恢复会话', async () => {
@@ -522,7 +536,7 @@ describe('continueSession 恢复会话带上权限模式', () => {
     await tick()
     expect(useChatStore.getState()).toMatchObject({ permissionMode: 'always-approve', planMode: true })
     expect(transport.status).toHaveBeenCalledTimes(1)
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })
 
   it('只聚焦运行中会话时不应用配置种子，以进程权限为准', async () => {
@@ -533,7 +547,7 @@ describe('continueSession 恢复会话带上权限模式', () => {
     await useChatStore.getState().continueSession(SID, CWD)
     await tick()
     expect(useChatStore.getState().permissionMode).toBe('auto')
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })
 
   it('用户已确认 normal，配置的 always 和其它运行时的快照均不能覆盖', async () => {
@@ -580,7 +594,7 @@ describe('continueSession 恢复会话带上权限模式', () => {
     applyUiSettings({ permission_mode: 'always-approve' })
     vi.mocked(transport.sessionResume).mockRejectedValue(new Error('no resume'))
     await useChatStore.getState().continueSession(SID, CWD)
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
     expect(useChatStore.getState().permissionMode).toBeUndefined()
     expect(transport.sessionActivity).not.toHaveBeenCalled()
     expect(useChatStore.getState().historyLoadError).toBeTruthy()

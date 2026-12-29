@@ -137,14 +137,12 @@ export function busyPlausibleForView(s: ChatState): boolean {
 export function liveTurnStartMs(ev: AcpEvent): number | undefined {
   const anyEv = ev as {
     turnStartMs?: unknown
-    fullUpdate?: { _meta?: unknown }
     meta?: unknown
     update?: { _meta?: unknown }
   }
   let raw: unknown = anyEv.turnStartMs
   if (raw == null) {
-    const meta =
-      anyEv.meta ?? anyEv.fullUpdate?._meta ?? anyEv.update?._meta
+    const meta = anyEv.meta ?? anyEv.update?._meta
     if (meta && typeof meta === 'object') {
       const m = meta as Record<string, unknown>
       raw = m.turnStartMs ?? m.turn_start_ms
@@ -178,13 +176,7 @@ export function adoptLiveTurnStart(
 }
 
 /**
- * 从终端事件载体提取回合 pid（agent 在 PromptResponse 与每个
- * SessionNotification 的 `_meta` 上回显客户端 mint 的 promptId）：
- * - done：顶层 `meta` = prompt-result `_meta`（host 原样透传）
- * - prompt_complete：params 顶层 `promptId`/`prompt_id`，或 `_meta` 内
- * - live turn_completed：typed 事件的 `update.prompt_id`（x.ai 载体），
- *   或 `meta` / `update._meta`
- * 空 / 缺失 = 没有回合身份信息（v2 host 的终端事件恒带回显）。
+ * v14 优先读取顶层 promptId。历史和旧载荷仍可能在 meta、update 或 params 里。
  */
 function eventCarrierString(root: unknown, keys: readonly string[]): string | undefined {
   const read = (o: unknown): string | undefined => {
@@ -196,8 +188,7 @@ function eventCarrierString(root: unknown, keys: readonly string[]): string | un
     }
     return undefined
   }
-  // 每个容器（事件本身 / update / params）都可能把字段放在顶层、
-  // `_meta` 或 `meta`；typed turn_completed 的 pid 只在 update 顶层。
+  // 每个容器都可能把字段放在顶层、_meta 或 meta。
   const readCarrier = (o: unknown): string | undefined => {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return undefined
     const rec = o as Record<string, unknown>

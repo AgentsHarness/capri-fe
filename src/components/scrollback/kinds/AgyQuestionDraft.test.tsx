@@ -6,7 +6,7 @@ import { AgyQuestionDraft } from './AgyQuestionDraft'
 
 const entry = {
   id: 'q', kind: 'tool' as const, title: 'Run ask_question', status: 'failed', verb: 'Run',
-  raw: { name: 'ask_question', runtimeId: 'agy', rawInput: { questions: [
+  raw: { name: 'ask_question', toolFormat: 'question.draft.v1', rawInput: { questions: [
     { question: '颜色', options: ['红', '蓝'] },
     { question: '平台', options: ['桌面', '手机'], is_multi_select: true },
   ] } },

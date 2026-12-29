@@ -78,7 +78,7 @@ it('首路径相同的多文件补丁保持独立，单文件连续编辑仍合�
 
 describe('agy update_steps', () => {
   const call = {
-    runtimeId: 'agy', name: 'update_steps', title: 'Run update_steps', toolCallId: 'steps',
+    runtimeId: 'agy', toolFormat: 'plan.steps.v1', name: 'update_steps', title: 'Run update_steps', toolCallId: 'steps',
     status: 'completed',
     rawInput: { steps: [
       { title: '读配置', status: 'done' },
@@ -120,10 +120,10 @@ describe('agy update_steps', () => {
     expect(state.todoCounts?.total).toBe(4)
   })
 
-  it('忽略其他会话，保留同名非 agy 工具和格式异常的调用', () => {
+  it('忽略其他会话，保留同名非 plan.steps.v1 工具和格式异常的调用', () => {
     const { state, feed } = makeStore()
     feed({ type: 'tool_call', sessionId: 'other', toolCall: call })
-    feed({ type: 'tool_call', toolCall: { ...call, runtimeId: 'pi' } })
+    feed({ type: 'tool_call', toolCall: { ...call, runtimeId: 'pi', toolFormat: undefined } })
     feed({ type: 'tool_call', toolCall: { ...call, toolCallId: 'bad', rawInput: { steps: [{}] } } })
     expect(state.todos).toBeUndefined()
     expect(state.entries).toHaveLength(2)

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../api/client', () => ({
-  transport: { providers: { grok: { settings: vi.fn() } } },
+  transport: { onEvent: () => () => {}, setRuntimeMode: vi.fn(), providers: { grok: { settings: vi.fn() } } },
 }))
 vi.mock('../settings', () => {
   const service = {
@@ -55,18 +55,6 @@ describe('normalizeModeFlags', () => {
     expect(normalizeModeFlags({ permissionMode: 'plan' })).toEqual({})
     expect(normalizeModeFlags({ confirmedAsk: true })).toEqual({ confirmedAsk: true })
   })
-
-  it('旧四字段记录迁移到 permissionMode', () => {
-    expect(normalizeModeFlags({ yoloMode: true, autoMode: false })).toEqual({
-      permissionMode: 'always-approve',
-    })
-    expect(normalizeModeFlags({ autoMode: true })).toEqual({ permissionMode: 'auto' })
-    expect(normalizeModeFlags({ yoloMode: false, autoMode: false })).toEqual({})
-    // 非 ask 写入时 confirmedAsk 不保留
-    expect(normalizeModeFlags({ yoloMode: true, confirmedAsk: true })).toEqual({
-      permissionMode: 'always-approve',
-    })
-  })
 })
 
 describe('loadGlobalModeFlags / saveModeFlags', () => {
@@ -82,19 +70,7 @@ describe('loadGlobalModeFlags / saveModeFlags', () => {
     expect(loadGlobalModeFlags()).toEqual({})
   })
 
-  it('旧 localStorage 记录迁移：yolo/auto 布尔与旧 permissionMode', () => {
-    window.localStorage.setItem(
-      'capri-fe.modeFlags',
-      JSON.stringify({ yoloMode: true, autoMode: false }),
-    )
-    expect(loadGlobalModeFlags()).toEqual({ permissionMode: 'always-approve' })
-
-    window.localStorage.setItem(
-      'capri-fe.modeFlags',
-      JSON.stringify({ yoloMode: false, autoMode: true, permissionMode: undefined }),
-    )
-    expect(loadGlobalModeFlags()).toEqual({ permissionMode: 'auto' })
-
+  it('规范化旧别名 permissionMode', () => {
     window.localStorage.setItem(
       'capri-fe.modeFlags',
       JSON.stringify({ permissionMode: 'always_approve' }),
@@ -116,9 +92,6 @@ describe('persistConfirmedPermission', () => {
     expect(loadGlobalModeFlags()).toEqual({ permissionMode: 'always-approve' })
     persistConfirmedPermission({ permissionMode: 'auto' })
     expect(loadGlobalModeFlags()).toEqual({ permissionMode: 'auto' })
-    // 旧调用方仍可传布尔
-    persistConfirmedPermission({ yoloMode: true })
-    expect(loadGlobalModeFlags()).toEqual({ permissionMode: 'always-approve' })
     persistConfirmedPermission({})
     expect(loadGlobalModeFlags()).toEqual({ confirmedAsk: true })
     persistConfirmedPermission({ permissionMode: 'ask' })
@@ -184,9 +157,7 @@ describe('permissionFlagsFromUi / 标签', () => {
     expect(permissionLabelFromFlags({ permissionMode: 'always-approve' })).toBe(
       'always-approve',
     )
-    // 旧调用方布尔仍可读
-    expect(permissionLabelFromFlags({ yoloMode: true })).toBe('always-approve')
-    expect(permissionLabelFromFlags({ autoMode: true })).toBe('auto')
+    expect(permissionLabelFromFlags({ permissionMode: 'auto' })).toBe('auto')
     expect(permissionLabelFromFlags({})).toBe('ask')
     expect(
       effectivePermissionLabelFromUi({ permission_mode: 'always-approve' }),
@@ -213,9 +184,6 @@ describe('permissionModeFromSnapshot / sessionModeFlags / resolveDisplayModeFlag
     expect(sessionModeFlags({ permissionMode: 'always-approve' }, {})).toEqual({
       permissionMode: 'always-approve',
     })
-    expect(sessionModeFlags({ yoloMode: true }, {})).toEqual({
-      permissionMode: 'always-approve',
-    })
     expect(
       sessionModeFlags({ confirmedAsk: true }, { permissionMode: 'auto' }),
     ).toEqual({ permissionMode: 'ask' })
@@ -223,9 +191,6 @@ describe('permissionModeFromSnapshot / sessionModeFlags / resolveDisplayModeFlag
       permissionMode: 'auto',
     })
     // ask-only 不是写入
-    expect(
-      sessionModeFlags({ yoloMode: false }, { permissionMode: 'always-approve' }),
-    ).toEqual({ permissionMode: 'always-approve' })
     expect(
       sessionModeFlags({ permissionMode: 'ask' }, { permissionMode: 'auto' }),
     ).toEqual({ permissionMode: 'auto' })
@@ -251,7 +216,7 @@ describe('permissionModeFromSnapshot / sessionModeFlags / resolveDisplayModeFlag
     ).toEqual({ permissionMode: 'always-approve' })
     expect(
       resolveDisplayModeFlags(
-        { autoMode: true },
+        { permissionMode: 'auto' },
         {},
         { confirmedWrite: true },
       ),
@@ -270,20 +235,6 @@ describe('permissionSeedMeta', () => {
     expect(permissionSeedMeta({ permissionMode: 'auto' })).toEqual({
       yoloMode: false,
       autoMode: true,
-    })
-    // 旧调用方布尔仍可读；yolo 优先
-    expect(permissionSeedMeta({ yoloMode: false, autoMode: false })).toBeUndefined()
-    expect(permissionSeedMeta({ yoloMode: true })).toEqual({
-      yoloMode: true,
-      autoMode: false,
-    })
-    expect(permissionSeedMeta({ autoMode: true })).toEqual({
-      yoloMode: false,
-      autoMode: true,
-    })
-    expect(permissionSeedMeta({ yoloMode: true, autoMode: true })).toEqual({
-      yoloMode: true,
-      autoMode: false,
     })
   })
 })

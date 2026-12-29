@@ -98,7 +98,8 @@ function text(value: unknown): string {
 }
 
 export function dshQuestionAnswers(tc: ToolCall, output?: string) {
-  if (tc.runtimeId !== 'dsh' || tc.status !== 'completed' || !output) return
+  if (tc.status !== 'completed' || !output) return
+  if (tc.toolFormat != null && tc.toolFormat !== 'question.answers.v1') return
   let answers: unknown
   try {
     answers = record(JSON.parse(output)).answers

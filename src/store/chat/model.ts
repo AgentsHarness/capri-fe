@@ -2,18 +2,18 @@ import type { ModelOption } from '../../api/types'
 import type { ChatState } from './types'
 
 export function modelTitle(rows: ModelOption[], row: ModelOption) {
-  if (!row.name) return row.modelId
+  if (!row.name) return formatModelIdDetail(row.modelId)
   return rows.some((other) => other.modelId !== row.modelId && other.name?.toLowerCase() === row.name?.toLowerCase())
-    ? `${row.name} · ${row.modelId}` : row.name
+    ? `${row.name} · ${formatModelIdDetail(row.modelId)}` : row.name
 }
 
 /** Primary label for a model row: never inline the disambiguating detail. */
 export function modelRowTitle(row: ModelOption) {
-  return row.name || row.modelId
+  return row.name || formatModelIdDetail(row.modelId)
 }
 
 /** Format opaque JSON-array model IDs (e.g. DSH `["provider","model"]` tuples) cleanly for display. */
-function formatModelIdDetail(modelId: string): string {
+export function formatModelIdDetail(modelId: string): string {
   const trimmed = modelId.trim()
   if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
     try {
@@ -49,7 +49,7 @@ export function modelRowDetail(rows: ModelOption[], row: ModelOption): string | 
 export function modelDisplayName(getStore: () => ChatState, modelId: string): string {
   const rows = getStore().models
   const row = rows.find((m) => m.modelId === modelId)
-  return row ? modelTitle(rows, row) : modelId
+  return row ? modelTitle(rows, row) : formatModelIdDetail(modelId)
 }
 
 /**
@@ -129,7 +129,7 @@ export function applySessionModelState(models: unknown): SessionModelPatch {
     const row = rows.find((item) => item.modelId === currentModelId)
     const name = state.currentModelName ?? state.current_model_name ?? state.modelName ?? state.model_name
     const label = typeof name === 'string' ? name.trim() : ''
-    if (currentModelId.trim()) patch.modelName = row?.name ? modelTitle(rows, row) : label || currentModelId.trim()
+    if (currentModelId.trim()) patch.modelName = row?.name ? modelTitle(rows, row) : label || formatModelIdDetail(currentModelId.trim())
   }
   return patch
 }

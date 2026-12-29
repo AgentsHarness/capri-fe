@@ -604,7 +604,7 @@ export function ApprovalStrip() {
                 aria-label="重置权限规则"
                 onClick={() => void resetPermissions()}
                 className="rounded px-2 py-0.5 text-[11px] text-gn-muted transition-colors hover:bg-gn-bg-highlight hover:text-gn-fg"
-                title="x.ai/permissions/reset — 忘记已记忆的权限规则（始终允许模式等）"
+                title="忘记已记忆的权限规则（始终允许模式等）"
               >
                 <span className="hidden sm:inline">重置权限规则</span>
                 <span className="sm:hidden">重置规则</span>

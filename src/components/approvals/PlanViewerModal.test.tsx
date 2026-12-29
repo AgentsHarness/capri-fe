@@ -9,13 +9,13 @@ import { PlanViewerModal } from './PlanViewerModal'
 
 vi.mock('../../api/client', () => ({
   transport: {
-    providers: { grok: { sessionPlan: vi.fn() } },
+    sessionPlan: vi.fn(),
     // chat store 导入链在模块顶层注册事件监听；本文件不测事件。
     onEvent: vi.fn(() => () => {}),
   },
 }))
 
-const planMock = vi.mocked(transport.providers.grok.sessionPlan)
+const planMock = vi.mocked(transport.sessionPlan)
 
 /** exit_plan_mode 工具完成后的滚动区条目（plan 正文在 rawOutput 里）。 */
 function toolEntryWithPlan(content: string): ScrollEntry {
@@ -40,7 +40,7 @@ function toolEntryWithPlan(content: string): ScrollEntry {
 beforeEach(() => {
   useChatStore.setState({
     conn: 'ready', hostId: 'device', runtimeHost: 'device',
-    runtimes: [runtimeInfo('grok', { 'grok.plan': true })],
+    runtimes: [runtimeInfo('grok', { sessionPlan: true })],
     sessions: [{ sessionId: 's1', runtimeId: 'grok', cwd: '/ws' }],
     sessionId: 's1',
     cwd: '/ws',

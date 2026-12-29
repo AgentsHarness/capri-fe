@@ -57,7 +57,7 @@ function renderRefBadges(refs?: string) {
   if (!refs) return null
   const parts = refs.split(',').map((r) => r.trim()).filter(Boolean)
   return (
-    <span className="inline-flex items-center gap-1 shrink-0">
+    <span className="inline-flex max-w-[45%] min-w-0 shrink items-center gap-1 overflow-hidden">
       {parts.map((ref, idx) => {
         const isHead = ref.includes('HEAD') || ref.includes('main') || ref.includes('master')
         const isTag = ref.startsWith('tag:')
@@ -72,7 +72,7 @@ function renderRefBadges(refs?: string) {
         return (
           <span
             key={idx}
-            className={`rounded border px-1.5 py-[1px] font-mono text-[9.5px] font-medium leading-none ${colorClass}`}
+            className={`truncate rounded border px-1.5 py-[1px] font-mono text-[9.5px] font-medium leading-none ${colorClass}`}
           >
             {ref}
           </span>
@@ -201,7 +201,7 @@ export function GitLogTab({
                         />
                       </span>
                       <span
-                        className="relative hidden shrink-0 px-2 text-left md:inline"
+                        className={`relative hidden shrink-0 px-2 text-left ${selectedCommit ? 'xl:inline' : 'md:inline'}`}
                         style={{ width: logColWidths.author }}
                       >
                         作者
@@ -212,7 +212,7 @@ export function GitLogTab({
                         />
                       </span>
                       <span
-                        className="relative hidden shrink-0 px-2 text-left sm:inline"
+                        className={`relative hidden shrink-0 px-2 text-left ${selectedCommit ? 'lg:inline' : 'sm:inline'}`}
                         style={{ width: logColWidths.date }}
                       >
                         日期
@@ -258,14 +258,14 @@ export function GitLogTab({
                                 </span>
                               </span>
                               <span
-                                className="hidden shrink-0 truncate px-2 font-mono text-[11px] text-gn-muted md:inline"
+                                className={`hidden shrink-0 truncate px-2 font-mono text-[11px] text-gn-muted ${selectedCommit ? 'xl:inline' : 'md:inline'}`}
                                 style={{ width: logColWidths.author }}
                                 title={c.author}
                               >
                                 {c.author}
                               </span>
                               <span
-                                className="hidden shrink-0 truncate px-2 text-[11px] text-gn-muted sm:inline"
+                                className={`hidden shrink-0 truncate px-2 text-[11px] text-gn-muted ${selectedCommit ? 'lg:inline' : 'sm:inline'}`}
                                 style={{ width: logColWidths.date }}
                                 title={c.date}
                               >

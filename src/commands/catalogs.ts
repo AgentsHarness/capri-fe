@@ -55,6 +55,19 @@ export const catalogsFor = paneService((pane) => {
       name: 'memory', description: '查看或管理 Codex 记忆',
       extension: { key: 'codex.memory', when: 'session' }, run: () => useUiStore.getState().openOverlay({ kind: 'session-info', memory: true }),
     },
+    {
+      name: 'view-plan',
+      aliases: ['show-plan', 'plan-view'],
+      description: '查看当前会话的 plan 正文（弹窗）',
+      run: () => {
+        const st = useChatStore.getState()
+        if (!st.sessionId) {
+          st.appendLocalEntry({ kind: 'error', text: '查看失败: 无活动会话' })
+          return
+        }
+        useUiStore.getState().openOverlay({ kind: 'plan-viewer' })
+      },
+    },
   ]
 
   return { registerAgentsOpener, openAgentsModal, registerMcpPanelOpener, openMcpCatalog, catalogCommands }

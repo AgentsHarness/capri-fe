@@ -9,6 +9,7 @@ import type { ChatState, SetState } from '../types'
 import { globalsFor } from '../globals'
 import { modesFor, applyDensityDefaults, MODE_FLAGS_KEY, PLAN_FLAGS_KEY } from '../modePersist'
 import { applyModeFlags } from '../modeApply'
+import { currentRuntime } from '../runtimes'
 import { isPlanPermissionSignal, permissionOf } from '../modeView'
 import { watchNativePreferences } from '../nativePreferences'
 import { densityForRank } from '../../settings'
@@ -224,7 +225,7 @@ export function initChat(
     // so a mid-replay persist cannot clobber live-known flags.
     const unsubMode = api.subscribe((s, prev) => {
       if (s.historyLoading || s.historyLoadingMore) return
-      if (s.permissionMode !== prev.permissionMode) {
+      if (s.permissionMode !== prev.permissionMode && currentRuntime(s)?.capabilities.processSharedMode) {
         // Only persist a confirmed non-ask. Hello-ask paints ask —
         // writing that used to shadow config.toml on maybeReseed.
         // Explicit ask writes go through persistConfirmedPermission
@@ -276,6 +277,8 @@ export function initChat(
     // （ask / auto / always-approve）或当前会话的 planMode 时，本标签页立即同步。
     const onStorage = (e: StorageEvent) => {
       if (e.key === modeStorageKey(MODE_FLAGS_KEY)) {
+        const runtimeInfo = currentRuntime(get())
+        if (runtimeInfo && !runtimeInfo.capabilities.processSharedMode) return
         const flags = loadGlobalModeFlags()
         if (flags.permissionMode !== undefined) {
           applyModeFlags(set, { permissionMode: flags.permissionMode })

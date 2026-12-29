@@ -23,7 +23,11 @@ const settingsMock = vi.hoisted(() => ({
   getConnectionMode: () => 'local',
   settings: vi.fn(),
   updateSettings: vi.fn(),
-  setMode: vi.fn(async () => undefined),
+  setRuntimeMode: vi.fn(async (_runtimeId: string, _sessionId: string, patch: { permission?: string }) => ({
+    permission: patch.permission ?? 'normal',
+    plan: false,
+    options: [],
+  })),
   listCustomModels: vi.fn(async () => []),
   upsertCustomModel: vi.fn(async () => undefined),
   deleteCustomModel: vi.fn(async () => ({ defaultCleared: false })),
@@ -75,7 +79,7 @@ beforeEach(() => {
     ...connectedRuntime('grok', {
       'grok.settings': true, 'grok.settings.manage': true,
       'grok.models': true, 'grok.personas': true,
-      'grok.mode': true, permissions: true,
+      'grok.mode': true, permissions: true, sessionModes: true,
       followUp: true, nativeFollowUpPreference: true,
     }),
     sessions: [{ sessionId: 'sess-1', runtimeId: 'grok' }],
@@ -104,7 +108,12 @@ beforeEach(() => {
   vi.mocked(transport.prefsOrigin).mockReturnValue('')
   vi.mocked(transport.hubInfo).mockReset()
   vi.mocked(transport.hubInfo).mockResolvedValue({ service: 'capri-hub', version: 'dev' })
-  vi.mocked(transport.providers.grok.setMode).mockReset()
+  vi.mocked(transport.setRuntimeMode).mockReset()
+  vi.mocked(transport.setRuntimeMode).mockImplementation(async (_runtimeId, _sessionId, patch) => ({
+    permission: patch.permission ?? 'normal',
+    plan: false,
+    options: [],
+  }))
   vi.mocked(transport.providers.grok.listCustomModels).mockReset()
   vi.mocked(transport.providers.grok.settings).mockResolvedValue({
     ui: { ...uiData },
@@ -308,24 +317,24 @@ describe('SettingsModal', () => {
     await waitFor(() => {
       expect(transport.providers.grok.updateSettings).toHaveBeenCalledWith({ permission_mode: 'auto' })
     })
-    // applyLivePermission：setMode('auto') + store 切 auto
-    expect(transport.providers.grok.setMode).toHaveBeenCalledWith('auto', 'sess-1')
+    // applyLivePermission：setRuntimeMode + store 切 auto
+    expect(transport.setRuntimeMode).toHaveBeenCalledWith('grok', 'sess-1', { permission: 'auto' })
     expect(useChatStore.getState().permissionMode).toBe('auto')
   })
 
   it('always-approve 使用协议约定的唯一拼法', async () => {
-    vi.mocked(transport.providers.grok.setMode).mockResolvedValueOnce(undefined)
+    vi.mocked(transport.setRuntimeMode).mockResolvedValueOnce({ permission: 'always-approve', plan: false, options: [] })
     await openAt('Agent 设置')
     const select = await screen.findByRole('combobox', { name: '权限默认' })
     fireEvent.change(select, { target: { value: 'always-approve' } })
     await waitFor(() => {
       expect(useChatStore.getState().permissionMode).toBe('always-approve')
     })
-    expect(transport.providers.grok.setMode).toHaveBeenCalledExactlyOnceWith('always-approve', 'sess-1')
+    expect(transport.setRuntimeMode).toHaveBeenCalledExactlyOnceWith('grok', 'sess-1', { permission: 'always-approve' })
   })
 
   it('always-approve 失败 → 错误 toast', async () => {
-    vi.mocked(transport.providers.grok.setMode).mockRejectedValue(new Error('boom'))
+    vi.mocked(transport.setRuntimeMode).mockRejectedValue(new Error('boom'))
     await openAt('Agent 设置')
     const select = await screen.findByRole('combobox', { name: '权限默认' })
     fireEvent.change(select, { target: { value: 'always-approve' } })
@@ -538,7 +547,7 @@ describe('SettingsModal', () => {
 const modelCaps = { modelPreview: true, modelSwitch: true, modelPreference: true, reasoningEffort: true }
 const pi = runtimeInfo('pi', { ...modelCaps, steer: true, followUp: true })
 const grok = runtimeInfo('grok', {
-  'grok.mode': true, permissions: true, 'grok.settings': true, 'grok.settings.manage': true,
+  'grok.mode': true, permissions: true, sessionModes: true, 'grok.settings': true, 'grok.settings.manage': true,
   'grok.models': true, 'grok.models.manage': true, followUp: true, nativeFollowUpPreference: true,
 })
 
@@ -572,7 +581,7 @@ describe('Agent settings scope', () => {
     fireEvent.change(select, { target: { value: 'auto' } })
     await waitFor(() => expect(select).toHaveValue('auto'))
     expect(transport.providers.grok.updateSettings).toHaveBeenCalledExactlyOnceWith({ permission_mode: 'auto' })
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
     expect(uiSettings()).toEqual({ sentinel: true })
     fireEvent.click(screen.getByRole('button', { name: '自定义模型' }))
     fireEvent.click(await screen.findByRole('button', { name: '删除' }))
@@ -592,7 +601,7 @@ describe('Agent settings scope', () => {
     act(() => useChatStore.setState({ selectedHostId: 'other' }))
     applyUiSettings({ sentinel: true })
     await act(async () => finish({ ui: { ...uiData, permission_mode: 'auto' } }))
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
+    expect(transport.setRuntimeMode).not.toHaveBeenCalled()
     expect(uiSettings()).toEqual({ sentinel: true })
     expect(screen.queryByRole('tab', { name: 'Agent 设置' })).toBeNull()
     expect(tab('通用设置')).toHaveAttribute('aria-selected', 'true')

@@ -313,7 +313,6 @@ describe('setModel 空状态（无会话）与已锚定两条路径', () => {
     const state = makeState({ sessionId: undefined, entries: [], models: CATALOG })
     await bindWith(state).setModel('grok-4', undefined)
     expect(transport.setModel).not.toHaveBeenCalled()
-    expect(pushToast).toHaveBeenCalledWith('Grok 4(high) 将在新对话生效', { type: 'info' })
     expect(state.modelName).toBe('Grok 4')
     expect(state.reasoningEffort).toBe('high')
     expect(state.pendingModel).toEqual({ modelId: 'grok-4', reasoningEffort: 'high' })

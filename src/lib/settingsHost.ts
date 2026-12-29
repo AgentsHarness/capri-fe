@@ -1,5 +1,5 @@
 import { binaryKeys } from '../api/runtimeBinaries'
-import type { HostConfig } from '../api/hostSettings'
+import type { HostConfig, RuntimeUpdate } from '../api/hostSettings'
 
 /**
  * `/settings` 页固定操作的 Host。
@@ -16,10 +16,24 @@ export function settingsHostTarget(search: string, pageHostId: string | null): s
   return pageHostId || fromUrl || null
 }
 
-export const runtimeKeys = ['default_runtime', ...binaryKeys, 'pi_sessions_dir', 'pi_approval_extension'] as const
+const commandKeys = ['default_runtime', ...binaryKeys] as const
+export const runtimeKeys = [...commandKeys, 'pi_sessions_dir', 'pi_approval_extension'] as const
+
+// Merge saved paths without committing unrelated edits in the form.
+export function mergeRuntimeUpdate(current: HostConfig, before: HostConfig, saved: HostConfig, update: RuntimeUpdate): HostConfig {
+  const next = { ...current, runtime_enabled: saved.runtime_enabled }
+  for (const key of binaryKeys) {
+    if (current[key] === before[key] || (typeof update === 'string' && key === update + '_bin')) next[key] = saved[key]
+  }
+  return next
+}
+
+export function runtimeCommandsChanged(before: HostConfig, after: HostConfig): boolean {
+  return commandKeys.some(key => (before[key] ?? '') !== (after[key] ?? ''))
+}
 
 /** 这几项写进文件后，要等 Host 进程重新起来才生效。 */
-export function saveNeedsRestart(before: HostConfig, after: HostConfig): boolean {
+export function saveNeedsRestart(before: HostConfig, after: HostConfig, runtimeHotReload = false): boolean {
   return (
     (before.port ?? 8765) !== (after.port ?? 8765) ||
     (before.bind ?? '127.0.0.1') !== (after.bind ?? '127.0.0.1') ||
@@ -29,7 +43,9 @@ export function saveNeedsRestart(before: HostConfig, after: HostConfig): boolean
     (before.agent_proxy ?? true) !== (after.agent_proxy ?? true) ||
     (before.hub_proxy ?? true) !== (after.hub_proxy ?? true) ||
     (before.hub_quic ?? false) !== (after.hub_quic ?? false) ||
-    runtimeKeys.some(key => (before[key] ?? '') !== (after[key] ?? ''))
+    (before.pi_sessions_dir ?? '') !== (after.pi_sessions_dir ?? '') ||
+    (before.pi_approval_extension ?? '') !== (after.pi_approval_extension ?? '') ||
+    (!runtimeHotReload && runtimeCommandsChanged(before, after))
   )
 }
 

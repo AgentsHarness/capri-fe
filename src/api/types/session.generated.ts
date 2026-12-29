@@ -1,7 +1,7 @@
 // Generated from acp-hub/wire/session. Do not edit.
 // From that directory run go run ./gen to update or go run ./gen -check to verify.
 
-export const CAPABILITY_VERSION = 13
+export const CAPABILITY_VERSION = 14
 export const WORKSPACE_VERSION = 1
 
 export const SESSION_PATH = {
@@ -80,8 +80,6 @@ export const SESSION_PATH = {
   "GrokMemoryRewrite": "/api/extensions/grok/memory/rewrite",
   "GrokMemoryToggle": "/api/extensions/grok/memory/toggle",
   "GrokModeReset": "/api/extensions/grok/mode/reset",
-  "GrokModeSet": "/api/extensions/grok/mode/set",
-  "GrokModeTogglePlan": "/api/extensions/grok/mode/toggle-plan",
   "GrokModelsDelete": "/api/extensions/grok/models/delete",
   "GrokModelsFilters": "/api/extensions/grok/models/filters",
   "GrokModelsList": "/api/extensions/grok/models/list",
@@ -90,11 +88,9 @@ export const SESSION_PATH = {
   "GrokModelsUpsert": "/api/extensions/grok/models/upsert",
   "GrokPersonas": "/api/extensions/grok/personas",
   "GrokPersonasDelete": "/api/extensions/grok/personas/delete",
-  "GrokPlan": "/api/extensions/grok/plan",
   "GrokRecap": "/api/extensions/grok/recap",
   "GrokRestart": "/api/extensions/grok/restart",
   "GrokSchedulerDelete": "/api/extensions/grok/scheduler/delete",
-  "GrokSessionSearch": "/api/extensions/grok/session/search",
   "GrokSettings": "/api/extensions/grok/settings",
   "GrokTerminal": "/api/extensions/grok/terminal",
   "GrokTerminalManage": "/api/extensions/grok/terminal/manage",
@@ -142,6 +138,7 @@ export const SESSION_PATH = {
   "RuntimeModels": "/api/runtime-models",
   "RuntimeModes": "/api/runtime-modes",
   "Runtimes": "/api/runtimes",
+  "SessionPlan": "/api/session/plan",
   "SetModel": "/api/set-model",
   "SetRuntimeMode": "/api/session/set-mode",
   "State": "/api/session-state",
@@ -242,7 +239,6 @@ export const CAPABILITIES = [
   "forkIncludesTurn",
   "grok.btw",
   "grok.fs",
-  "grok.historySearch",
   "grok.loop",
   "grok.media",
   "grok.memory",
@@ -252,7 +248,6 @@ export const CAPABILITIES = [
   "grok.models.manage",
   "grok.personas",
   "grok.personas.manage",
-  "grok.plan",
   "grok.recap",
   "grok.restart",
   "grok.scheduler",
@@ -260,17 +255,16 @@ export const CAPABILITIES = [
   "grok.settings.manage",
   "grok.terminal",
   "grok.terminal.manage",
-  "historySummaryOnly",
   "host.goal",
   "host.goal.manage",
   "hostQueue",
   "imageHandshake",
   "images",
   "inputPrediction",
-  "interactiveQuestions",
   "interject",
   "literalSlashBlock",
   "literalSlashPadding",
+  "liveTaskCensus",
   "modelCatalog",
   "modelPreference",
   "modelPreview",
@@ -301,6 +295,7 @@ export const CAPABILITIES = [
   "sessionArchive",
   "sessionInfo",
   "sessionModes",
+  "sessionPlan",
   "sessionStats",
   "sessionUsage",
   "shell",
@@ -311,9 +306,11 @@ export const CAPABILITIES = [
   "subagentList",
   "subagentMessage",
   "subagentMessageTextOnly",
+  "subagentReuse",
   "taskKill",
   "taskList",
   "taskOutput",
+  "taskOutputLiveOnly",
   "taskProbe",
   "terminalBackground",
   "worktreeResume"

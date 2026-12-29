@@ -1,27 +1,23 @@
 import type { GitLogEntry as WireGitLogEntry } from './session.payloads.generated'
+import type { BashCommandScope, ToolCall as WireToolCall } from './session.extensions.generated'
 
-export type ToolCall = {
-  toolCallId?: string
-  title?: string
-  kind?: string
-  status?: string
-  rawInput?: Record<string, unknown>
-  rawOutput?: unknown
-  content?: unknown
-  locations?: unknown
+export type {
+  GitBranch,
+  GitBranchesData,
+  GitDiffsData,
+  GitFileChange,
+  GitFileChangeType,
+  GitReadFile,
+  GitReadFilesData,
+  GitRepoState as GitRepoStateData,
+  GitStashItem,
+  GitStatusData,
+} from './session.git.generated'
+
+export type { BashCommandScope } from './session.extensions.generated'
+
+export type ToolCall = WireToolCall & {
   [k: string]: unknown
-}
-
-/**
- * Structured "always allow" scope sent on a permission response — mirrors
- * TUI `BashCommandSelectedTerms` (xai-grok-workspace permission/prompter.rs):
- * a literal command-prefix word list (`isGlob: false`, the ←/→ word-scope)
- * or a single free-form pattern (`isGlob: true`, the pattern editor).
- * Sent as result.scope on the shared client response.
- */
-export type BashCommandScope = {
-  commandParts: string[]
-  isGlob: boolean
 }
 
 /**
@@ -39,112 +35,8 @@ export type McpScopeSelection =
 /** Structured "always allow" scope — bash or MCP encoding. */
 export type PermissionScope = BashCommandScope | McpScopeSelection
 
-/**
- * One git file change — x.ai/git/* wire shape (xai-grok-workspace-types
- * rpc/git.rs GitFileChange, camelCase). `type` is the lowercase ChangeType
- * serialization: create | edit | delete | rename | copy | typechange |
- * untracked.
- */
-export type GitFileChange = {
-  path: string
-  oldPath?: string
-  type:
-    | 'create'
-    | 'edit'
-    | 'delete'
-    | 'rename'
-    | 'copy'
-    | 'typechange'
-    | 'untracked'
-  /** Whether this change is staged (index vs HEAD); absent for commit diffs. */
-  staged?: boolean
-  additions: number
-  deletions: number
-  /** Unified diff text — only when the request asked for patches. */
-  patch?: string
-  patchBytes?: number
-  patchLines?: number
-  oldText?: string
-  newText?: string
-}
-
-/** x.ai/git/status structured data (rpc/git.rs GitStatusData, camelCase). */
-export type GitStatusData = {
-  root?: string
-  mainRoot?: string
-  isWorktree?: boolean
-  branch?: string
-  commit?: string
-  upstream?: string
-  remoteUrl?: string
-  /** Commits ahead of upstream (local commits not pushed). */
-  ahead?: number
-  /** Commits behind upstream (remote commits not pulled). */
-  behind?: number
-  /** Index vs HEAD. */
-  staged: GitFileChange[]
-  /** Worktree vs index (includes untracked when includeUntracked). */
-  unstaged: GitFileChange[]
-}
-
-/** x.ai/git/diffs response (rpc/git.rs GitDiffsData, camelCase). */
-export type GitDiffsData = {
-  files: GitFileChange[]
-}
-
-/** One file read by x.ai/git/files (rpc/git.rs GitReadFile, camelCase). */
-export type GitReadFile = {
-  path: string
-  version: string
-  content: string
-  isBinary?: boolean
-}
-
-/** x.ai/git/files response (rpc/git.rs GitReadFilesData, camelCase). */
-export type GitReadFilesData = {
-  files: GitReadFile[]
-  errors?: unknown[]
-}
-
-/** One branch row of x.ai/git/branches (rpc/git.rs GitBranch, camelCase). */
-export type GitBranch = {
-  name: string
-  /** Whether this branch is the current HEAD (wire `current`). */
-  current?: boolean
-  upstream?: string
-  commit?: string
-}
-
-/** x.ai/git/branches response (rpc/git.rs GitBranchesData, camelCase). */
-export type GitBranchesData = {
-  branches: GitBranch[]
-  /** 仓库根（wire `repoRoot`）——非 git 目录时缺省。 */
-  repoRoot?: string
-}
-
 /** Git commit log entry (/api/git/log). */
 export type GitLogEntry = Omit<WireGitLogEntry, 'parents'> & Partial<Pick<WireGitLogEntry, 'parents'>>
-
-/**
- * 仓库进行中状态（/api/git/state，host 直连 git，只读）。
- * FE git 面板用它渲染 merge/rebase/cherry-pick 进行中与冲突文件横幅。
- */
-export type GitRepoStateData = {
-  mergeInProgress: boolean
-  rebaseInProgress: boolean
-  cherryPickInProgress: boolean
-  conflicts: string[]
-  conflictCount: number
-}
-
-/** Git stash item (/api/git/stash/list). */
-export type GitStashItem = {
-  index: number
-  ref: string
-  hash: string
-  date: string
-  message: string
-}
 
 /** Public metadata shared by direct reads and live advertisements. */
 export type { Command as AgentCommand } from './session.payloads.generated'

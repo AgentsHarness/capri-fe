@@ -1,17 +1,16 @@
 import { paneOf } from '../../paneScope'
 import { toastFor } from '../../toast'
-import { modeControl } from '../commandAccess'
-import { currentExtension } from '../extensions'
+import { canCycleMode } from '../commandAccess'
+import { workspaceScope } from '../workspace'
 import { ENABLE_ALWAYS_APPROVE_OPTION_ID, turnOnAlwaysApprove } from '../modeApply'
-import { modesFor } from '../modePersist'
-import { inAlwaysApprove, isPlanPermissionSignal } from '../modeView'
+import { approvedPlanExit } from '../runtimeModes'
+import { inAlwaysApprove } from '../modeView'
 import { answerPending } from '../reply'
 import type { ChatState, SetState } from '../types'
 
 export function replyActions(set: SetState, get: () => ChatState) {
   const { transport } = paneOf(get)
   const { pushToast } = toastFor(get)
-  const { markPlanExitApproved } = modesFor(get)
   return {
     respondPermission: async (requestId, optionId, cancelled, scope, followupMessage) => {
       const req = get().pending.find(r => r.requestId === requestId)
@@ -21,11 +20,10 @@ export function replyActions(set: SetState, get: () => ChatState) {
         return transport.respondClientRequest(target, { result })
       })
       if (ok && optionId === ENABLE_ALWAYS_APPROVE_OPTION_ID && !cancelled && !inAlwaysApprove(get())) {
-        const modes = modeControl(get())
-        if (!modes) return
-        const current = currentExtension(get, modes.key)
+        if (!canCycleMode(get())) return
+        const scope = workspaceScope(get())
         const enabled = await turnOnAlwaysApprove(set, get).catch(() => false)
-        if (!enabled && current()) pushToast('已允许本次请求，始终允许未确认，请核对当前模式')
+        if (!enabled && workspaceScope(get()) === scope) pushToast('已允许本次请求，始终允许未确认，请核对当前模式')
       }
     },
 
@@ -43,16 +41,7 @@ export function replyActions(set: SetState, get: () => ChatState) {
         req.interactionKind === 'plan' &&
         (result as { outcome?: string } | undefined)?.outcome !== 'cancelled'
       ) {
-        const s = get()
-        set({
-          planMode: false,
-          ...(isPlanPermissionSignal(s.permissionMode) ? { permissionMode: undefined } : {}),
-        })
-        // Arm the grace window: a 'plan' broadcast queued before the
-        // approval can still land after it (SSE and this HTTP response are
-        // separate channels) — planOnWithinGrace() suppresses it, so the
-        // flag we just cleared cannot be resurrected by a stale event.
-        markPlanExitApproved()
+        set(approvedPlanExit(get()))
       }
       return true
     },

@@ -17,7 +17,7 @@ export function reportAllowed(s: ChatState) {
 }
 
 export function statsScope(s: ChatState) {
-  if (!s.sessionId || !s.cwd || !sessionCapability(s, 'sessionStats')) return
+  if (!s.sessionId || !s.cwd || s.newSessionPending || !sessionCapability(s, 'sessionStats')) return
   if (s.guestIdentity) {
     if (s.conn !== 'ready' && s.conn !== 'busy') return
     const allowed = s.guestSessions.some(item => item.hostId === s.hostId && item.sessionId === s.sessionId && item.cwd === s.cwd)

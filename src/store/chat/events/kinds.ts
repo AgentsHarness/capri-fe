@@ -31,6 +31,13 @@ export const EXTENSION_KINDS = [
   'monitor_event',
   'scheduled_task_created',
   'scheduled_task_deleted',
+  'pending_interaction',
+  'interaction_resolved',
+  'relay_sync_status',
+  'memory_flush_started',
+  'memory_flush_completed',
+  'memory_dream_completed',
+  'memory_session_saved',
   'login_refused',
   'backend_responsive',
   'memory_capture_activity',
@@ -88,14 +95,10 @@ export const SESSION_UPDATE_TAGS: ReadonlySet<string> = new Set<string>([
  * 与 notif* 里的 update 形状重复；归一后只保留 notif* 一处。
  */
 export const TYPED_CARRIER_TAGS: ReadonlySet<string> = new Set<string>([
-  'task_backgrounded',
-  'task_completed',
-  'monitor_event',
   'background_tasks',
   ...SHARED_CHANNEL_TAGS,
   'scheduled_task_created',
   'scheduled_task_deleted',
-  'scheduled_task_fired',
 ] satisfies HostEventType[])
 
 /**
@@ -237,9 +240,6 @@ export const GLOBAL_EVENT_TYPES: ReadonlySet<string> = new Set<string>([
   'session_rewound',
   'git_head_changed',
   'permissions_reset',
-  // 检索引擎状态流：host 用 agent 自报的 sessionId（模糊搜索是字面量
-  // "agent"，非会话 UUID）打标签，按会话过滤必然全量丢弃。
-  'search_fuzzy_status',
   // 标题是按会话存的数据：外来会话的 typed session_info（含
   // session_info_update 的归一形态）要写进它自己的 sessions 行，由
   // applySessionTitle 认 sid，不会碰当前视图。

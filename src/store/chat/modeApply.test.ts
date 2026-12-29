@@ -15,7 +15,7 @@ import {
 import type { ChatState, SetState } from './types'
 
 vi.mock('../../api/client', () => ({
-  transport: { onEvent: () => () => {}, providers: { grok: { setMode: vi.fn() } } },
+  transport: { onEvent: () => () => {}, setRuntimeMode: vi.fn() },
 }))
 
 function makeStore(initial: Partial<ChatState> = {}) {
@@ -225,14 +225,17 @@ describe('applyModeFlags — 权限广播缺键合并', () => {
 })
 
 describe('turnOnAlwaysApprove', () => {
-  const enabled = { ...connectedRuntime('grok', { permissions: true, 'grok.mode': true }), conn: 'ready' as const, sessionId: 's1' }
-  const write = vi.mocked(transport.providers.grok.setMode)
-  beforeEach(() => { write.mockReset() })
+  const enabled = { ...connectedRuntime('grok', { permissions: true, sessionModes: true, 'grok.mode': true }), conn: 'ready' as const, sessionId: 's1' }
+  const write = vi.mocked(transport.setRuntimeMode)
+  beforeEach(() => {
+    write.mockReset()
+    write.mockResolvedValue({ permission: 'always-approve', plan: true, options: [] })
+  })
 
   it('writes the canonical mode once and preserves planning', async () => {
     const store = makeStore({ ...enabled, planMode: true, permissionMode: 'ask' })
     await expect(turnOnAlwaysApprove(store.set, store.state)).resolves.toBe(true)
-    expect(write).toHaveBeenCalledExactlyOnceWith('always-approve', 's1')
+    expect(write).toHaveBeenCalledExactlyOnceWith('grok', 's1', { permission: 'always-approve' })
     expect(store.state()).toMatchObject({
       planMode: true, permissionMode: 'always-approve', statusText: '已切换到 plan·always-approve 模式',
     })
@@ -242,13 +245,16 @@ describe('turnOnAlwaysApprove', () => {
     write.mockRejectedValue(Object.assign(new Error('failed'), { httpStatus }))
     const store = makeStore({ ...enabled, permissionMode: 'ask' })
     await expect(turnOnAlwaysApprove(store.set, store.state)).rejects.toThrow('failed')
-    expect(write).toHaveBeenCalledExactlyOnceWith('always-approve', 's1')
+    expect(write).toHaveBeenCalledExactlyOnceWith('grok', 's1', { permission: 'always-approve' })
     expect(store.state().permissionMode).toBe('ask')
   })
 
   it('ignores confirmation after a runtime change', async () => {
     const store = makeStore({ ...enabled, permissionMode: 'ask' })
-    write.mockImplementationOnce(async () => { store.set(connectedRuntime('other', { permissions: true })) })
+    write.mockImplementationOnce(async () => {
+      store.set(connectedRuntime('other', { permissions: true }))
+      return { permission: 'always-approve', plan: false, options: [] }
+    })
     await expect(turnOnAlwaysApprove(store.set, store.state)).resolves.toBe(false)
     expect(store.state().permissionMode).toBe('ask')
   })

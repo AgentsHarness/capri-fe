@@ -7,7 +7,7 @@ import { replayUpdates } from './envelopeReplay'
 
 /**
  * 终态多载体到达顺序审计。一个回合会被 done（session/prompt RPC 结果）、
- * prompt_complete、turn_completed（x.ai rail）、cancelled 多个载体收尾，
+ * turn_completed（含归一后的原生通知）、cancelled 多个载体收尾，
  * 顺序不定。收尾必须幂等：后到者不得抹掉先到者盖下的回合/流身份，否则
  * rejectClosedTurnAgentOutput 会把紧随其后的自动唤醒轮（kill 通知 / 子代理
  * 完成注入：触发提示是隐藏 system-reminder，不清这道守卫）的 thought 与
@@ -41,14 +41,11 @@ function reset() {
 }
 
 const terminal = (type: string, stopReason = 'end_turn') => {
-  if (type === 'prompt_complete') {
-    return { type, sessionId: S, params: { promptId: 'p1', stopReason } }
-  }
   if (type === 'done') {
     return { type, sessionId: S, stopReason, meta: { promptId: 'p1' } }
   }
   if (type === 'cancelled') {
-    return { type, sessionId: S, stopReason: 'cancelled' }
+    return { type, sessionId: S, promptId: 'p1' }
   }
   return {
     type,
@@ -89,15 +86,8 @@ function wakeTurnRenders(): boolean {
 }
 
 const SUCCESS_ORDERS = [
-  ['prompt_complete', 'done'],
-  ['done', 'prompt_complete'],
   ['turn_completed', 'done'],
   ['done', 'turn_completed'],
-  ['prompt_complete', 'turn_completed'],
-  ['turn_completed', 'prompt_complete'],
-  ['done', 'prompt_complete', 'turn_completed'],
-  ['prompt_complete', 'done', 'turn_completed'],
-  ['turn_completed', 'done', 'prompt_complete'],
 ]
 
 describe('终态多载体到达顺序（正常回合）', () => {
@@ -117,6 +107,17 @@ describe('终态多载体到达顺序（正常回合）', () => {
 })
 
 describe('终态多载体到达顺序（取消 / 失败回合）', () => {
+  it.each(['p1', undefined])('迟到或缺少身份的取消不能结束新回合，promptId=%s', promptId => {
+    reset()
+    useChatStore.setState({ currentPromptId: 'p2' })
+    const handle = useChatStore.getState().handleEvent
+    handle({ type: 'cancelled', sessionId: S, promptId })
+    expect(useChatStore.getState()).toMatchObject({ conn: 'busy', currentPromptId: 'p2', turnStartedAt: TURN_START })
+    handle({ type: 'cancelled', sessionId: S, promptId: 'p2', cancelTrigger: 'send_now' })
+    expect(useChatStore.getState()).toMatchObject({ conn: 'ready', currentPromptId: undefined })
+    expect(useChatStore.getState().entries.some(entry => entry.kind === 'session_event')).toBe(false)
+  })
+
   for (const [order, stop] of [
     [['cancelled', 'done'], 'cancelled'],
     [['done', 'cancelled'], 'cancelled'],
@@ -198,24 +199,6 @@ describe('失败回合：重试横幅与 TurnFailed 标记只留一条', () => {
     const lines = failures()
     expect(lines).toHaveLength(1)
     expect(lines[0].retryBanner).toBeUndefined()
-  })
-
-  // 另外两条收口载体（谁先到谁画标记）：x.ai/session/prompt_complete 与
-  // generic session_notification 的 turn_completed。它们都要走同一抑制，
-  // 否则"横幅 + Turn failed"会因为到达顺序不同而复现。
-  it('prompt_complete 先到 → 同样只留横幅', () => {
-    reset()
-    const h = (ev: unknown) => useChatStore.getState().handleEvent(ev as never)
-    h(retryState({ type: 'failed', errorType: 'server', message: 'boom' }))
-    h({
-      type: 'prompt_complete',
-      sessionId: S,
-      params: { promptId: 'p1', stopReason: 'error', agentResult: 'boom' },
-    } as never)
-
-    const lines = failures()
-    expect(lines).toHaveLength(1)
-    expect(lines[0].retryBanner).toBe(true)
   })
 
   it('generic turn_completed（回放载体）先到 → 同样只留横幅', () => {

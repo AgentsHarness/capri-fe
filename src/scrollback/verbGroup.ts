@@ -194,14 +194,6 @@ export function verbGroupKind(
   return 'other'
 }
 
-/** 兼容导出：标签桶与成员桶一致（1.0.62 只有一组词表）。 */
-export function labelKind(
-  e: ScrollEntry,
-  scope: GroupScope = SCOPE_ALL,
-): VerbGroupKind | null {
-  return verbGroupKind(e, scope)
-}
-
 function isCollapsed(e: ScrollEntry): boolean {
   if (e.kind === 'tool') return !e.expanded
   if (e.kind === 'thought')

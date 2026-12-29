@@ -2,7 +2,7 @@ import type { ToolCall } from '../api/types/tools'
 import { codexImageRef } from '../lib/nativeMedia'
 
 export function generatedImage(raw?: ToolCall) {
-  if (raw?.runtimeId !== 'codex' || raw.status !== 'completed' || !raw.generatedImage) return
+  if (raw?.status !== 'completed' || !raw.generatedImage) return
   const image = codexImageRef(raw.generatedImage)
   if (image && image.itemId === raw.toolCallId && image.index === '0') return image
 }
@@ -21,12 +21,14 @@ export function toolImages(raw: ToolCall) {
   return images
 }
 
-const AGY_IMAGE_NOTICE = /^Showing binary file of type (image\/(?:png|jpeg|webp|gif|bmp|svg\+xml))(?:\s*\([^)\r\n]*\))?\s*$/i
+const READ_IMAGE_MIME = /^image\/(?:png|jpeg|webp|gif|bmp|svg\+xml)$/i
 
-/** agy's read_file returns a text notice instead of image bytes. */
-export function agyReadImageMime(raw: ToolCall, content?: string): string | undefined {
-  if (raw.runtimeId !== 'agy' || !content) return undefined
-  return AGY_IMAGE_NOTICE.exec(content.trim())?.[1].toLowerCase()
+/** Extract image MIME stamped by the Host when a read tool emits a binary-image notice instead of bytes. */
+export function agyReadImageMime(raw: ToolCall, _content?: string): string | undefined {
+  if (typeof raw.mediaMime === 'string' && READ_IMAGE_MIME.test(raw.mediaMime.trim())) {
+    return raw.mediaMime.trim().toLowerCase()
+  }
+  return undefined
 }
 
 /**

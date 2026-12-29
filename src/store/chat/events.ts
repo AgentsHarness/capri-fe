@@ -96,7 +96,6 @@ export function handleChatEvent(
   // message is not appended a second time. Snapshot replay has no
   // sessionId and is unaffected.
   if (dropLiveCoveredBySnapshot(ev)) return
-  maybeToastLiveStreamHistoryGap(get, ev)
   ev = normalizeSessionEvent(ev)
   if (TURN_TERMINAL_TYPES.has(ev.type) || ev.type === 'user_chunk' ||
       (ev.type === 'error' && ev.sessionId && ev.source !== 'transport' && ev.code !== 'session_in_use')) {
@@ -111,7 +110,11 @@ export function handleChatEvent(
         set({ entries: source ? entries.filter(row => row.kind !== 'error' || row.retryUserId !== source.id) : entries })
       }
     }
+    // Credit the original send, without flushing the next turn's live stream.
+    if ('sessionId' in ev && ev.sessionId && ev.sessionId === state.sessionId && state.currentPromptId &&
+        (TURN_TERMINAL_TYPES.has(ev.type) || (ev.type === 'error' && promptId)) && promptId !== state.currentPromptId) return
   }
+  maybeToastLiveStreamHistoryGap(get, ev)
   // 归一化之后再判：流式缓冲的「同类不 flush」必须按**真正会被派发的**
   // 事件形状决定。若在改写之前判，一个 type:'chunk' 但带 envelope
   // update 的事件会被当成同类流跳过 flush，随后却走 session_notification

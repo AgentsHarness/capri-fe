@@ -1,7 +1,7 @@
 import { usePane } from '../../hooks/usePane'
 import { useEffect, useState } from 'react'
 import { Archive } from 'lucide-react'
-import type { NativeSessionHit } from '../../api/types/session.payloads.generated'
+import type { NativeSessionHit } from '../../api/types/session.library.generated'
 import { archiveFor } from '../../store/chat/archive'
 import { hostRuntimes, viewRuntime } from '../../store/chat/runtimes'
 import { ModalShell } from '../panels/host/ModalShell'

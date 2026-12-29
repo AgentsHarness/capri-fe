@@ -140,7 +140,7 @@ export function foldTaskRows(entries: ScrollEntry[], liveIndex: Record<string, s
   let turnStart = 0
   for (const entry of entries) {
     if (entry.kind === 'user' || isTurnEndLine(entry)) turnStart = rows.length + 1
-    if (entry.kind === 'tool' && entry.toolCallId && entry.raw?.runtimeId === 'codex') {
+    if (entry.kind === 'tool' && entry.toolCallId && entry.raw?.taskFold === true) {
       commands.set(entry.toolCallId, rows.length)
       if (entry.backgroundTaskId) merged.add(entry.backgroundTaskId)
     }

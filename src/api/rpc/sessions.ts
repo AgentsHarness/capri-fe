@@ -1,6 +1,6 @@
+import type { ArchiveChange, NativeSearchRequest, NativeSessionHit } from '../types/session.library.generated'
 import {
   SessionPhaseValues, type LoadRequest, type RenameRequest, type SessionConfig,
-  type ArchiveChange, type NativeSearchRequest, type NativeSessionHit,
   type SessionStateResponse, type Target, type UpdatesRequest,
 } from '../types/session.payloads.generated'
 import { SESSION_PATH } from '../types/session.generated'
@@ -131,11 +131,14 @@ export function parseSessionUsage(raw: unknown): SessionUsageData {
   const numTurns = usageNum(inner.numTurns ?? inner.num_turns ?? inner.turns)
   const usageIsIncomplete =
     inner.usageIsIncomplete === true || inner.usage_is_incomplete === true
+  const reasoningOmitted =
+    inner.reasoningOmitted === true || inner.reasoning_omitted === true
   return {
     ...parseUsageModel(inner),
     ...(Object.keys(modelUsage).length > 0 ? { modelUsage } : {}),
     ...(numTurns != null ? { numTurns } : {}),
     ...(usageIsIncomplete ? { usageIsIncomplete: true } : {}),
+    ...(reasoningOmitted ? { reasoningOmitted: true } : {}),
   }
 }
 
@@ -176,7 +179,7 @@ async function readSearchStream(res: Response, request: NativeSearchRequest, pre
         const packet = requireRpcObject(JSON.parse(line.slice(5)), SESSION_PATH.NativeSearch, res.status)
         assertRpcOk(res, packet, '原生会话搜索失败')
         const hits = searchHits(packet.result, request.runtimeId)
-        if (packet.partial !== true) return hits
+        if (packet.partial !== true) return { hits, bootstrapping: packet.bootstrapping === true }
         for (const hit of hits) byId.set(hit.sessionId, hit)
         preview([...byId.values()].slice(0, request.limit || 20))
       }
@@ -205,13 +208,32 @@ export const sessionsRpc = {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(request),
       }, { signal })
       if (res.ok && res.body && res.headers.get('Content-Type')?.startsWith('text/event-stream')) {
-        return { hits: await readSearchStream(res, request, preview, signal), bootstrapping: false }
+        return await readSearchStream(res, request, preview, signal)
       }
       const data = await readRpcJson(res)
       assertRpcOk(res, data, '原生会话搜索失败')
-      return { hits: searchHits(requireRpcObject(data, path, res.status).result, request.runtimeId), bootstrapping: false }
+      const obj = requireRpcObject(data, path, res.status)
+      return { hits: searchHits(obj.result, request.runtimeId), bootstrapping: obj.bootstrapping === true }
     }
-    return { hits: searchHits(await postResult(this, path, request, { signal }), request.runtimeId), bootstrapping: false }
+    const res = await this.fetch(this.url(path), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
+    }, { signal })
+    const data = await readRpcJson(res)
+    assertRpcOk(res, data, '原生会话搜索失败')
+    const obj = requireRpcObject(data, path, res.status)
+    return { hits: searchHits(obj.result, request.runtimeId), bootstrapping: obj.bootstrapping === true }
+  },
+
+  async sessionPlan(this: TransportCore, sessionId: string, cwd: string): Promise<string> {
+    const res = await this.fetch(this.url(SESSION_PATH.SessionPlan), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, cwd }),
+    })
+    const data = await readRpcJson(res)
+    assertRpcOk(res, data, `session plan failed (${res.status})`)
+    const obj = requireRpcObject(data, SESSION_PATH.SessionPlan, res.status)
+    return typeof obj.content === 'string' ? obj.content : ''
   },
 
   async archivedSessions(this: TransportCore, runtimeId: string) {

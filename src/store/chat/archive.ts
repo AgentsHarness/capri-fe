@@ -1,6 +1,6 @@
 import { paneOf } from '../paneScope'
 import { paneService } from '../paneScope'
-import type { ArchiveChange } from '../../api/types/session.payloads.generated'
+import type { ArchiveChange } from '../../api/types/session.library.generated'
 import { archiveMaskFor, pruneSessionLists } from './archiveMask'
 import { chatFor } from './store'
 import { toastFor } from '../toast'

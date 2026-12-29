@@ -8,6 +8,7 @@ export type NativeAction = {
   key: ExtensionKey
   path: typeof SESSION_PATH[keyof typeof SESSION_PATH]
   action: string
+  params?: Record<string, unknown>
   write?: boolean
   live?: boolean
   workspace?: 'mkdir'
@@ -44,9 +45,9 @@ export const native = {
   attachments: { key: 'dsh.documents', path: SESSION_PATH.DSHDocuments, action: 'attachments' },
   shares: { key: 'dsh.share', path: SESSION_PATH.DSHShare, action: 'list' },
   stopShare: { key: 'dsh.share.manage', path: SESSION_PATH.DSHShareManage, action: 'stop', write: true, live: true, workspace: 'mkdir' },
-  terminals: { key: 'dsh.terminal', path: SESSION_PATH.DSHTerminal, action: 'list' },
+  terminals: { key: 'dsh.terminal', path: SESSION_PATH.DSHTerminal, action: 'list', params: { activeOnly: true } },
   closeTerminal: { key: 'dsh.terminal.manage', path: SESSION_PATH.DSHTerminalManage, action: 'close', write: true, live: true, workspace: 'mkdir' },
-  userTerminals: { key: 'dsh.terminal', path: SESSION_PATH.DSHTerminal, action: 'panelList' },
+  userTerminals: { key: 'dsh.terminal', path: SESSION_PATH.DSHTerminal, action: 'panelList', params: { activeOnly: true } },
   terminalTools: { key: 'dsh.terminal.manage', path: SESSION_PATH.DSHTerminalManage, action: 'panelTools', write: true, live: true, workspace: 'mkdir' },
   closeUserTerminal: { key: 'dsh.terminal.manage', path: SESSION_PATH.DSHTerminalManage, action: 'panelClose', write: true, live: true, workspace: 'mkdir' },
 

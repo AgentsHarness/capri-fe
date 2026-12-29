@@ -94,11 +94,12 @@ export function ComposerFooter({
   const conn = useChatStore((s) => s.conn)
   const runtimeId = useChatStore(viewRuntime)
   const disabled = useChatStore(hostDisconnected) || guest
+  const modeLoading = useChatStore((s) => s.historyLoading || s.newSessionPending)
   const {
     showModes, currentModeLabel, currentModeShortLabel, inPlan, native,
     showAgentMode, currentAgentLabel, currentAgentColor, agentIsPlan, isDefaultAgent,
   } = useHostDisplay({
-    showModes: useChatStore(canCycleMode) || modeMenu.native,
+    showModes: useChatStore(canCycleMode) || (modeMenu.native && !modeLoading),
     currentModeLabel: fullLabel, currentModeShortLabel: shortLabel, inPlan: plan, native: modeMenu.native,
     showAgentMode: modeMenu.showAgentMode,
     currentAgentLabel: modeMenu.currentAgentLabel,

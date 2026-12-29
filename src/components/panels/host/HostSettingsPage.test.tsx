@@ -83,6 +83,48 @@ describe('设置页固定目标 Host', () => {
     expect(view.queryByRole('button', { name: '探测 grok' })).toBeNull()
   })
 
+  it('探测和开关单独落盘，刷新保留正在编辑的路径，关闭失败不改变开关', async () => {
+    const patches: unknown[] = []
+    const config = { pi_bin: '/old/pi', codex_bin: '', dsh_bin: '', runtime_enabled: { codex: false } }
+    transportMock.apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/host/detect-runtime') return json({ ok: true, path: '/bin/codex' })
+      if (path === '/api/host/config') {
+        if (init?.method === 'POST') {
+          const patch = JSON.parse(String(init.body))
+          patches.push(patch)
+          if (patch.runtime_enabled?.codex === false) return json({ ok: false, error: '任务执行中' })
+          if (patch.detect_runtimes) config.dsh_bin = '/bin/dsh'
+          else Object.assign(config, patch)
+        }
+        return json({ ok: true, capabilityVersion: CAPABILITY_VERSION, runtimeHotReload: true, runtimeSwitches: true, config })
+      }
+      if (path === '/api/runtimes') return json({ capabilityVersion: CAPABILITY_VERSION, installed: { codex: true }, runtimes: [] })
+      return json({ ok: true })
+    })
+    const view = render(<HostSettingsPage />)
+    const toggle = await view.findByRole('switch', { name: '启用 Codex' })
+    expect(toggle).not.toBeChecked()
+    expect(view.queryByRole('option', { name: 'Codex' })).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: '探测 codex' }))
+    await waitFor(() => expect(view.getByLabelText(/codex_bin/)).toHaveValue('/bin/codex'))
+    expect(toggle).not.toBeChecked()
+    expect(view.getByRole('button', { name: '保存' })).toBeDisabled()
+    fireEvent.change(view.getByLabelText(/pi_bin/), { target: { value: '/custom/pi' } })
+    fireEvent.click(toggle)
+    expect(await view.findByRole('option', { name: 'Codex' })).toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(await view.findByText('任务执行中')).toBeInTheDocument()
+    expect(toggle).toBeChecked()
+    fireEvent.click(view.getByRole('button', { name: '刷新能力' }))
+    await waitFor(() => expect(view.getByLabelText(/dsh_bin/)).toHaveValue('/bin/dsh'))
+    expect(view.getByLabelText(/pi_bin/)).toHaveValue('/custom/pi')
+    fireEvent.click(view.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(patches).toEqual([
+      { codex_bin: '/bin/codex' }, { runtime_enabled: { codex: true } }, { runtime_enabled: { codex: false } },
+      { detect_runtimes: true }, { pi_bin: '/custom/pi' },
+    ]))
+  })
+
   it('probes the selected runtime and only saves the edited path and default', async () => {
     const fallback = transportMock.apiFetch.getMockImplementation()!
     let patch: unknown
@@ -91,16 +133,28 @@ describe('设置页固定目标 Host', () => {
         expect(JSON.parse(String(init?.body))).toEqual({ target: 'dsh' })
         return json({ ok: true, path: '/opt/dsh' })
       }
-      if (path === '/api/host/config' && init?.method === 'POST') patch = JSON.parse(String(init.body))
+      if (path === '/api/host/config') {
+        if (init?.method === 'POST') patch = JSON.parse(String(init.body))
+        return json({ ok: true, capabilityVersion: CAPABILITY_VERSION, runtimeHotReload: true, config: patch ?? {}, running: { instanceId: 'same' } })
+      }
+      if (path === '/api/runtimes') return json({
+        capabilityVersion: CAPABILITY_VERSION, instanceId: 'same', defaultRuntimeId: patch ? 'dsh' : '',
+        runtimes: [{ id: 'dsh', name: 'DSH', available: !!patch, capabilityVersion: CAPABILITY_VERSION, capabilities: {} }],
+      })
       return fallback(path, init)
     })
     const view = render(<HostSettingsPage />)
     fireEvent.click(await view.findByRole('button', { name: '探测 dsh' }))
     await waitFor(() => expect(view.getByLabelText(/dsh_bin/)).toHaveValue('/opt/dsh'))
     expect(patch).toBeUndefined()
+    expect(await view.findByText(/当前 Host 默认运行时为 无可用项/)).toBeInTheDocument()
     fireEvent.change(view.getByRole('combobox', { name: /默认运行时/ }), { target: { value: 'dsh' } })
+    expect(view.queryByText(/手动重启 Host/)).toBeNull()
     fireEvent.click(view.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(patch).toEqual({ dsh_bin: '/opt/dsh', default_runtime: 'dsh' }))
+    expect(await view.findByText(/当前 Host 默认运行时为 DSH/)).toBeInTheDocument()
+    expect(view.getByText('当前可用 · 默认')).toBeInTheDocument()
+    expect(view.queryByText(/托盘菜单里点/)).toBeNull()
   })
 
   it('挂载后先把目标 Host 钉住，再发第一个请求', async () => {
@@ -126,7 +180,7 @@ describe('Host 设置保存', () => {
     expect(saveNeedsRestart({ host_name: 'a' }, { host_name: 'b' })).toBe(false)
   })
 
-  it('端口、绑定、钥匙、代理、grok 路径要求重启', () => {
+  it('端口、绑定、钥匙、代理和旧 Host 的 grok 路径要求重启', () => {
     expect(saveNeedsRestart({ port: 8765 }, { port: 8766 })).toBe(true)
     expect(saveNeedsRestart({ bind: '127.0.0.1' }, { bind: '0.0.0.0' })).toBe(true)
     expect(saveNeedsRestart({ fe_token: '' }, { fe_token: 'k' })).toBe(true)
@@ -170,15 +224,20 @@ describe('Host 设置保存', () => {
 })
 
 describe('Host 运行时设置', () => {
-  it.each(['pi_bin', 'pi_sessions_dir', 'pi_approval_extension', 'codex_bin', 'dsh_bin', 'default_runtime'])(
-    '%s 的填写和清空均标记为需要保存、重启', key => {
+  it.each(['pi_bin', 'agy_bin', 'codex_bin', 'grok_bin', 'opencode_bin', 'dsh_bin', 'default_runtime'])(
+    '%s 在支持热更新的 Host 上填写和清空后直接生效', key => {
       const edited = { [key]: 'pi' }
       expect(configFingerprint(edited)).not.toBe(configFingerprint({}))
-      expect(saveNeedsRestart({}, edited)).toBe(true)
-      expect(saveNeedsRestart(edited, { [key]: '' })).toBe(true)
-      expect(saveNeedsRestart({}, { [key]: '' })).toBe(false)
+      expect(saveNeedsRestart({}, edited, true)).toBe(false)
+      expect(saveNeedsRestart(edited, { [key]: '' }, true)).toBe(false)
+      expect(saveNeedsRestart({}, edited, false)).toBe(true)
+      expect(saveNeedsRestart({}, { ...edited, port: 9888 }, true)).toBe(true)
     },
   )
+
+  it.each(['pi_sessions_dir', 'pi_approval_extension'])('%s 仍需重启', key => {
+    expect(saveNeedsRestart({}, { [key]: '/path', pi_bin: '/bin/pi' }, true)).toBe(true)
+  })
 
   it('Hub 页面没有设备目标时不会向上次在线的 Host 发出请求', () => {
     transportMock.pageHostId.mockReturnValue(null)

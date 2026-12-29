@@ -81,7 +81,7 @@ afterEach(() => {
 describe('loadHistoryWithTaskProbe', () => {
   it('按完成事件所在回合合并 Codex 命令，跨回合任务保留独立结果', async () => {
     const command = (toolCallId: string) => ({ method: 'session/update', params: { sessionId: SID,
-      update: { sessionUpdate: 'tool_call', toolCallId, runtimeId: 'codex', kind: 'execute', title: 'build', status: 'completed' },
+      update: { sessionUpdate: 'tool_call', toolCallId, runtimeId: 'codex', taskFold: true, kind: 'execute', title: 'build', status: 'completed' },
     } })
     const quick = { taskId: 'p1', toolCallId: 'one', command: 'build' }
     const long = { taskId: 'p2', toolCallId: 'two', command: 'build' }

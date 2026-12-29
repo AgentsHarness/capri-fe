@@ -180,6 +180,7 @@ describe('extractToolDetail — read', () => {
       runtimeId: 'agy',
       name: 'read_file',
       status: 'completed',
+      mediaMime: 'image/png',
       title: 'File ../.gemini/antigravity-cli/brain/s1/scratch/rendered_page_1.png',
       locations: [{ path }],
       rawInput: { Path: path, ImageOptions: { MediaResolution: 'high' } },
@@ -200,6 +201,7 @@ describe('extractToolDetail — read', () => {
     })
     expect(detail({
       ...agyRead,
+      mediaMime: 'image/jpeg',
       rawOutput: 'Showing binary file of type image/jpeg',
       content: undefined,
     }, 'read')).toMatchObject({
@@ -221,8 +223,8 @@ describe('extractToolDetail — read', () => {
       imageMime: 'image/png',
       workspacePath: undefined,
     })
-    // 非 agy 运行时、失败态、缺少路径或不支持的格式保持原文/错误
-    expect(detail({ ...agyRead, runtimeId: 'dsh' }, 'read')).toMatchObject({
+    // 非图片占位标记（无 mediaMime）、失败态、缺少路径或不支持的格式保持原文/错误
+    expect(detail({ ...agyRead, runtimeId: 'dsh', mediaMime: undefined }, 'read')).toMatchObject({
       content: 'Showing binary file of type image/png (MediaResolution=high)',
       media: undefined,
       workspacePath: undefined,
@@ -241,6 +243,7 @@ describe('extractToolDetail — read', () => {
     })
     expect(detail({
       ...agyRead,
+      mediaMime: 'image/heic',
       rawOutput: 'Showing binary file of type image/heic (MediaResolution=high)',
       content: undefined,
     }, 'read')).toMatchObject({
@@ -250,6 +253,7 @@ describe('extractToolDetail — read', () => {
     })
     expect(detail({
       ...agyRead,
+      mediaMime: undefined,
       rawOutput: 'Showing binary file of type image/png (MediaResolution=high)\nextra',
       content: undefined,
     }, 'read')).toMatchObject({

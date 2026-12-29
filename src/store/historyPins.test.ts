@@ -592,21 +592,6 @@ describe('syncPrefsFromHub', () => {
     expect(pinned()).toEqual(['mine']) // 本地状态不丢
   })
 
-  it('v1 旧缓存（只有置顶）迁移后按最弱陈述参与合并', async () => {
-    window.localStorage.setItem(
-      KEY.historyPins,
-      JSON.stringify({ workspaces: ['/old'], sessions: ['s-old'] }),
-    )
-    usePins.setState({
-      entries: entriesFromView({ pinnedWorkspaces: ['/old'], pinnedSessions: ['s-old'] }, 0, 'me-legacy'),
-    })
-    wireHub()
-    otherClientWrites({ [sessionKey('s-old')]: { v: '', at: 777, site: 'other', d: true } }, false)
-    await usePins.getState().syncPrefsFromHub()
-    expect(pinned()).toEqual([])
-    expect(wsPinned()).toEqual(['/old'])
-  })
-
   it('待办状态同理：别端清掉的待办不会被本地陈旧值请回来', async () => {
     wireHub()
     const past = Date.now() - 10_000

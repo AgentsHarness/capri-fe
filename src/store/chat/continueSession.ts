@@ -218,15 +218,21 @@ export async function continueSession(
       // Apply the snapshot before replaying buffered events. A live terminal
       // during the history load wins over the older resume reply.
       if (loaded.compacting) set({ compaction: { sessionId }, statusText: '正在压缩上下文…' })
-      const flags = sessionModesPatch(get, loaded.modes) ?? {}
+      // A search hit may have no runtime binding yet. A ready event that
+      // raced resume then belongs to the provisional scope, not the new one.
+      const now = get()
+      const snapshot = now.runtimeModeSnapshot
+      const acceptModes = epoch === now.workspaceEpoch && (now.runtimeModeRevision === state.runtimeModeRevision ||
+        (!!snapshot && snapshot.scope !== workspaceScope(now)))
+      const flags = (acceptModes && sessionModesPatch(get, loaded.modes)) || {}
       // loadHistory 会在回放结束时读取 Plan 副本，先更新它，避免旧值覆盖本次快照。
       if (flags.planMode !== undefined) savePlanMode(sessionId, flags.planMode)
-      if (!flags.permissionMode && loaded.seededPermission && feature(get(), 'mode')) {
+      if (acceptModes && !flags.permissionMode && loaded.seededPermission && feature(get(), 'mode')) {
         flags.permissionMode = loaded.seededPermission
       }
       if (get().permissionMode !== state.permissionMode) delete flags.permissionMode
       set({ sessionId, cwd, modelDeferred: loaded.deferred, ...flags })
-      if (epoch === get().workspaceEpoch && get().runtimeModeRevision === state.runtimeModeRevision) {
+      if (acceptModes) {
         restoreRuntimeMode(get, set, loaded.modes)
       }
       if (loaded.models != null || loaded.modes != null || loaded.configOptions != null) {
@@ -272,7 +278,7 @@ export async function continueSession(
       const gen = currentReseedGen()
       void syncPendingForSession(sessionId, get, set, myGen, status => {
         const now = get()
-        if (flags.permissionMode || !feature(now, 'mode') || gen !== currentReseedGen() ||
+        if (flags.permissionMode || now.runtimeModeSnapshot?.permission || !feature(now, 'mode') || gen !== currentReseedGen() ||
             now.permissionMode !== state.permissionMode) return
         const owner = status.defaultRuntimeId || soleRuntime(now.runtimes)
         if (owner === currentRuntime(now)?.id && isKnownPermissionMode(status.permissionMode)) {

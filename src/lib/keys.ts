@@ -1,17 +1,7 @@
 /**
  * localStorage key 注册表——浏览器持久化命名的唯一来源。
- *
- * 约定：一律 `capri-fe.<camelCase>`。历史上并存过四种写法
- * （`acpfe.<x>`、`capri-fe-<x>`、`acp-fe-<x>`、`acp-fe.<x>`），
- * 现已全部收敛，旧名进 LEGACY_KEYS / DEAD_KEYS 由启动时的一次性迁移处理。
- *
- * 改名规则：新增 key 只认本表；要改已有 key 的名字，必须同时往
- * LEGACY_KEYS 加一条「旧 → 新」，否则用户本地数据当场蒸发
- * （主题被重置、host 选择丢失、被踢回令牌门）。
+ * 统一使用 `capri-fe.<camelCase>` 前缀。
  */
-
-/** storage.ts 用到的最小存储句柄形状（与 lib/storage 的 KVStore 一致）。 */
-type KVHandle = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export const KEY = {
   // ── 连接与凭据 ────────────────────────────────────────────────
@@ -76,76 +66,3 @@ export const KEY = {
   /** 斜杠命令最近使用度。 */
   slashRecency: 'capri-fe.slashRecency',
 } as const
-
-/**
- * 旧键 → 新键。启动首次访问存储时搬运一次（见 lib/storage 的 getStore）。
- * 语义：新键已有值则以新键为准，旧键直接丢弃；新键为空才搬值。
- */
-export const LEGACY_KEYS: Record<string, string> = {
-  // 更名提交 f39174a 只改了 token/host/theme 三个键，其余 acpfe.* 一直沿用
-  'acpfe.modeFlags': KEY.modeFlags,
-  'acpfe.planModes': KEY.planModes,
-  'acpfe.lastAgentStartedAt': KEY.lastAgentStartedAt,
-  'acpfe.permissionReseededFor': KEY.permissionReseededFor,
-  'acpfe.historyPins': KEY.historyPins,
-  'acpfe.historyPins.dirty': KEY.historyPinsDirty,
-  'acpfe.historyView': KEY.historyView,
-  'acpfe.multiline': KEY.multiline,
-  'acpfe.slashRecency': KEY.slashRecency,
-  'acpfe.promptHistory': KEY.promptHistory,
-  'acpfe.confirmBeforeRewind': KEY.confirmBeforeRewind,
-  'acpfe.cancelSubagentsOnTurnCancel': KEY.cancelSubagentsOnTurnCancel,
-  'acpfe.defaultSelectedPermission': KEY.defaultSelectedPermission,
-
-  // 分隔符收口：这两处当年用了短横，统一成点
-  'capri-fe-token': KEY.hubToken,
-  'capri-fe-workspace-mode': KEY.workspaceMode,
-
-  // 初始提交（0df25fa）的前缀，8/14 之后代码不再读写
-  'acp-fe.theme': KEY.theme,
-  'acp-fe.host': KEY.host,
-}
-
-/**
- * 无新键对应的历史残留，直接清除。
- *
- * `acp-fe-token` 不参与搬运：那是权限模式尚未拆分 hub/host 两槽时代的唯一
- * 令牌键，值既可能是 hub 门禁密钥也可能是某台 host 的 FE_TOKEN，猜错会把
- * 人踢到令牌门外，所以只删不搬。`acpfe.lastViewedAt` 的读写代码已删。
- *
- * `historyPins.synced / ver / ops` 是旧「整份快照」同步协议的三件副产物
- * （已同步指纹、hub 版本号、待重放操作队列），条目模型不需要它们；两个
- * 前缀都清，因为历史上它们曾被从 acpfe.* 搬到 capri-fe.*。
- */
-export const DEAD_KEYS: string[] = [
-  'capri-fe.agentDefaults',
-  'acp-fe-token',
-  'acpfe.lastViewedAt',
-  'acpfe.historyPins.synced',
-  'acpfe.historyPins.ver',
-  'acpfe.historyPins.ops',
-  'capri-fe.historyPins.synced',
-  'capri-fe.historyPins.ver',
-  'capri-fe.historyPins.ops',
-]
-
-/**
- * 一次性把 LEGACY_KEYS 搬到新名、清掉 DEAD_KEYS。
- *
- * 幂等：搬完旧键即消失，二次调用是空操作。整体 try/catch——存储不可用
- * （无痕/配额）时静默跳过，读写路径照常工作。
- */
-export function migrateStorageKeys(store: KVHandle): void {
-  try {
-    for (const [legacy, current] of Object.entries(LEGACY_KEYS)) {
-      if (legacy === current) continue
-      const raw = store.getItem(legacy)
-      if (raw === null) continue
-      if (store.getItem(current) === null) store.setItem(current, raw)
-      store.removeItem(legacy)
-    }
-    for (const dead of DEAD_KEYS) store.removeItem(dead)
-  } catch {
-    /* 静默降级 */
-  }
-}

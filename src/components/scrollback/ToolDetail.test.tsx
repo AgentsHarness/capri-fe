@@ -176,7 +176,7 @@ describe('ToolDetail — read', () => {
     const path = '/Users/benin/.gemini/antigravity-cli/brain/s1/scratch/rendered_page_1.png'
     const raw = {
       kind: 'read',
-      runtimeId: 'agy',
+      mediaMime: 'image/png',
       name: 'read_file',
       status: 'completed',
       title: 'File ../.gemini/antigravity-cli/brain/s1/scratch/rendered_page_1.png',

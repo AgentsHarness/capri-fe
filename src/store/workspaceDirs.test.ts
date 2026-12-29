@@ -53,4 +53,18 @@ describe('recentWorkspaceDirs', () => {
   it('没有任何目录 → 空数组', () => {
     expect(recentWorkspaceDirs([], [])).toEqual([])
   })
+
+  it('Windows 路径去除 \\\\?\\ 前缀并按盘符/大小写不敏感去重，保留最新拼写', () => {
+    const dirs = recentWorkspaceDirs(
+      [
+        group('\\\\?\\D:\\aiwork', [{ sessionId: 's1', updatedAt: '2026-01-01T00:00:00Z' }]),
+        group('d:\\aiwork\\', [{ sessionId: 's2', updatedAt: '2026-02-01T00:00:00Z' }]),
+        group('D:\\program\\aipaste', [{ sessionId: 's3', updatedAt: '2026-01-10T00:00:00Z' }]),
+        group('D:\\Program\\aipaste', [{ sessionId: 's4', updatedAt: '2026-03-01T00:00:00Z' }]),
+        group('\\\\?\\UNC\\srv\\share\\dir', [{ sessionId: 's5', updatedAt: '2026-01-05T00:00:00Z' }]),
+      ],
+      [],
+    )
+    expect(dirs).toEqual(['D:\\Program\\aipaste', 'D:\\aiwork', '\\\\srv\\share\\dir'])
+  })
 })

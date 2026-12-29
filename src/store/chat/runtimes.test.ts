@@ -36,6 +36,9 @@ describe('runtime routing', () => {
     expect(newRuntime({ ...home, hostId: 'office' })).toBeUndefined()
     expect(runtimeCatalog('home', runtimes.slice(0, 1), 'pi').runtimeChoice).toBe('grok')
     expect(chooseRuntime(home, 'codex')).toEqual({})
+    // 切草稿运行时清空残留的 /help 等系统条目；已有会话时不清空。
+    expect(chooseRuntime(home, 'pi').entries).toEqual([])
+    expect(chooseRuntime({ ...home, sessionId: 's1' }, 'pi').entries).toBeUndefined()
   })
 
   it('keeps opaque IDs pending until an owner can be identified', () => {

@@ -809,11 +809,6 @@ function envelopeToEventsRaw(e: RawEnvelope): AcpEvent[] {
   }
 }
 
-/** Backward-compatible single-event view; mixed content uses the first block. */
-export function envelopeToEvent(env: unknown): AcpEvent | null {
-  return envelopeToEvents(env)[0] ?? null
-}
-
 /**
  * Completion end stamp: the completion envelope's own `_meta.agentTimestampMs`
  * (ms precision, the agent's turn-end time — the same stamp the TUI's

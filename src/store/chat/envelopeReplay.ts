@@ -403,7 +403,7 @@ function replayUpdatesInner(
       trackerOnNonUser(userRun)
     }
     // History replay shows stored task lifecycle events as display-only
-    // informational lines (envelopeToEvent) — never captured into the
+    // informational lines (envelopeToEvents) — never captured into the
     // task system. The live running set is the agent's own registry,
     // prefilled before this replay runs (prefetchRunningTasks → syncLiveTasks).
     const seq = envelopeMsgSeq(env)

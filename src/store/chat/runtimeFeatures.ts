@@ -61,11 +61,8 @@ export type RuntimeFeatures = {
     setFilters: (filters: CustomModelFilters) => Promise<unknown>
   }
   defaultModel?: Slot & { save: (id: string, effort?: string) => Promise<{ warning?: string; reloaded?: boolean }> }
-  historySearch?: Slot & { search: (query: string, limit: number) => Promise<{ hits: SessionSearchHit[]; bootstrapping: boolean }> }
   restart?: Slot & { run: () => Promise<void> }
   mode?: Slot & {
-    set: (mode: 'always-approve' | 'auto' | 'normal' | 'default' | 'plan', sessionId?: string) => Promise<unknown>
-    togglePlan: (sessionId?: string) => Promise<unknown>
     reset: (sessionId?: string) => Promise<void>
   }
   scheduler?: Slot & { remove: (sessionId: string, taskId: string) => Promise<unknown> }
@@ -98,7 +95,6 @@ export type RuntimeFeatures = {
     flush: (sessionId: string) => Promise<MemoryCommandOutcome>
     rewrite: (sessionId: string, note: string, context: string) => Promise<string>
   }
-  plan?: Slot & { read: (sessionId: string, cwd: string) => Promise<string> }
   team?: Slot & { read: (target: Target) => Promise<DSHTeamState> }
   manageTeam?: Slot & { update: (target: Target, change: DSHTeamChange, key?: string) => Promise<DSHTeamState> }
   manageHooks?: Slot & { change: (sessionId: string, hook?: ExtensionHook) => Promise<unknown> }

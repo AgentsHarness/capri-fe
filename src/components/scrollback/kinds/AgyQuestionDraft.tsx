@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { ScrollEntry } from '../../../api/types'
 import { usePane } from '../../../hooks/usePane'
 import { agyQuestions } from '../../../scrollback/agyQuestions'
-import { hostDisconnected, viewRuntime } from '../../../store/chat/runtimes'
+import { hostDisconnected } from '../../../store/chat/runtimes'
 import { workspaceScope } from '../../../store/chat/workspace'
 
 // Chat fallback for agy 1.6.3 failures and 1.6.4 waiting questions. Older
@@ -12,7 +12,7 @@ export function AgyQuestionDraft({ entry, children }: {
   children?: ReactNode
 }) {
   const { useChatStore } = usePane()
-  const current = useChatStore(s => !!s.sessionId && !s.guestIdentity && viewRuntime(s) === 'agy' &&
+  const current = useChatStore(s => !!s.sessionId && !s.guestIdentity &&
     s.conn !== 'busy' && !s.xaiRequests.length &&
     s.entries.findLast(e => e.kind === 'user' || e.kind === 'tool' || e.kind === 'assistant')?.id === entry.id)
   const locked = useChatStore(s => hostDisconnected(s) || !!s.composerDraftLen)

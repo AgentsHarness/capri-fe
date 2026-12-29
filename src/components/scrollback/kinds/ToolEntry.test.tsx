@@ -71,7 +71,7 @@ describe('工具行的渲染（store → DOM）', () => {
     const e = {
       id: 'ask', kind: 'tool' as const, title: 'Run ask_question', verb: 'Run', status,
       expanded: true, liteOmitted: 1340, liteState: 'error' as const, msgSeq: 126, msgSeqEnd: 126,
-      raw: { name: 'ask_question', runtimeId: 'agy', args: { questions: [{ question: '颜色', options: ['红', '蓝'] }] } },
+      raw: { name: 'ask_question', toolFormat: 'question.draft.v1', args: { questions: [{ question: '颜色', options: ['红', '蓝'] }] } },
     }
     useChatStore.setState({ ...connectedRuntime('agy'), conn: 'ready', sessionId: 's', entries: [e] })
     const view = render(<EntryView e={e} selected={false} pendingFreeze={false} now={0} />)

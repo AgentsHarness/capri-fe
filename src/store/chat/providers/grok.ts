@@ -1,38 +1,12 @@
 import type { Transport } from '../../../api/client'
 import { SESSION_PATH } from '../../../api/types/session.generated'
 import { memoryDreamOutcome, memoryFlushOutcome } from '../../../lib/memory'
-import type { RuntimeFeatures, SessionSearchHit } from '../runtimeFeatures'
+import type { RuntimeFeatures } from '../runtimeFeatures'
 
 export function grokFeatures(transport: Transport): RuntimeFeatures {
   // The transport binds RPC methods to their connection. Resolve these lazily so
   // a feature lookup never needs to initialize an unrelated provider client.
   const rpc = () => transport.providers.grok
-
-  async function searchHistory(query: string, limit: number) {
-    const raw = await rpc().sessionSearch({ query, limit })
-    const o = (raw ?? {}) as Record<string, unknown>
-    const list = Array.isArray(o.results) ? o.results : []
-    const parsed: SessionSearchHit[] = []
-    for (const h of list) {
-      if (h == null || typeof h !== 'object') continue
-      const ho = h as Record<string, unknown>
-      if (typeof ho.sessionId !== 'string' || !ho.sessionId) continue
-      parsed.push({
-        sessionId: ho.sessionId,
-        cwd: typeof ho.cwd === 'string' ? ho.cwd : '',
-        summary: typeof ho.title === 'string' ? ho.title : typeof ho.summary === 'string' ? ho.summary : '',
-        updatedAt: typeof ho.updatedAt === 'string' ? ho.updatedAt : '',
-        score: typeof ho.score === 'number' ? ho.score : undefined,
-        matchedFields: Array.isArray(ho.matchedFields)
-          ? (ho.matchedFields as unknown[]).filter(
-              (x): x is string => typeof x === 'string',
-            )
-          : undefined,
-        snippet: typeof ho.snippet === 'string' ? ho.snippet : undefined,
-      })
-    }
-    return { hits: parsed, bootstrapping: o.bootstrapping === true }
-  }
 
   return {
     settings: {
@@ -59,12 +33,9 @@ export function grokFeatures(transport: Transport): RuntimeFeatures {
       key: 'grok.models', manage: true,
       save: (id, effort) => rpc().setDefaultModel(id, effort),
     },
-    historySearch: { key: 'grok.historySearch', search: searchHistory },
     restart: { key: 'grok.restart', run: () => rpc().restartAgent() },
     mode: {
       key: 'grok.mode',
-      set: (mode, id) => rpc().setMode(mode, id),
-      togglePlan: id => rpc().togglePlanMode(id),
       reset: id => rpc().permissionsReset(id),
     },
     scheduler: { key: 'grok.scheduler', session: true, get remove() { return rpc().schedulerDelete } },
@@ -99,6 +70,5 @@ export function grokFeatures(transport: Transport): RuntimeFeatures {
         return typeof text === 'string' && text.trim() ? text : note
       },
     },
-    plan: { key: 'grok.plan', session: true, get read() { return rpc().sessionPlan } },
   }
 }

@@ -42,7 +42,7 @@ vi.mock('../../api/client', () => ({
     getRouteChoice: (hostId: string) => routeChoices.get(hostId) ?? 'auto',
     setRouteChoice: vi.fn(),
     getAccessToken: () => accessToken,
-    providers: { grok: { sessionSearch: vi.fn(async () => ({ results: [] })) } },
+    searchNativeHistory: vi.fn(async () => ({ hits: [], bootstrapping: false })),
     hubStats: vi.fn(async () => ({})),
     hostOverview,
     magpieUsage,

@@ -13,36 +13,20 @@ export type {
   CatalogSavedPermission as SavedPermission,
 } from './session.catalogs.generated'
 
+export type {
+  CustomModelFilters,
+  ExtensionSkill,
+  ModelOption,
+  PersonaIO,
+  PersonaRow,
+  ReasoningEffortOption,
+} from './session.extensions.generated'
+
 // The catalog decoder supplies defaults for these optional wire fields.
 export type AgentRow = CatalogAgent & Required<Pick<CatalogAgent,
   'description' | 'scope' | 'builtin' | 'isDefault' | 'model' | 'promptMode' |
   'tools' | 'toolsDeclared' | 'disallowedTools' | 'skills'
 >>
-
-export type PersonaIO = {
-  name: string
-  type: string
-  required: boolean
-  description?: string
-}
-
-export type PersonaRow = {
-  name: string
-  description?: string
-  instructions?: string
-  instructionsFile?: string
-  scope: string
-  path?: string
-  deletable: boolean
-  model?: string
-  reasoningEffort?: string
-  defaultIsolation?: string
-  inputs: PersonaIO[]
-  outputs: PersonaIO[]
-  hasInputs: boolean
-  hasOutputs: boolean
-  instructionsTruncated?: boolean
-}
 
 export type MemoryToggleResult = {
   message: string
@@ -51,7 +35,7 @@ export type MemoryToggleResult = {
   listing?: MemoryListing
 }
 
-/** The agent's answer to x.ai/memory/forget (`outcome` tagged enum). */
+/** The agent's answer to memory forget (`outcome` tagged enum). */
 export type MemoryForgetResult =
   | { outcome: 'forgotten'; wasAlreadyForgotten: boolean }
   | { outcome: 'rejected'; reason: string; message: string }
@@ -62,22 +46,11 @@ export type RuntimeSettingItem = CatalogSettingItem & { value: string | number |
 export type RuntimeSettingsSection = Omit<CatalogSettingSection, 'items'> & { items: RuntimeSettingItem[] }
 export type RuntimeSettingsData = Omit<CatalogSettingsPayload, 'sections'> & { sections: RuntimeSettingsSection[] }
 
-/** Grok skill registry entry (path = SKILL.md location). */
-export type ExtensionSkill = {
-  name: string
-  scope?: string
-  path?: string
-  /** Optional enable state — skills without it stay visible under any filter. */
-  enabled?: boolean
-}
-
 export type WorkflowInfo = CatalogWorkflow & Required<Pick<CatalogWorkflow, 'description' | 'source'>>
 
 /**
- * One `[model.<id>]` entry from config.toml — the custom BYOK model schema
- * (mirrors the TUI's `ConfigModelOverride` in
- * xai-grok-shell/src/agent/config.rs). All fields optional except the id
- * (section key), `model` (routing slug) and `base_url`.
+ * One `[model.<id>]` entry from config.toml — the custom BYOK model schema.
+ * All fields optional except the id (section key), `model` (routing slug) and `base_url`.
  */
 export type CustomModelConfig = {
   /** Section key — `[model.<id>]`. Required; stable identifier. */
@@ -128,63 +101,4 @@ export type CustomModelConfig = {
   extra_headers?: Record<string, string>
   query_params?: Record<string, string>
   env_http_headers?: Record<string, string>
-}
-
-/**
- * POST /api/extensions/grok/models/filters — config.toml `[models]` 下的两个目录过滤名单。
- * `hidden` 对应 `hidden_models`：命中的条目从模型列表/选择器消失，但仍能用
- * `-m` 指定；`disabled` 对应 `disabled_models`：命中的条目从目录里整条移除。
- * 条目按「目录键名或模型 id」做 glob 匹配，所以既可写 id（grok-4.6），也可写
- * 模式（grok-*）——内置默认模型与官方拉取的模型不在 config.toml 里，只有这两
- * 份名单能挡掉它们。
- */
-export type CustomModelFilters = {
-  hidden: string[]
-  disabled: string[]
-}
-
-/** One entry of models.availableModels. */
-export type ModelOption = {
-  modelId: string
-  supportsFast?: boolean
-  fast?: boolean
-  available?: boolean
-  supportsImages?: boolean
-  name?: string
-  description?: string
-  agentType?: string
-  /** Request endpoint when several rows share the same name and model id. */
-  baseUrl?: string
-  /** Current/default effort on this model (from meta). */
-  reasoningEffort?: string
-  /** Whether the model advertises supportsReasoningEffort. */
-  supportsReasoningEffort?: boolean
-  /** Selectable effort levels (empty when unsupported). */
-  reasoningEfforts?: ReasoningEffortOption[]
-  /** Model context window tokens (meta.totalContextTokens) — TUI context bar total. */
-  contextWindow?: number
-  /**
-   * Context windows this model lets the client pick (meta.contextWindows).
-   * The agent sends the key only when there is more than one choice, so an
-   * absent list means "no menu" — never invent options locally: the agent
-   * rejects a window the model does not declare (session/set_model answers
-   * invalid_params, failing the whole switch).
-   */
-  contextWindows?: number[]
-  /**
-   * The session's explicit window choice for this model
-   * (meta.contextWindow). Unset means the model default (`contextWindow`).
-   */
-  contextWindowSelection?: number
-}
-
-/** One effort row from model `_meta.reasoningEfforts` (or built-in fallback). */
-export type ReasoningEffortOption = {
-  /** Menu id (may remap, e.g. "deep" → wire "xhigh"). */
-  id: string
-  /** Display label (falls back to id/value). */
-  label: string
-  /** Canonical wire value sent as `_meta.reasoningEffort`. */
-  value: string
-  default?: boolean
 }

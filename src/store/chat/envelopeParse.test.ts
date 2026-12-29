@@ -8,7 +8,6 @@ import {
   envelopeReplayStreamKey,
   envelopeStreamStartMs,
   envelopeTimestamp,
-  envelopeToEvent,
   envelopeToEvents,
   eventAgentTimestampMs,
   eventEventId,
@@ -480,15 +479,7 @@ describe('envelopeToEvents：信封顶层 msgSeq 线程进派生事件', () => {
   })
 })
 
-describe('envelopeToEvent / replayEventKeys / replayEnvelopeKeys', () => {
-  it('envelopeToEvent 取首个事件', () => {
-    expect(envelopeToEvent({ method: 'x' })).toBeNull()
-    const ev = envelopeToEvent(
-      env('session/update', { sessionUpdate: 'plan', entries: [1] }),
-    )
-    expect(ev?.type).toBe('plan')
-  })
-
+describe('replayEventKeys / replayEnvelopeKeys', () => {
   it('replayEventKeys：chunk 带 agentTimestampMs；user 走 classify', () => {
     const chunk: AcpEvent = { type: 'chunk', text: 'hi', agentTimestampMs: 9 }
     // 实现按 key 排序稳定序列化

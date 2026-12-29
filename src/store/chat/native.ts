@@ -1,6 +1,7 @@
 import { paneOf } from '../paneScope'
 import { paneService } from '../paneScope'
-import type { NativeAction } from '../../api/rpc/native'
+import type { Transport } from '../../api/client'
+import { native, type NativeAction } from '../../api/rpc/native'
 import { chatFor } from './store'
 import { commandAccess } from './commandAccess'
 import { extensionScope } from './extensions'
@@ -9,10 +10,16 @@ import { currentRuntime, extensionGranted } from './runtimes'
 import type { ChatState } from './types'
 import { markSessionInUse, workspaceCan } from './workspace'
 
-function nativeProvider(state: ChatState) {
+type NativeProviderKey = {
+  [K in keyof Transport['providers']]: Transport['providers'][K] extends { native: unknown } ? K : never
+}[keyof Transport['providers']]
+
+const NATIVE_PROVIDERS = new Set(Object.values(native).map(item => item.key.split('.')[0]))
+
+function nativeProvider(state: ChatState): NativeProviderKey | undefined {
   if (!state.cwd || state.historyLoadError || !commandAccess(state).session) return
   const id = currentRuntime(state)?.id
-  if (id === 'codex' || id === 'dsh' || id === 'pi' || id === 'grok') return id
+  if (id && NATIVE_PROVIDERS.has(id)) return id as NativeProviderKey
 }
 
 export function nativeAllowed(state: ChatState, item: NativeAction) {

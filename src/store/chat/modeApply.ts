@@ -1,6 +1,8 @@
-import { currentExtension, feature } from './extensions'
+import { paneOf } from '../paneScope'
 import { setAgentDefaults } from '../agentDefaults'
-import { viewRuntime } from './runtimes'
+import { currentRuntime, viewRuntime } from './runtimes'
+import { confirmedRuntimeMode } from './modeSnapshot'
+import { workspaceScope } from './workspace'
 import { globalsFor } from './globals'
 import type { ChatState, SetState } from './types'
 import { modesFor } from './modePersist'
@@ -172,6 +174,12 @@ export function extractModeFlags(modes: unknown): ModePatch | null {
   const auto = booleanField(o, 'autoMode', 'auto_mode')
   const normalized = permissionFromSignals(permission, yolo, auto)
   if (normalized !== undefined) out.permissionMode = normalized
+  // Standard fields take precedence over legacy ACP aliases. Plan and
+  // permission are independent even when both change in a single update.
+  if (typeof o.plan === 'boolean') out.planMode = o.plan
+  if (o.permission === 'normal' || o.permission === 'auto' || o.permission === 'always-approve') {
+    out.permissionMode = normalizePermissionMode(o.permission)
+  }
   return Object.keys(out).length > 0 ? out : null
 }
 
@@ -200,7 +208,7 @@ export function sessionModesPatch(
   if (!flags) return null
   // 历史可以恢复会话的 Plan，但其中的旧权限不能覆盖当前进程状态。
   if (historyReplayActive()) delete flags.permissionMode
-  if (flags.planMode === true && planOnWithinGrace()) {
+  if (flags.planMode === true && planOnWithinGrace(get())) {
     delete flags.planMode
   }
   if (
@@ -250,15 +258,22 @@ export async function turnOnAlwaysApprove(
   get: () => ChatState,
 ): Promise<boolean> {
   const state = get()
-  const modes = feature(state, 'mode')
-  if (!modes || !state.sessionId) return false
-  const current = currentExtension(get, modes.key)
-  await modes.set('always-approve', state.sessionId)
-  if (!current()) return false
-  setAgentDefaults(state.hostId, viewRuntime(state), { permission: 'always-approve' })
-  const planning = inPlan(state)
+  if (currentRuntime(state)?.capabilities.sessionModes !== true || !state.sessionId) return false
+  const scope = workspaceScope(state)
+  const runtimeId = viewRuntime(state)
+  const { transport } = paneOf(get)
+  const result = await transport.setRuntimeMode(runtimeId, state.sessionId, { permission: 'always-approve' })
+  const now = get()
+  if (workspaceScope(now) !== scope) return false
+  if (result && result.permission !== 'always-approve') {
+    set(confirmedRuntimeMode(now, result))
+    return false
+  }
+  setAgentDefaults(state.hostId, runtimeId, { permission: 'always-approve' })
+  const planning = typeof result?.plan === 'boolean' ? result.plan : inPlan(now)
   set({
     permissionMode: 'always-approve',
+    ...confirmedRuntimeMode(now, result),
     statusText: planning ? '已切换到 plan·always-approve 模式' : '已切换到 always-approve 模式',
   })
   return true

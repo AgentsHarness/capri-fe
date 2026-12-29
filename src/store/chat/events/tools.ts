@@ -33,7 +33,7 @@ import { globalsFor } from '../globals'
 
 // Patch-capable providers may only disclose the other paths on completion.
 function singleEditPath(call: ToolCall) {
-  if (call.toolFormat === 'patch.v1' || call.runtimeId === 'opencode' || call.runtimeId === 'agy' || call.runtimeId === 'codex') {
+  if (call.toolFormat === 'patch.v1') {
     if (resultFields(call).fileCount !== 1) return
   }
   if (Array.isArray(call.locations) && call.locations.length > 1) return

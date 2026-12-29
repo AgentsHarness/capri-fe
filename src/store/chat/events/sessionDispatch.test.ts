@@ -223,7 +223,7 @@ describe('归一入口（handleChatEvent 全链路）', () => {
     const { get, set } = makeStore()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      handleChatEvent(set, get, { type: 'fs_index' })
+      handleChatEvent(set, get, { type: 'log', text: 'debug' })
       handleChatEvent(set, get, { type: 'trimmed' })
       expect(warn).not.toHaveBeenCalled()
       for (const type of ['future_type', 'future_type', 'constructor']) {
@@ -261,12 +261,12 @@ describe('归一入口（handleChatEvent 全链路）', () => {
     expect(get().followUps).toEqual([{ label: '查看' }])
   })
 
-  it('params 形状的 typed 事件（x.ai 独立通道）走同一消费点', () => {
+  it('统一 update 形状的 typed 任务事件走同一消费点', () => {
     const { get, set } = makeStore({ sessionId: 's1' })
     handleChatEvent(set, get, {
       type: 'task_backgrounded',
       sessionId: 's1',
-      params: { task_id: 't1', command: 'some-cmd' },
+      update: { sessionUpdate: 'task_backgrounded', task_id: 't1', command: 'some-cmd' },
     } as AcpEvent)
     expect(get().entries).toMatchObject([{ kind: 'bg_task', taskId: 't1' }])
   })

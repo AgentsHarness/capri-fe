@@ -15,7 +15,7 @@ export const dshCommandsFor = paneService((pane) => {
   const dshCommands: SlashCommand[] = [
     {
       name: 'loop', description: '为当前会话创建固定间隔的日程', argHint: '[间隔] [提示词]',
-      extension: { key: 'dsh.schedule', manage: true, when: 'session' },
+      extension: { key: 'dsh.schedule', manage: true, when: 'session', workspace: 'mkdir' },
       run: args => {
         const text = args.trim()
         const scope = nativeScope(useChatStore.getState(), native.newSchedule)
@@ -29,7 +29,7 @@ export const dshCommandsFor = paneService((pane) => {
     },
     {
       name: 'btw', description: '单独提问，回答显示在当前消息流', argHint: '<问题>',
-      extension: { key: 'dsh.sidechat', manage: true, when: 'session' },
+      extension: { key: 'dsh.sidechat', manage: true, when: 'session', workspace: 'mkdir' },
       run: args => askSideQuestion(args.trim()),
     },
     {

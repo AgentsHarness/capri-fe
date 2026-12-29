@@ -207,7 +207,7 @@ afterEach(() => {
 it('agy 未答问题的全量窗口只有提问参数，补全后可查看选项', async () => {
   const args = { questions: [{ question: '模块', options: ['甲', '乙'], is_multi_select: true }] }
   const call = {
-    sessionUpdate: 'tool_call', runtimeId: 'agy', kind: 'other', name: 'ask_question',
+    sessionUpdate: 'tool_call', toolFormat: 'question.draft.v1', kind: 'other', name: 'ask_question',
     title: 'Run ask_question', status: 'completed', toolCallId: 'q', args,
   }
   vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce(litePage({ updates: [
@@ -229,7 +229,7 @@ it('agy 精简回放从 args.steps 恢复最新待办，翻旧页不倒退、不
     updates: [
       env(start, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: '检查' } }),
       env(start + 1, {
-        sessionUpdate: 'tool_call', runtimeId: 'agy', kind: 'other', name: 'update_steps',
+        sessionUpdate: 'tool_call', toolFormat: 'plan.steps.v1', kind: 'other', name: 'update_steps',
         toolCallId: 'steps-' + start, title: 'Run update_steps', status: 'completed',
         args: { steps: [{ title: '构建', status }] }, _meta: { lite: { omitted: 339 } },
       }),

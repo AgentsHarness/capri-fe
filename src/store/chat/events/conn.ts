@@ -3,7 +3,7 @@ import type { AcpEvent } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { feature } from '../extensions'
 import { runtimeCatalog, viewRuntime } from '../runtimes'
-import { restoreRuntimeMode } from '../runtimeModes'
+import { observedRuntimeMode, restoreRuntimeMode } from '../runtimeModes'
 import { acceptHost } from '../hostProtocol'
 import { resetSessionState } from '../reset'
 import {
@@ -162,6 +162,7 @@ export function handleConnEvent(
             conn: ev.bootError ? 'error' : busy ? 'busy' : 'ready',
             phaseText: ev.bootError ? '' : compacting ? 'Compacting…' : busy ? get().phaseText : '就绪',
           })
+          // The top-level modes belong to the other tab's active session.
           restoreRuntimeMode(get, set, row?.runtimeMode)
           const cwd = get().cwd
           if (!get().historyLoading && cwd) {
@@ -204,7 +205,8 @@ export function handleConnEvent(
         const pendingSnap = pendingSnapshot(get(), reqs, target, ev.hostId)
         const { saved: permSaved } = consumeAgentInstance(ev.agentStartedAt)
         const permSnap = permissionModeFromSnapshot(ev.permissionMode)
-        const modeSnap = sessionModesPatch(get, ev.modes)
+        const sessionModes = row?.runtimeMode ?? ev.modes
+        const modeSnap = sessionModesPatch(get, sessionModes)
         if (target && modeSnap?.planMode !== undefined) savePlanMode(target, modeSnap.planMode)
         // ACP configOptions (host Status snapshot) carry the authoritative
         // current model + reasoning effort for the anchored session; the
@@ -239,9 +241,9 @@ export function handleConnEvent(
           ...restorePlanMode(ev.sessionId),
           ...modeSnap,
         })
-        restoreRuntimeMode(get, set, row?.runtimeMode)
+        restoreRuntimeMode(get, set, sessionModes)
         // 已有会话权限快照时，进程初始的 ask 不应再次触发全局权限写入。
-        if (!modeSnap?.permissionMode && feature(get(), 'mode')) void maybeReseedPermissionMode(set, get, {
+        if (!row?.runtimeMode?.permission && !modeSnap?.permissionMode && feature(get(), 'mode')) void maybeReseedPermissionMode(set, get, {
           saved: permSaved,
           snapshotMode: ev.permissionMode,
         })
@@ -378,6 +380,7 @@ export function handleConnEvent(
           // plan 是会话态，从 per-session 副本补充。
           ...restorePlanMode(ev.sessionId),
           ...(sessionModesPatch(get, ev.modes) ?? {}),
+          ...observedRuntimeMode(s, ev.modes),
           // ready 宣告会话空闲：清掉残留的 turnStartedAt（窗口期旧 hello /
           // 旧 loadHistory 灌入的脏计时），否则 turnIsLive() 会把空闲会话
           // 误判成忙、新会话第一条消息被错误排队。本端确有在途回合

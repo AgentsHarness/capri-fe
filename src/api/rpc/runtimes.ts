@@ -68,6 +68,7 @@ function confirmedModes(raw: unknown, patch: ModePatch = {}): RuntimeModes {
         (o.unrestricted !== undefined && typeof o.unrestricted !== 'boolean')) ||
       new Set(modes.options.map(o => o.value)).size !== modes.options.length ||
       (modes.plan !== undefined && typeof modes.plan !== 'boolean') ||
+      (modes.planDuringTurn !== undefined && typeof modes.planDuringTurn !== 'boolean') ||
       (modes.agentPreset !== undefined && typeof modes.agentPreset !== 'string') ||
       (patch.permission !== undefined && modes.permission !== patch.permission) ||
       (patch.plan !== undefined && modes.plan !== patch.plan) ||

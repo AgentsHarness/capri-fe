@@ -36,7 +36,7 @@ vi.mock('../../api/client', () => ({
     lastLiveEventAt: vi.fn(() => undefined),
     listHosts: vi.fn(async () => ({ hosts: [] })),
     providers: {
-      grok: { extensions: vi.fn(async () => ({ skills: [] })), setMode: vi.fn() },
+      grok: { extensions: vi.fn(async () => ({ skills: [] })) },
       codex: { native: vi.fn(async () => ({})) },
     },
     queueInterject: vi.fn(async () => {}),
@@ -272,19 +272,27 @@ describe('会话被其他客户端占用', () => {
   })
 
   it('Grok 新对话在选择目录前可以暂存权限，Plan 仍要求会话', async () => {
-    useChatStore.setState({ ...connectedRuntime('grok', { permissions: true, 'grok.mode': true }),
+    const grokModes = {
+      permission: 'auto',
+      options: [
+        { value: 'normal', name: 'Normal', duringTurn: true },
+        { value: 'auto', name: '帮我审批', duringTurn: true },
+        { value: 'always-approve', name: 'Always-Approve', unrestricted: true, duringTurn: true },
+      ],
+    }
+    vi.mocked(transport.runtimeModes).mockResolvedValueOnce(grokModes)
+    useChatStore.setState({ ...connectedRuntime('grok', { permissions: true, sessionModes: true, 'grok.mode': true }),
       sessionId: undefined, emptyCwd: undefined, permissionMode: 'auto', pendingMode: undefined })
     render(<Composer />)
-    fireEvent.click(screen.getByRole('button', { name: '帮我审批' }))
+    fireEvent.click(await screen.findByRole('button', { name: '帮我审批' }))
     expect(screen.queryByText('Plan')).toBeNull()
     fireEvent.click(screen.getByText('Normal'))
-    expect(transport.providers.grok.setMode).not.toHaveBeenCalled()
     await screen.findByRole('button', { name: 'normal' })
     act(() => useChatStore.getState().setEmptyCwd('/project'))
     expect(screen.getByRole('button', { name: 'normal' })).toBeEnabled()
     expect(useChatStore.getState().permissionMode).toBe('auto')
     expect(useChatStore.getState().pendingMode?.patch?.permission).toBe('normal')
-    expect(transport.runtimeModes).not.toHaveBeenCalled()
+    expect(transport.runtimeModes).toHaveBeenCalledWith('grok', undefined)
     expect(transport.setRuntimeMode).not.toHaveBeenCalled()
   })
 
@@ -865,6 +873,23 @@ describe('Composer shell 模式（`!`）走 host 直连 bash 回合', () => {
     // 命令输出由 host 的 Execute 工具行承载，本地不再塞临时行
     expect(useChatStore.getState().entries.filter((e) => e.kind === 'session_event')).toHaveLength(0)
     expect(textarea.value).toBe('')
+  })
+
+  it('空输入框一次性输入/粘贴 `!echo hi` 直接进入 shell 模式并带 bash_command 提交', async () => {
+    useChatStore.setState({
+      ...connectedRuntime('codex', { shell: true }),
+      sessionId: 's-shell',
+      cwd: '/test/cwd',
+      sessions: [{ sessionId: 's-shell', runtimeId: 'codex', cwd: '/test/cwd' }],
+    })
+    render(<Composer />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '!echo hi' } })
+    expect(input).toHaveValue('echo hi')
+    await act(async () => { fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' }) })
+    await waitFor(() => expect(transport.prompt).toHaveBeenCalled())
+    const [blocks] = vi.mocked(transport.prompt).mock.calls[0]
+    expect(blocks).toEqual([{ type: 'text', text: 'echo hi', _meta: { bash_command: 'echo hi' } }])
   })
 
   it('Pi 忙时（queueShell: false）拦截 ! 进入 shell 模式，且空 shell 模式在变忙时自动退出', () => {
@@ -1563,7 +1588,7 @@ describe('Composer 访客只读态', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: [runtimeInfo('grok', { modelCatalog: true, modelSwitch: true, permissions: true, 'grok.mode': true })],
+      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: [runtimeInfo('grok', { modelCatalog: true, modelSwitch: true, permissions: true, sessionModes: true, 'grok.mode': true })],
       sessionId: 'test-sess-1',
       cwd: '/test/cwd',
       conn: 'ready',
@@ -1685,7 +1710,7 @@ describe('Composer 底栏窄屏布局', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useChatStore.setState({
-      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: [runtimeInfo('grok', { modelCatalog: true, modelSwitch: true, permissions: true, 'grok.mode': true })],
+      hostId: 'h1', runtimeHost: 'h1', selectedHostId: 'h1', runtimes: [runtimeInfo('grok', { modelCatalog: true, modelSwitch: true, permissions: true, sessionModes: true, 'grok.mode': true })],
       sessionId: 'session-A',
       cwd: '/test/cwd',
       conn: 'busy',
@@ -1695,17 +1720,33 @@ describe('Composer 底栏窄屏布局', () => {
       pending: [],
       permissionMode: 'always-approve',
     })
+    useChatStore.setState({
+      runtimeModeSnapshot: { scope: workspaceScope(useChatStore.getState()), permission: 'always-approve', plan: false },
+    })
+    vi.mocked(transport.runtimeModes).mockResolvedValue({
+      permission: 'always-approve',
+      plan: false,
+      planDuringTurn: true,
+      options: [
+        { value: 'normal', name: 'Normal', duringTurn: true },
+        { value: 'auto', name: '帮我审批', duringTurn: true },
+        { value: 'always-approve', name: 'Always-Approve', unrestricted: true, duringTurn: true },
+      ],
+    })
     usePromptQueue.setState({ queue: [], sending: false })
   })
 
   it.each([true, false])('Grok 恢复后权限按钮出现时保留 Agent 和模型，按会话信息能力决定能否点击（%s）', async (sessionInfo) => {
     const modelName = 'DeepSeek V4.1 Flash · WorkBuddy'
-    const grok = runtimeInfo('grok', { modelCatalog: true, permissions: true, 'grok.mode': true, sessionInfo })
+    const grok = runtimeInfo('grok', { modelCatalog: true, permissions: true, sessionModes: true, 'grok.mode': true, sessionInfo })
     useChatStore.setState({
       runtimes: [runtimeInfo('codex'), { ...grok, name: 'Grok Build' }],
       sessions: [{ sessionId: 'session-A', runtimeId: 'grok' }],
       runtimeChoice: 'codex', historyLoading: true, modelName, reasoningEffort: 'max', planMode: false,
       modelCatalogScope: undefined,
+    })
+    useChatStore.setState({
+      runtimeModeSnapshot: { scope: workspaceScope(useChatStore.getState()), permission: 'always-approve', plan: false },
     })
     vi.mocked(transport.runtimeModels).mockResolvedValueOnce({
       currentModelId: 'flash', reasoningEffort: 'max', availableModels: [{ modelId: 'flash', name: modelName }],

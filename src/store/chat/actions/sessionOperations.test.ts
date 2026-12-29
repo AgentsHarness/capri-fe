@@ -13,6 +13,7 @@ vi.mock('../../../api/client', () => ({
   transport: {
     sessionResume: vi.fn().mockResolvedValue({}),
     loadSession: vi.fn().mockResolvedValue({}),
+    renameSession: vi.fn().mockResolvedValue({}),
     sessionBranch: vi.fn(), sessionRewind: vi.fn(),
     onEvent: vi.fn(() => () => {}),
     getConnectionMode: vi.fn(() => 'local'),
@@ -909,5 +910,20 @@ describe('syncMcpServers', () => {
     await actions.syncMcpServers()
     expect(state.mcpServers.length).toBe(1)
     expect(state.mcpServers[0].name).toBe('existing')
+  })
+
+  it('renameSession 成功时同步更新 sessions 与 workspaces 标题并立即刷新列表', async () => {
+    vi.mocked(transport.renameSession).mockResolvedValueOnce({ title: 'new-name' } as never)
+    const state = makeState({
+      sessionId: 's1',
+      sessionTitle: 'old-name',
+      sessions: [{ sessionId: 's1', title: 'old-name', runtimeId: 'opencode', cwd: '/w' }],
+      workspaces: [{ cwd: '/w', label: 'w', sessions: [{ sessionId: 's1', title: 'old-name', cwd: '/w' }] }],
+    })
+    await bind(state).renameSession('new-name')
+    expect(state.sessionTitle).toBe('new-name')
+    expect(state.sessions[0].title).toBe('new-name')
+    expect(state.workspaces[0].sessions[0].title).toBe('new-name')
+    expect(state.refreshSessionLists).toHaveBeenCalledWith(1, { immediate: true })
   })
 })

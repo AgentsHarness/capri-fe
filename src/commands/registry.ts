@@ -26,7 +26,7 @@ export { parseBudgetTokens } from './shared'
 export { registerMcpPanelOpener } from './catalogs'
 
 export type SlashCommand = {
-  extension?: { key: Extension; when: 'ready' | 'session' | 'idle' | 'prompt' | 'mode' | 'catalog'; manage?: boolean }
+  extension?: { key: Extension; when: 'ready' | 'session' | 'idle' | 'prompt' | 'mode' | 'catalog'; manage?: boolean; workspace?: 'mkdir' }
   advanced?: boolean
   argumentCatalog?: 'workflows'
   preferTypedArgs?: (args: string) => boolean
@@ -579,7 +579,8 @@ export const commandsFor = paneService((pane) => {
       advanced: true,
       description: '设置 / 查看 / 管理自主目标',
       argHint: '[objective | status|pause|resume|clear]',
-      // 目标描述是自由文本：候选照给，过滤不中时列表自然收起。
+      // 自由文本描述优先按原样提交，仅在前缀命中控制子命令时走补全。
+      preferTypedArgs: (args) => !['status', 'pause', 'resume', 'clear'].some((v) => v.startsWith(args.trim().toLowerCase())),
       suggestArgs: () => [
         { display: 'status', matchText: 'status', insertText: 'status', description: '查看当前目标' },
         { display: 'pause', matchText: 'pause', insertText: 'pause', description: '暂停目标' },
@@ -589,37 +590,17 @@ export const commandsFor = paneService((pane) => {
       run: (args) => {
         const st = useChatStore.getState()
         const a = args.trim()
-        if (!a) {
-          // 无参 = status（与真 TUI 一致：/goal 无参查询当前目标状态）。
-          st.goalStatus()
-          return
-        }
+        if (!a) { st.goalStatus(); return }
         const lower = a.toLowerCase()
-        if (lower === 'status') {
-          st.goalStatus()
-          return
-        }
-        if (lower === 'pause') {
-          st.goalPause()
-          return
-        }
-        if (lower === 'resume') {
-          st.goalResume()
-          return
-        }
-        if (lower === 'clear') {
-          st.goalClear()
-          return
-        }
-        // 其余按目标描述处理: `<objective> [--budget <tokens>]`。budget 是
-        // token 预算，由 host 的 goal 引擎强制执行（剥离后单独传参，不再
-        // 拼进描述文字）。
-        const budgetMatch = a.match(/--budget\s+([\d.]+[kKmM]?)/i)
-        const objective = budgetMatch ? a.slice(0, budgetMatch.index).trim() : a
+        if (lower === 'status') { st.goalStatus(); return }
+        if (lower === 'pause') { st.goalPause(); return }
+        if (lower === 'resume') { st.goalResume(); return }
+        if (lower === 'clear') { st.goalClear(); return }
+        const raw = a.replace(/^set\s+/i, '').trim()
+        const budgetMatch = raw.match(/--budget\s+([\d.]+[kKmM]?)/i)
+        const objective = budgetMatch ? raw.slice(0, budgetMatch.index).trim() : raw
         if (!objective) {
-          err(
-            '用法: /goal <目标描述> [--budget <tokens>] 或 /goal status|pause|resume|clear',
-          )
+          err('用法: /goal <目标描述> [--budget <tokens>] 或 /goal status|pause|resume|clear')
           return
         }
         const budget = budgetMatch ? parseBudgetTokens(budgetMatch[1]) : undefined

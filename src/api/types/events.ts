@@ -1,10 +1,31 @@
 import type {
   Command, GuestStatus, HostHello, PendingReq, ReadySnapshot, Status, WorkspaceCapabilities as WireWorkspace,
 } from './session.payloads.generated'
+import type {
+  BackgroundTasksEventPayload, BusyEventPayload, CancelledEventPayload, ChunkEventPayload,
+  ClientRequestResolvedEventPayload, ConfigOptionsUpdateEventPayload, DoneEventPayload,
+  ErrorEventPayload, ExtNotificationEventPayload, GenRateEventPayload, GitHeadChangedParams,
+  ImageEventPayload, LiveGapEventPayload, LogEventPayload, McpElicitCompleteEventPayload,
+  McpInitProgressEventPayload, McpServerStatusEventPayload, ModelEventPayload,
+  ModesUpdateEventPayload, ParamsEventPayload, PlanEventPayload, ResyncEventPayload,
+  RuntimeParamsEventPayload, ScheduledTaskCreatedEventPayload, ScheduledTaskDeletedEventPayload,
+  SessionInfoEventPayload, SessionLoadFinishedEventPayload,
+  SessionLoadStartedEventPayload, SessionNotificationEventPayload, SessionRewoundEventPayload,
+  StatusEventPayload, SubscribersChangedEventPayload, TaskLifecycleEventPayload,
+  ThoughtEventPayload, ToolCallEventPayload, ToolCallUpdateEventPayload,
+  TrimmedEventPayload, TurnCompletedEventPayload, UpdateEventPayload,
+  UsageEventPayload, UserChunkEventPayload, UserMessageEventPayload, YoloModeChangedEventPayload,
+} from './session.events.generated'
 import type { HostInfo } from './sessions'
 import type { HubPrefsDoc } from './core'
 import type { InboxItem } from './extensions'
 import type { ToolCall } from './tools'
+
+export type {
+  AskQuestion,
+  AskUserQuestionReq,
+  ExitPlanModeReq,
+} from './session.extensions.generated'
 
 // A capability missing from a partial handshake is opt-in and stays disabled.
 export type WorkspaceCapabilities = Pick<WireWorkspace, 'version'> & Partial<Omit<WireWorkspace, 'version'>>
@@ -33,121 +54,17 @@ type ExplicitEvent =
       role?: 'admin' | 'guest'
     })
   | (Partial<ReadySnapshot> & { type: 'ready'; runtimeId?: string })
-  | {
-      type: 'chunk'
-      text: string
-      messageId?: string
-      ts?: number
-      /** Agent-side turn identity stamped by the shell. */
-      turnStartMs?: number
-      /** Agent-side generation stream identity. Same value may span assistant/thought interleaving. */
-      streamStartMs?: number
-      /** Agent-side timestamp for the chunk. */
-      agentTimestampMs?: number
-      /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
-      msgSeq?: number
-      /** host attachStreamMeta 提升的 params._meta.eventId（透传，不当接缝主键）。 */
-      eventId?: string
-      sessionId?: string
-    }
-  | {
-      type: 'user_chunk'
-      meta?: { promptId?: string }
-      text: string
-      isShell?: boolean
-      /** Forwarded chunk meta (update._meta): system-injected prompts are hidden. */
-      hideFromScrollback?: boolean
-      /** Forwarded content-block meta (content._meta): display override + cron framing. */
-      displayText?: string
-      displayAsCron?: boolean
-      /** Agent-side turn identity stamped by the shell. */
-      turnStartMs?: number
-      /** Agent-side timestamp metadata forwarded by the host. */
-      agentTimestampMs?: number
-      /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
-      msgSeq?: number
-      /** host attachStreamMeta 提升的 params._meta.eventId（透传，不当接缝主键）。 */
-      eventId?: string
-      streamStartMs?: number
-      /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-      sessionId?: string
-    }
-  /**
-   * Image content block from agent_message_chunk / user_message_chunk
-   * ({type:'image', data, mimeType} content blocks). `data` is a data URI
-   * or bare base64; bare base64 is wrapped with `mimeType` at the store.
-   */
-  | { type: 'image'; sessionId?: string; data: string; mimeType?: string; ts?: number; agentTimestampMs?: number; msgSeq?: number; eventId?: string; role?: 'user' | 'assistant' }
-  | {
-      type: 'task_lifecycle'
-      /**
-       * Stored task lifecycle event rendered from history replay with the
-       * SAME look as live bg_task rows (Task started / completed / failed)
-       * — but NOT captured into the task system: no bgTaskIndex entry,
-       * never running, no kill button, no ⠋N / running-bar membership.
-       */
-      kind: 'started' | 'completed'
-      /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
-      msgSeq?: number
-      taskId?: string
-      toolCallId?: string
-      title: string
-      command?: string
-      isMonitor?: boolean
-      /** task_completed with non-zero exit / signal → failed look. */
-      failed?: boolean
-      /** Completion snapshot output (block viewer). */
-      output?: string
-      /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-      sessionId?: string
-    }
-  /**
-   * Aggregated user message (history replay or live user_chunk).
-   * `isCron` matches TUI UserPromptBlock::cron (scheduled /loop fire).
-   * `isShell` = 该轮的块 `_meta.bash_command` 在（TUI `!` 直连 shell），
-   * 回放时渲染成 `$ cmd`。
-   */
-  | { type: 'user_message'; text: string; ts?: number; isCron?: boolean; isInterjection?: boolean; isShell?: boolean; msgSeq?: number; sessionId?: string; promptId?: string }
-  | {
-      type: 'thought'
-      text: string
-      /** A streamed item may end with a timing-only event (empty text). */
-      thoughtId?: string
-      thoughtStartMs?: number
-      thoughtEndMs?: number
-      /** Agent-side turn identity stamped by the shell. */
-      turnStartMs?: number
-      /** Agent-side generation stream identity. */
-      streamStartMs?: number
-      /** Agent-side timestamp of this chunk. */
-      agentTimestampMs?: number
-      /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
-      msgSeq?: number
-      /** lite 合成 thought 跑的最后一条信封 msgSeq。 */
-      msgSeqEnd?: number
-      /** host lite 裁掉的 thought 正文字节。 */
-      liteOmitted?: number
-      /** host attachStreamMeta 提升的 params._meta.eventId（透传，不当接缝主键）。 */
-      eventId?: string
-      /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-      sessionId?: string
-    }
-  | { type: 'tool_call'; toolCall: ToolCall; sessionId?: string; agentTimestampMs?: number; msgSeq?: number }
-  | { type: 'tool_call_update'; toolCallUpdate: ToolCall; sessionId?: string; agentTimestampMs?: number; msgSeq?: number }
-  | { type: 'plan'; entries: unknown; sessionId?: string; agentTimestampMs?: number; msgSeq?: number }
-  /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | {
-      type: 'usage'
-      seq?: number
-      usageSeq?: number
-      runtimeId?: string
-      sessionId?: string
-      /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
-      msgSeq?: number
+  | ({ type: 'chunk' } & ChunkEventPayload)
+  | ({ type: 'user_chunk' } & UserChunkEventPayload)
+  | ({ type: 'image' } & ImageEventPayload)
+  | ({ type: 'task_lifecycle' } & TaskLifecycleEventPayload)
+  | ({ type: 'user_message' } & UserMessageEventPayload)
+  | ({ type: 'thought' } & ThoughtEventPayload)
+  | ({ type: 'tool_call'; toolCall: ToolCall } & ToolCallEventPayload)
+  | ({ type: 'tool_call_update'; toolCallUpdate: ToolCall } & ToolCallUpdateEventPayload)
+  | ({ type: 'plan' } & PlanEventPayload)
+  | ({ type: 'usage' } & Omit<UsageEventPayload, 'used' | 'usage'> & {
       used?: number | null
-      size?: number
-      cost?: unknown
-      /** With usageSeq this is one call. Legacy totals have no delta boundary. */
       usage?: {
         totalTokens?: number
         total_tokens?: number
@@ -155,131 +72,25 @@ type ExplicitEvent =
         outputTokens?: number
         [key: string]: unknown
       }
-    }
-  /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | {
-      type: 'gen_rate'
-      sessionId?: string
-      /** 生成输出速率（字符/秒）。 */
-      rate?: number
-      /** true = 流式期间实时值（带 rate）；false = 输出结束（不带 rate，清除显示）。 */
-      active?: boolean
-    }
-  /**
-   * Host 对所有会话广播事件按 withSid 约定附加 sessionId（done/busy/
-   * cancelled/error/status/log/usage/model/models_update 均带）——多会话
-   * 模式下前端据此丢弃非当前会话的事件（store 分发时按 sessionId 过滤）。
-   */
-  | { type: 'busy'; sessionId?: string }
-  | { type: 'done'; stopReason?: string; meta?: unknown; sessionId?: string }
-  | { type: 'cancelled'; sessionId?: string }
-  /** Turn-end marker replayed from stored history (turn_completed). Live
-      events carry the owning sessionId — other sessions' completions are
-      completion notices, not this session's turn seal. */
-  | {
-      type: 'turn_completed'
-      sessionId?: string
-      predictionTurnId?: string
-      /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
-      msgSeq?: number
-      /** Relayed x.ai update (host shape — stop_reason / agent_result / usage). */
-      update?: Record<string, unknown>
-      /** params._meta from the live/replayed carrier (prompt identity and timestamps). */
-      meta?: unknown
-      /** Normalized stop_reason (replay derives it from the stored envelope). */
-      stopReason?: string
-      /** Normalized agent_result (TurnFailed error text on replay). */
-      agentResult?: string
-      /**
-       * Agent-reported wall-clock turn duration (update.elapsed_ms, ms).
-       * Authoritative for the "Worked for" marker — immune to the local
-       * clock skew that Date.now() − turnStartedAt suffers. Absent on old
-       * agents/stored envelopes; callers fall back to local derivation.
-       */
-      elapsedMs?: number
-      /** Replay: the closed turn's real start (epoch ms), injected by
-          replayUpdates from the envelope meta. */
-      turnStartedAt?: number
-      /** Replay: the turn_completed envelope write time (epoch ms). */
-      endMs?: number
-    }
-  /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | {
-      type: 'error'
-      code?: string
-      meta?: unknown
-      runtimeId?: string
-      message: string
-      sessionId?: string
-      /**
-       * 回合失败来源（host bridge 标记）：'agent' = agent 回复了 JSON-RPC
-       * 错误（进程活着，只是拒绝了回合）；'transport' = host↔agent 传输
-       * 失败（超时/写失败，agent 可能不可达、正在被 host 重启）。缺省 =
-       * 老版本 host（按 'agent' 处理）。
-       */
-      source?: 'agent' | 'transport'
-      /** 该错误的恢复动作（当前：传输级失败 → 重启 agent）。 */
-      action?: 'restart-agent'
-    }
-  /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | {
-      type: 'status'
-      text: string
-      notice?: boolean
-      retrying?: boolean
-      sessionId?: string
-      /** 该状态的恢复动作（host 侧标注；如进程退出/通道损坏 → 重启 agent）。 */
-      action?: 'restart-agent'
-    }
+    })
+  | ({ type: 'gen_rate' } & GenRateEventPayload)
+  | ({ type: 'busy' } & BusyEventPayload)
+  | ({ type: 'done' } & DoneEventPayload)
+  | ({ type: 'cancelled' } & CancelledEventPayload)
+  | ({ type: 'turn_completed' } & TurnCompletedEventPayload)
+  | ({ type: 'error' } & ErrorEventPayload)
+  | ({ type: 'status' } & StatusEventPayload)
   /** Local-only signal. A fresh hello restores the catalog on reconnect. */
   | { type: 'local_sse_disconnected' }
   /** hub WS 连接状态（仅 hub 模式，localTransport 本地发出）。 */
   | { type: 'hub_conn'; online: boolean }
-  /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | { type: 'log'; text: string; sessionId?: string }
+  | ({ type: 'log' } & LogEventPayload)
   | (PendingReq & { type: 'client_request'; msgSeq?: number; hostId?: string; gapReplay?: boolean })
-  /**
-   * Host: a pending client_request was settled (answered / cancelled /
-   * timed out). Multi-tab clients drop the matching card by requestId.
-   */
-  | {
-      type: 'client_request_resolved'
-      timedOut?: boolean
-      interactionKind?: string
-      msgSeq?: number
-      hostId?: string
-      receivedAt?: number
-      requestId: string
-      sessionId?: string
-      method?: string
-      cancelled?: boolean
-      error?: string
-      outcome?: string
-      result?: Record<string, unknown>
-    }
-  /**
-   * Host: agent session/load is about to replay the conversation over SSE
-   * (shared bus). Multi-tab peers viewing this session arm historyLoading
-   * so replay chunks do not append onto the existing scrollback.
-   */
-  | {
-      type: 'session_load_started'
-      sessionId?: string
-      cwd?: string
-    }
-  /**
-   * Host: session/load finished (replay stream done). Multi-tab peers
-   * rebuild the timeline from HTTP history.
-   */
-  | {
-      type: 'session_load_finished'
-      sessionId?: string
-      cwd?: string
-      ok?: boolean
-    }
-  /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | { type: 'modes_update'; modes?: unknown; sessionId?: string; msgSeq?: number }
-  | { type: 'config_options_update'; configOptions?: unknown; sessionId?: string; msgSeq?: number }
+  | ({ type: 'client_request_resolved' } & ClientRequestResolvedEventPayload)
+  | ({ type: 'session_load_started' } & SessionLoadStartedEventPayload)
+  | ({ type: 'session_load_finished' } & SessionLoadFinishedEventPayload)
+  | ({ type: 'modes_update' } & ModesUpdateEventPayload)
+  | ({ type: 'config_options_update' } & ConfigOptionsUpdateEventPayload)
   | {
       type: 'commands_update'
       hostId?: string
@@ -293,176 +104,41 @@ type ExplicitEvent =
       sessionId?: string
       items?: InboxItem[]
     }
-  | {
-      type: 'session_info'
-      /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
-      msgSeq?: number
-      title?: string
-      updatedAt?: unknown
-      sessionId?: string
-      /** x.ai/titleIsManual：true=手动改名，false=/rename --auto 结果，
-       *  缺省=自动标题——消费端据此阻止自动标题覆盖手动改名。 */
-      titleIsManual?: boolean
-    }
-  /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | {
-      type: 'model'
-      sessionId?: string
-      modelId?: string
-      modelName?: string
-      reasoningEffort?: string
-    }
-  // ── x.ai/* extension notifications (agent → client) ────────────────
-  /** Raw x.ai/session_notification / x.ai/session/update envelope.
-      Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | {
-      type: 'session_notification'
-      /** 回放归一化序号（host msgSeq，仅历史回放事件携带）。 */
-      msgSeq?: number
-      method?: string
-      params?: Record<string, unknown>
-      sessionId?: string
-    }
-  | { type: 'task_backgrounded'; params?: Record<string, unknown> }
-  | { type: 'task_completed'; params?: Record<string, unknown> }
-  | { type: 'background_tasks'; tasks?: unknown[]; truncated?: boolean; sessionId?: string; update?: Record<string, unknown> }
-  | { type: 'hook_run_started'; update?: Record<string, unknown>; sessionId?: string }
-  | { type: 'session_status'; update?: Record<string, unknown>; sessionId?: string }
-  | { type: 'monitor_event'; params?: Record<string, unknown> }
+  | ({ type: 'session_info' } & SessionInfoEventPayload)
+  | ({ type: 'model' } & ModelEventPayload)
+  | ({ type: 'session_notification' } & SessionNotificationEventPayload)
+  | ({ type: 'task_backgrounded' } & UpdateEventPayload)
+  | ({ type: 'task_completed' } & UpdateEventPayload)
+  | ({ type: 'background_tasks' } & BackgroundTasksEventPayload)
+  | ({ type: 'hook_run_started' } & UpdateEventPayload)
+  | ({ type: 'session_status' } & UpdateEventPayload)
+  | ({ type: 'monitor_event' } & UpdateEventPayload)
   | {
       type: 'git_head_changed'
       sessionId?: string
-      params?: { sessionId?: string; branch?: string | null; isWorktree?: boolean; mainRepo?: string | null; filesChanged?: boolean; cwd?: string }
-    }
-  | {
-      type: 'yolo_mode_changed'
-      runtimeId?: string
-      sessionId?: string
-      params?: {
-        yoloMode?: boolean
-        autoMode?: boolean
-        permissionMode?: string
-        // Wire spelling (agent sends snake_case — TUI prost-derived).
-        yolo_mode?: boolean
-        auto_mode?: boolean
-        permission_mode?: string
+      params?: Omit<GitHeadChangedParams, 'branch' | 'mainRepo'> & {
+        branch?: string | null
+        mainRepo?: string | null
       }
     }
-  | {
-      type: 'mcp_server_status'
-      params?: {
-        sessionId?: string
-        name?: string
-        source?: string
-        status?: string
-        reason?: string
-        detail?: string
-      }
-    }
-  | { type: 'mcp_tools_changed'; params?: Record<string, unknown> }
-  | { type: 'mcp_servers_updated'; params?: Record<string, unknown> }
-  | {
-      type: 'mcp_init_progress'
-      /** x.ai/mcp/init_progress forwarded verbatim (shell emits
-       *  camelCase {total, connected, sessionId}). */
-      params?: { total?: number; connected?: number; sessionId?: string }
-    }
-  | { type: 'sessions_changed'; params?: Record<string, unknown> }
-  | {
-      type: 'session_rewound'
-      sessionId?: string
-      targetPromptIndex?: number
-      params?: {
-        targetPromptIndex?: number
-      }
-    }
-  | { type: 'permissions_reset'; runtimeId?: string; params?: Record<string, unknown> }
-  /** Hub-level: a host paired / came online / dropped off (capri-hub). */
-  | { type: 'hosts_changed'; params?: Record<string, unknown> }
-  /**
-   * Hub-level (`capri-hub`): the live browser subscriber total changed —
-   * a /ws/fe page connected or left. No hostId: the count covers the whole
-   * hub. The top bar shows it right of the host block.
-   */
-  | { type: 'subscribers_changed'; count?: number }
-  /**
-   * Hub-level: the shared browser prefs doc (pins / todos) was replaced
-   * (capri-hub broadcasts this on every PUT /api/prefs). Browsers apply it
-   * live so one end's edit syncs to every end. No hostId — applies
-   * regardless of the selected host.
-   */
+  | ({ type: 'yolo_mode_changed' } & YoloModeChangedEventPayload)
+  | ({ type: 'mcp_server_status' } & McpServerStatusEventPayload)
+  | ({ type: 'mcp_tools_changed' } & ParamsEventPayload)
+  | ({ type: 'mcp_servers_updated' } & ParamsEventPayload)
+  | ({ type: 'mcp_init_progress' } & McpInitProgressEventPayload)
+  | ({ type: 'mcp_elicit_complete' } & McpElicitCompleteEventPayload)
+  | ({ type: 'sessions_changed' } & ParamsEventPayload)
+  | ({ type: 'session_rewound' } & SessionRewoundEventPayload)
+  | ({ type: 'permissions_reset' } & RuntimeParamsEventPayload)
+  | ({ type: 'hosts_changed' } & ParamsEventPayload)
+  | ({ type: 'subscribers_changed' } & SubscribersChangedEventPayload)
   | { type: 'prefs_changed'; params?: { prefs?: HubPrefsDoc } }
-  /**
-   * Hub 慢消费者保护：该浏览器订阅者因慢被累计丢弃的事件超过阈值后，
-   * hub 在 events 帧内主动下发（无 hostId、无 seq）。fromSeq 为触发
-   * 本次丢弃的事件序号——FE 应放弃逐洞 gap-pull，一次性全量重建状态
-   * （transport 前跳 seq 水位 + store 走 loadHistory 重放持久化历史，
-   * 见 localTransport.handleResyncFrame / store/chat/resync.ts）。
-   */
-  | { type: 'resync'; fromSeq: number }
-  /**
-   * FE 本地：直播序号大洞被跳过（host/hub 环已压掉前驱）。无 seq，
-   * 不进排序器。fromSeq..toSeq 是没显示的闭区间。
-   */
-  | { type: 'live_gap'; hostId?: string; fromSeq: number; toSeq: number }
-  /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-  | { type: 'models_update'; sessionId?: string; params?: Record<string, unknown> }
-  | { type: 'announcements_update'; runtimeId?: string; params?: Record<string, unknown> }
-  | {
-      type: 'scheduled_task_created'
-      sessionId?: string
-      /** Host contract shape: { taskId, prompt, interval, nextFireAt }. */
-      task?: Record<string, unknown>
-      params?: Record<string, unknown>
-      /**
-       * 原始 wire 字段保全：params 原样（humanSchedule/status/enabled/
-       * createdAt/lastFiredAt/timezone、_meta.eventId 等）。store 现有
-       * 消费逻辑（parseScheduledTask）只读 taskId/prompt/interval/
-       * nextFireAt，无需改动。
-       */
-      rawParams?: Record<string, unknown>
-      /** 原始 task/update 对象（created 才有）。 */
-      rawTask?: Record<string, unknown>
-      /** params._meta（如 x.ai/schedulerGeneration/Revision）。 */
-      meta?: Record<string, unknown>
-    }
-  | {
-      type: 'scheduled_task_deleted'
-      sessionId?: string
-      taskId?: string
-      /**
-       * 删除原因：expired / completed / deleted / shutdown（宿主已归一化
-       * 到顶层，缺省 "unknown"）。消费端回退链：顶层 → params → rawParams。
-       */
-      reason?: string
-      params?: Record<string, unknown>
-      /**
-       * 原始 wire 字段保全：params 原样（humanSchedule/status/enabled/
-       * createdAt/lastFiredAt/timezone、_meta.eventId 等）。
-       */
-      rawParams?: Record<string, unknown>
-      /** params._meta（如 x.ai/schedulerGeneration/Revision）。 */
-      meta?: Record<string, unknown>
-    }
-  | {
-      type: 'scheduled_task_fired'
-      sessionId?: string
-      taskId?: string
-      /** Next fire time after this fire (ISO string / epoch). */
-      nextFireAt?: unknown
-      params?: Record<string, unknown>
-    }
-  | { type: 'scheduled_task_inject_prompt'; params?: Record<string, unknown> }
-  | {
-      type: 'prompt_complete'
-      params?: Record<string, unknown>
-      /** Host withSid 约定：广播带 sessionId（多会话过滤用）。 */
-      sessionId?: string
-    }
-  /** Turn-end suggestion chips (host broadcasts x.ai/follow_ups as this
-      typed event — bridge.go). Params shape matches what applyFollowUps
-      (store/chat.ts) consumes: snake_case response_id (camelCase
-      accepted) plus the suggestions list ({label, …} items or strings). */
+  | ({ type: 'resync' } & ResyncEventPayload)
+  | ({ type: 'live_gap' } & LiveGapEventPayload)
+  | ({ type: 'models_update' } & ParamsEventPayload)
+  | ({ type: 'announcements_update' } & RuntimeParamsEventPayload)
+  | ({ type: 'scheduled_task_created' } & ScheduledTaskCreatedEventPayload)
+  | ({ type: 'scheduled_task_deleted' } & ScheduledTaskDeletedEventPayload)
   | {
       type: 'follow_ups'
       sessionId?: string
@@ -474,80 +150,13 @@ type ExplicitEvent =
         [k: string]: unknown
       }
     }
-  // ── Remaining typed x.ai/* carriers (host bridge.go handleXaiNotification
-  //    broadcasts each as {type, params} — pass-through; the store's
-  //    default branch discards them silently by design: they are
-  //    panel-local status feeds, never scrollback rows). ─────────────
-  /** Streamed session-update chunks (session_updates.rs). */
-  | { type: 'session_updates_chunk'; sessionId?: string; params?: Record<string, unknown> }
-  /** Prompt-queue change (session/prompt_queue.rs). */
-  | { type: 'queue_changed'; sessionId?: string; params?: Record<string, unknown> }
-  /** Config reload notice (MCP init cancel / leader broadcast). */
-  | { type: 'config_changed'; sessionId?: string; params?: Record<string, unknown> }
-  /** Settings hot-reload push (mvp_agent). */
-  | { type: 'settings_update'; sessionId?: string; params?: Record<string, unknown> }
-  /** File-system change (fs_watch.rs). */
-  | { type: 'fs_notify'; sessionId?: string; params?: Record<string, unknown> }
-  /** Full file index (fs_watch.rs). */
-  | { type: 'fs_index'; sessionId?: string; params?: Record<string, unknown> }
-  /** Incremental file index (fs_watch.rs). */
-  | { type: 'fs_index_delta'; sessionId?: string; params?: Record<string, unknown> }
-  /** Fuzzy-search progress (search.rs). */
-  | { type: 'search_fuzzy_status'; sessionId?: string; params?: Record<string, unknown> }
-  /** Content-search progress (search.rs). */
-  | { type: 'search_content_status'; sessionId?: string; params?: Record<string, unknown> }
-  /** Worktree creation progress (worktree.rs). */
-  | { type: 'git_worktree_status'; sessionId?: string; params?: Record<string, unknown> }
-  /** Mid-turn interjection (interjection.rs). */
-  | { type: 'session_interjection'; sessionId?: string; params?: Record<string, unknown> }
-  /** Leader/client version-mismatch banner (version_mismatch.rs). */
-  | { type: 'leader_version_mismatch'; sessionId?: string; params?: Record<string, unknown> }
-  /** Leader reconnect signal (params may be empty). */
-  | { type: 'leader_reconnected'; sessionId?: string; params?: Record<string, unknown> }
-  /** Fallback: any other x.ai/* notification, forwarded verbatim. */
-  | { type: 'ext_notification'; method?: string; params?: Record<string, unknown> }
-  /** 后台会话保序号的占位事件。可选阶段只供列表使用，正文仍从历史重建。 */
-  | {
-      type: 'trimmed'
-      sessionId?: string
-      seq?: number
-      activity?: 'thinking' | 'thought_end' | 'replying' | 'tool' | 'tool_end' | 'none'
-      activityId?: string
-      toolKind?: 'tool' | 'waiting' | 'subagent'
-    }
+  | ({ type: 'queue_changed' } & ParamsEventPayload)
+  | ({ type: 'session_interjection' } & ParamsEventPayload)
+  | ({ type: 'ext_notification' } & ExtNotificationEventPayload)
+  | ({ type: 'trimmed' } & TrimmedEventPayload)
 
 // Status reads can arrive before the runtime handshake or through the guest projection.
 export type HostStatus = SnapshotFields<Status> &
   Partial<Pick<GuestStatus, 'sessionState' | 'runtimeId' | 'awaitingInput' | 'pendingInput'>>
 
 export type { PendingReq } from './session.payloads.generated'
-
-/** One question in an x.ai/ask_user_question request (camelCase wire). */
-export type AskQuestion = {
-  id?: string
-  question: string
-  options: Array<{ label: string; description?: string; preview?: string; id?: string }>
-  multiSelect?: boolean
-}
-
-/** x.ai/ask_user_question ext request params. */
-export type AskUserQuestionReq = {
-  sessionId?: string
-  toolCallId?: string
-  mode?: 'default' | 'plan'
-  questions: AskQuestion[]
-}
-
-/** x.ai/exit_plan_mode ext request params. */
-export type ExitPlanModeReq = {
-  sessionId?: string
-  toolCallId?: string
-  planContent?: string
-}
-
-/**
- * One `x.ai/follow_ups` turn-end suggestion. Wire shape (TUI
- * FollowUpSuggestionParam, prost-derived snake_case): `{ label, … }` —
- * only the human-facing `label` is consumed; `properties` /
- * `tool_overrides` are ignored.
- */

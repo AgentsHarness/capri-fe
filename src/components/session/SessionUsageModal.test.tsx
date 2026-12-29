@@ -131,7 +131,7 @@ describe('SessionUsageModal', () => {
       ...connectedRuntime('agy', { sessionUsage: true }),
       sessions: [{ sessionId: 'sess-42', runtimeId: 'agy' }],
     })
-    usageMock.mockResolvedValue({ outputTokens: 790, reasoningTokens: 0, totalTokens: 12482 })
+    usageMock.mockResolvedValue({ outputTokens: 790, reasoningTokens: 0, reasoningOmitted: true, totalTokens: 12482 })
     render(<SessionUsageModal />)
     expect(await screen.findByText('790')).toBeVisible()
     expect(screen.queryByText(/0 reasoning/)).toBeNull()

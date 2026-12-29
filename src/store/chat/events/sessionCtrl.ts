@@ -9,15 +9,13 @@ import {
 import { appendEntry } from '../entries'
 import { taskTerminalPatch } from '../tasks'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
-import { modesFor } from '../modePersist'
-import { isPlanPermissionSignal } from '../modeView'
+import { approvedPlanExit } from '../runtimeModes'
 export function handleSessionCtrlEvent(
   set: SetState,
   get: () => ChatState,
   ev: AcpEvent,
 ): boolean {
   const { runtime } = globalsFor(get)
-  const { markPlanExitApproved } = modesFor(get)
   switch (ev.type) {
       case 'task_lifecycle': {
         // 多会话广播（host withSid 约定）：非当前会话的任务回放行忽略
@@ -95,16 +93,8 @@ export function handleSessionCtrlEvent(
         const leavePlan = !!card && card.interactionKind === 'plan' && !cancelled
         set({
           ...resolvedPatch(s, ev),
-          ...(leavePlan
-            ? {
-                planMode: false,
-                ...(isPlanPermissionSignal(s.permissionMode)
-                  ? { permissionMode: undefined }
-                  : {}),
-              }
-            : {}),
+          ...(leavePlan ? approvedPlanExit(s) : {}),
         })
-        if (leavePlan) markPlanExitApproved()
         break
       }
       case 'session_load_started': {

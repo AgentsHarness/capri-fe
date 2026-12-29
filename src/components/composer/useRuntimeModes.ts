@@ -24,7 +24,7 @@ export function useRuntimeModes(open: boolean) {
   const current = snapshot?.scope === scope && snapshot.revision === revision ? snapshot : undefined
   const state = current?.state && { ...current.state, ...pending }
   if (state && draft?.agentPreset) state.plan = draft.agentPreset.supportsPlan ? pending?.plan ?? false : undefined
-  const { enabled, live, read, reason } = useChatStore(useShallow(s => modeAccess(s, state?.options)))
+  const { enabled, live, read, reason } = useChatStore(useShallow(s => modeAccess(s, state?.options, undefined, undefined, state?.planDuringTurn)))
   const agentAccess = useChatStore(useShallow(s => agentModeAccess(s, state?.agentPresets)))
   const agentSwitch = useChatStore(canSwitchAgentPreset)
   const agentDraft = useChatStore(canChooseAgentPreset)
@@ -47,7 +47,7 @@ export function useRuntimeModes(open: boolean) {
 
   const apply = async (patch: ModePatch) => {
     try {
-      const result = await changeRuntimeMode(useChatStore.getState, useChatStore.setState, scope, patch, state?.options, state?.deferred, state?.agentPresets)
+      const result = await changeRuntimeMode(useChatStore.getState, useChatStore.setState, scope, patch, state?.options, state?.deferred, state?.agentPresets, state?.planDuringTurn)
       if (result) setSnapshot({ scope, revision, state: result })
     } catch (error) {
       const s = useChatStore.getState()

@@ -33,14 +33,8 @@ export function modeControl(s: ChatState) {
   if (commandAccess(s).session && !s.compaction) return feature(s, 'mode')
 }
 
-export function draftPermissionControl(s: ChatState) {
-  if (!s.sessionId && commandAccess(s).ready && !s.newSessionPending && !s.historyLoading && !s.compaction) {
-    return feature(s, 'mode')
-  }
-}
-
 export function canCycleMode(s: ChatState) {
-  return !!modeControl(s)
+  return commandAccess(s).session && !s.compaction && currentRuntime(s)?.capabilities.sessionModes === true
 }
 
 export function branchAccess(s: ChatState) {

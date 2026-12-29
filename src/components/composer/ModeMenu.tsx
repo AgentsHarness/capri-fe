@@ -5,7 +5,7 @@ import { usePane } from '../../hooks/usePane'
 import { feature } from '../../store/chat/extensions'
 import { workspaceCwd, workspaceScope } from '../../store/chat/workspace'
 import { useCodexTheme } from '../../store/theme'
-import { PERMISSION_OPTIONS, type useModeMenu } from './useModeMenu'
+import type { useModeMenu } from './useModeMenu'
 
 type ModeMenuProps = {
   pos: NonNullable<ReturnType<typeof useModeMenu>['modeMenuPos']>
@@ -143,7 +143,7 @@ export function ModeMenu({ pos, menu }: ModeMenuProps) {
 
       {/* 权限单选列表 */}
       <div className="min-h-0 flex-1 overflow-y-auto touch-pan-y overscroll-contain">
-        {(menu.options ?? PERMISSION_OPTIONS).map((item) => {
+        {menu.options.map((item) => {
           const active = currentPermId === item.id
           return (
             <button

@@ -60,9 +60,10 @@ export function useLocalDraft(draft: ComposerDraft, picked: string[], setPicked:
         lastSaved.current = saved.at
         return
       }
-      // 首次选择目录时把未归档的输入带过去，保存成功后才清除原副本。
+      // 首次选择目录或建会话/创建工作树过渡期把未归档的输入带过去，发送成功后才清空。
+      const state = useChatStore.getState()
       const choosingDirectory = target?.cwd && !target.sessionId && prior === targetKey({ ...target, cwd: '' })
-      if (prior && !choosingDirectory) {
+      if (prior && !choosingDirectory && !state.newSessionPending) {
         setText('')
         setShellMode(false)
         setChips([])

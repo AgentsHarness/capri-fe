@@ -17,6 +17,7 @@ import {
 import {
   completedTurnStamp,
   finalizeTurn,
+  settleSessionRowStatus,
   settleTurnEntries,
   tailAlreadyTurnEnded,
   turnFailureMarkerSuppressed,
@@ -127,39 +128,41 @@ export function handleTurnEndEvent(
           const railEndTs = get().turnStartedAt
           const predictionTurnId = stopReason === 'end_turn' && !historyReplayActive() && ev.msgSeq == null
             ? ev.predictionTurnId : undefined
+          const sendNowCancel = cancelTriggerOf(ev) === 'send_now'
           finalizeTurn(set, get, stopReason, railElapsed, predictionTurnId)
-          if (stopReason === 'error' || stopReason === 'rate_limit') {
+          if (
+            (stopReason === 'error' ||
+              stopReason === 'rate_limit' ||
+              (stopReason === 'cancelled' && !sendNowCancel)) &&
             // 失败原因已由 retry 横幅报过（同回合先到的 retry_state）→
             // 不再追加 "Turn failed: <同一原因>"（TUI terminal_marker 的
             // error_banner_present / rate_limit 臂）。
-            if (!turnFailureMarkerSuppressed(get().entries, stopReason)) {
-              const { text, warning } = turnEndMarkerText(
-                stopReason,
-                agentResult,
-                railElapsed ?? (railEndTs != null ? Date.now() - railEndTs : undefined),
-              )
-              appendTurnMarker(
-                set,
-                get,
-                {
-                  id: nid(),
-                  kind: 'session_event',
-                  text,
-                  ...(warning ? { warning } : {}),
-                },
-              )
-            }
+            !turnFailureMarkerSuppressed(get().entries, stopReason)
+          ) {
+            const { text, warning } = turnEndMarkerText(
+              stopReason,
+              agentResult,
+              railElapsed ?? (railEndTs != null ? Date.now() - railEndTs : undefined),
+            )
+            appendTurnMarker(
+              set,
+              get,
+              {
+                id: nid(),
+                kind: 'session_event',
+                text,
+                ...(warning ? { warning } : {}),
+              },
+            )
           }
           // Hook/tool 级取消的结构化原因（_meta.cancellationContext）：
           // 取消回合的标记行之后补一行细节——没有它 hook 拒绝只会静默
           // 消失成一句 "Turn cancelled"。无上下文（旧 agent / 用户取消）
-          // 不追加；prompt_complete rail 可能已渲染同文本行，去重。
-          // send_now 是「取消并立即发送」，与 TUI terminal_marker 的
-          // send_now_cancel 臂一致：不画取消原因行。
-          const cancelDetail =
-            cancelTriggerOf(ev) === 'send_now'
-              ? undefined
-              : cancellationContextText((ev as { meta?: unknown }).meta ?? upd)
+          // 不追加。send_now 是「取消并立即发送」，与 TUI terminal_marker
+          // 的 send_now_cancel 臂一致：不画取消原因行。
+          const cancelDetail = sendNowCancel
+            ? undefined
+            : cancellationContextText((ev as { meta?: unknown }).meta ?? upd)
           if (
             cancelDetail &&
             !tailHasCancellationDetail(get().entries, cancelDetail)
@@ -257,7 +260,7 @@ export function handleTurnEndEvent(
         break
       }
       case 'cancelled': {
-        if (eventPromptId(ev) && promptIdMismatch(ev, get().currentPromptId)) break
+        if (promptIdMismatch(ev, get().currentPromptId)) break
         // 多会话广播（host withSid 约定）：非当前会话的 cancelled 直接忽略。
         if (ev.sessionId && ev.sessionId !== get().sessionId) break
         // 无 sid 的 cancelled + 当前无 live 回合 = 别的会话的取消（host
@@ -268,7 +271,8 @@ export function handleTurnEndEvent(
         // Idempotent: prompt_complete may have already finalized the turn.
         const turnStart = get().turnStartedAt
         const turnStreamStart = get().currentStreamStartMs
-        const marker: ScrollEntry | null = turnIsLive(get())
+        const wasLive = turnIsLive(get())
+        const marker: ScrollEntry | null = wasLive && cancelTriggerOf(ev) !== 'send_now'
           ? {
               id: nid(),
               kind: 'session_event',
@@ -284,6 +288,7 @@ export function handleTurnEndEvent(
           const flushed = flushLiveStream(s)
           return {
             conn: 'ready',
+            sessions: settleSessionRowStatus(s.sessions, s.sessionId),
             phaseText: '待处理',
             awaitingNext: true,
             openAssistantId: undefined,
@@ -334,7 +339,7 @@ export function handleTurnEndEvent(
         })
         // 取消也是回合终态：刷新 composer 状态条统计（usage 已随
         // turn_completed 落盘，取消回合照常计入——host 全量扫描）。
-        if (marker) void get().refreshSessionStats('correct')
+        if (wasLive) void get().refreshSessionStats('correct')
         break
       }
       case 'error': {

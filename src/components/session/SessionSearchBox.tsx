@@ -2,7 +2,7 @@ import { usePane } from '../../hooks/usePane'
 import { native } from '../../api/rpc/native'
 import { nativeScope } from '../../store/chat/native'
 import { ThreadHits } from './ThreadHits'
-import { feature, extensionScope } from '../../store/chat/extensions'
+import { extensionScope } from '../../store/chat/extensions'
 import { currentRuntime } from '../../store/chat/runtimes'
 import { buildSessionRowIndex } from '../../store/chat/sessionRows'
 import { useEffect, useRef, useState } from 'react'
@@ -39,19 +39,17 @@ export function SessionSearchBox({
   const thread = useChatStore(s => nativeScope(s, native.searchThread))
   const [selection, setSelection] = useState<string>()
   const currentOnly = !!thread && thread === selection
-  const fullText = useChatStore(s => feature(s, 'historySearch'))
   const searchRuntime = useChatStore(s => {
     const runtime = currentRuntime(s)
-    return !s.guestIdentity && runtime?.capabilities.nativeHistorySearch ? runtime.id : undefined
+    return !s.guestIdentity && (s.conn === 'ready' || s.conn === 'busy') && runtime?.capabilities.nativeHistorySearch ? runtime.id : undefined
   })
-  const summaryOnly = useChatStore(s => currentRuntime(s)?.capabilities.historySummaryOnly)
   const sessions = useChatStore(s => s.sessions)
   const workspaces = useChatStore(s => s.workspaces)
   const inputRef = useRef<HTMLInputElement>(null)
   const trimmed = query.trim()
   const active = trimmed.length > 0
   const remote = result?.scope === scope && result.query === trimmed ? result : undefined
-  const loading = (fullText || searchRuntime) && (!remote || remote.loading)
+  const loading = !!searchRuntime && (!remote || remote.loading)
   const found = new Map<string, SessionSearchHit>()
   const rows = buildSessionRowIndex(sessions ?? [], workspaces ?? [])
   const needle = trimmed.toLowerCase()
@@ -60,7 +58,7 @@ export function SessionSearchBox({
     if (![title, lastTurnSummary, cwd].some(value => value?.toLowerCase().includes(needle))) continue
     found.set(sessionId, { sessionId, cwd, summary: title || lastTurnSummary || '', updatedAt: updatedAt ?? '' })
   }
-  if (fullText || searchRuntime) for (const hit of remote?.hits ?? []) {
+  if (searchRuntime) for (const hit of remote?.hits ?? []) {
     const row = rows.get(hit.sessionId)
     found.set(hit.sessionId, { ...hit, summary: row?.title || hit.summary || row?.lastTurnSummary || '', cwd: row?.cwd || hit.cwd })
   }
@@ -78,7 +76,7 @@ export function SessionSearchBox({
   // Abort the previous reader even if the Host already sent some previews.
   useEffect(() => {
     setResult(undefined)
-    if (currentOnly || !active || (!fullText && !searchRuntime)) {
+    if (currentOnly || !active || !searchRuntime) {
       return
     }
     const controller = new AbortController()
@@ -88,11 +86,13 @@ export function SessionSearchBox({
       void (async () => {
         try {
           if (!current()) return
-          const response = searchRuntime
-            ? await transport.searchNativeHistory({ runtimeId: searchRuntime, query: trimmed, limit: PAGE_LIMIT }, controller.signal, hits => {
+          const response = await transport.searchNativeHistory(
+            { runtimeId: searchRuntime, query: trimmed, limit: PAGE_LIMIT },
+            controller.signal,
+            hits => {
               if (current()) setResult({ ...target, hits, loading: true })
-            })
-            : await fullText!.search(trimmed, PAGE_LIMIT)
+            },
+          )
           if (current()) setResult({ ...target, ...response })
         } catch (e) {
           if (current()) setResult({ ...target, hits: [], error: e instanceof Error ? e.message : String(e) })
@@ -100,7 +100,7 @@ export function SessionSearchBox({
       })()
     }, DEBOUNCE_MS)
     return () => { controller.abort(); window.clearTimeout(t) }
-  }, [useChatStore, transport, active, trimmed, fullText, searchRuntime, scope, currentOnly])
+  }, [useChatStore, transport, active, trimmed, searchRuntime, scope, currentOnly])
 
   /** Open a hit — reset the search so the grouped list takes back over. */
   const openHit = (h: SessionSearchHit) => {
@@ -133,8 +133,7 @@ export function SessionSearchBox({
             }
           }}
           placeholder={currentOnly ? '查找当前会话中的消息…'
-            : searchRuntime && summaryOnly ? '搜索标题、目录及当前 Agent 的会话摘要…'
-            : fullText || searchRuntime ? '搜索标题、目录及当前 Agent 的会话全文…' : '搜索已加载的标题与目录…'}
+            : searchRuntime ? '搜索标题、目录及当前 Agent 的会话全文…' : '搜索已加载的标题与目录…'}
           spellCheck={false}
           className="min-w-0 flex-1 bg-transparent text-[12px] text-gn-fg outline-none placeholder:text-gn-gutter"
         />

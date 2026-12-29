@@ -16,8 +16,8 @@ import { toastFor } from '../toast'
 import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { blockGuestWrite } from './guestMode'
 import { confirmSelection } from './runtimeModel'
-import { modeControl } from './commandAccess'
-import { draftMode, runtimeModeSnapshot } from './runtimeModes'
+import { confirmedRuntimeMode } from './modeSnapshot'
+import { draftMode } from './runtimeModes'
 import { setAgentDefaults } from '../agentDefaults'
 import { hostDisconnected, newRuntime, viewRuntime } from './runtimes'
 import { queueAccess } from './queueAccess'
@@ -33,31 +33,13 @@ async function applyPendingControls(get: () => ChatState, set: SetState, session
   const runtime = viewRuntime(state)
   set({ modeWriting: scope, modelWriting: scope })
   try {
-    const control = modeControl(state)
-    if (patch && control) {
-      const permission = patch.permission
-      if (permission) {
-        if (permission !== 'normal' && permission !== 'always-approve' && permission !== 'auto') {
-          throw new Error('当前运行时无法确认所选权限')
-        }
-        await control.set(permission, sessionId)
-        if (!current()) return false
-        set({ permissionMode: permission === 'normal' ? undefined : permission })
-        setAgentDefaults(state.hostId, runtime, { permission })
-      }
-      if (patch.plan != null) {
-        await control.set(patch.plan ? 'plan' : 'default', sessionId)
-        if (!current()) return false
-        set({ planMode: patch.plan })
-      }
-      set({ pendingMode: undefined })
-    } else if (patch) {
+    if (patch) {
       const modes = await transport.setRuntimeMode(runtime, sessionId, patch)
       if (!current()) return false
       if ((patch.permission && modes.permission !== patch.permission) ||
         (patch.plan != null && modes.plan !== patch.plan) ||
         (patch.agentPreset && modes.agentPreset !== patch.agentPreset)) throw new Error('运行时未确认对话模式或权限')
-      set({ pendingMode: undefined, runtimeModeSnapshot: runtimeModeSnapshot(get(), modes) })
+      set({ pendingMode: undefined, ...confirmedRuntimeMode(get(), modes) })
       if (patch.permission) setAgentDefaults(state.hostId, runtime, { permission: patch.permission })
     }
     if (choice) {

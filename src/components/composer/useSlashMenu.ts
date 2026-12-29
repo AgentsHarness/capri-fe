@@ -6,7 +6,7 @@ import { workspaceScope } from '../../store/chat/workspace'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { catalog, catalogKey, invalidateCatalogs, readCatalog } from '../../store/chat/commandCatalog'
-import { commandAccess } from '../../store/chat/commandAccess'
+import { branchAccess, commandAccess } from '../../store/chat/commandAccess'
 import { commandsFor, isSlashLiteral, slashCommandInsertText, type SlashCommand } from '../../commands/registry'
 import { hasPendingEnterAction } from '../../commands/shared'
 import { bumpSlashRecency } from '../../commands/recency'
@@ -93,11 +93,17 @@ export function useSlashMenu(opts: SlashMenuOpts) {
   const loadingHistory = useChatStore((s) => s.historyLoading)
   // Recompute the synchronous registry when its inputs change, even if the
   // user hasn't typed another character since the last notification.
-  useChatStore(useShallow((s) => eligible ? {
-    ...commandAccess(s), cwd: s.cwd, models: s.models, pendingModel: s.pendingModel, runtimes: s.runtimes,
-    workspace: s.workspace, workflowRuns: s.workflowRuns, model: s.currentModelId,
-    effort: s.reasoningEffort, modelCatalogScope: s.modelCatalogScope, modelBusy: modelBusy(s), modelWriting: s.modelWriting,
-  } : {}))
+  useChatStore(useShallow((s) => {
+    if (!eligible) return {}
+    const branch = branchAccess(s)
+    return {
+      ...commandAccess(s),
+      branchClone: branch.clone, branchFork: branch.fork, branchTree: branch.tree, branchRewind: branch.rewind,
+      cwd: s.cwd, models: s.models, pendingModel: s.pendingModel, runtimes: s.runtimes,
+      workspace: s.workspace, workflowRuns: s.workflowRuns, model: s.currentModelId,
+      effort: s.reasoningEffort, modelCatalogScope: s.modelCatalogScope, modelBusy: modelBusy(s), modelWriting: s.modelWriting,
+    }
+  }))
   const modelArgs = eligible && /^\/(model|effort)(?:\s|$)/i.test(text) && !!matchSlash(text)
   useEffect(() => {
     if (modelArgs) void readModels(useChatStore.getState, useChatStore.setState).catch(() => undefined)
@@ -263,8 +269,14 @@ export function useSlashMenu(opts: SlashMenuOpts) {
       if (chains) return true
       return executeLine(next)
     }
-    // 命令阶段零匹配：FE 放行（TUI 在这里追加错误行），交回 caller 发送原文。
-    if (slashOpen) return false
+    // 命令阶段零匹配：若同步读取已命中完整命令（例如状态刚切回 idle），直接执行；否则交回 caller 发送原文。
+    if (slashOpen) {
+      if (typed && isSlashInvocationComplete(text)) {
+        void runSlashCommand(typed.cmd, typed.args)
+        return true
+      }
+      return false
+    }
     // 菜单关着（Esc 过 / 外点掉）：参数还没给 → 补全并重新展开，既不报错
     // 也不把命令当原文发给 agent。命令层的行先补出分隔符再展开。
     const hit = matchSlash(text)

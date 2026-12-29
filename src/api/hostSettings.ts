@@ -8,6 +8,7 @@ import { detectBinary, type RuntimeID, type RuntimeConfig } from './runtimeBinar
 export type DetectTarget = RuntimeID | 'pi_approval_extension'
 
 export interface HostConfig extends RuntimeConfig {
+  runtime_enabled?: Partial<Record<RuntimeID, boolean>>
   bind?: string
   port?: number
   host_id?: string
@@ -29,12 +30,15 @@ export interface HostConfig extends RuntimeConfig {
 }
 
 interface HostSettings {
+  runtimeSwitches?: boolean
+  runtimeHotReload?: boolean
   config: HostConfig
   runtimeEnv?: string[]
   running?: { instanceId?: string; port?: number; bind?: string; hostId?: string; hostName?: string }
 }
 
 export interface RuntimeStatus {
+  installed?: Record<string, boolean>
   hostId?: string
   ready?: boolean
   instanceId?: string
@@ -42,7 +46,9 @@ export interface RuntimeStatus {
   runtimes: RuntimeInfo[]
 }
 
-export async function hostSettings(patch?: HostConfig, client = transport): Promise<HostSettings> {
+export type RuntimeUpdate = RuntimeID | { detect_runtimes: true } | Required<Pick<HostConfig, 'runtime_enabled'>>
+
+export async function hostSettings(patch?: HostConfig | { detect_runtimes: true }, client = transport): Promise<HostSettings> {
   const response = patch
     ? await client.apiFetch(SESSION_PATH.HostConfig, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
@@ -75,7 +81,7 @@ export async function detectRuntime(target: DetectTarget, client = transport): P
   return data.path
 }
 
-export async function runtimeStatus(signal: AbortSignal, refresh = false, client = transport): Promise<RuntimeStatus> {
+export async function runtimeStatus(signal: AbortSignal | undefined, refresh = false, client = transport): Promise<RuntimeStatus> {
   const path = SESSION_PATH.Runtimes + (refresh ? '?refresh=1' : '')
   const response = await client.apiFetch(path, { cache: 'no-store' }, { signal })
   const data = await response.json()

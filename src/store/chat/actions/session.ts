@@ -1,11 +1,11 @@
 import { paneOf } from '../../paneScope'
 import { archiveMaskFor, filterWorkspaceGroups } from '../archiveMask'
-import { feature } from '../extensions'
 import { statsReader } from '../metrics'
 import { applyCatalog, preferredModel, modelAccess, readModels, validChoice } from '../modelCatalog'
 import { agentDefaults, setAgentDefaults } from '../../agentDefaults'
 import { confirmSelection } from '../runtimeModel'
-import { canChooseAgentPreset, draftMode, runtimeModeSnapshot } from '../runtimeModes'
+import { confirmedRuntimeMode, runtimeModeSnapshot } from '../modeSnapshot'
+import { canChooseAgentPreset, draftMode } from '../runtimeModes'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
 import { requestDelivery } from '../../../api/transport'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../workspace'
@@ -14,7 +14,6 @@ import { loadStr, saveStr } from '../../../lib/storage'
 import type { SessionInfo, WorkspaceGroup, WorkspaceSummary } from '../../../api/types'
 import type { ChatState, SetState } from '../types'
 import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from '../globals'
-import { permissionSeedMeta } from '../modePersist'
 import { toolsFor } from '../tools'
 import { resetSessionState } from '../reset'
 import { streamFor } from '../stream'
@@ -544,11 +543,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       const defaults = agentDefaults(cur.hostId, runtimeId)
       const selectedPermission = draft?.patch?.permission
       const permission = selectedPermission ?? defaults?.permission
-      const grokMode = feature(target, 'mode')
-      const inheritMeta = grokMode && permission
-        ? { yoloMode: permission === 'always-approve', autoMode: permission === 'auto' }
-        : grokMode && feature(cur, 'mode') ? permissionSeedMeta(cur) : undefined
-      const runtimeMode = grokMode ? undefined : permission ? { ...draft?.patch, permission } : draft?.patch
+      const runtimeMode = permission ? { ...draft?.patch, permission } : draft?.patch
       if (runtimeMode && currentRuntime(target)?.capabilities.sessionModes !== true) {
         pushToast('当前运行时无法确认所选权限')
         return
@@ -593,7 +588,6 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           runtimeContextWindow: runtimeModel.contextWindow,
         } : {}),
         cwd: startCwd,
-        ...(inheritMeta ? { meta: inheritMeta } : {}),
         ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
       }).catch(classifyCreationError)
       if (newSessionGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, hostScope) || workspaceScope(get()) !== creationScope) return
@@ -636,9 +630,10 @@ export function sessionActions(set: SetState, get: () => ChatState) {
           liveStream: null,
         })
         const fallbackMode = runtimeMode || agentPreset ? { ...runtimeMode, ...(agentPreset ? { agentPreset } : {}) } : undefined
-        const snapshot = runtimeModeSnapshot(get(), created.modes ?? fallbackMode)
-        set({ runtimeModeSnapshot: snapshot })
-        if (selectedPermission && (grokMode || snapshot?.permission === selectedPermission)) {
+        const confirmed = confirmedRuntimeMode(get(), created.modes)
+        const snapshot = confirmed.runtimeModeSnapshot ?? runtimeModeSnapshot(get(), fallbackMode)
+        set({ ...confirmed, runtimeModeSnapshot: snapshot })
+        if (selectedPermission && snapshot?.permission === selectedPermission) {
           setAgentDefaults(cur.hostId, runtimeId, { permission: selectedPermission })
         }
         if (usePins.getState().fePrefs.autoTodoNewSession) {

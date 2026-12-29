@@ -861,7 +861,7 @@ function RunningTasksBarBody({ children, entries: running, topTasks, readonly = 
                     label="cancel"
                     codexIcon={{ icon: CircleStop, label: '取消子代理' }}
                     busyLabel="cancel"
-                    title="x.ai/subagent/cancel"
+                    title="取消子代理"
                     busy={cancellingId === e.subagentId}
                     onRun={() => {
                       const id = e.subagentId!

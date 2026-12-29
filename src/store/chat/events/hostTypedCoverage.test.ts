@@ -19,11 +19,11 @@ const direct = new Set<string>([
   'modes_update', 'config_options_update', 'commands_update', 'session_info',
   'session_interjection', 'sessions_changed', 'session_rewound',
   'session_load_started', 'session_load_finished',
-  'client_request', 'client_request_resolved', 'scheduled_task_inject_prompt',
+  'client_request', 'client_request_resolved',
   'model', 'models_update', 'queue_changed', 'inbox_changed', 'permissions_reset', 'git_head_changed',
   'mcp_server_status', 'mcp_tools_changed', 'mcp_servers_updated',
-  'mcp_init_progress', 'announcements_update', 'search_fuzzy_status',
-  'prompt_complete', 'turn_completed',
+  'mcp_init_progress', 'mcp_elicit_complete', 'announcements_update',
+  'turn_completed',
 ] satisfies (HostEventType & AcpEvent['type'])[])
 
 describe('共享宿主事件分派覆盖', () => {
@@ -31,8 +31,7 @@ describe('共享宿主事件分派覆盖', () => {
     const missing = Object.entries(HOST_EVENT_TRAITS)
       .filter(([type, trait]) => trait.render === 'typed' && !direct.has(type) && !SESSION_UPDATE_TAGS.has(type))
       .map(([type]) => type)
-    // text 是保留的正文类型。实时宿主把文本内容块放进 chunk。
-    expect(missing).toEqual(['text'])
+    expect(missing).toEqual([])
   })
 
   it('静默事件不会同时注册为聊天内容', () => {

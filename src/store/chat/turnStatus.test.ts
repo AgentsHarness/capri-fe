@@ -88,10 +88,10 @@ describe('busyPlausibleForView', () => {
 })
 
 describe('liveTurnStartMs / adoptLiveTurnStart', () => {
-  it('顶层 / meta / fullUpdate._meta / update._meta 提取；字符串解析', () => {
+  it('顶层 / meta / update._meta 提取；字符串解析', () => {
     expect(liveTurnStartMs({ type: 'chunk', text: 'x', turnStartMs: 1000 })).toBe(1000)
     expect(liveTurnStartMs({ type: 'chunk', text: 'x', meta: { turnStartMs: 2000 } } as never)).toBe(2000)
-    expect(liveTurnStartMs({ type: 'chunk', text: 'x', fullUpdate: { _meta: { turn_start_ms: '2024-01-01T00:00:00Z' } } } as never)).toBe(Date.parse('2024-01-01T00:00:00Z'))
+    expect(liveTurnStartMs({ type: 'chunk', text: 'x', meta: { turn_start_ms: '2024-01-01T00:00:00Z' } } as never)).toBe(Date.parse('2024-01-01T00:00:00Z'))
     expect(liveTurnStartMs({ type: 'chunk', text: 'x', update: { _meta: { turnStartMs: 3000 } } } as never)).toBe(3000)
     expect(liveTurnStartMs({ type: 'chunk', text: 'x' })).toBeUndefined()
   })

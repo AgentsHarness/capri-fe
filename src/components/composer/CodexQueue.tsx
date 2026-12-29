@@ -4,16 +4,13 @@ import { X } from 'lucide-react'
 import { native } from '../../api/rpc/native'
 import { usePendingAction } from '../../hooks/usePendingAction'
 import { nativeFor, nativeAllowed, nativeScope } from '../../store/chat/native'
-import { currentRuntime } from '../../store/chat/runtimes'
 import { turnIsLive } from '../../store/chat/turnStatus'
 
 type Submission = { id: string; input: Array<{ type: string; text?: string; name?: string }> }
 
 export function CodexQueue() {
   const { useChatStore } = usePane()
-  const scope = useChatStore(s =>
-    currentRuntime(s)?.id === 'codex' ? nativeScope(s, native.submissions) : undefined,
-  )
+  const scope = useChatStore(s => nativeScope(s, native.submissions))
   return scope ? <Submissions key={scope} scope={scope} /> : null
 }
 
@@ -21,18 +18,13 @@ function Submissions({ scope }: { scope: string }) {
   const { paneScope, pushToast, useChatStore } = usePane()
   const { runNative } = nativeFor(paneScope)
   const live = useChatStore(turnIsLive)
-  const canDelete = useChatStore(s =>
-    currentRuntime(s)?.id === 'codex' && nativeAllowed(s, native.removeSubmission),
-  )
+  const canDelete = useChatStore(s => nativeAllowed(s, native.removeSubmission))
   const [rows, setRows] = useState<Submission[]>([])
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const { busy, run } = usePendingAction()
   useEffect(() => {
-    const isCurrent = () => {
-      const state = useChatStore.getState()
-      return currentRuntime(state)?.id === 'codex' && nativeScope(state, native.submissions) === scope
-    }
+    const isCurrent = () => nativeScope(useChatStore.getState(), native.submissions) === scope
     if (!isCurrent()) return
     const controller = new AbortController()
     const { signal } = controller
@@ -73,7 +65,7 @@ function Submissions({ scope }: { scope: string }) {
         {canDelete && <button className="p-2 text-gn-muted hover:text-gn-red" disabled={busy || !!error}
           title="移出 Codex 队列" aria-label={'移出 Codex 队列 ' + label} onClick={() => void run(row.id, async () => {
             const state = useChatStore.getState()
-            if (currentRuntime(state)?.id !== 'codex' || nativeScope(state, native.submissions) !== scope) return
+            if (nativeScope(state, native.submissions) !== scope) return
             try {
               await runNative(scope, native.removeSubmission, { queuedSubmissionId: row.id })
               setRows(old => old.filter(item => item.id !== row.id))

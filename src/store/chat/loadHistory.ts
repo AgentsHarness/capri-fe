@@ -8,6 +8,7 @@ import { nid } from './ids'
 import { globalsFor, captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { pendingSnapshot } from './pending'
 import { modesFor } from './modePersist'
+import { workspaceScope } from './workspace'
 import { formatTurnDuration } from './format'
 import { toolCallIdOf, toolsFor } from './tools'
 import { streamFor, flushLiveStream, sealThought } from './stream'
@@ -153,6 +154,12 @@ export async function loadHistory(
   const { useUiStore } = uiFor(get)
   const { transport } = paneOf(get)
   const { restorePlanMode } = modesFor(get)
+  function restoredPlan() {
+    const state = get()
+    const snapshot = state.runtimeModeSnapshot
+    if (snapshot?.scope === workspaceScope(state) && snapshot.plan !== undefined) return { planMode: snapshot.plan }
+    return restorePlanMode(sessionId)
+  }
   const { reconcileQueue } = queueFor(get)
     const loadSid = sessionId
     const preservePosition = opts.recoverFrom != null && get().entries.length > 0
@@ -542,7 +549,7 @@ export async function loadHistory(
         historyLoadedAt: preservePosition ? previousLoad : Date.now(),
         // 权限徽标是进程级、只信 agent 回声，历史回放不覆盖。
         // plan 是会话态，从 per-session 副本补充。
-        ...restorePlanMode(sessionId),
+        ...restoredPlan(),
       })
       const applyGoalSnapshot = (goal: unknown) => {
         if (staleLoad()) return
@@ -638,7 +645,7 @@ export async function loadHistory(
         conn: 'ready',
         phaseText: '历史加载失败',
         historyLoadError: msg,
-        ...restorePlanMode(sessionId),
+        ...restoredPlan(),
         // 已加载出内容时保留内容 + 内联错误行（就地重试语义）；完全没
         // 加载出来时保持空列表，由 scrollback 中央"加载失败"覆盖层显示。
         entries:

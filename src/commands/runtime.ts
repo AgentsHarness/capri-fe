@@ -37,7 +37,7 @@ export const commandRuntimeFor = paneService((pane) => {
 
   function available(rule: NonNullable<SlashCommand['extension']>, state = useChatStore.getState()) {
     if (!extension(state, rule.key, rule.manage)) return false
-    if (rule.manage && (rule.key === 'dsh.schedule' || rule.key === 'dsh.sidechat') && !workspaceCan(state, 'mkdir')) return false
+    if (rule.workspace && !workspaceCan(state, rule.workspace)) return false
     if (rule.when === 'mode') return canCycleMode(state)
     if (rule.when === 'catalog') {
       return currentRuntime(state)?.capabilities.catalogRuntimeScoped === true
@@ -83,6 +83,7 @@ export const commandRuntimeFor = paneService((pane) => {
         case 'fork': return history.fork || history.forkClones
         case 'delete': return access.idle && !!s.cwd && canDeleteSessionDirectly(s)
         case 'rename': case 'copy': case 'export': return access.session
+        case 'view-plan': return access.session && sessionCapability(s, 'sessionPlan')
         case 'context': case 'usage': case 'session-info': return access.session && !!sessionCommand(s, `/${name}`)
         default: return false
       }

@@ -89,6 +89,23 @@ describe('EmptyStatePicker', () => {
     expect(useChatStore.getState()).toMatchObject({ runtimeChoice: 'pi', emptyCwd: '/repo', pendingModel })
   })
 
+  it('关闭当前 Agent 后切换到可用项，清理旧模型和模式，保留工作目录', () => {
+    const pi = { id: 'pi', name: 'Pi', available: true, capabilities: {} }
+    const codex = { ...pi, id: 'codex', name: 'Codex' }
+    useChatStore.setState({
+      runtimes: [pi, codex], runtimeChoice: 'pi', sessionId: undefined, emptyCwd: '/repo',
+      pendingModel: { modelId: 'old' }, pendingMode: { scope: 'pi' }, refreshSessions: vi.fn(),
+    })
+    render(<DraftHeading />)
+    const status = { hostId: 'device', installed: { pi: true, codex: true }, runtimes: [{ ...pi, available: false }, codex] }
+    act(() => applyRuntimeStatus(status))
+    expect(screen.queryByRole('button', { name: 'Pi' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Codex', pressed: true })).toBeEnabled()
+    expect(useChatStore.getState()).toMatchObject({ emptyCwd: '/repo', pendingModel: undefined, pendingMode: undefined })
+    act(() => applyRuntimeStatus({ ...status, runtimes: [pi, codex] }))
+    expect(screen.getByRole('button', { name: 'Pi', pressed: false })).toBeEnabled()
+  })
+
   it('Host 离线时保留 Agent 和目录，切换设备后不复用旧选择', () => {
     useChatStore.setState({
       runtimes: [{ id: 'pi', name: 'Pi', available: true, capabilities: {} }],

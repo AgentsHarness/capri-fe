@@ -109,14 +109,19 @@ describe('send_now 取消后的队列收养', () => {
     expect(state().entries.filter((e) => e.kind === 'session_event')).toEqual([])
   })
 
-  it('prompt_complete 的 send_now 取消同样不落取消行', () => {
+  it('宿主归一化自 prompt_complete 的 send_now 取消同样不落取消行', () => {
     const { set, get, state } = makeStore({
       entries: [{ id: 'u1', kind: 'user', text: 'old prompt' }],
     })
     handleChatEvent(set, get, {
-      type: 'prompt_complete',
+      type: 'turn_completed',
       sessionId: 's1',
-      params: {
+      update: {
+        sessionUpdate: 'turn_completed',
+        prompt_id: 'p-old',
+        stop_reason: 'cancelled',
+      },
+      meta: {
         sessionId: 's1',
         promptId: 'p-old',
         stopReason: 'cancelled',
@@ -168,14 +173,16 @@ describe('send_now 取消后的队列收养', () => {
       'old prompt',
     ])
 
-    // prompt_complete 走 extMisc rail：finally 统一 flush 暂存收养。
+    // turn_completed 走 turnEnd rail：finally 统一 flush 暂存收养。
     handleChatEvent(set, get, {
-      type: 'prompt_complete',
+      type: 'turn_completed',
       sessionId: 's1',
-      params: {
-        sessionId: 's1',
-        promptId: 'p-old',
-        stopReason: 'cancelled',
+      update: {
+        sessionUpdate: 'turn_completed',
+        prompt_id: 'p-old',
+        stop_reason: 'cancelled',
+      },
+      meta: {
         cancelTrigger: 'send_now',
       },
     } as AcpEvent)

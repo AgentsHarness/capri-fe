@@ -2,7 +2,7 @@ import { paneOf } from '../../paneScope'
 import type { ActivityTask, TaskLog } from '../../../api/types/session.payloads.generated'
 import type { ChatState, SetState } from '../types'
 import { activityAccess, activityScope } from '../activity'
-import { viewRuntime } from '../runtimes'
+import { currentRuntime } from '../runtimes'
 import { handleTaskCompleted, taskTerminalPatch, topTaskFrom } from '../tasks'
 import { foldRunningSubagents } from '../subagentRegistry'
 
@@ -23,8 +23,8 @@ export function liveTaskActions(set: SetState, get: () => ChatState) {
       sessionId ??= current.sessionId
       cwd ??= current.cwd
       if (!taskId || !sessionId || !cwd || sessionId !== current.sessionId || cwd !== current.cwd || !activityAccess(current).output) return
-      // Codex removes exited terminals from its registry and sends their final output in task_completed.
-      if (current.activityFinished?.has(taskId) && viewRuntime(current) === 'codex') return
+      // Live-only task registries drop exited terminals and send their final output in task_completed.
+      if (current.activityFinished?.has(taskId) && currentRuntime(current)?.capabilities.taskOutputLiveOnly === true) return
       const scope = activityScope(current)
       try {
         const snap = await transport.taskOutput(taskId, { sessionId, cwd })

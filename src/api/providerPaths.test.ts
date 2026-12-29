@@ -17,7 +17,7 @@ it('chooses the provider path before dispatch and keeps session, directory and d
   expect(api.apiUrl('/api/session/commands')).toBe('https://hub.test/api/session/commands?host=new%20host')
   expect(api.urlForHost('other', SESSION_PATH.GrokModelsList)).toBe('https://hub.test/api/extensions/grok/models/list?host=other')
   api.setGuestMode({ role: 'guest', guest: { id: 'guest', label: 'guest', expiresAt: 0 }, sessions: [] })
-  expect(new URL(api.apiUrl(SESSION_PATH.GrokPlan)).pathname).toBe('/api/extensions/grok/plan')
+  expect(new URL(api.apiUrl(SESSION_PATH.SessionPlan)).pathname).toBe('/api/session/plan')
 })
 
 it('sends one mutation with its key, even if the reply is lost', async () => {

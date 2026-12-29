@@ -343,14 +343,15 @@ export function ComposerPrompt({
                   // TUI shell mode: typing `!` into an empty buffer enters
                   // shell mode — the `!` lives in the prefix, not the buffer.
                   // Blocked while busy unless the runtime declares queueShell.
+                  const emptyBefore = /^[\r\n]*$/.test(text)
+                  const bangMatch = emptyBefore ? v.match(/^[\r\n]*!(.*)$/s) : null
                   const enteringShell = !shellMode
                     && !chips.some((chip) => chip.image)
                     && canEnterShellMode(useChatStore.getState())
-                    && ((v === '!' && text === '')
-                      || (/^[\r\n]*$/.test(text) && /^[\r\n]*!$/.test(v)))
+                    && bangMatch !== null
                   if (enteringShell) {
                     setShellMode(true)
-                    if (text !== '') setText('')
+                    setText(bangMatch[1])
                     setHistOpen(false)
                     return
                   }

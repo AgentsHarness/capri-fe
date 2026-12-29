@@ -33,19 +33,16 @@ describe('handleExtMiscEvent — ext_notification 渲染边界', () => {
     })
   })
 
-  // 每建一个新会话约 15 条，且会话 id 铸造前的阶段 sessionId 显式为
-  // null（grok session_setup.rs）——渲染出来既刷屏又无法归属会话。
-  it('x.ai/session/setup 静默：不写任何条目', () => {
-    const { set, get, state } = makeStore({ sessionId: 's1' })
-    for (const phase of ['auth', 'resolveWorkspace']) {
-      handleExtMiscEvent(set, get, {
-        type: 'ext_notification',
-        method: 'x.ai/session/setup',
-        params: { method: 'session/new', phase, sessionId: null },
-      } as AcpEvent)
-    }
+  it('mcp_elicit_complete 走标准 typed 事件关闭等待卡且不写滚动条目', () => {
+    const { set, get, state } = makeStore({ sessionId: 's1', hostId: 'h1' })
+    const handled = handleExtMiscEvent(set, get, {
+      type: 'mcp_elicit_complete',
+      sessionId: 's1',
+      elicitationId: 'el-1',
+      serverName: 'linear',
+    })
+    expect(handled).toBe(true)
     expect(state().entries).toHaveLength(0)
-    expect(set).not.toHaveBeenCalled()
   })
 })
 

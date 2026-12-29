@@ -19,8 +19,8 @@ import { Spinner } from '../../ui/Spinner'
 import { ToastStack } from '../../ui/ToastStack'
 import { SESSION_PATH } from '../../../api/types/session.generated'
 import { newIdempotencyKey } from '../../../api/idempotency'
-import { configFingerprint, credentialMatchesField, normalizeHubURL, saveNeedsRestart, saveStatusText, settingsHostTarget } from '../../../lib/settingsHost'
-import { hostSettings, type HostConfig, type RuntimeStatus } from '../../../api/hostSettings'
+import { configFingerprint, credentialMatchesField, mergeRuntimeUpdate, normalizeHubURL, runtimeCommandsChanged, saveNeedsRestart, saveStatusText, settingsHostTarget } from '../../../lib/settingsHost'
+import { detectRuntime, hostSettings, type HostConfig, type RuntimeStatus, type RuntimeUpdate } from '../../../api/hostSettings'
 import { RuntimeSettings } from './RuntimeSettings'
 
 interface HubState {
@@ -79,6 +79,9 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
   const [rePairExpanded, setRePairExpanded] = useState(false)
   const [showToken, setShowToken] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [runtimeHotReload, setRuntimeHotReload] = useState(false)
+  const [runtimeSwitches, setRuntimeSwitches] = useState(false)
+  const [runtimeRevision, setRuntimeRevision] = useState(0)
   const [runtimeEnv, setRuntimeEnv] = useState<string[]>([])
   const [waitingForRestart, setWaitingForRestart] = useState<string>()
   const [loadError, setLoadError] = useState('')
@@ -119,6 +122,8 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
       setConfig(cfgRes.config)
       setInitialConfig(cfgRes.config)
       setRuntimeEnv(cfgRes.runtimeEnv ?? [])
+      setRuntimeHotReload(cfgRes.runtimeHotReload === true)
+      setRuntimeSwitches(cfgRes.runtimeSwitches === true)
       setLoadError('')
       if (hubRes.ok && hubRes.hub) {
         setHubState(hubRes.hub)
@@ -154,8 +159,8 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
   }, [transport, active, loadError, missingTarget])
 
   const requiresRestart = useMemo(
-    () => saveNeedsRestart(initialConfig, config),
-    [initialConfig, config],
+    () => saveNeedsRestart(initialConfig, config, runtimeHotReload),
+    [initialConfig, config, runtimeHotReload],
   )
 
   const checkHours = config.update_check_hours ?? 24
@@ -172,6 +177,25 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
     return null
   }, [isLAN, config.fe_token])
 
+  async function applyRuntime(update: RuntimeUpdate) {
+    if (wrongDevice() || saving) return
+    setSaving(true)
+    setSaveError('')
+    setSaveStatus('')
+    try {
+      const patch = typeof update === 'string' ? { [update + '_bin']: await detectRuntime(update, transport) } : update
+      if (wrongDevice()) return
+      const res = await hostSettings(patch, transport)
+      const merge = (current: HostConfig) => mergeRuntimeUpdate(current, initialConfig, res.config, update)
+      setInitialConfig(merge)
+      setConfig(merge)
+      setRuntimeRevision(revision => revision + 1)
+      if (!res.runtimeHotReload || waitingForRestart) setSaveStatus(saveStatusText(true))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const handleSave = async () => {
     if (wrongDevice()) return
     if (bindPolicyError) {
@@ -179,7 +203,6 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
       return
     }
 
-    const needsRestart = saveNeedsRestart(initialConfig, config)
     setSaving(true)
     setSaveStatus('')
     setSaveError('')
@@ -188,6 +211,10 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
       // and backend-only credentials out of this page's write request.
       const edits = Object.entries(config).filter(([key, value]) => initialConfig[key as keyof HostConfig] !== value)
       const res = await hostSettings(Object.fromEntries(edits), transport)
+      const needsRestart = saveNeedsRestart(initialConfig, config, res.runtimeHotReload)
+      if (runtimeHotReload && runtimeCommandsChanged(initialConfig, config)) {
+        setRuntimeRevision(revision => revision + 1)
+      }
       setInitialConfig(res.config)
       setConfig(res.config)
       setRuntimeEnv(res.runtimeEnv ?? [])
@@ -659,7 +686,8 @@ export function HostSettingsPage({ embedded }: HostSettingsProps) {
           </p>
         </section>
 
-        <RuntimeSettings config={config} setConfig={setConfig} onRuntimeStatus={embedded?.onRuntimeStatus}
+        <RuntimeSettings revision={runtimeRevision} config={config} setConfig={setConfig} onRuntimeStatus={embedded?.onRuntimeStatus}
+          onApply={runtimeSwitches ? applyRuntime : undefined}
           environment={runtimeEnv} waitingForRestart={waitingForRestart} onRestart={onRestart} saving={saving} />
 
         {/* 5. 系统偏好 */}

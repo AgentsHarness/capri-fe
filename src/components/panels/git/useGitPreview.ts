@@ -22,7 +22,9 @@ export function useGitPreview(
     void transport.workspaceGitDiff({ cwd, sessionId, path: selectedPath, staged: row.status === 'staged' })
       .then((data) => {
         if (!alive) return
-        const file = data.files?.find((item) => item.path === selectedPath)
+        const norm = (p: string) => p.replaceAll('\\', '/')
+        const file = data.files?.find((item) => item.path === selectedPath || norm(item.path) === norm(selectedPath))
+          ?? (data.files?.length === 1 ? data.files[0] : undefined)
         const blocks = file?.patch ? parseUnifiedDiffBlocks(file.patch) : []
         setDiff({ blocks, rows: blocks.flatMap(block => block.rows), file, note: data.note })
       })

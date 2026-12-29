@@ -8,7 +8,6 @@ import {
   groupingSignature,
   isDensePackable,
   isDensePackableRow,
-  labelKind,
   projectDisplayRows,
   runStep,
   scanGroups,
@@ -54,7 +53,7 @@ const reads = (n: number) =>
   Array.from({ length: n }, (_, i) => toolWithInput('read', { target_file: `/w/f${i}.py` }))
 const execs = (n: number) => Array.from({ length: n }, () => tool({ kindName: 'execute' }))
 
-describe('verbGroupKind / labelKind', () => {
+describe('verbGroupKind', () => {
   it('生图成功后单独展示，普通工具输出里的同名字段不影响分组', () => {
     const image = { turnId: 'turn', itemId: 'pic', index: 0 }
     const raw = { runtimeId: 'codex', toolCallId: 'pic', status: 'completed' }
@@ -75,7 +74,6 @@ describe('verbGroupKind / labelKind', () => {
     expect(verbGroupKind(tool({ kindName: 'fetch' }))).toBe('other')
     expect(verbGroupKind(tool({ kindName: 'search_tool' }))).toBe('other')
     expect(verbGroupKind(tool({ kindName: 'custom' }))).toBe('other')
-    expect(labelKind(tool({ kindName: 'web_search' }))).toBe('other')
   })
 
   it('SKILL.md 读取与普通文件同桶（1.0.62：两个 skill 读 → "Explored 2 files"）', () => {

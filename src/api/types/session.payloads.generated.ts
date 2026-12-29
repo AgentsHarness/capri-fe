@@ -4,9 +4,6 @@
 export const ActivityStateValues = ["ok","unsupported","failed"] as const
 export type ActivityState = typeof ActivityStateValues[number]
 
-export const ArchiveActionValues = ["archive","restore","delete","deleteDirect"] as const
-export type ArchiveAction = typeof ArchiveActionValues[number]
-
 export const BranchActionValues = ["list","tree","clone","fork"] as const
 export type BranchAction = typeof BranchActionValues[number]
 
@@ -108,11 +105,6 @@ export type AgentPresetOption = {
   duringTurn?: boolean
 }
 
-export type ArchiveChange = Target & {
-  runtimeId: string
-  action: ArchiveAction
-}
-
 export type BranchMessage = {
   index?: number
   entryId: string
@@ -209,25 +201,6 @@ export type CompactRequest = {
 
 export type ContentBlock = Record<string, unknown>
 
-export type ContextCategory = {
-  label: string
-  tokens: number
-  detail?: string
-}
-
-export type ContextDetail = {
-  used: number | null
-  total: number
-  freeTokens?: number
-  usagePct?: number
-  turnCount: number
-  toolCallCount: number
-  messageCount?: number
-  compactionCount?: number
-  autoCompactThresholdPercent?: number
-  usageCategories?: ContextCategory[]
-}
-
 export type ContextUsage = {
   used: number | null
   size: number
@@ -259,18 +232,6 @@ export type DSHTeamTask = {
   ready: boolean
   writeScopes?: string[]
   writeScopeWarnings?: string[]
-}
-
-export type Details = {
-  sessionId: string
-  runtimeId: string
-  cwd: string
-  model?: string
-  reasoningEffort?: string
-  apiBackend?: string
-  conversationId?: string
-  turns: number
-  context?: ContextDetail
 }
 
 export type EffortOption = {
@@ -424,21 +385,6 @@ export type ModelResult = {
   warning?: string
 }
 
-export type NativeSearchRequest = {
-  runtimeId: string
-  query?: string
-  limit?: number
-}
-
-export type NativeSessionHit = {
-  sessionId: string
-  runtimeId: string
-  cwd: string
-  summary: string
-  updatedAt: string
-  snippet?: string
-}
-
 export type PendingReq = {
   interactionKind: string
   permissionMeta?: boolean
@@ -572,6 +518,7 @@ export type RuntimeModes = {
   permission: string
   options: ModeOption[]
   plan?: boolean
+  planDuringTurn?: boolean
   agentPreset?: string
   agentPresets?: AgentPresetOption[]
 }
@@ -605,6 +552,13 @@ export type SessionConfig = {
   additionalDirectories: string[]
   mcpServers: Record<string, unknown>[]
   meta?: Record<string, unknown>
+}
+
+export type SessionPlanRequest = Target
+
+export type SessionPlanResponse = {
+  ok: boolean
+  content: string
 }
 
 export type SessionSnapshot = SessionState & {
@@ -759,6 +713,7 @@ export type Usage = Tokens & {
   costUsdTicks?: number
   costEstimated?: boolean
   usageIsIncomplete?: boolean
+  reasoningOmitted?: boolean
   modelUsage?: Record<string, Usage>
 }
 

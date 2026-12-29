@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { catalogsFor, type AgentsTab } from '../../commands/catalogs'
 import { usePane } from '../../hooks/usePane'
 import { extensionScope, feature } from '../../store/chat/extensions'
+import { canReadSessionPlan } from '../../store/chat/runtimes'
 import { PlanViewerModal } from '../approvals/PlanViewerModal'
 import { ExtensionsModal } from './tools/ExtensionsModal'
 import { McpPanel } from './tools/McpPanel'
@@ -42,7 +43,7 @@ export function RuntimePanels({ mcpOpen, closeMcp }: { mcpOpen: boolean; closeMc
   const { useChatStore, useUiStore } = usePane()
   const agents = useChatStore(s => !!(feature(s, 'agents') || feature(s, 'personas')))
   const memory = useChatStore(s => !!feature(s, 'memory'))
-  const plan = useChatStore(s => !!feature(s, 'plan'))
+  const plan = useChatStore(canReadSessionPlan)
   const workflows = useChatStore(s => !!feature(s, 'workflows'))
   const overlay = useUiStore(s => s.overlay?.kind)
   const close = () => useUiStore.getState().closeOverlay(overlay)

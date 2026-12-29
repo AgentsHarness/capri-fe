@@ -86,7 +86,7 @@ export function SubagentEntry({
             codexIcon={{ icon: CircleStop, label: '取消子代理' }}
             busyLabel="cancel"
             busy={cancelling}
-            title="x.ai/subagent/cancel"
+            title="取消子代理"
             className="ml-auto"
             onRun={() => {
               if (cancelling) return

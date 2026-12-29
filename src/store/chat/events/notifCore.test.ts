@@ -4,6 +4,7 @@ import { handleNotifCore } from './notifCore'
 import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
 import { resetPlanExitApprovedForTest } from '../modePersist'
+import { connectedRuntime } from '../../../test/runtime'
 
 function makeStore(initial: Partial<ChatState> = {}) {
   let state = { entries: [], sessionId: 's1', ...initial } as ChatState
@@ -37,16 +38,17 @@ describe('handleNotifCore — auto_compact 的相位文案', () => {
 })
 
 describe('handleNotifCore — 后台任务生命周期刷新会话名册', () => {
-  it('有实时计数的 Codex 行使用推送，Grok 继续刷新', () => {
-    for (const runtimeId of ['codex', 'grok']) {
+  it('有实时计数的运行（liveTaskCensus）使用推送，否则继续刷新', () => {
+    for (const [runtimeId, liveTaskCensus] of [['codex', true], ['grok', false]] as const) {
       const refreshSessions = vi.fn().mockResolvedValue(undefined)
       const { set, get } = makeStore({
+        ...connectedRuntime(runtimeId, liveTaskCensus ? { liveTaskCensus: true } : {}),
         sessions: [{ sessionId: 's1', runtimeId, bgRunning: 1 }], topTasks: [], bgTaskIndex: {}, refreshSessions,
       })
       const event = { type: 'session_notification', sessionId: 's1' } as WireEvent
       handleNotifCore(set, get, event, 'task_backgrounded', { task_id: 't-1', command: 'sleep 100' })
       handleNotifCore(set, get, event, 'task_completed', { task_snapshot: { task_id: 't-1', exit_code: 0 } })
-      expect(refreshSessions).toHaveBeenCalledTimes(runtimeId === 'grok' ? 2 : 0)
+      expect(refreshSessions).toHaveBeenCalledTimes(liveTaskCensus ? 0 : 2)
     }
   })
 

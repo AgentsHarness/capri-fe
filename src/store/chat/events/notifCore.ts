@@ -2,6 +2,9 @@ import type { ChatState, SetState } from '../types'
 import type { WireEvent } from './wire'
 import { applyModeFlags, sessionModesPatch } from '../modeApply'
 import { globalsFor } from '../globals'
+import { currentRuntime } from '../runtimes'
+import { permissionModeId, permissionOf } from '../modeView'
+import { workspaceScope } from '../workspace'
 import { modesFor } from '../modePersist'
 import { fmtTok } from '../../../format'
 import {
@@ -16,10 +19,10 @@ import {
   taskEventFields,
 } from '../tasks'
 
-// Grok 依赖磁盘扫描。支持实时计数的 host 已在任务事件前推送名册行。
+// 支持 liveTaskCensus 的 host 已在任务事件前推送名册行；其余依赖磁盘扫描需主动刷新。
 function refreshTaskRoster(state: ChatState) {
   const row = state.sessions?.find(s => s.sessionId === state.sessionId)
-  if (!row?.runtimeId || row.runtimeId === 'grok' || row.bgRunning == null) state.refreshSessions?.()
+  if (!currentRuntime(state)?.capabilities.liveTaskCensus || row?.bgRunning == null) state.refreshSessions?.()
 }
 
 export function handleNotifCore(
@@ -45,9 +48,20 @@ export function handleNotifCore(
             if (historyReplayActive()) break
             const hasPermission = applyModeFlags(set, fields)
             // 实时 Normal 是明确选择。保留它，避免下一次恢复又带上旧的 Always。
-            if (hasPermission && !get().guestIdentity) {
-              bumpReseedGen()
-              persistConfirmedPermission({ permissionMode: get().permissionMode })
+            if (hasPermission) {
+              const s = get()
+              if (currentRuntime(s)?.capabilities.sessionModes) {
+                const scope = workspaceScope(s)
+                const prev = s.runtimeModeSnapshot?.scope === scope ? s.runtimeModeSnapshot : undefined
+                set({
+                  runtimeModeRevision: (s.runtimeModeRevision ?? 0) + 1,
+                  runtimeModeSnapshot: { ...prev, scope, permission: permissionModeId(permissionOf(s)) },
+                })
+              }
+              if (!s.guestIdentity) {
+                bumpReseedGen()
+                persistConfirmedPermission({ permissionMode: s.permissionMode })
+              }
             }
             break
           }

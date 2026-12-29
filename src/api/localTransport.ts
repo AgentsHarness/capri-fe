@@ -71,7 +71,7 @@ class LocalTransportImpl {
    * 就往本机撞一发 401。用户给了钥匙 / 改了通路选择时立即清掉。
    */
   probeAuthRetryAt = new Map<string, number>()
-  /** 管理员那把 hub FE_TOKEN（Authorization / WS ?token=）。 */
+  /** 管理员那把 hub FE_TOKEN（Authorization / POST /api/ws-ticket）。 */
   hubToken: string
   /**
    * 访客槽（localStorage 的 `capri-fe.guestToken`）。与管理员那把彻底分开：

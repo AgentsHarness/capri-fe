@@ -1,5 +1,8 @@
 import type { AcpEvent } from '../../../api/types'
 import type { ChatState, McpServerInfo, SetState } from '../types'
+import { runtimeStatus } from '../../../api/hostSettings'
+import { paneOf } from '../../paneScope'
+import { applyRuntimeCatalog } from '../runtimes'
 import { globalsFor } from '../globals'
 import { commandAccess } from '../commandAccess'
 import { loadHistoryWithTaskProbe } from '../loadHistory'
@@ -135,7 +138,13 @@ export function handleExtSessionEvent(
         // 宿主对运行态翻转（busy ⇄ idle、待审批）发的是行级补丁：直接合并，
         // 不整表重拉。名册结构变化（建 / 删 / 载入 / 改名 / rewind）仍然只有
         // 空 params，那种情况必须重读列表。
-        const patch = parseRosterPatch(ev.params as Record<string, unknown> | undefined)
+        if (ev.params?.runtimesChanged === true && !get().guestIdentity) {
+          // Settings may have been saved in another tab or from the tray.
+          void runtimeStatus(undefined, false, paneOf(get).transport)
+            .then(status => applyRuntimeCatalog(set, get, status))
+            .catch(() => { /* A new hello also carries the runtime catalog. */ })
+        }
+        const patch = parseRosterPatch(ev.params)
         if (!patch) {
           // An idle recipient can be open here even after its native peer
           // was released. Only its own background commit needs a new page.

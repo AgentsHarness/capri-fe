@@ -181,11 +181,11 @@ export type ToolBody = {
   rawInput?: unknown
 }
 
-// An unanswered agy question has only input, even in a full replay.
+// An unanswered structured question draft has only input, even in a full replay.
 function bodyFilled(b: ToolBody | undefined, raw?: ToolCall): b is ToolBody {
   if (!b) return false
   if (b.hasRawOutput || b.hasContent) return true
-  return raw?.runtimeId === 'agy' && raw.name === 'ask_question' &&
+  return raw?.toolFormat === 'question.draft.v1' &&
     isPlainObj(b.rawInput) && agyQuestions({ rawInput: b.rawInput }).length > 0
 }
 
