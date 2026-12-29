@@ -77,7 +77,7 @@ FE 按当前 Agent、工作区及用户权限显示可用操作。输入 `/` 查
 
 **使用中继必须在自己的服务器上部署 [Capri Hub](https://github.com/AgentsHarness/capri-hub#部署中继)。** Hub 不内置网页。请将 FE 的生产构建产物部署在同一站点，由反向代理区分静态文件和接口。
 
-v1.0.9 使用会话协议 v13。从 v1.0.8 升级时，请同步更新 Host、Hub 和独立部署的 FE，然后刷新浏览器。
+v1.0.10 使用会话协议 v14。从 v1.0.9 升级时，请同步更新 Host、Hub 和独立部署的 FE，然后刷新浏览器。
 
 1. 使用 Node.js 24 和 [`package.json`](package.json) 指定的 pnpm 版本构建：
 
