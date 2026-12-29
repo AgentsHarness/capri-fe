@@ -7,6 +7,7 @@ import { useChatStore } from '../chat'
 import { checkDeliveries, savedPrompts } from './checkDeliveries'
 import { currentTargetKey, setPromptAccount } from './localPrompts'
 import { recoverSession } from './recovery'
+import { sessionInUse } from './workspace'
 
 const { getState: get, setState: set } = useChatStore
 const initial = get()
@@ -136,6 +137,15 @@ describe('断线核对', () => {
     set({ selectedHostId: 'other', hostId: 'other', runtimeHost: 'other', workspaceEpoch: 15 })
     expect(await read).toBe(false)
     expect(get().pending).toEqual([])
+  })
+
+  it('重连发现会话已被占用时结束重试并保留历史', async () => {
+    set({ recovery: { runtimeId: 'grok', reattach: true }, entries: [{ kind: 'user', id: 'old', text: 'hello' }] })
+    vi.mocked(transport.status).mockResolvedValueOnce({ hostId: 'h', ready: true, runtimes: get().runtimes })
+    vi.spyOn(transport, 'sessionResume').mockRejectedValueOnce({ code: 'session_in_use' })
+    expect(await recoverSession(get, set)).toBe(true)
+    expect(sessionInUse(get())).toBe(true)
+    expect(get().entries[0]).toMatchObject({ text: 'hello' })
   })
 
   it('重启后先恢复原会话再读取，不能新建或再次投递', async () => {

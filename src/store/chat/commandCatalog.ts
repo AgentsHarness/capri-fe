@@ -120,7 +120,8 @@ export function readCatalog(get: () => ChatState, set: SetState, kind: Kind, ref
   }).catch((error) => {
     const current = catalog(get(), kind)
     if (current?.pending !== pending) return
-    if (kind === 'commands' && markSessionInUse(get(), set, error)) return
+    const sessionScoped = kind === 'commands' || feature(s, kind)?.session
+    if (sessionScoped && markSessionInUse(get(), set, error)) return
     set((state) => ({ catalogs: { ...state.catalogs, [kind]: { ...current, pending: undefined, error: message(error) } } }))
   })
   const next = { key, pending, ...(advertised ? { data: advertised, live: true } : {}) }

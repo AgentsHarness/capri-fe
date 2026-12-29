@@ -7,7 +7,7 @@ import { extensionScope } from './extensions'
 import { hasPendingInteraction } from './pending'
 import { currentRuntime, extensionGranted } from './runtimes'
 import type { ChatState } from './types'
-import { workspaceCan } from './workspace'
+import { markSessionInUse, workspaceCan } from './workspace'
 
 function nativeProvider(state: ChatState) {
   if (!state.cwd || state.historyLoadError || !commandAccess(state).session) return
@@ -39,7 +39,17 @@ export const nativeFor = paneService((pane) => {
     const provider = nativeProvider(state)
     if (!provider || !state.sessionId || scope !== nativeScope(state, action)) throw new Error('会话或操作权限已变化')
     if (nativeBusy(state, action)) throw new Error('请等待当前回合结束')
-    const result = await transport.providers[provider].native(action, { sessionId: state.sessionId, cwd: state.cwd }, params, signal)
+    const target = { sessionId: state.sessionId, cwd: state.cwd }
+    let result: unknown
+    try {
+      result = await transport.providers[provider].native(action, target, params, signal)
+    } catch (error) {
+      const current = get()
+      if (!signal?.aborted && scope === nativeScope(current, action)) {
+        markSessionInUse(current, useChatStore.setState, error)
+      }
+      throw error
+    }
     if (scope !== nativeScope(get(), action)) throw new Error('会话已切换')
     return result
   }

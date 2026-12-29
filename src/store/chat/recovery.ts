@@ -7,6 +7,7 @@ import { historyDetailParam } from './historyFill'
 import { beginPendingRead } from './pending'
 import { restoreRuntimeMode } from './runtimeModes'
 import { hostDisconnected, viewRuntime } from './runtimes'
+import { markSessionInUse } from './workspace'
 import type { ChatState, SetState } from './types'
 
 export async function recoverSession(get: () => ChatState, set: SetState, active = () => true) {
@@ -27,8 +28,13 @@ export async function recoverSession(get: () => ChatState, set: SetState, active
   if (state.recovery && sessionId && cwd && !row && status.sessionId !== sessionId && status.ready) {
     if (!state.recovery.reattach) set({ recovery: { ...state.recovery, reattach: true } })
     if (!runtimeId || !status.runtimes?.some(item => item.available && item.id === runtimeId)) return false
-    const loaded = await transport.sessionResume({ sessionId, cwd })
-    if (!current() || loaded.runtimeId !== runtimeId) return false
+    try {
+      const loaded = await transport.sessionResume({ sessionId, cwd })
+      if (!current() || loaded.runtimeId !== runtimeId) return false
+    } catch (error) {
+      if (current() && markSessionInUse(get(), set, error)) return true
+      throw error
+    }
     merge = beginPendingRead(get)
     status = await transport.status()
     if (!current() || status.hostId !== state.hostId) return false

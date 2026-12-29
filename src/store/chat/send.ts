@@ -4,6 +4,7 @@ import { canUseImages, modelAccess, readModels } from './modelCatalog'
 import { markSessionInUse, sessionInUse, workspaceCan, workspaceScope } from './workspace'
 import type { ContentBlock } from '../../api/types'
 import { AgentTurnError } from '../../api/client'
+import { UnconfirmedSessionError } from './actions/session'
 import { queueFor, qid, isBashBlocks, promptAttachments, userRowText } from '../promptQueue'
 import type { ChatState, SetState } from './types'
 import { createEmptyStateWorktree } from './emptyWorktree'
@@ -239,6 +240,9 @@ export async function sendPrompt(
       } catch (e) {
         if (get().hostId !== hostAtStart || (creationScope && workspaceScope(get()) !== creationScope)) return
         const msg = e instanceof Error ? e.message : String(e)
+        const detail = e instanceof UnconfirmedSessionError
+          ? `创建结果待确认：${msg}。请先核对会话列表。`
+          : `创建会话失败: ${msg}`
         // worktree 建好了但会话没建起来：把它当成新的工作目录、关掉开关，
         // 重发时直接在它里面建会话——否则重试会再建一个 worktree，把刚建
         // 好的那份留在盘上没人用（newSession 的复位已把 emptyCwd 清掉）。
@@ -255,7 +259,7 @@ export async function sendPrompt(
             : {}),
           entries: [
             ...get().entries,
-            { id: nid(), kind: 'error', text: `创建会话失败: ${msg}${orphaned}` },
+            { id: nid(), kind: 'error', text: detail + orphaned },
           ],
         })
         return

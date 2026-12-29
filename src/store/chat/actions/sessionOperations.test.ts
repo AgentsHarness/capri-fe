@@ -99,6 +99,21 @@ describe('branchActions.forkSession', () => {
     vi.mocked(transport.sessionBranch).mockResolvedValue({ sessionId: 'fork-1', runtimeId: 'grok', cwd: '/w' })
   })
 
+  it('占用时允许复制到新会话，禁止回退、按节点分叉和创建工作树', async () => {
+    const state = makeState()
+    state.sessionInUseScope = workspaceScope(state)
+    const api = bind(state)
+    expect(branchAccess(state)).toMatchObject({ clone: true, fork: false, rewind: false, worktree: false, idle: false })
+    await api.forkSession({ entryId: 'prompt' })
+    await api.forkSession({ worktree: true })
+    expect(transport.sessionBranch).not.toHaveBeenCalled()
+    expect(transport.gitWorktreeResumeSession).not.toHaveBeenCalled()
+    await api.forkSession()
+    expect(transport.sessionBranch).toHaveBeenCalledExactlyOnceWith('s1', 'clone', undefined, { runtimeId: 'grok', cwd: '/w' }, expect.any(String))
+    expect(state.sessionId).toBe('fork-1')
+    expect(state.pendingBranch).toBeUndefined()
+  })
+
   it('busy → toast 且不发请求（回合中途 fork 快照缺尾部输出）', async () => {
     const state = makeState({ conn: 'busy' })
     await bind(state).forkSession({})

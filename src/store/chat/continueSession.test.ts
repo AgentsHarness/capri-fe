@@ -156,6 +156,23 @@ it('Codex 恢复响应缺少权限时通过只读会话状态补齐', async () =
   })
 })
 
+it('恢复写入被拒绝时仍展示历史，重新打开同一会话后恢复操作', async () => {
+  useChatStore.setState(connectedRuntime('dsh', { sessionArchive: true, 'dsh.schedule': true }))
+  vi.mocked(transport.sessionResume).mockRejectedValueOnce({ code: 'session_in_use' }).mockResolvedValueOnce({ runtimeId: 'dsh' })
+  vi.mocked(transport.loadSessionHistory).mockResolvedValue(simplePage())
+  const get = useChatStore.getState
+  await get().continueSession(SID, CWD)
+  expect(sessionInUse(get())).toBe(true)
+  expect(get().historyLoadError).toBeUndefined()
+  expect(get().entries[0]).toMatchObject({ kind: 'user', text: '跑一下' })
+  expect(nativeAllowed(get(), native.schedules)).toBe(false)
+  const retry = get().continueSession(SID, CWD)
+  expect(sessionInUse(get())).toBe(true)
+  expect(transport.sessionResume).toHaveBeenLastCalledWith({ sessionId: SID, cwd: CWD, meta: { capriRetryWriter: true } })
+  await retry
+  expect(nativeAllowed(get(), native.schedules)).toBe(true)
+})
+
 it('原生历史的未完成快照只显示已有消息，重新打开同一会话后重新确认写入权', async () => {
   useChatStore.setState(connectedRuntime('codex', { sessionArchive: true }))
   vi.mocked(transport.sessionResume).mockResolvedValue({ runtimeId: 'codex', busy: false })

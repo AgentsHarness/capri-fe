@@ -174,6 +174,14 @@ describe('history contract', () => {
 })
 
 describe('sessionsRpc.newSession', () => {
+  it('保留 HTTP 200 下 Agent 拒绝创建的错误码和原文', async () => {
+    const error = 'unknown variant in config'
+    const t = rpcThis({ ok: false, code: -32602, error })
+    await expect(sessionsRpc.newSession.call(t)).rejects.toMatchObject({
+      httpStatus: 200, code: -32602, message: error,
+    })
+  })
+
   it('idempotencyKey 进 fetch opts，且不混进请求体', async () => {
     const t = rpcThis({ ok: true, sessionId: 's1' })
     await sessionsRpc.newSession.call(t, { cwd: '/w', idempotencyKey: 'pid-1:session' })

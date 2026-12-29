@@ -17,6 +17,14 @@ export type TransportHandler = (ev: AcpEvent) => void
 export type AgentTurnKind = 'rejected' | 'unreachable'
 
 
+// Hub 的投递码优先于 HTTP 状态，例如 503 也可能明确表示请求尚未转发。
+export function requestDelivery(status?: number, code?: unknown): 'not_delivered' | 'unknown' | undefined {
+  if (code === 'not_delivered' || code === 'idempotency_store_unavailable') return 'not_delivered'
+  if (code === 'unknown' || code === 'idempotency_outcome_unknown' || code === 'idempotency_key_conflict' ||
+      code === 'idempotency_in_progress' || code === 'idempotency_result_unavailable' ||
+      status === 408 || (status != null && status >= 500)) return 'unknown'
+}
+
 export class AgentTurnError extends Error {
   /**
    * 'rejected' — agent 回复了 JSON-RPC 错误（进程活着，只是拒绝了回合）；
@@ -36,14 +44,7 @@ export class AgentTurnError extends Error {
   }
 
   get delivery(): 'not_delivered' | 'unknown' | undefined {
-    if (this.code === 'not_delivered' || this.code === 'idempotency_store_unavailable') {
-      return 'not_delivered'
-    }
-    if (this.code === 'unknown' || this.code === 'idempotency_outcome_unknown' || this.code === 'idempotency_key_conflict' ||
-        this.code === 'idempotency_in_progress' || this.code === 'idempotency_result_unavailable' ||
-        this.status === 408 || (this.status != null && this.status >= 500)) {
-      return 'unknown'
-    }
+    return requestDelivery(this.status, this.code)
   }
 }
 

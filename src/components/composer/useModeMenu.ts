@@ -290,7 +290,6 @@ export function useModeMenu() {
     },
     agentError: grokAgentDraft ? grokCurrent?.error : runtime.error,
     native: runtime.enabled || grokDraft,
-    restoredLabel: selected ? caption : undefined,
     error: runtime.error,
     retry: () => { setModeOpen(true); runtime.retry() },
     disabled: runtime.writing || (runtime.enabled && (!!runtime.reason || (modeOpen && !runtime.state))),

@@ -5,7 +5,7 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { Composer } from './Composer'
 import { useChatStore } from '../../store/chat'
 import { setPromptAccount } from '../../store/chat/localPrompts'
-import { workspaceScope } from '../../store/chat/workspace'
+import { sessionInUse, workspaceScope } from '../../store/chat/workspace'
 import { usePins } from '../../store/historyPins'
 import { watchNativePreferences } from '../../store/chat/nativePreferences'
 import { useUiStore } from '../../store/ui'
@@ -241,15 +241,15 @@ describe('会话被其他客户端占用', () => {
     render(<Composer />)
     expect(transport[source]).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: source === 'runtimeModels' ? '选择模型' : '查看权限' }))
-    await screen.findByText('占用中')
+    expect(await screen.findByRole('button', { name: '重试' })).toBeEnabled()
     expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.queryByText(/重试/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '创建聊天分支' })).toBeNull()
     expect(pushToast).not.toHaveBeenCalled()
     await useChatStore.getState().send('blocked')
     expect(transport.prompt).not.toHaveBeenCalled()
     act(() => useChatStore.setState({ sessionId: 'free' }))
     expect(screen.getByRole('textbox')).toBeEnabled()
-    expect(screen.queryByText('占用中')).toBeNull()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
   })
 
   it('回合中只开放运行时允许的权限，保持 Plan 和沙箱禁用', async () => {
@@ -319,7 +319,7 @@ describe('会话被其他客户端占用', () => {
     await act(async () => reject(Object.assign(new Error('locked'), { code: 'session_in_use' })))
     expect(await screen.findByRole('button', { name: '权限 · 重试' })).toBeEnabled()
     expect(screen.getByRole('textbox')).toBeEnabled()
-    expect(screen.queryByText('占用中')).toBeNull()
+    expect(sessionInUse(useChatStore.getState())).toBe(false)
   })
 })
 

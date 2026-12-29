@@ -85,6 +85,19 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('command discovery through the composer', () => {
+  it('applies ownership errors only to catalogs scoped to this session', async () => {
+    select(extension)
+    const occupied = { code: 'session_in_use' }
+    vi.mocked(transport.providers.catalog.pluginsList).mockRejectedValueOnce(occupied)
+    await readCatalog(get, set, 'plugins')
+    expect(commandAccess(get()).prompt).toBe(true)
+    vi.mocked(transport.providers.catalog.skillsList).mockRejectedValueOnce(occupied)
+    await readCatalog(get, set, 'skills')
+    expect(commandAccess(get()).status).toBe('occupied')
+    await readCatalog(get, set, 'skills', true)
+    expect(transport.providers.catalog.skillsList).toHaveBeenCalledTimes(1)
+  })
+
   it('opens the host plugin inventory before a session exists without reading session lists', async () => {
     select(extension)
     set({ sessionId: undefined, runtimeChoice: extension.id })

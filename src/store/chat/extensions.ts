@@ -2,7 +2,7 @@ import { CAPABILITIES, type ExtensionKey } from '../../api/types/session.generat
 import { runtimeFeatures, type RuntimeFeatures } from './runtimeFeatures'
 import { currentRuntime, extensionGranted } from './runtimes'
 import type { ChatState } from './types'
-import { workspaceCan, workspaceScope } from './workspace'
+import { sessionInUse, workspaceCan, workspaceScope } from './workspace'
 
 export type Extension = Exclude<ExtensionKey, `${string}.manage`>
 
@@ -20,7 +20,7 @@ export function extension(s: ChatState, key: Extension, manage = false): boolean
 }
 
 function sessionReady(s: ChatState) {
-  return !!s.sessionId && !s.historyLoading && !s.newSessionPending
+  return !!s.sessionId && !s.historyLoading && !s.newSessionPending && !sessionInUse(s)
 }
 
 export function sessionExtension(s: ChatState, key: Extension, manage = false) {

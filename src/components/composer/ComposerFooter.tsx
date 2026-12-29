@@ -3,9 +3,8 @@ import { useMemo, useRef } from 'react'
 import { LockKeyhole } from 'lucide-react'
 import { useCodexTheme } from '../../store/theme'
 import { currentRuntime, hostDisconnected, viewRuntime } from '../../store/chat/runtimes'
-import { COLUMN_PAD_X_CLASS, CONTENT_COLUMN_CLASS, COMPOSER_BODY_PAD_LEFT_PX } from '../../theme/layout'
-import { canCycleMode } from '../../store/chat/commandAccess'
-import { AgentIcon } from '../ui/AgentIcon'
+import { branchAccess, canCycleMode, commandAccess } from '../../store/chat/commandAccess'
+import { workspaceScope } from '../../store/chat/workspace'
 import { RuntimeControls } from './RuntimeControls'
 import { isMultilineEnabled } from '../../commands/registry'
 import { Glyphs } from '../../theme/glyphs'
@@ -16,20 +15,47 @@ import { ModeMenu } from './ModeMenu'
 import { AgentModeMenu } from './AgentModeMenu'
 import type { AnchoredMenuPos } from '../../hooks/useAnchoredMenu'
 
-export function SessionInUseNotice({ mode }: { mode?: string }) {
+export function SessionInUseNotice() {
   const { useChatStore } = usePane()
-  const runtime = useChatStore(currentRuntime)
+  const scope = useChatStore(workspaceScope)
+  const cloning = useChatStore(s => s.historyWriteScope === scope)
+  const canRetry = useChatStore(s => commandAccess(s).status === 'occupied' && !!s.cwd &&
+    !s.historyLoading && !s.historyLoadingMore && !s.newSessionPending && !s.hostUpgradeRequired)
+  const supportsClone = useChatStore(s => currentRuntime(s)?.capabilities.clone)
+  const canClone = useChatStore(s => branchAccess(s).clone && s.pendingBranch?.scope !== scope)
+  const retry = () => {
+    const state = useChatStore.getState()
+    if (state.sessionId && state.cwd && workspaceScope(state) === scope && state.historyWriteScope !== scope) {
+      void state.continueSession(state.sessionId, state.cwd)
+    }
+  }
+  const clone = () => {
+    const state = useChatStore.getState()
+    if (workspaceScope(state) === scope) void state.forkSession()
+  }
+  const button = 'min-h-9 rounded-xl px-3 font-medium transition-colors enabled:hover:bg-gn-bg-highlight disabled:opacity-50'
   return (
-    <div role="status" className={`safe-pb pt-2 ${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
-      <div
-        className="flex items-start gap-2 border-t border-gn-prompt-border pt-3 text-[13px] text-gn-muted"
-        style={{ paddingLeft: COMPOSER_BODY_PAD_LEFT_PX }}
-      >
-        <span className="inline-flex shrink-0 items-center gap-1.5 font-medium text-gn-fg2">
-          <LockKeyhole size={14} aria-hidden />占用中
-          {mode && <span className="text-gn-muted">· {mode}</span>}
-        </span>
-        <span>另一个 {runtime && <AgentIcon id={runtime.id} />} {runtime?.name} 客户端正在使用此对话，当前仅可查看。关闭那边的对话后，请在这里重新打开。</span>
+    <div className="@container">
+      <div className="flex flex-col gap-3 rounded-[22px] border border-gn-prompt-border bg-gn-bg-base px-4 pt-4 pb-2
+        text-[14px] leading-[22px] text-gn-fg shadow-[0_2px_8px_rgb(0_0_0/0.04)]
+        @min-[520px]:flex-row @min-[520px]:items-center @min-[520px]:justify-between @min-[520px]:py-4 @min-[520px]:pl-6 @min-[520px]:pr-3">
+        <div role="status" className="flex items-center gap-3">
+          <LockKeyhole size={17} strokeWidth={1.8} className="shrink-0" aria-hidden />
+          <div>
+            <div className="font-semibold">已在另一个应用中打开</div>
+            <div className="mt-0.5 text-gn-muted">请先在那边关闭会话，才能在这里继续。</div>
+          </div>
+        </div>
+        <div className="-mr-1 flex shrink-0 items-center justify-end gap-1 whitespace-nowrap border-t border-gn-prompt-border pt-1.5
+          @min-[520px]:mr-0 @min-[520px]:border-t-0 @min-[520px]:pt-0 @min-[520px]:before:mr-2
+          @min-[520px]:before:h-7 @min-[520px]:before:border-l @min-[520px]:before:border-gn-prompt-border">
+          <button type="button" className={button} onClick={retry} disabled={!canRetry || cloning}>重试</button>
+          {supportsClone && (
+            <button type="button" className={button} onClick={clone} disabled={!canRetry || !canClone} aria-busy={cloning}>
+              {cloning ? '正在创建…' : '创建聊天分支'}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )

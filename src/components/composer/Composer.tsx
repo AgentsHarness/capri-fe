@@ -592,8 +592,22 @@ export function Composer({ guest = false }: { guest?: boolean }) {
     partiallyOverlapsChip,
   })
 
+  const branchNotice = pendingBranch && (
+    <div className="flex items-center gap-2 break-all px-2 py-1 text-xs text-gn-fg2" role="status">
+      <span>已创建 {pendingBranch.sessionId} · {pendingBranch.cwd}</span>
+      {pendingBranch.reopen && <button type="button" className="shrink-0 text-gn-cyan" onClick={pendingBranch.reopen}>重新打开</button>}
+      <button type="button" className="shrink-0" onClick={() => useChatStore.setState({ pendingBranch: undefined })}>关闭</button>
+    </div>
+  )
   // Keep the draft mounted while hiding every prompt control and menu.
-  if (occupied) return <SessionInUseNotice mode={modeMenu.restoredLabel} />
+  if (occupied) return (
+    <div className="safe-pb min-w-0 pt-1" style={gutterPx ? { paddingRight: gutterPx } : undefined}>
+      <div className={`${CONTENT_COLUMN_CLASS} ${COLUMN_PAD_X_CLASS}`}>
+        {branchNotice}
+        <SessionInUseNotice />
+      </div>
+    </div>
+  )
   return (
     <div
       data-disconnected={disconnected || undefined}
@@ -605,11 +619,7 @@ export function Composer({ guest = false }: { guest?: boolean }) {
         {savedDraft.warning}
         <fieldset disabled={disconnected} className="contents">
         <ModeSwitchBanner />
-        {pendingBranch && <div className="flex items-center gap-2 break-all px-2 py-1 text-xs text-gn-fg2" role="status">
-          <span>已创建 {pendingBranch.sessionId} · {pendingBranch.cwd}</span>
-          {pendingBranch.reopen && <button type="button" className="shrink-0 text-gn-cyan" onClick={pendingBranch.reopen}>重新打开</button>}
-          <button type="button" className="shrink-0" onClick={() => useChatStore.setState({ pendingBranch: undefined })}>关闭</button>
-        </div>}
+        {branchNotice}
         {deferredPrompt?.scope === scope && <div className="flex items-center gap-2 px-2 py-1 text-xs text-gn-fg2" role="status">
           <span className="truncate">已保留草稿和暂存内容 · {deferredPrompt.text}</span>
           <button type="button" className="shrink-0 text-gn-cyan" disabled={!!text || !!chips.length || shellMode}

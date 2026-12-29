@@ -16,7 +16,7 @@ import { applyConversationRewind } from '../rewind'
 function source(s: ChatState) {
   const access = branchAccess(s)
   const { sessionId, cwd } = s
-  if (!access.idle || !sessionId || !cwd) throw new Error('会话处理中或当前操作不可用')
+  if (!access.canLeave || !sessionId || !cwd) throw new Error('会话处理中或当前操作不可用')
   return { access, sessionId, cwd, runtimeId: access.runtimeId }
 }
 
@@ -119,7 +119,7 @@ export function branchActions(set: SetState, get: () => ChatState) {
       retries.delete(request)
       const reopen = async () => {
         if (!current(scope) || get().historyWriteScope === scope) return
-        if (!branchAccess(get()).idle) {
+        if (!branchAccess(get()).canLeave) {
           set({ pendingBranch: { scope, sessionId, cwd, reopen } })
           void get().refreshSessionLists()
           pushToast('已创建子会话，源会话空闲后可重新打开')
@@ -140,7 +140,7 @@ export function branchActions(set: SetState, get: () => ChatState) {
           if (!current(scope)) return
           if (!Array.isArray(page.updates)) throw new Error('子会话历史尚未就绪')
           release(scope)
-          if (!branchAccess(get()).idle) throw new Error('源会话正在处理其他操作')
+          if (!branchAccess(get()).canLeave) throw new Error('源会话正在处理其他操作')
           const generation = runtime.sessionSwitchGen + 1
           const switching = get().continueSession(sessionId, cwd, { loaded: { ...loaded, runtimeId: access.runtimeId }, page })
           const destination = captureAsyncScope(get, sessionId, cwd)

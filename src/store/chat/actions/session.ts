@@ -7,6 +7,7 @@ import { agentDefaults, setAgentDefaults } from '../../agentDefaults'
 import { confirmSelection } from '../runtimeModel'
 import { canChooseAgentPreset, draftMode, runtimeModeSnapshot } from '../runtimeModes'
 import type { RuntimeModels } from '../../../api/rpc/runtimes'
+import { requestDelivery } from '../../../api/transport'
 import { workspaceCan, workspaceCwd, workspaceScope } from '../workspace'
 import { repoNameFromCwd } from '../../historyGroups'
 import { loadStr, saveStr } from '../../../lib/storage'
@@ -37,6 +38,17 @@ const RETRY_DELAY_MS = 4000
 const WORKSPACE_MODE_KEY = KEY.workspaceMode
 
 type ListOptions = Parameters<ChatState['refreshSessionLists']>[1]
+
+export class UnconfirmedSessionError extends Error {}
+
+// 仅处理创建请求本身。模型和权限预检发生在提交前，无需核对会话列表。
+function classifyCreationError(error: unknown): never {
+  if (!(error instanceof Error)) throw error
+  const { httpStatus, code } = error as { httpStatus?: number; code?: unknown }
+  const interrupted = error instanceof TypeError || error.name === 'TimeoutError' || error.name === 'AbortError'
+  if (!interrupted && requestDelivery(httpStatus, code) !== 'unknown') throw error
+  throw new UnconfirmedSessionError(error.message || error.name, { cause: error })
+}
 
 function draftSelections(state: ChatState, previousScope: string, update: Partial<ChatState>): Partial<ChatState> {
   if (state.sessionId || !update.emptyCwd) return {}
@@ -583,7 +595,7 @@ export function sessionActions(set: SetState, get: () => ChatState) {
         cwd: startCwd,
         ...(inheritMeta ? { meta: inheritMeta } : {}),
         ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
-      })
+      }).catch(classifyCreationError)
       if (newSessionGen !== runtime.sessionSwitchGen || !isAsyncScopeCurrent(get, hostScope) || workspaceScope(get()) !== creationScope) return
       // 锚定 sessionId，不等 SSE ready（ready 到达时幂等覆盖）。空状态
       // 发送消息时依赖这一点：newSession 返回后即可继续发 prompt。
@@ -655,10 +667,9 @@ export function sessionActions(set: SetState, get: () => ChatState) {
       return undefined
     } catch (error) {
       if (workspaceScope(get()) !== creationScope) return
-      if (error instanceof TypeError || error instanceof Error && /timeout|aborted|unknown|超时|结果未知|断开/i.test(error.message)) {
+      if (error instanceof UnconfirmedSessionError) {
         await get().refreshSessions()
         if (workspaceScope(get()) !== creationScope) return
-        throw new Error('创建结果待确认，请先核对会话列表')
       }
       throw error
     } finally {

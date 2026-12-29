@@ -7,7 +7,10 @@ import { SESSION_PATH } from '../types/session.generated'
 import { parseSessionStats } from './sessionStats'
 import type { TransportCore } from '../transport'
 import type { SessionHistoryPage, SessionHistoryProjected } from '../types'
-import { assertRpcOk, findObjectField, pickSummaryActivityAt, readRpcJson, requireRpcObject, unwrapExtResult, postResult } from './core'
+import {
+  assertRpcOk, findObjectField, isJsonObject, pickSummaryActivityAt, postResult,
+  readRpcJson, requireRpcObject, responseError, unwrapExtResult,
+} from './core'
 import { idempotentBody, newIdempotencyKey } from '../idempotency'
 import type {
   HostStatus,
@@ -227,8 +230,13 @@ export const sessionsRpc = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }, { idempotencyKey: idempotencyKey ?? newIdempotencyKey() })
-    const data = await res.json()
-    if (!res.ok || data.ok === false) throw new Error(data.error || 'session failed')
+    const data = await readRpcJson(res)
+    assertRpcOk(res, data, '创建会话请求失败')
+    if (!isJsonObject(data) || typeof data.sessionId !== 'string' || !data.sessionId.trim()) {
+      throw Object.assign(new Error(responseError(data) || '未收到有效的会话 ID'), {
+        httpStatus: res.status, code: 'unknown',
+      })
+    }
     return data
   },
 

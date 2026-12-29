@@ -14,6 +14,7 @@ import { currentRuntime, soleRuntime } from './runtimes'
 import { restoreRuntimeMode } from './runtimeModes'
 import { buildSessionRowIndex } from './sessionRows'
 import { hasLiveRunningWork } from './topTasks'
+import { markSessionInUse, sessionInUse, workspaceScope } from './workspace'
 export type PreparedSession = {
   loaded: Awaited<ReturnType<Transport['sessionResume']>> & { seededPermission?: PermissionMode }
   page: Awaited<ReturnType<Transport['loadSessionHistory']>>
@@ -24,7 +25,10 @@ export async function resumeTarget(get: () => ChatState, sessionId: string, cwd:
   const { ensureDefaultModeFlags, restoreModeFlags } = modesFor(get)
   const state = get()
   const mode = feature({ ...state, sessionId }, 'mode')
-  if (!mode) return transport.sessionResume({ sessionId, cwd })
+  if (!mode) {
+    const retryWriter = sessionId === state.sessionId && cwd === state.cwd && sessionInUse(state)
+    return transport.sessionResume({ sessionId, cwd, ...(retryWriter && { meta: { capriRetryWriter: true } }) })
+  }
 
   // hello 的 ask 可能只是初始快照。优先使用实时权限和已确认的选择，
   // 仅在两者缺失时等待当前运行时的默认配置，显式 Normal 也算选择。
@@ -64,6 +68,8 @@ export async function continueSession(
     // 换会话：丢弃上一会话窗口期的缓冲残留（旧会话的事件绝不能在新
     // 会话的快照回放里误渲染；loadHistory 会重建，无需保留）。
     clearHistoryWindowBuffer()
+    // Keep the read-only card mounted until the same session confirms access.
+    const retryWriter = sessionId === get().sessionId && cwd === get().cwd && sessionInUse(get())
     // Invalidate in-flight async results from a previous switch.
     const myGen = ++runtime.sessionSwitchGen
     const scope = captureAsyncScope(get, sessionId, cwd)
@@ -95,6 +101,7 @@ export async function continueSession(
       (!state.runtimeHost || state.runtimeHost === state.hostId)
     const saved = !state.guestIdentity && sameHost && row?.cwd === cwd ? row : undefined
     set({
+      sessionInUseScope: retryWriter ? workspaceScope(state) : undefined,
       historyOpen: false,
       draftActive: false,
       newSessionPending: false,
@@ -162,6 +169,7 @@ export async function continueSession(
       // agent actor matches the composer badge.
       const resumeP = (prepared ? Promise.resolve(prepared.loaded) : resumeTarget(get, sessionId, cwd)).then(loaded => {
         if (!current() || epoch !== get().workspaceEpoch) return loaded
+        if (retryWriter) set({ sessionInUseScope: undefined })
         if (loaded.runtimeId) {
           const runtimeId = loaded.runtimeId
           if (saved?.runtimeId && saved.runtimeId !== runtimeId) {
@@ -176,18 +184,31 @@ export async function continueSession(
           }
         }
         return loaded
+      }, error => {
+        // The archive can still be replayed when the runtime refuses a writer.
+        if (current() && epoch === get().workspaceEpoch && markSessionInUse(get(), set, error)) return null
+        throw error
       })
       // 运行中任务必须先于历史回放落地（replayUpdates 跳过仍在跑任务的
       // started 行）：作为 awaitBeforeReplay 传给 loadHistory，与快照的
       // 网络往返重叠，回放应用仍严格等它完成。
       // The registry is authoritative only after the runtime owns the session.
-      const tasksP = resumeP.then(() => current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
+      const tasksP = resumeP.then(loaded => loaded && current() && epoch === get().workspaceEpoch ? get().prefetchRunningTasks(sessionId, cwd) : [], () => [])
       historyP = get().loadHistory(sessionId, cwd, {
         resume: resumeP, awaitBeforeReplay: tasksP, snapshotTools,
         ...(prepared && { page: prepared.page }),
       })
 
       const loaded = await resumeP
+      if (loaded === null) {
+        await historyP
+        snapshotTools.clear()
+        if (current() && epoch === get().workspaceEpoch) {
+          clearHistoryWindowBuffer()
+          set({ historyLoading: false, turnStartedAt: undefined, currentPromptId: undefined, awaitingNext: false })
+        }
+        return
+      }
       // The user may have switched host / opened another session while we
       // were loading — never write this session's data into that view.
       if (!current()) {

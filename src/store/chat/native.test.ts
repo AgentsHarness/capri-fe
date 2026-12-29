@@ -4,7 +4,8 @@ import { matchSlash } from '../../commands/registry'
 import { entryFoldable } from '../../scrollback/entryState'
 import { connectedRuntime } from '../../test/runtime'
 import { useUiStore } from '../ui'
-import { extensionScope } from './extensions'
+import { extensionScope, sessionExtension } from './extensions'
+import { sessionInUse } from './workspace'
 import { nativeAllowed, nativeBusy, runNative } from './native'
 import { findThreadEntry, type ThreadHit } from './threadSearch'
 import { sideText } from './sideQuestion'
@@ -22,7 +23,38 @@ beforeEach(() => {
     'dsh.schedule': true, 'dsh.schedule.manage': true, 'dsh.sidechat': true, 'dsh.sidechat.manage': true,
   }), ...target, conn: 'ready', selectedHostId: 'h', workspace: { version: 1, mkdir: true },
   sessions: [{ ...target, runtimeId: 'dsh' }], guestIdentity: undefined, historyLoading: false, newSessionPending: false,
-  workspaceEpoch: 1, entries: [] })
+  workspaceEpoch: 1, entries: [], sessionInUseScope: undefined })
+})
+
+it('locks DSH on a native read rejection, preserves history and stops subsequent reads', async () => {
+  const entries = [{ id: 'history', kind: 'user' as const, text: 'saved' }]
+  set({ entries })
+  const scope = extensionScope(get())
+  const occupied = { httpStatus: 409, code: 'session_in_use' }
+  native.mockRejectedValueOnce({ httpStatus: 409 }).mockRejectedValueOnce(occupied)
+  await expect(runNative(scope, actions.schedules)).rejects.toMatchObject({ httpStatus: 409 })
+  expect(sessionInUse(get())).toBe(false)
+  await expect(runNative(scope, actions.schedules)).rejects.toBe(occupied)
+  expect(sessionInUse(get())).toBe(true)
+  expect(get().entries).toEqual(entries)
+  expect(sessionExtension(get(), 'dsh.schedule')).toBe(false)
+  await expect(runNative(scope, actions.schedules)).rejects.toThrow()
+  expect(native).toHaveBeenCalledTimes(2)
+})
+
+it('ignores late ownership errors after cancellation or reopening the same session', async () => {
+  const controller = new AbortController()
+  const occupied = { code: 'session_in_use' }
+  native.mockRejectedValue(occupied)
+  const scope = extensionScope(get())
+  const cancelled = runNative(scope, actions.schedules, {}, controller.signal)
+  controller.abort()
+  await expect(cancelled).rejects.toBe(occupied)
+  expect(sessionInUse(get())).toBe(false)
+  const old = runNative(scope, actions.schedules)
+  set({ workspaceEpoch: 2 })
+  await expect(old).rejects.toBe(occupied)
+  expect(nativeAllowed(get(), actions.schedules)).toBe(true)
 })
 
 it('prefills a scoped DSH operation without submitting or carrying hidden branch values', async () => {
