@@ -104,7 +104,7 @@ describe('jumpToPrompt', () => {
   it('目标未加载 → 循环加载到目标轮后返回该轮 user 条目 id', async () => {
     const load = vi.mocked(transport.loadSessionHistory).mockResolvedValue(turn0Page())
     const id = await useChatStore.getState().jumpToPrompt(0)
-    expect(load).toHaveBeenCalledWith(SID, CWD, { offset: 0, limit: 10 })
+    expect(load).toHaveBeenCalledWith(SID, CWD, { offset: 0, limit: 10, detail: 'lite' })
     const s = useChatStore.getState()
     expect(s.historyTurnIdx).toBe(0)
     expect(s.historyLoadedStart).toBe(0)

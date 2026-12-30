@@ -31,7 +31,7 @@ export function StalledTurn() {
   }
 
   return (
-    <div role="alert" className="flex items-center gap-2 rounded-lg bg-gn-orange/10 px-3 py-1 text-xs text-gn-orange">
+    <div role="alert" className="mb-2 flex items-center gap-2 rounded-lg bg-gn-orange/10 px-3 py-1.5 text-xs text-gn-orange">
       <TriangleAlert size={15} aria-hidden className="shrink-0" />
       <span className="min-w-0 flex-1">已 5 分钟没有新进展</span>
       <button type="button" disabled={disabled || pending === stallId} onClick={() => void recover(sessionId, stallId)}
