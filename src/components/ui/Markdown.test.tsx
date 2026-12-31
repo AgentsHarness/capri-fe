@@ -1,3 +1,4 @@
+import { Profiler } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, waitFor } from '@testing-library/react'
 import { Markdown } from './Markdown'
@@ -59,16 +60,38 @@ describe('流式 Markdown', () => {
     expect(code()).toBe(highlighted)
   })
 
-  it('大段补发后完整保留未排版的尾部，收口和空闲帧都不漏字、不重复', () => {
+  it('长回复首包分批排版，每次显示的都是已排好的连续段落', () => {
+    const paragraphs = Array.from({ length: 100 }, (_, i) => '**段落' + i + '**')
+    const container = document.createElement('div')
+    const batches: number[] = []
+    const record = () => {
+      const count = container.querySelectorAll('strong').length
+      expect(container.textContent).toBe(paragraphs.slice(0, count).join('').replaceAll('**', ''))
+      batches.push(count)
+    }
+    render(
+      <Profiler id="markdown" onRender={record}>
+        <Markdown source={paragraphs.join('\n\n')} streaming />
+      </Profiler>,
+      { container },
+    )
+    expect(batches[0]).toBeGreaterThan(0)
+    expect(batches[0]).toBeLessThan(paragraphs.length)
+    expect(batches.at(-1)).toBe(paragraphs.length)
+  })
+
+  it('大段补发在流式期间排版到末尾，收口时复用已完成的段落且不漏字、不重复', () => {
     const paragraphs = Array.from({ length: 48 }, (_, i) => '**段落' + i + '**')
     const source = paragraphs.join('\n\n') + '\n\n~~~ts\nlet x = 42'
-    const view = render(<Markdown source={source} streaming />)
-    expect(view.container.querySelectorAll('strong').length).toBeLessThan(paragraphs.length)
-    expect(view.container.textContent).toContain('let x = 42')
+    const view = render(<Markdown source={paragraphs[0] + '\n\n'} streaming />)
+    view.rerender(<Markdown source={source} streaming />)
+    advance()
+    expect(view.container.querySelectorAll('strong')).toHaveLength(paragraphs.length)
+    expect(view.container.querySelector('pre code')?.textContent).toBe('let x = 42')
+    expect(view.container.textContent).not.toContain('**')
     const first = view.container.querySelector('strong')
-    view.rerender(<Markdown source={source + '\n~~~'} />)
-    expect(view.container.textContent).toContain('let x = 42')
-    for (let i = 0; i < 12; i++) advance(16)
+    view.rerender(<Markdown source={source + '\n~~~\n\n## 完成'} />)
+    expect(view.container.querySelector('h2')).toHaveTextContent('完成')
     expect(view.container.querySelector('strong')).toBe(first)
     expect(view.container.querySelectorAll('strong')).toHaveLength(paragraphs.length)
     expect(view.container.querySelector('pre code')?.textContent).toBe('let x = 42\n')

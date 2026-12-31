@@ -1,4 +1,4 @@
-import { createContext, isValidElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, isValidElement, memo, startTransition, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -356,28 +356,11 @@ function assistantUrl(url: string, key: string) {
 
 /** 解析按短时间窗口合并，文字淡入仍按动画帧推进。 */
 const STREAM_INTERVAL_MS = 64
-const BLOCKS_PER_BATCH = 8
+const BLOCKS_PER_BATCH = 24
 const REMARK_PLAIN = [remarkGfm]
 const REMARK_MATH = [remarkGfm, remarkMath]
 // 引用定义也可以位于引用块或列表内。标签里可能有转义的 ]，由 Markdown 解析器判定。
 const referenceDefinition = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])[ \t])*\[.+\]:/m
-
-/**
- * Schedule work on an idle frame when available; fall back to rAF.
- * Returns a cancel function (idle id / raf id).
- */
-function scheduleIdle(cb: () => void): () => void {
-  const w = window as Window & {
-    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-    cancelIdleCallback?: (id: number) => void
-  }
-  if (typeof w.requestIdleCallback === 'function') {
-    const id = w.requestIdleCallback(cb, { timeout: 200 })
-    return () => w.cancelIdleCallback?.(id)
-  }
-  const raf = requestAnimationFrame(cb)
-  return () => cancelAnimationFrame(raf)
-}
 
 // 只有附件需要在收口时切换到预览。用 context 直接通知链接和图片，
 // 已完成的文字、代码和公式可以一直复用到收口后。
@@ -566,7 +549,9 @@ function useMarkdownStream(source: string, streaming: boolean): MarkdownStream {
   useEffect(() => {
     if (!streaming || !pending) return
     const timer = window.setTimeout(() => {
-      setFrame(splitMarkdownStream(latest.current, frame))
+      // 排版时允许 React 在块之间让出主线程。
+      const next = splitMarkdownStream(latest.current, frame)
+      startTransition(() => setFrame(next))
     }, STREAM_INTERVAL_MS)
     return () => window.clearTimeout(timer)
   }, [streaming, pending, frame])
@@ -592,24 +577,24 @@ const StreamBlocks = memo(function StreamBlocks({
   workspaceFiles,
   actionCards,
 }: Omit<Props, 'source'> & { frame: MarkdownStream }) {
-  const chunks = useMemo(
-    () => frame.tail ? [...frame.blocks, frame.tail] : frame.blocks,
-    [frame],
-  )
-  // 重连或收口时可能一次补齐很多段。按空闲帧补排，剩余文字先完整可见。
+  // 引用式链接和脚注的定义可以出现在任意后续段落，需要共享全文作用域。
+  const fullDocument = !streaming && referenceDefinition.test(frame.source)
+  // 首包和收口也可能一次收到长文。先显示已排好的段落，后续分批追加，
+  // 避免同步排完整篇阻塞输入，或在等待排版时短暂露出 Markdown 原文。
   const [limit, setLimit] = useState(BLOCKS_PER_BATCH)
-  const backlog = chunks.length >= limit
+  const backlog = !fullDocument && frame.blocks.length >= limit
   useEffect(() => {
-    if (backlog) return scheduleIdle(() => setLimit(n => n + BLOCKS_PER_BATCH))
+    if (backlog) startTransition(() => setLimit(limit + BLOCKS_PER_BATCH))
   }, [backlog, limit])
 
-  // 引用式链接和脚注的定义可以出现在任意后续段落，需要共享全文作用域。
-  if (!streaming && referenceDefinition.test(frame.source)) {
+  if (fullDocument) {
     return <MarkdownBody source={frame.source} workspaceFiles={workspaceFiles} actionCards={actionCards} />
   }
+  const chunks = frame.blocks.slice(0, limit)
+  if (frame.tail && !backlog) chunks.push(frame.tail)
   return (
     <>
-      {chunks.slice(0, limit).map((chunk, i) => {
+      {chunks.map((chunk, i) => {
         if (!chunk.trim()) return null
         const active = streaming && i === frame.blocks.length
         if (active && frame.openCode != null) {
@@ -634,9 +619,6 @@ const StreamBlocks = memo(function StreamBlocks({
           />
         )
       })}
-      {chunks.length > limit && (
-        <div className="whitespace-pre-wrap break-words">{chunks.slice(limit).join('')}</div>
-      )}
     </>
   )
 })
