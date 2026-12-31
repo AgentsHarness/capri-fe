@@ -10,6 +10,7 @@ import { clearContinueSessionTimer, runtime } from './globals'
 import { resetToolFillCache } from './historyFill'
 import { persistConfirmedPermission, saveModeFlags, savePlanMode, clearPlanMode } from './modePersist'
 import { sessionInUse, workspaceScope } from './workspace'
+import { hostDisconnected } from './runtimes'
 import { nativeAllowed } from './native'
 import { native } from '../../api/rpc/native'
 
@@ -127,6 +128,16 @@ afterEach(() => {
   clearContinueSessionTimer()
   useChatStore.getState().stopTopTaskPolling()
   useChatStore.setState({ entries: [], sessionId: undefined, cwd: undefined })
+})
+
+it('手动重新打开同一空闲会话，成功的恢复回执解除断线期间的发送限制', async () => {
+  const get = useChatStore.getState
+  useChatStore.setState({ ...connectedRuntime('codex', { sessionArchive: true }), recovery: { runtimeId: 'codex', reattach: true } })
+  vi.mocked(transport.sessionResume).mockResolvedValueOnce({ runtimeId: 'codex' })
+  vi.mocked(transport.loadSessionHistory).mockResolvedValueOnce(simplePage())
+  await get().continueSession(SID, CWD)
+  expect(get().historyLoading).toBe(false)
+  expect(hostDisconnected(get())).toBe(false)
 })
 
 it('回放恢复会话权限和 Plan，旧 Host 无快照时清掉上一条会话的权限', async () => {

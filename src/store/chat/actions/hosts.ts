@@ -23,7 +23,7 @@ import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
 import { markPromptDelivery } from '../send'
 import { sealThought } from '../stream'
-import { hostDisconnected, runtimeCatalog, viewRuntime } from '../runtimes'
+import { hostDisconnected, needsHostHandshake, runtimeCatalog, viewRuntime } from '../runtimes'
 import { restoreRuntimeMode } from '../runtimeModes'
 import { acceptHost, requireHostUpgrade } from '../hostProtocol'
 import { beginPendingRead, syncPendingForSession } from '../pending'
@@ -265,12 +265,13 @@ export function hostActions(set: SetState, get: () => ChatState) {
       }
       // A Hub registry reconnect has no device capabilities. Re-negotiate
       // without applying a foreign session snapshot to the current view.
-      if (sel?.online && !s.runtimeHost && s.conn !== 'connecting') {
+      if (sel?.online && needsHostHandshake(s)) {
         const generation = runtime.sessionSwitchGen
         const merge = beginPendingRead(get)
         const status = await transport.status()
         if (request !== registryRequest || get().selectedHostId !== sel.hostId || get().workspaceEpoch !== s.workspaceEpoch ||
             status.hostId !== sel.hostId || !get().hosts.find((h) => h.hostId === sel.hostId)?.online) return
+        if (s.runtimeHost && (get().conn !== s.conn || !status.ready || status.bootError)) return
         const upgrading = get().hostUpgradeRequired
         if (!acceptHost(set, get(), status)) return
         if (upgrading || (status.sessionId && !get().sessionId && !get().draftActive)) {
@@ -281,7 +282,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
         const detached = s.recovery && s.sessionId && s.cwd && status.ready && status.sessionId !== s.sessionId &&
           !status.roster?.some(item => item.sessionId === s.sessionId) && generation === runtime.sessionSwitchGen
         const connection = get().conn
-        const recovered = (connection === 'error' || connection === 'offline') && status.ready
+        const recovered = connection !== 'ready' && connection !== 'busy' && status.ready
         set({ ...catalog,
           ...(detached ? { recovery: { ...s.recovery, reattach: true } } : {}),
           ...(status.bootError ? { conn: 'error', phaseText: '' }

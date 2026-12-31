@@ -6,7 +6,7 @@ import { captureAsyncScope, isAsyncScopeCurrent } from './globals'
 import { historyDetailParam } from './historyFill'
 import { beginPendingRead } from './pending'
 import { restoreRuntimeMode } from './runtimeModes'
-import { hostDisconnected, viewRuntime } from './runtimes'
+import { hostDisconnected, needsHostHandshake, viewRuntime } from './runtimes'
 import { markSessionInUse } from './workspace'
 import type { ChatState, SetState } from './types'
 
@@ -23,28 +23,30 @@ export async function recoverSession(get: () => ChatState, set: SetState, active
   let merge = beginPendingRead(get)
   let status = await transport.status()
   if (!current() || status.hostId !== state.hostId) return false
+  if (state.recovery && (!status.ready || status.bootError)) return false
   let row = status.roster?.find(item => item.sessionId === sessionId)
-  const runtimeId = state.recovery?.runtimeId ?? viewRuntime(state)
-  if (state.recovery && sessionId && cwd && !row && status.sessionId !== sessionId && status.ready) {
+  const runtimeId = state.recovery?.runtimeId || viewRuntime(state)
+  let resumed: Awaited<ReturnType<typeof transport.sessionResume>> | undefined
+  if (state.recovery && state.recovery.reattach !== false && sessionId && cwd && !row && status.sessionId !== sessionId) {
     if (!state.recovery.reattach) set({ recovery: { ...state.recovery, reattach: true } })
     if (!runtimeId || !status.runtimes?.some(item => item.available && item.id === runtimeId)) return false
     try {
-      const loaded = await transport.sessionResume({ sessionId, cwd })
-      if (!current() || loaded.runtimeId !== runtimeId) return false
+      resumed = await transport.sessionResume({ sessionId, cwd })
+      if (!current() || resumed.runtimeId !== runtimeId) return false
     } catch (error) {
       if (current() && markSessionInUse(get(), set, error)) return true
       throw error
     }
     merge = beginPendingRead(get)
     status = await transport.status()
-    if (!current() || status.hostId !== state.hostId) return false
+    if (!current() || status.hostId !== state.hostId || !status.ready || status.bootError) return false
     row = status.roster?.find(item => item.sessionId === sessionId)
-    if (!row) return false
   }
   if (row && ((runtimeId && row.runtimeId !== runtimeId) || (cwd && row.cwd && row.cwd !== cwd))) return false
-  if (get().recovery?.reattach && row) {
+  // 名册只列驻留会话。空闲会话 resume 成功后要等下一次发送才会启动进程。
+  if (get().recovery?.reattach && (row || resumed)) {
     set({ recovery: { ...get().recovery, reattach: false } })
-    restoreRuntimeMode(get, set, row.runtimeMode)
+    restoreRuntimeMode(get, set, row?.runtimeMode ?? resumed?.modes)
     void get().refreshGitInfo()
   }
   const pending = merge(status.pendingRequests)
@@ -96,8 +98,9 @@ export function watchRecovery(get: () => ChatState, set: SetState, api: StoreApi
       timer = undefined
       if (document.hidden || !navigator.onLine || get().guestIdentity || get().hostUpgradeRequired) return
       try {
-        if (get().mode === 'hub' && !get().runtimeHost && get().layerErrors.hub?.id !== 'hub-ws') {
-          await get().refreshHosts()
+        const state = get()
+        if (state.mode === 'hub' && needsHostHandshake(state) && state.layerErrors.hub?.id !== 'hub-ws') {
+          await state.refreshHosts()
         }
         if (ticket !== generation) return
         if (await recoverSession(get, set, () => ticket === generation)) {
@@ -113,18 +116,21 @@ export function watchRecovery(get: () => ChatState, set: SetState, api: StoreApi
     }, delay)
   }
   const unsubscribe = api.subscribe((state, previous) => {
-    if (state.hostId !== previous.hostId || state.sessionId !== previous.sessionId || state.guestIdentity !== previous.guestIdentity) {
+    const hostChanged = state.hostId !== previous.hostId || state.guestIdentity !== previous.guestIdentity
+    const sessionChanged = state.sessionId !== previous.sessionId
+    if (hostChanged || sessionChanged) {
       cancel()
       if (state.recovery) set({ recovery: undefined })
+      if (hostChanged) return
     }
     if (!state.hostId || state.guestIdentity || state.hostUpgradeRequired) return
     if (state.runtimeHost === state.hostId && !state.historyLoading) {
       if (!previous.runtimeHost && state.recovery) schedule(100)
-    } else if (!state.runtimeHost && (previous.runtimeHost || state.conn === 'error' || state.layerErrors.hub)) {
-      if (!state.recovery) {
-        set({ recovery: { runtimeId: previous.sessionId ? viewRuntime(previous) : undefined } })
-        schedule(1000)
-      }
+    } else if (!state.runtimeHost && (previous.runtimeHost || sessionChanged || state.conn === 'error' || state.layerErrors.hub)) {
+      if (get().recovery && !previous.runtimeHost) return
+      const target = sessionChanged ? get() : previous
+      set({ recovery: { runtimeId: target.sessionId ? viewRuntime(target) : undefined } })
+      schedule(1000)
     }
   })
   const offline = () => {

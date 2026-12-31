@@ -10,7 +10,7 @@ import { modesFor, permissionSeedMeta, sessionModeFlags } from './modePersist'
 import { sessionModesPatch } from './modeApply'
 import { isKnownPermissionMode, normalizePermissionMode, type PermissionMode } from './modeView'
 import { applySessionModelState, parseConfigOptions } from './model'
-import { currentRuntime, soleRuntime } from './runtimes'
+import { currentRuntime, soleRuntime, viewRuntime } from './runtimes'
 import { restoreRuntimeMode } from './runtimeModes'
 import { buildSessionRowIndex } from './sessionRows'
 import { hasLiveRunningWork } from './topTasks'
@@ -172,6 +172,11 @@ export async function continueSession(
         if (retryWriter) set({ sessionInUseScope: undefined })
         if (loaded.runtimeId) {
           const runtimeId = loaded.runtimeId
+          // 手动重开同一会话不会触发 sessionId 变更，成功回执已确认本次连接的归属。
+          if (state.recovery?.reattach && get().recovery === state.recovery &&
+              state.sessionId === sessionId && state.cwd === cwd && (state.recovery.runtimeId || viewRuntime(state)) === runtimeId) {
+            set({ recovery: undefined })
+          }
           if (saved?.runtimeId && saved.runtimeId !== runtimeId) {
             set({ currentModelId: undefined, modelName: undefined, reasoningEffort: undefined })
           }

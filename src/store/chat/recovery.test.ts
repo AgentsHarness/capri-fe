@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '../../api/client'
 import { AgentTurnError } from '../../api/transport'
 import type { SessionHistoryPage } from '../../api/types/history'
+import { CAPABILITY_VERSION } from '../../api/types/session.generated'
 import { connectedRuntime } from '../../test/runtime'
 import { useChatStore } from '../chat'
 import { checkDeliveries, savedPrompts } from './checkDeliveries'
 import { currentTargetKey, setPromptAccount } from './localPrompts'
-import { recoverSession } from './recovery'
+import { recoverSession, watchRecovery } from './recovery'
+import { hostDisconnected } from './runtimes'
 import { sessionInUse } from './workspace'
 
 const { getState: get, setState: set } = useChatStore
@@ -33,6 +35,79 @@ afterEach(() => {
 })
 
 describe('断线核对', () => {
+  const online = { hosts: [{ hostId: 'h', hostName: 'Host', online: true }] }
+  const ready = { hostId: 'h', ready: true, capabilityVersion: CAPABILITY_VERSION, runtimes: connectedRuntime().runtimes }
+
+  it('空闲会话恢复成功后即使不驻留也能发送，补拉历史失败只重试读取', async () => {
+    set({ recovery: { runtimeId: 'grok', reattach: true } })
+    vi.mocked(transport.status).mockResolvedValue({ ...ready, roster: [] })
+    const resume = vi.spyOn(transport, 'sessionResume').mockResolvedValue({ runtimeId: 'grok' })
+    vi.spyOn(transport, 'loadSessionHistory').mockRejectedValueOnce(new Error('503')).mockResolvedValue({ updates: [] })
+    const prompt = vi.spyOn(transport, 'prompt').mockResolvedValue(undefined)
+    await expect(recoverSession(get, set)).rejects.toThrow('503')
+    expect(hostDisconnected(get())).toBe(false)
+    expect(await recoverSession(get, set)).toBe(true)
+    expect(resume).toHaveBeenCalledOnce()
+    expect(prompt).not.toHaveBeenCalled()
+    await get().send('继续')
+    expect(prompt).toHaveBeenCalledExactlyOnceWith([{ type: 'text', text: '继续' }], expect.objectContaining({ sessionId: 'same' }))
+  })
+
+  it('恢复回执与新名册的目录冲突时继续禁止发送', async () => {
+    set({ recovery: { runtimeId: 'grok', reattach: true } })
+    vi.mocked(transport.status).mockResolvedValueOnce(ready).mockResolvedValueOnce({ ...ready,
+      roster: [{ sessionId: 'same', runtimeId: 'grok', cwd: '/other', busy: false, awaitingInput: false, state: 'idle' }],
+    })
+    vi.spyOn(transport, 'sessionResume').mockResolvedValue({ runtimeId: 'grok' })
+    expect(await recoverSession(get, set)).toBe(false)
+    expect(hostDisconnected(get())).toBe(true)
+  })
+
+  it.each([undefined, '启动失败'])('Hub 重连后 Host 未就绪，漏掉 ready 事件也会重新握手 %s', async bootError => {
+    vi.useFakeTimers()
+    set({ mode: 'hub' })
+    vi.spyOn(transport, 'listHosts').mockResolvedValue(online)
+    const status = { ...ready, sessionId: 'same' }
+    vi.mocked(transport.status).mockResolvedValueOnce({ ...status, ready: false, bootError }).mockResolvedValue(status)
+    vi.spyOn(transport, 'loadSessionHistory').mockResolvedValue({ updates: [] })
+    const recovery = watchRecovery(get, set, useChatStore)
+    try {
+      get().handleEvent({ type: 'hub_conn', online: false })
+      get().handleEvent({ type: 'hub_conn', online: true })
+      await get().refreshHosts(online)
+      expect(hostDisconnected(get())).toBe(true)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(hostDisconnected(get())).toBe(false)
+      expect(get().recovery).toBeUndefined()
+      expect(get().layerErrors.host).toBeUndefined()
+    } finally {
+      recovery.stop()
+      vi.useRealTimers()
+    }
+  })
+
+  it('重连握手失败后切换会话，新视图继续核对同一 Host', async () => {
+    vi.useFakeTimers()
+    set({ mode: 'hub' })
+    vi.spyOn(transport, 'listHosts').mockResolvedValue(online)
+    vi.mocked(transport.status).mockRejectedValueOnce(new Error('503')).mockResolvedValue({ ...ready, sessionId: 'next' })
+    vi.spyOn(transport, 'loadSessionHistory').mockResolvedValue({ updates: [] })
+    const recovery = watchRecovery(get, set, useChatStore)
+    try {
+      get().handleEvent({ type: 'hub_conn', online: false })
+      get().handleEvent({ type: 'hub_conn', online: true })
+      await get().refreshHosts(online)
+      set({ sessionId: 'next', cwd: '/next' })
+      expect(hostDisconnected(get())).toBe(true)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(hostDisconnected(get())).toBe(false)
+      expect(get().sessionId).toBe('next')
+    } finally {
+      recovery.stop()
+      vi.useRealTimers()
+    }
+  })
+
   it('回到同一 Codex 会话时保留窗口读数，再用最新统计校正离线期间的变化', async () => {
     set({ ...connectedRuntime('codex', { sessionStats: true }), usage: { used: 40, size: 100 },
       entries: [{ kind: 'user', id: 'old', text: 'hello' }] })

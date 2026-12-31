@@ -8,6 +8,7 @@ import type { ChatState, SetState } from './types'
 import type { RuntimeStatus } from '../../api/hostSettings'
 
 export type RuntimeSelection = {
+  /** reattach 缺省时待核对，true 等待恢复，false 已确认归属、只需补齐历史和队列。 */
   recovery?: { runtimeId?: string; reattach?: boolean }
   runtimeHost?: string
   workspace?: WorkspaceCapabilities
@@ -113,6 +114,12 @@ export function hostRuntimes(state: RuntimeView): RuntimeInfo[] | undefined {
 export function hostDisconnected(state: ChatState) {
   return !!state.recovery?.reattach || (state.conn !== 'ready' && state.conn !== 'busy') || !state.hostId ||
     state.runtimeHost !== state.hostId || (!!state.selectedHostId && state.selectedHostId !== state.hostId)
+}
+
+// 首次连接由 switchHost 握手。重连时启动中的快照也有 runtimeHost，漏掉 ready 后仍需再查。
+export function needsHostHandshake(state: ChatState) {
+  if (!state.runtimeHost && state.conn !== 'connecting') return true
+  return !!state.recovery && state.conn !== 'ready' && state.conn !== 'busy'
 }
 
 export function currentRuntime(state: RuntimeView): RuntimeInfo | undefined {
