@@ -630,6 +630,11 @@ dialog.gn-link-dialog {
 .gn-md > :last-child {
   margin-bottom: 0;
 }
+.gn-md .katex-display {
+  overflow-x: auto;
+  padding-block: 0.2em;
+  scrollbar-width: thin;
+}
 
 /* Code-block syntax highlighting — Tokyo Night token palette (the TUI's
    syntect tmTheme) on the existing code-surface token. rehype-highlight

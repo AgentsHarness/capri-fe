@@ -217,6 +217,19 @@ describe('Markdown math', () => {
     expect(container.querySelector('pre')).toBeNull()
   })
 
+  it('历史消息中代码块之后的多行公式和短公式都能排版', async () => {
+    const source = [
+      '```text', '\\[example\\]', '```', '',
+      '由此定义待补偿对象序列：', '',
+      '\\[', 'F= [v\\in D(t)\\mid', 'C(v)=\\mathrm{KEEP\\_WORLD\\_POSITION}]', '\\]', '',
+      '在这个例子中：', '', '\\[ F=[sensor] \\]',
+    ].join('\n')
+    const { container } = render(<Markdown source={source} />)
+    await waitFor(() => expect(container.querySelectorAll('.katex-display')).toHaveLength(2))
+    expect(container.querySelector('pre code')).toHaveTextContent('\\[example\\]')
+    expect(container.querySelector('.katex-display annotation')).toHaveTextContent('v\\in D(t)\\mid C(v)')
+  })
+
   it('代码内的 $ 不渲染为数学', () => {
     const { container } = render(<Markdown source={'`$x$`\n\n```\n$y$\n```'} />)
     expect(container.querySelector('.katex')).toBeNull()

@@ -179,7 +179,7 @@ export function normalizeMathDelimiters(src: string): string {
   type State =
     | { kind: 'normal' }
     | { kind: 'inline'; run: number }
-    | { kind: 'fenced'; ch: string; len: number }
+    | { kind: 'fenced'; fence: string }
   let state: State = { kind: 'normal' }
   let atLineStart = true
 
@@ -189,10 +189,9 @@ export function normalizeMathDelimiters(src: string): string {
         // Fence open: up to 3 spaces, then a run of ≥3 backticks/tildes.
         const m = /^[ \t]{0,3}(`{3,}|~{3,})/.exec(src.slice(i))
         if (m) {
-          const run = m[1]
           out += src.slice(i, i + m[0].length)
           i += m[0].length
-          state = { kind: 'fenced', ch: run[0], len: run.length }
+          state = { kind: 'fenced', fence: m[1] }
           atLineStart = false
           continue
         }
@@ -208,8 +207,8 @@ export function normalizeMathDelimiters(src: string): string {
         let j = i
         while (j < n && src[j] === '`') j++
         out += src.slice(i, j)
-        i = j
         state = { kind: 'inline', run: j - i }
+        i = j
         atLineStart = false
         continue
       }
@@ -362,21 +361,13 @@ export function normalizeMathDelimiters(src: string): string {
         out += src.slice(start, i) // EOF inside code
       }
     } else {
-      // Fenced code: copy verbatim until a close fence at line start.
-      if (atLineStart) {
-        const m = new RegExp(`^[ \\t]{0,3}${state.ch}{${state.len},}[ \\t]*$`).exec(
-          src.slice(i),
-        )
-        if (m) {
-          out += src.slice(i, i + m[0].length)
-          i += m[0].length
-          state = { kind: 'normal' }
-          atLineStart = false
-          continue
-        }
-      }
+      // Match the closing fence against this line, not the rest of the message.
       const start = i
       while (i < n && src[i] !== '\n') i++
+      if (atLineStart) {
+        const close = /^[ \t]{0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(src.slice(start, i))
+        if (close?.[1].startsWith(state.fence)) state = { kind: 'normal' }
+      }
       if (i < n) {
         i += 1 // include the newline
         atLineStart = true

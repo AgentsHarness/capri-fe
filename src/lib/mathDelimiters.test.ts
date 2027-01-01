@@ -49,4 +49,14 @@ describe('normalizeMathDelimiters', () => {
   it('$ 转义美元不是开符', () => {
     expect(normalizeMathDelimiters('\\$5')).toBe('\\$5')
   })
+
+  it('只在匹配的行内代码结束后恢复同一行的公式转换', () => {
+    const code = '``a`\\(b\\)``'
+    expect(normalizeMathDelimiters(code + ' \\(x\\)')).toBe(code + ' $x$')
+  })
+
+  it('围栏必须同类、足够长且独占一行才能结束代码块', () => {
+    const code = '~~~~text\r\n~~~\r\n```\r\n~~~~ more\r\n\\[x\\]\r\n  ~~~~~ \r\n'
+    expect(normalizeMathDelimiters(code + '\\[y\\]')).toBe(code + '$$\ny\n$$')
+  })
 })
