@@ -231,6 +231,35 @@ describe('Markdown math', () => {
 })
 
 describe('静态 Markdown', () => {
+  it('助手回复中未标语言的流程图只在围栏闭合后绘制，显式 text 代码块保留源码', async () => {
+    const diagram = 'flowchart TD\n    A[读取独立验收标准] --> B[创建 Blender 场景临时副本]\n\n    style A fill:#fff2cc,stroke:#d6b656\n'
+    const open = '```\n' + diagram
+    const view = render(<Markdown workspaceFiles source={open} streaming />)
+    expect(view.container.querySelector('pre code')).toHaveTextContent('flowchart TD')
+    view.rerender(<Markdown workspaceFiles source={open + '```'} />)
+    await waitFor(() => expect(view.container.querySelector('svg')).toBeInTheDocument())
+    view.rerender(<Markdown workspaceFiles source={'```text\n' + diagram + '```'} />)
+    expect(view.container.querySelector('pre code')).toHaveTextContent('flowchart TD')
+  })
+
+  it.each([
+    '1. 流程\n\n   ```mermaid\n   flowchart TD\n       A --> B\n   ```',
+    '> > ~~~mermaid\r\n> > flowchart TD\r\n> >     A --> B\r\n> > ~~~~',
+    '````mermaid\nflowchart TD\n    A --> B\n````',
+  ])('按 Markdown 解析出的围栏渲染 Mermaid，替换整个代码块 %s', async source => {
+    const { container } = render(<Markdown source={source} />)
+    await waitFor(() => expect(container.querySelector('svg')).toBeInTheDocument())
+    expect(container.querySelector('pre')).toBeNull()
+  })
+
+  it('相同源码的第二个 Mermaid 围栏尚未闭合时只渲染第一张图', async () => {
+    const open = '```mermaid\nflowchart TD\n    A --> B\n'
+    const { container } = render(<Markdown source={open + '```\n\n' + open} />)
+    await waitFor(() => expect(container.querySelector('svg')).toBeInTheDocument())
+    expect(container.querySelectorAll('svg')).toHaveLength(1)
+    expect(container.querySelector('pre code')).toHaveTextContent('A --> B')
+  })
+
   it('长文档中的链接能使用另一段引用块里的定义', async () => {
     const doc = [
       '## 概述',

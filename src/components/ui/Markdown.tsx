@@ -4,7 +4,6 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import type { Components, ExtraProps } from 'react-markdown'
-import type { Mermaid } from 'mermaid'
 import { useActiveTheme } from '../../store/theme'
 import { createModuleHook } from '../../hooks/useLazyModule'
 import { normalizeMathDelimiters } from '../../lib/mathDelimiters'
@@ -22,13 +21,8 @@ const codeClass = 'my-2 overflow-x-auto rounded bg-gn-bg-code px-2.5 py-2 font-m
  * `rendering diagram…` status, source fallback on failure / open fence).
  * ---------------------------------------------------------------------- */
 
-/** Lazy mermaid module handle: only loaded when a closed ```mermaid fence
- *  actually renders, so the ~1MB library never lands in the main bundle. */
-let mermaidModule: Promise<Mermaid> | null = null
-function loadMermaid(): Promise<Mermaid> {
-  mermaidModule ??= import('mermaid').then((m) => m.default)
-  return mermaidModule
-}
+// 与其他排版插件共享加载策略，首次请求失败后允许后续图表重新加载。
+const useMermaid = createModuleHook(async () => (await import('mermaid')).default)
 
 /** Unique per-instance render ids (mermaid rejects duplicate diagram ids). */
 let diagramSeq = 0
@@ -38,41 +32,13 @@ type MermaidStatus =
   | { kind: 'ready'; svg: string }
   | { kind: 'error' }
 
-/** Normalize a mermaid source for comparison (CRLF→LF, drop trailing NLs). */
-function normalizeSource(s: string): string {
-  return s.replace(/\r\n/g, '\n').replace(/\n+$/, '')
-}
-
-/**
- * Bodies of *closed* ```mermaid fences in `source`, in document order.
- *
- * An unterminated fence (mid-stream tail) is never included, so streaming
- * blocks keep showing boxed source until the fence closes — the same rule as
- * the TUI's `MermaidContent` detection. Blockquote-nested fences
- * (`> ```mermaid`) are matched and de-prefixed, like the TUI's clean source.
- */
-function closedMermaidBodies(source: string): Set<string> {
-  const set = new Set<string>()
-  const lines = source.replace(/\r\n/g, '\n').split('\n')
-  const isOpen = (line: string) =>
-    /^[ \t]*(?:>[ \t]*)?```[ \t]*mermaid(?:[ \t].*)?$/i.test(line)
-  const isClose = (line: string) => /^[ \t]*(?:>[ \t]*)?```[ \t]*$/.test(line)
-  let i = 0
-  while (i < lines.length) {
-    if (!isOpen(lines[i])) {
-      i++
-      continue
-    }
-    const body: string[] = []
-    let j = i + 1
-    while (j < lines.length && !isClose(lines[j])) {
-      body.push(lines[j].replace(/^[ \t]*>[ \t]?/, ''))
-      j++
-    }
-    if (j < lines.length) set.add(normalizeSource(body.join('\n')))
-    i = j + 1
-  }
-  return set
+// Markdown 已经处理了列表、引用、缩进和围栏长度。非空代码的文本末尾
+// 会补一个换行，因此闭合时行跨度恰好比正文行数多一行。未闭合但以
+// 换行结尾时，节点也会跨到下一行，此时结束位置在第 1 列。
+function hasClosingFence(node: ExtraProps['node'], text: string) {
+  if (!node?.position || !text) return false
+  const { start, end } = node.position
+  return end.column > 1 && end.line - start.line === text.split(/\r\n?|\n/).length
 }
 
 /** Plain text of a code node's children (strings only — highlighted blocks
@@ -119,12 +85,14 @@ function downloadUrl(url: string, filename: string) {
 }
 
 function MermaidDiagram({ source }: { source: string }) {
+  const [mermaid] = useMermaid(true)
   const { family, polarity } = useActiveTheme()
   const codex = family.id === 'codex'
   const mermaidTheme = polarity === 'light' ? 'default' : 'dark'
   const [status, setStatus] = useState<MermaidStatus>({ kind: 'rendering' })
 
   useEffect(() => {
+    if (!mermaid) return
     let cancelled = false
     const id = `gn-mermaid-${++diagramSeq}`
     // 源/主题变了先回到 rendering：否则 status 仍是上一次的 ready，
@@ -132,8 +100,7 @@ function MermaidDiagram({ source }: { source: string }) {
     setStatus({ kind: 'rendering' })
     void (async () => {
       try {
-        const mermaid = await loadMermaid()
-        mermaid.initialize({ startOnLoad: false, theme: mermaidTheme })
+        mermaid.initialize({ startOnLoad: false, theme: mermaidTheme, suppressErrorRendering: true })
         const { svg } = await mermaid.render(id, source)
         if (!cancelled) setStatus({ kind: 'ready', svg })
       } catch {
@@ -143,15 +110,18 @@ function MermaidDiagram({ source }: { source: string }) {
     return () => {
       cancelled = true
     }
-  }, [source, mermaidTheme])
+  }, [source, mermaidTheme, mermaid])
 
-  // Render failure → boxed source fallback (TUI semantics for unsupported
-  // diagrams): no diagram, no affordance row.
-  if (status.kind === 'error') {
+  if (mermaid === null || status.kind === 'error') {
     return (
-      <pre className={codeClass}>
-        <code className="language-mermaid text-gn-fg2">{source}</code>
-      </pre>
+      <>
+        <div role="status" className="text-xs text-gn-muted">
+          {mermaid === null ? 'Mermaid 加载失败，请刷新页面重试' : 'Mermaid 渲染失败'}
+        </div>
+        <pre className={codeClass}>
+          <code className="language-mermaid text-gn-fg2">{source}</code>
+        </pre>
+      </>
     )
   }
 
@@ -436,8 +406,7 @@ function RichMarkdownBody({
   // Delimiter normalization runs on the RAW source (before markdown
   // parsing) so `\(…\)` / `\[…\]` / `$$…$$` reach remark-math in canonical
   // `$` form. remark-math keeps math content raw, so backslashes survive
-  // without escaping. Mermaid detection keeps using the raw source — the
-  // normalizer copies fenced/inline code verbatim, so both views agree.
+  // without escaping.
   const normalized = useMemo(
     () => (/[$\\]/.test(source) ? normalizeMathDelimiters(source) : source),
     [source],
@@ -454,11 +423,6 @@ function RichMarkdownBody({
     ],
     [smoothStream, katex, syntax, dollars, fenced, openFence],
   )
-  // 同一篇正文的排版插件陆续就绪时，复用已有图表，避免重新挂载并绘制。
-  const closedMermaid = useMemo(
-    () => /mermaid/i.test(source) ? closedMermaidBodies(source) : undefined,
-    [source],
-  )
   const components = useMemo<Components>(() => ({
     ...baseComponents,
     ...(rows && rowComponents[rows]),
@@ -469,13 +433,9 @@ function RichMarkdownBody({
       const classes = className?.split(/\s+/)
       const language = classes?.find(token => token.startsWith('language-'))
       if (language) {
-        if (closedMermaid && language.toLowerCase() === 'language-mermaid') {
-          const text = nodeText(children)
-          if (closedMermaid.has(normalizeSource(text))) return <MermaidDiagram source={text} />
-        }
         // 由解析结果触发下载。行内代码和 shell 里的 $ 不会加载 KaTeX，
         // 未闭合的嵌套围栏仍然等到收口才高亮。加载失败时保留代码原文。
-        const highlight = !openFence && !classes?.includes('hljs')
+        const highlight = !openFence && language.toLowerCase() !== 'language-mermaid' && !classes?.includes('hljs')
         const load = language === 'language-math' ? loadKatex : highlight ? loadSyntax : undefined
         return <code ref={load} className={`${className} text-gn-fg2`}>{children}</code>
       }
@@ -485,19 +445,23 @@ function RichMarkdownBody({
         </code>
       )
     },
-    pre: ({ children }) => {
-      // MermaidDiagram replaces the whole code box — don't wrap it in <pre>.
-      if (isValidElement(children) && children.type === MermaidDiagram) {
-        return children
-      }
+    pre: ({ node, children }) => {
       const block = <pre className={codeClass}>{children}</pre>
-      if (actionCards && isValidElement<{ className?: string; children: ReactNode }>(children) &&
-        children.props.className?.toLowerCase().split(/\s+/).includes('language-action-card')) {
+      if (!isValidElement<{ className?: string; children: ReactNode }>(children)) return block
+      const classes = children.props.className?.toLowerCase().split(/\s+/)
+      const mermaid = classes?.includes('language-mermaid')
+      if (mermaid || (workspaceFiles && !classes)) {
+        const text = nodeText(children.props.children)
+        // 有些助手只写三反引号，缺少语言时要求同时具备流程图头和连线。
+        const flowchart = /^\s*flowchart[ \t]+(?:TD|TB|BT|LR|RL);?[ \t]*\r?\n/.test(text) && /-->|==>|-\.->/.test(text)
+        if ((mermaid || flowchart) && hasClosingFence(node, text)) return <MermaidDiagram source={text} />
+      }
+      if (actionCards && classes?.includes('language-action-card')) {
         return <AssistantActionCard source={nodeText(children.props.children)}>{block}</AssistantActionCard>
       }
       return block
     },
-  }), [actionCards, closedMermaid, loadKatex, loadSyntax, openFence, rows, workspaceFiles])
+  }), [actionCards, loadKatex, loadSyntax, openFence, rows, workspaceFiles])
 
   return (
     <ReactMarkdown

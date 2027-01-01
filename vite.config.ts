@@ -30,6 +30,12 @@ export default defineConfig({
         // 和语言包跟随动态入口拆分，避免命令行的 bash 高亮引入所有语言。
         codeSplitting: {
           groups: [
+            // Mermaid 的动态导入也要用预加载函数。如果它落进入口包，
+            // 每次业务代码更新都会改掉图表分包的 URL，旧页面就无法首次加载。
+            {
+              name: 'preload-helper',
+              test: /vite[\\/]preload-helper\.js$/,
+            },
             {
               name: 'react-vendor',
               test: /node_modules[\\/](react|react-dom|scheduler|use-sync-external-store)[\\/]/,
