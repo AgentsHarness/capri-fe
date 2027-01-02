@@ -18,6 +18,7 @@ import { selectRuntimeModel } from '../runtimeModel'
 import { toastFor } from '../../toast'
 import { uiFor } from '../../ui'
 import { KEY } from '../../../lib/keys'
+import { peekDeepLink } from '../../../lib/deepLink'
 import { initialPaneView } from '../../../lib/splitPane'
 import { blockGuestWrite, isGuestState } from '../guestMode'
 import { turnIsLive } from '../turnStatus'
@@ -341,6 +342,8 @@ export function hostActions(set: SetState, get: () => ChatState) {
     const localId = transport.getLocalHostId()
     const local = localId ? hosts.find((h) => h.hostId === localId) : undefined
     const paneHost = target?.hostId
+    const deepLinkHostId = !paneHost ? peekDeepLink()?.hostId : undefined
+    const deepLinkHost = deepLinkHostId ? hosts.find((h) => h.hostId === deepLinkHostId) : undefined
     const saved = paneHost ?? loadStr(KEY.host)
     const remembered = saved ? hosts.find((h) => h.hostId === saved) : undefined
     const first = transport.getLocalBase()
@@ -350,6 +353,7 @@ export function hostActions(set: SetState, get: () => ChatState) {
       : local
     const pick =
       (paneHost ? remembered : undefined) ??
+      deepLinkHost ??
       first ??
       remembered ??
       hosts.find((h) => h.hostId === defaultHostId) ??

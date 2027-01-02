@@ -53,6 +53,7 @@ export function useStickyPin(
   wsBarElRef: MutableRefObject<HTMLDivElement | null>,
   wsBarH: number,
   userById: Map<string, ScrollEntry>,
+  onStickyOffset?: (offset: number) => void,
 ) {
   const userEls = useRef<UserRow[]>([])
   const indexUserRows = useCallback(() => {
@@ -65,7 +66,7 @@ export function useStickyPin(
     }
     userEls.current = rows
   }, [boxRef, userById])
-  const { pinnedId, bandRef, updateBand } = useStickyBand()
+  const { pinnedId, bandRef, updateBand } = useStickyBand(onStickyOffset)
   const pinned = pinnedId === null ? null : userById.get(pinnedId) ?? null
   const [navActiveId, setNavActiveId] = useState<string | null>(null)
   const navJump = useRef<{ id: string; scrollTop: number; lastVisibleId: string } | null>(null)

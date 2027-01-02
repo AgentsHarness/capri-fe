@@ -21,6 +21,7 @@ import {
   type GroupScope,
   type GroupSpan,
 } from '../../scrollback/verbGroup'
+import { ENTER_ANIMATION_MS } from './useEnteringEntries'
 
 type GroupedRows = {
   sig: string
@@ -47,7 +48,8 @@ function usePreviewHold(
   expandedGroups: ReadonlySet<string>,
   holdMs: number,
   density: ToolCallDensity,
-): PreviewHold {
+  hasEnterHold: boolean,
+): PreviewHold & { suppressed: ReadonlyMap<string, number> } {
   const [tick, setTick] = useState(0)
   const prevExpandedRef = useRef(expandedGroups)
   const prevDensityRef = useRef(density)
@@ -62,14 +64,17 @@ function usePreviewHold(
       prevExpandedRef.current = expandedGroups
     } else if (prevExpandedRef.current !== expandedGroups) {
       const prev = prevExpandedRef.current
-      if (holdMs > 0) {
+      const suppressMs = Math.max(holdMs, hasEnterHold ? ENTER_ANIMATION_MS : 0)
+      if (suppressMs > 0) {
         for (const anchor of prev) {
           if (expandedGroups.has(anchor)) continue
           const span = spans.find((s) => s.anchorId === anchor)
           if (!span) continue
           for (let i = span.range.start; i < span.range.end; i++) {
             const e = entries[i]
-            if (e?.kind === 'tool') suppressedRef.current.set(e.id, now + holdMs)
+            if (e && (e.kind === 'tool' || e.kind === 'thought')) {
+              suppressedRef.current.set(e.id, now + suppressMs)
+            }
           }
         }
       }
@@ -78,14 +83,17 @@ function usePreviewHold(
     for (const [id, until] of suppressedRef.current) {
       if (until <= now) suppressedRef.current.delete(id)
     }
-    return previewToolIds(
-      entries,
-      now,
-      holdMs,
-      density,
-      suppressedRef.current,
-    )
-  }, [entries, spans, expandedGroups, holdMs, density, tick])
+    return {
+      ...previewToolIds(
+        entries,
+        now,
+        holdMs,
+        density,
+        suppressedRef.current,
+      ),
+      suppressed: suppressedRef.current,
+    }
+  }, [entries, spans, expandedGroups, holdMs, density, hasEnterHold, tick])
 
   useEffect(() => {
     if (held.nextAt == null) return
@@ -108,12 +116,15 @@ function usePreviewHold(
  *   预览，结束后再保留 holdMs；是否入组不影响这个窗口。
  * @param suppressPreviewIds 调用方已有的手动折叠手势（迷你视图的局部
  *   folds）。命中的工具不再参与自动预览/停留。
+ * @param enterHoldIds 正在播放入场淡入的新块 id（entryFadeIn 开启时）：
+ *   仅延后折叠隐藏，不套用工具正文预览补丁。
  */
 export function useDisplayRows(
   entries: ScrollEntry[],
   expandedGroups: ReadonlySet<string>,
   holdMs = 0,
   suppressPreviewIds?: ReadonlySet<string>,
+  enterHoldIds?: ReadonlySet<string>,
 ): {
   rows: DisplayRow[]
   lastAssistantIndex: number
@@ -148,7 +159,14 @@ export function useDisplayRows(
   }, [entries, expandedGroups, scope])
 
   const previewEnabled = holdMs > 0
-  const held = usePreviewHold(entries, grouped.spans, expandedGroups, holdMs, density)
+  const held = usePreviewHold(
+    entries,
+    grouped.spans,
+    expandedGroups,
+    holdMs,
+    density,
+    !!enterHoldIds?.size,
+  )
   const previewIds = useMemo(() => {
     if (!suppressPreviewIds?.size || held.ids.size === 0) return held.ids
     let changed = false
@@ -158,6 +176,22 @@ export function useDisplayRows(
     }
     return changed ? out : held.ids
   }, [held.ids, suppressPreviewIds])
+  const rowHeldIds = useMemo(() => {
+    if (!enterHoldIds?.size) return previewIds
+    let out: Set<string> | null = null
+    for (const id of enterHoldIds) {
+      if (
+        previewIds.has(id) ||
+        suppressPreviewIds?.has(id) ||
+        held.suppressed.has(id)
+      ) {
+        continue
+      }
+      if (!out) out = new Set(previewIds)
+      out.add(id)
+    }
+    return out ?? previewIds
+  }, [previewIds, enterHoldIds, suppressPreviewIds, held])
   const rows = useMemo(
     () =>
       projectDisplayRows(
@@ -166,9 +200,9 @@ export function useDisplayRows(
         true,
         grouped.headers,
         scope,
-        previewIds,
+        rowHeldIds,
       ),
-    [entries, grouped, scope, previewIds],
+    [entries, grouped, scope, rowHeldIds],
   )
 
   return {

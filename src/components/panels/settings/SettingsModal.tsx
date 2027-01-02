@@ -1,9 +1,10 @@
 import '../../../theme/codex-settings.css'
 import { usePane } from '../../../hooks/usePane'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { ArrowLeft, Bot, Search, Server, Settings, Sun, UserRound, Users } from 'lucide-react'
+import { ArrowLeft, Bell, Bot, Search, Server, Settings, Sun, UserRound, Users } from 'lucide-react'
 import { useActiveTheme, useThemeStore } from '../../../store/theme'
 import { THEMES } from '../../../theme/palettes'
+import { acquireDarkStatusBar } from '../../../theme/tokens'
 import { runtimeStatusFor } from '../../../store/chat/refreshRuntimes'
 import { useFePrefs } from '../../../store/historyPins'
 import { THOUGHT_LINES_MAX, THOUGHT_LINES_MIN } from '../../../scrollback/thoughtText'
@@ -14,8 +15,9 @@ import { GuestTokensPanel } from '../host/GuestTokensPanel'
 import { HostSettingsPage } from '../host/HostSettingsPage'
 import { UsersPanel } from './UsersPanel'
 import { AccountPanel } from './AccountPanel'
+import { NotificationsPanel } from './NotificationsPanel'
 
-type CategoryKey = 'general' | 'display' | 'agent' | 'capri' | 'account' | 'share'
+type CategoryKey = 'general' | 'display' | 'agent' | 'capri' | 'notify' | 'account' | 'share'
 
 type Category = {
   key: CategoryKey
@@ -45,6 +47,11 @@ const categoryDetails = {
     icon: Server,
     description: '配置当前设备的 Host 服务、网络和运行时',
     keywords: '本机服务 主机 端口 局域网 钥匙 Hub 中继连接 配对 出网代理 Agent 运行时 可执行文件 系统偏好 登录 启动 休眠',
+  },
+  notify: {
+    icon: Bell,
+    description: '配置当前账号的 ntfy 移动端推送通知',
+    keywords: '推送 通知 ntfy 手机 提醒 审批 完成 错误 后台任务 topic token',
   },
   account: {
     icon: UserRound,
@@ -87,6 +94,11 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   const [keepCapriMounted, setKeepCapriMounted] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const navRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    return acquireDarkStatusBar()
+  }, [open])
 
   useEffect(() => {
     if (!open || !transport.prefsOrigin()) {
@@ -142,6 +154,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   ]
   if (agents.length) cats.push({ key: 'agent', label: 'Agent 设置', shortLabel: 'Agent' })
   cats.push({ key: 'capri', label: 'Capri 设置', shortLabel: 'Capri' })
+  if (mode === 'hub') cats.push({ key: 'notify', label: '推送通知', shortLabel: '通知' })
   cats.push(role === 'admin'
     ? { key: 'share', label: '访问与分享', shortLabel: '分享' }
     : { key: 'account', label: '账号', shortLabel: '账号' })
@@ -200,6 +213,8 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
         return <DisplaySettings />
       case 'agent':
         return <AgentSettings agents={agents} selectedId={agentId} onSelect={setAgentId} />
+      case 'notify':
+        return <NotificationsPanel />
       case 'account':
         return <AccountPanel />
       case 'share':

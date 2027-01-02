@@ -192,29 +192,40 @@ describe('useAbsorbingEntries', () => {
     expect(result.current).toEqual([])
   })
 
-  it('手动收起分组：成员生成退出行，兜底窗口后清理', () => {
+  it('纯手动收起分组由分组容器统一动画；存在常驻展开成员时其余成员生成退出行', () => {
     vi.useFakeTimers()
-    const entries = [tool('t1'), tool('t2'), thought('th', false)]
-    const { result, rerender } = renderHook(
-      ({
-        expanded,
-      }: {
-        expanded: ReadonlySet<string>
-      }) => {
-        const spans = scanGroups(entries, expanded)
-        const rows = projectDisplayRows(entries, spans)
-        return useAbsorbingEntries(entries, rows, spans, 'e1')
+    const pureEntries = [tool('t1'), tool('t2'), thought('th', false)]
+    const pure = renderHook(
+      ({ expanded }: { expanded: ReadonlySet<string> }) => {
+        const spans = scanGroups(pureEntries, expanded)
+        const rows = projectDisplayRows(pureEntries, spans)
+        return useAbsorbingEntries(pureEntries, rows, spans, 'e1')
       },
       { initialProps: { expanded: EXPANDED_GROUPS } },
     )
-    expect(result.current).toEqual([])
+    pure.rerender({ expanded: COLLAPSED_GROUPS })
+    expect(pure.result.current).toEqual([])
 
-    rerender({ expanded: COLLAPSED_GROUPS })
-    expect(result.current.map((g) => g.entry.id)).toEqual(['t1', 't2', 'th'])
-    for (const g of result.current) expect(g.afterKey).toBe('gh_t1')
+    const mixedEntries = [
+      tool('t1'),
+      tool('t2', { displayMode: 'expanded', expanded: true }),
+      thought('th', false),
+    ]
+    const mixed = renderHook(
+      ({ expanded }: { expanded: ReadonlySet<string> }) => {
+        const spans = scanGroups(mixedEntries, expanded)
+        const rows = projectDisplayRows(mixedEntries, spans)
+        return useAbsorbingEntries(mixedEntries, rows, spans, 'e2')
+      },
+      { initialProps: { expanded: EXPANDED_GROUPS } },
+    )
+    mixed.rerender({ expanded: COLLAPSED_GROUPS })
+    expect(mixed.result.current.map((g) => g.entry.id)).toEqual(['t1', 'th'])
+    expect(mixed.result.current[0].afterKey).toBe('gh_t1')
+    expect(mixed.result.current[1].afterKey).toBe('t2')
 
     act(() => vi.advanceTimersByTime(1900))
-    expect(result.current).toEqual([])
+    expect(mixed.result.current).toEqual([])
   })
 
   it('关闭展开/弹窗动画时不生成退出行', () => {

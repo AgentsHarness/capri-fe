@@ -189,4 +189,79 @@ describe('useDisplayRows — 新块预览停留', () => {
     expect(ids(result.current.previewIds)).toEqual(['t2'])
     expect(rowIds(result.current.rows)).toEqual(['gh_t1', 't2'])
   })
+
+  it('淡入期间暂缓折进分组，不额外套用工具正文预览，结束后才隐藏', () => {
+    const now = Date.now()
+    const entries: ScrollEntry[] = [
+      tool('t1', now - 5000),
+      tool('t2', now - 100),
+      {
+        id: 'th1',
+        kind: 'thought',
+        text: 'hmm',
+        displayMode: 'collapsed',
+        streaming: false,
+      },
+    ]
+    const { result, rerender } = renderHook(
+      ({ enterHold }: { enterHold: ReadonlySet<string> }) =>
+        useDisplayRows(entries, EMPTY, 0, undefined, enterHold),
+      { initialProps: { enterHold: new Set(['t2', 'th1']) } },
+    )
+
+    // 淡入中的工具和思考留在组头下播动画，但 previewIds 保持为空（不展开工具正文）。
+    expect(result.current.previewIds.size).toBe(0)
+    expect(rowIds(result.current.rows)).toEqual(['gh_t1', 't2', 'th1'])
+
+    rerender({ enterHold: EMPTY })
+    expect(rowIds(result.current.rows)).toEqual(['gh_t1'])
+  })
+
+  it('手动收起分组或局部折叠时立即生效，不被淡入停留拖住', () => {
+    const now = Date.now()
+    const entries: ScrollEntry[] = [
+      tool('t1', now - 100),
+      tool('t2', now - 100),
+      {
+        id: 'th1',
+        kind: 'thought',
+        text: 'hmm',
+        displayMode: 'collapsed',
+        streaming: false,
+      },
+    ]
+    const { result, rerender } = renderHook(
+      ({
+        expanded,
+        suppress,
+      }: {
+        expanded: ReadonlySet<string>
+        suppress?: ReadonlySet<string>
+      }) =>
+        useDisplayRows(
+          entries,
+          expanded,
+          0,
+          suppress,
+          new Set(['t2', 'th1']),
+        ),
+      {
+        initialProps: {
+          expanded: new Set<string>(['t1']),
+          suppress: undefined as ReadonlySet<string> | undefined,
+        },
+      },
+    )
+    expect(rowIds(result.current.rows)).toEqual(['gh_t1', 't1', 't2', 'th1'])
+
+    // 手动收起整组：仍在淡入集合里的工具和思考也立即收进组头。
+    rerender({ expanded: EMPTY, suppress: undefined })
+    expect(rowIds(result.current.rows)).toEqual(['gh_t1'])
+
+    // 局部手动折叠命中时同样不留行。
+    const local = renderHook(() =>
+      useDisplayRows(entries, EMPTY, 0, new Set(['t2']), new Set(['t2'])),
+    )
+    expect(rowIds(local.result.current.rows)).toEqual(['gh_t1'])
+  })
 })

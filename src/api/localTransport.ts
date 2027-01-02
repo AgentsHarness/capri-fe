@@ -8,6 +8,7 @@ import { EventSequencer } from './liveSequencing'
 import { providerClients } from './rpc/providers'
 import { rpcMixins } from './rpc/mixins'
 import type { LocalProbe, LocalRoute } from './local/types'
+import type { PresenceReporter } from './local/presence'
 import type { TransportApi, TransportCtx } from './local/ctx'
 import { guestMixin } from './local/guest'
 import { authMixin } from './local/auth'
@@ -177,6 +178,7 @@ class LocalTransportImpl {
    * 事件过滤；与 guestSessionId 分开是因为访客那条路径还要过白名单校验。
    */
   viewingSessionId = ''
+  presence: PresenceReporter | null = null
 
   constructor(base = '', hubToken = resolveAccessToken()) {
     this.base = base.replace(/\/$/, '')

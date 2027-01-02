@@ -533,6 +533,7 @@ dialog.gn-link-dialog {
    仍留在 DOM 里，过渡结束后才卸载。 */
 .gn-collapse {
   overflow: hidden;
+  contain: layout paint;
   height: 0;
   opacity: 0;
   transition:
@@ -543,12 +544,28 @@ dialog.gn-link-dialog {
   height: var(--gn-collapse-h, auto);
   opacity: 1;
 }
+.gn-collapse[data-open='1'][data-settled='1'] {
+  height: auto;
+  overflow: visible;
+  contain: none;
+}
 /* 流式内容自己管高度时不叠加过渡，也不锁死 px 高度，避免每帧等待 rAF 同步。 */
 .gn-collapse-instant {
   transition: none;
 }
 .gn-collapse-instant[data-open='1'] {
   height: auto;
+}
+
+/* 展开的折叠组吸顶头：在所属组容器内自然 sticky，滚出组尾时随组一起移出。 */
+.gn-verb-group-header[data-expanded='1'] {
+  position: sticky;
+  top: var(--gn-group-sticky-top, 0px);
+  z-index: 9;
+}
+:root:not([data-codex]) .gn-verb-group-header[data-expanded='1'] {
+  background: var(--color-gn-bg-base);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-gn-prompt-border) 65%, transparent);
 }
 
 /* 块被收进聚合组的退出：正文先由内部 AnimatedCollapse 折回标题行，

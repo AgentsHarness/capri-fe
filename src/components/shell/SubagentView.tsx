@@ -13,7 +13,7 @@ import { useGroupEnteringEntries } from '../scrollback/useGroupEnteringEntries'
 import { AbsorbingEntryRow } from '../scrollback/AbsorbingEntryRow'
 import { EntryView } from '../scrollback/EntryView'
 import { SubagentMessage } from '../scrollback/SubagentMessage'
-import { GroupHeaderView } from '../scrollback/GroupHeaderView'
+import { VerbGroupSection } from '../scrollback/VerbGroupSection'
 import type { EntryViewActions } from '../scrollback/chrome'
 import { useStickyBand } from '../scrollback/useStickyBand'
 import { USER_COLLAPSED_MAX_LINES, collapseUserText } from '../../scrollback/userText'
@@ -202,7 +202,15 @@ function SubagentTimeline({
     return m
   }, [renderItems])
   const userEls = useRef<Map<string, HTMLElement>>(new Map())
-  const { pinnedId, bandRef, updateBand } = useStickyBand()
+  const handleStickyPromptOffset = useCallback((offset: number) => {
+    const box = scrollRef.current
+    if (!box) return
+    const next = `${Math.round(offset)}px`
+    if (box.style.getPropertyValue('--gn-group-sticky-top') !== next) {
+      box.style.setProperty('--gn-group-sticky-top', next)
+    }
+  }, [])
+  const { pinnedId, bandRef, updateBand } = useStickyBand(handleStickyPromptOffset)
   const updatePinned = useCallback(() => {
     const box = scrollRef.current
     const els = userEls.current
@@ -269,11 +277,19 @@ function SubagentTimeline({
   // 迷你视图的折叠是局部状态，不写回条目；把这些手势传给预览判定，
   // 用户手动折过的行不再自动展开/停留。
   const suppressPreviewIds = useMemo(() => new Set(folds.keys()), [folds])
+  // 先算 enteringIds 再传给 useDisplayRows，保证入场淡入播完前不会被立刻折进组里。
+  const enteringIds = useEnteringEntries(renderItems, {
+    enabled: entryFadeIn && running,
+    historyLoadedAt: view?.loadedStart,
+    historyLoading: view?.fetchState === 'loading',
+    historyLoadingMore: loadingMore,
+  })
   const { rows, lastAssistantIndex, spans, scope, previewIds } = useDisplayRows(
     renderItems,
     expandedGroups,
     groupHoldMs,
     suppressPreviewIds,
+    enteringIds,
   )
   const groupEnteringIds = useGroupEnteringEntries(
     renderItems,
@@ -294,12 +310,6 @@ function SubagentTimeline({
     const next = resolveSelectionId(renderItems, rows, spans, selectedId)
     if (next !== selectedId) setSelectedId(next)
   }, [renderItems, rows, spans, selectedId])
-  const enteringIds = useEnteringEntries(renderItems, {
-    enabled: entryFadeIn && running,
-    historyLoadedAt: view?.loadedStart,
-    historyLoading: view?.fetchState === 'loading',
-    historyLoadingMore: loadingMore,
-  })
   const groupEnter = (span: { range: { start: number; end: number } }) => {
     for (let i = span.range.start; i < span.range.end; i++) {
       if (enteringIds.has(renderItems[i].id)) return true
@@ -480,6 +490,7 @@ function SubagentTimeline({
           （flex-1），自行滚动——不再固定 35cqh。上滑到顶触发更早分页。 */}
       <div
         ref={scrollRef}
+        data-group-sticky-scroll=""
         onScroll={onScroll}
         className="gn-scroll min-h-0 flex-1 overflow-y-auto pb-2"
         // 预留滚动条槽（主 scrollback 同款）：底部 composer 按同一宽度留白，
@@ -554,7 +565,10 @@ function SubagentTimeline({
                     item.kind === 'row' ? [displayRowKey(item.row)] : [],
                   (ghost) => ({ kind: 'ghost' as const, ghost }),
                 )
-                return withGhosts.map((item) => {
+                const renderMiniItem = (
+                  item: typeof withGhosts[number],
+                  inVerbGroupBody = false,
+                ) => {
                   if (item.kind === 'ghost') {
                     return (
                       <AbsorbingEntryRow
@@ -566,28 +580,12 @@ function SubagentTimeline({
                     )
                   }
                   const { row, i } = item
+                  if (row.type === 'group_header') return null
                   const dense = rowDense(row)
                   const prevRow = rows[i - 1]
                   const nextRow = rows[i + 1]
                   const densePrev = prevRow != null && rowDense(prevRow)
                   const denseNext = nextRow != null && rowDense(nextRow)
-                  if (row.type === 'group_header') {
-                    return (
-                      <GroupHeaderView
-                        key={displayRowKey(row)}
-                        row={row}
-                        selected={row.id === selectedId}
-                        pendingFreeze={false}
-                        now={now}
-                        onToggle={toggleGroupExpansion}
-                        dense={dense}
-                        densePrev={densePrev}
-                        denseNext={denseNext}
-                        enter={groupEnter(row.span)}
-                        selectRow={setSelectedId}
-                      />
-                    )
-                  }
                   const e = row.entry
                   return (
                     <EntryView
@@ -606,11 +604,66 @@ function SubagentTimeline({
                       streamBodyRef={miniStreamBodyRef}
                       readonly={guest}
                       enter={
-                        enteringIds.has(e.id) || groupEnteringIds.has(e.id)
+                        enteringIds.has(e.id) ||
+                        (!inVerbGroupBody && groupEnteringIds.has(e.id))
                       }
                     />
                   )
-                })
+                }
+                const out = []
+                for (let idx = 0; idx < withGhosts.length; idx++) {
+                  const item = withGhosts[idx]
+                  if (item.kind === 'row' && item.row.type === 'group_header') {
+                    const headerRow = item.row
+                    const { span } = headerRow
+                    const spanEntryIds = new Set<string>()
+                    for (let j = span.range.start; j < span.range.end; j++) {
+                      if (renderItems[j]) spanEntryIds.add(renderItems[j].id)
+                    }
+                    const groupItems: Array<typeof withGhosts[number]> = []
+                    while (idx + 1 < withGhosts.length) {
+                      const cand = withGhosts[idx + 1]
+                      const belongs =
+                        (cand.kind === 'row' &&
+                          cand.row.type === 'entry' &&
+                          cand.row.index >= span.range.start &&
+                          cand.row.index < span.range.end) ||
+                        (cand.kind === 'ghost' && spanEntryIds.has(cand.ghost.entry.id))
+                      if (!belongs) break
+                      groupItems.push(cand)
+                      idx++
+                    }
+                    const rowIdx = item.i
+                    const dense = rowDense(headerRow)
+                    const prevRow = rows[rowIdx - 1]
+                    const nextRow = rows[rowIdx + 1]
+                    const densePrev = prevRow != null && rowDense(prevRow)
+                    const denseNext = nextRow != null && rowDense(nextRow)
+                    const renderedChildren = groupItems.length > 0
+                      ? groupItems.map((child) => renderMiniItem(child, span.expanded))
+                      : null
+                    out.push(
+                      <VerbGroupSection
+                        key={displayRowKey(headerRow)}
+                        row={headerRow}
+                        selected={headerRow.id === selectedId}
+                        pendingFreeze={false}
+                        now={now}
+                        onToggle={toggleGroupExpansion}
+                        dense={dense}
+                        densePrev={densePrev}
+                        denseNext={denseNext}
+                        enter={groupEnter(span)}
+                        selectRow={setSelectedId}
+                        expandedBody={span.expanded ? renderedChildren : null}
+                        collapsedBody={!span.expanded ? renderedChildren : null}
+                      />,
+                    )
+                    continue
+                  }
+                  out.push(renderMiniItem(item))
+                }
+                return out
               })()}
             </div>
           )}

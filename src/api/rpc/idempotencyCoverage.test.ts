@@ -92,6 +92,8 @@ const HUB_ONLY = new Set([
   '/api/guest-tokens/sessions/remove',
   '/api/guest-tokens/update',
   '/api/me/token',
+  '/api/notifications',
+  '/api/notifications/test',
   '/api/users/create',
   '/api/users/delete',
   '/api/users/reset',

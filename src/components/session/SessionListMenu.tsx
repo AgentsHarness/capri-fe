@@ -315,7 +315,7 @@ export function SessionListMenu({
                   type="button"
                   disabled={deleting}
                   onClick={() => setDeleteTarget(null)}
-                  className="min-h-8 rounded bg-gn-bg-base px-3 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
+                  className="min-h-8 rounded px-3 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   取消
                 </button>

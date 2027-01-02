@@ -3,6 +3,7 @@ import type { TransportHandler, TransportMode } from '../transport'
 import type { EventSequencer, SequencedEvent } from '../liveSequencing'
 import type { RouteChoice } from '../credentials'
 import type { FetchOpts, LocalProbe, LocalRoute } from './types'
+import type { PresenceReporter } from './presence'
 import type { RpcApi } from '../rpc/mixins'
 
 /** 去掉 mixin 方法的 `this: TransportCtx`，得到调用方看到的签名。 */
@@ -52,6 +53,7 @@ interface TransportInternals {
   fetch(input: string, init?: RequestInit, opts?: FetchOpts): Promise<Response>
   sendSubscribeFrame(sessionId?: string): void
   sendViewingFrame(force?: boolean): void
+  sendPresenceFrame(active: boolean): void
   emit(ev: AcpEvent): void
   resetSequencing(): void
   liveSseURL(): string
@@ -138,4 +140,5 @@ export interface TransportCtx extends TransportApi, TransportInternals {
   guest: GuestIdentity | null
   guestSessionId: string
   viewingSessionId: string
+  presence: PresenceReporter | null
 }

@@ -8,6 +8,7 @@ import { KEY } from '../../lib/keys'
 import { loadStr } from '../../lib/storage'
 import { SESSION_PATH } from '../types/session.generated'
 import { clearHostRegistryHandoff } from '../rpc/hosts'
+import { createPresenceReporter } from './presence'
 
 /**
  * live 通道：hub WebSocket（主）/ 本机 SSE（近路）、事件扇出、序号对齐。
@@ -171,6 +172,17 @@ export const liveMixin = defineMixin({
           session: this.viewingSessionId,
         }),
       )
+    } catch {
+      // 连接正在关闭：重连的 onopen 会重新上报。
+    }
+  },
+
+  sendPresenceFrame(this: TransportCtx, active: boolean): void {
+    if (this.mode !== 'hub' || this.guest) return
+    const ws = this.ws
+    if (!ws || ws.readyState !== WebSocket.OPEN) return
+    try {
+      ws.send(JSON.stringify({ v: 1, type: 'presence', active }))
     } catch {
       // 连接正在关闭：重连的 onopen 会重新上报。
     }
@@ -565,6 +577,10 @@ export const liveMixin = defineMixin({
       // 会话」的标记——hub 据此把该页计入可裁剪的听众，空会话也必须发
       // （否则 hub 只能按「可能显示任何会话」全量放行）。
       this.sendViewingFrame(true)
+      if (!this.guest) {
+        this.presence ??= createPresenceReporter((active) => this.sendPresenceFrame(active))
+        this.presence.syncNow()
+      }
     }
 
     ws.onmessage = (msg) => {
@@ -723,6 +739,10 @@ export const liveMixin = defineMixin({
     this.abortInflight()
     for (const ac of this.hubInflight) ac.abort()
     this.hubInflight.clear()
+    if (this.presence) {
+      this.presence.stop()
+      this.presence = null
+    }
     if (this.ws) {
       this.ws.onopen = null
       this.ws.onmessage = null

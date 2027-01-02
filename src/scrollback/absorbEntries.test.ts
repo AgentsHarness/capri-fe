@@ -54,7 +54,7 @@ function view(entries: ScrollEntry[], expanded = EMPTY, epoch = 'e1') {
   return {
     spans,
     rows,
-    snapshot: buildAbsorbSnapshot(entries, rows, epoch),
+    snapshot: buildAbsorbSnapshot(entries, rows, epoch, undefined, spans),
   }
 }
 
@@ -244,17 +244,30 @@ describe('absorbPlacements — 工具', () => {
 })
 
 describe('absorbPlacements — 守卫', () => {
-  it('手动收起分组：成员都补退出行，锚在聚合头之后', () => {
+  it('纯手动收起整组交由分组容器统一动画，不生成逐行退出残影', () => {
     const entries = [tool('t1'), tool('t2'), thought('th', false)]
     const prev = view(entries, new Set(['t1']))
     const next = view(entries, new Set())
 
     expect(rowIds(prev.rows)).toEqual(['gh_t1', 't1', 't2', 'th'])
     expect(rowIds(next.rows)).toEqual(['gh_t1'])
+    expect(absorbPlacements(prev.snapshot, next.snapshot, next.spans)).toEqual([])
+  })
+
+  it('手动收起但组内仍有常驻展开成员：其余被藏起的成员补退出行', () => {
+    const entries = [
+      tool('t1'),
+      tool('t2', { displayMode: 'expanded', expanded: true }),
+      thought('th', false),
+    ]
+    const prev = view(entries, new Set(['t1']))
+    const next = view(entries, new Set())
+
+    expect(rowIds(prev.rows)).toEqual(['gh_t1', 't1', 't2', 'th'])
+    expect(rowIds(next.rows)).toEqual(['gh_t1', 't2'])
     expect(absorbPlacements(prev.snapshot, next.snapshot, next.spans)).toEqual([
       { id: 't1', kind: 'tool', afterKey: 'gh_t1', wasStreaming: false, foldPinned: false },
-      { id: 't2', kind: 'tool', afterKey: 'gh_t1', wasStreaming: false, foldPinned: false },
-      { id: 'th', kind: 'thought', afterKey: 'gh_t1', wasStreaming: false, foldPinned: false },
+      { id: 'th', kind: 'thought', afterKey: 't2', wasStreaming: false, foldPinned: false },
     ])
   })
 

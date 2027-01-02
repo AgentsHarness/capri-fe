@@ -18,18 +18,22 @@ function positionBand(band: Band | null, { users, line }: Geometry) {
       style.visibility = ''
     }
   }
-  return pick.id
+  const offset = pick.id === null ? 0 : Math.max(0, height + pick.pushY)
+  return { id: pick.id, offset }
 }
 
 /** Keep scroll translations off the React render path. Only the identity changes state. */
-export function useStickyBand() {
+export function useStickyBand(onOffset?: (offset: number) => void) {
   const [pinnedId, setPinnedId] = useState<string | null>(null)
   const band = useRef<Band | null>(null)
   const geometry = useRef<Geometry>({ users: [], line: 0 })
+  const onOffsetRef = useRef(onOffset)
+  onOffsetRef.current = onOffset
 
   const updateBand = useCallback((users: StickyUserPos[], line: number) => {
     geometry.current = { users, line }
-    const id = positionBand(band.current, geometry.current)
+    const { id, offset } = positionBand(band.current, geometry.current)
+    onOffsetRef.current?.(offset)
     setPinnedId(id)
     return id
   }, [])
@@ -38,7 +42,10 @@ export function useStickyBand() {
     band.current = el && pinnedId !== null ? { el, id: pinnedId } : null
     // On reverse scroll the incoming band may be only partly visible. Measure
     // its own height before the first paint, even if scrolling stops here.
-    if (band.current) positionBand(band.current, geometry.current)
+    if (band.current) {
+      const { offset } = positionBand(band.current, geometry.current)
+      onOffsetRef.current?.(offset)
+    }
   }, [pinnedId])
 
   return { pinnedId, bandRef, updateBand }

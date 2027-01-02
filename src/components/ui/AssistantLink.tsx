@@ -124,7 +124,7 @@ function DirectoryList({ info, selection, select }: Navigation & { info: Workspa
         {!info.total && <p className="px-3 py-6 text-center text-gn-muted">空目录</p>}
       </div>
       {(offset > 0 || end < info.total) && (
-        <div className="sticky bottom-0 flex justify-between gap-2 border-t border-gn-prompt-border bg-gn-bg-base px-5 py-2">
+        <div className="sticky bottom-0 flex justify-between gap-2 border-t border-gn-prompt-border bg-(--codex-surface,var(--color-gn-bg-base)) px-5 py-2">
           <button type="button" disabled={!offset} onClick={() => select({ ...selection, offset: Math.max(0, offset - pageSize) })}>上一页</button>
           <span>{entries.length ? `${offset + 1}–${end}` : 0} / {info.total}</span>
           <button type="button" disabled={end >= info.total} onClick={() => select({ ...selection, offset: end })}>下一页</button>

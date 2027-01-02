@@ -48,6 +48,8 @@ export type AbsorbSnapshot = {
   entries: ReadonlyMap<string, AbsorbEntryInfo>
   /** 上一帧处于新块预览的工具 id：退出快照据此保留预览正文。 */
   previewIds: ReadonlySet<string>
+  /** 上一帧处于展开态的分组锚点 id：用于区分手动收组与自动入组。 */
+  expandedAnchors: ReadonlySet<string>
   /** 会话 / 历史批次标识。 */
   epoch: string
 }
@@ -57,12 +59,18 @@ export function buildAbsorbSnapshot(
   rows: readonly DisplayRow[],
   epoch: string,
   previewIds: ReadonlySet<string> = new Set(),
+  spans?: readonly GroupSpan[],
 ): AbsorbSnapshot {
   const rowKeys: string[] = []
   const visibleIds = new Set<string>()
+  const expandedAnchors = new Set<string>()
   for (const row of rows) {
     rowKeys.push(displayRowKey(row))
     if (row.type === 'entry') visibleIds.add(row.entry.id)
+    else if (row.span.expanded) expandedAnchors.add(row.span.anchorId)
+  }
+  if (spans) {
+    for (const s of spans) if (s.expanded) expandedAnchors.add(s.anchorId)
   }
   const infos = new Map<string, AbsorbEntryInfo>()
   for (let i = 0; i < entries.length; i++) {
@@ -85,7 +93,7 @@ export function buildAbsorbSnapshot(
       })
     }
   }
-  return { rowKeys, visibleIds, entries: infos, previewIds, epoch }
+  return { rowKeys, visibleIds, entries: infos, previewIds, expandedAnchors, epoch }
 }
 
 export type AbsorbPlacement = {
@@ -123,6 +131,21 @@ export function absorbPlacements(
   if (prev.epoch !== next.epoch) return []
 
   const currentKeys = new Set(next.rowKeys)
+  // 纯手动收起整组（收起后组内不再残留任何常驻可见成员）时，由 VerbGroupSection
+  // 单个 AnimatedCollapse 统一播整组收起动画，不再为每个成员复制退出残影。
+  const pureManualCollapsed = new Set<string>()
+  for (const span of spans) {
+    if (span.expanded || !prev.expandedAnchors.has(span.anchorId)) continue
+    let hasRemainingVisible = false
+    for (const [entryId, info] of next.entries) {
+      if (info.index >= span.range.start && info.index < span.range.end && next.visibleIds.has(entryId)) {
+        hasRemainingVisible = true
+        break
+      }
+    }
+    if (!hasRemainingVisible) pureManualCollapsed.add(span.anchorId)
+  }
+
   const out: AbsorbPlacement[] = []
   for (const [id, info] of next.entries) {
     if (next.visibleIds.has(id)) continue
@@ -130,6 +153,7 @@ export function absorbPlacements(
     if (!was || !prev.visibleIds.has(id)) continue
     const span = spanContaining(spans, info.index)
     if (!span || span.expanded) continue
+    if (pureManualCollapsed.has(span.anchorId)) continue
 
     if (info.kind === 'tool') {
       // 原始折叠态没变才是「被组收走」；展开成员被用户折回不算。

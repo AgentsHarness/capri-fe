@@ -452,7 +452,7 @@ export function MemoryModal() {
                   ) : (
                     groups.map((g) => (
                       <div key={g.label} className="mb-2.5">
-                        <div className="sticky top-0 z-10 mb-1 flex items-center justify-between border-b border-gn-prompt-border/40 bg-gn-bg-base/95 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-gn-gutter backdrop-blur-xs">
+                        <div className="sticky top-0 z-10 mb-1 flex items-center justify-between border-b border-gn-prompt-border/40 bg-(--codex-surface,var(--color-gn-bg-base)) px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-gn-gutter">
                           <span className="text-gn-muted">{g.label}</span>
                           <span className="tabular-nums text-[9.5px] text-gn-gutter">{g.items.length}</span>
                         </div>

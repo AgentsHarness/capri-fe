@@ -54,7 +54,7 @@ function GroupHeader({
     <button
       type="button"
       onClick={onToggle}
-      className="sticky top-0 z-10 flex w-full cursor-pointer items-center gap-1.5 border-b border-gn-prompt-border/50 bg-gn-bg-base px-3 py-1 text-left hover:bg-gn-bg-highlight"
+      className="sticky top-0 z-10 flex w-full cursor-pointer items-center gap-1.5 border-b border-gn-prompt-border/50 bg-(--codex-surface,var(--color-gn-bg-base)) px-3 py-1 text-left hover:bg-gn-bg-highlight"
       title={collapsed ? `展开${label}` : `收起${label}`}
     >
       <span className="shrink-0 text-gn-gutter" aria-hidden>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { THEMES, getTheme } from './palettes'
-import { tokensToCssVars, applyTokens } from './tokens'
+import { tokensToCssVars, applyTokens, acquireDarkStatusBar } from './tokens'
 
 describe('主题配色', () => {
   it.each(THEMES)('$name 明暗配色都有完整的颜色变量', family => {
@@ -33,7 +33,33 @@ describe('tokensToCssVars / applyTokens', () => {
     // jsdom 会把 hex 序列化为 rgb
     expect(document.body.style.background).toBe('rgb(31, 31, 32)')
     expect(document.body.style.color).toBe('rgb(240, 240, 241)')
-    expect(meta.getAttribute('content')).toBe(getTheme('codex-night').tokens.bgDark)
+    expect(meta.getAttribute('content')).toBe(getTheme('codex-night').tokens.bgBase)
     document.head.removeChild(meta)
+  })
+
+  it('acquireDarkStatusBar 在引用持有期间保持 bgDark 并跟随主题切换', () => {
+    const meta = document.createElement('meta')
+    meta.name = 'theme-color'
+    document.head.appendChild(meta)
+    try {
+      applyTokens(getTheme('codex').tokens, 'light')
+      expect(meta.getAttribute('content')).toBe(getTheme('codex').tokens.bgBase)
+
+      const releaseA = acquireDarkStatusBar()
+      expect(meta.getAttribute('content')).toBe(getTheme('codex').tokens.bgDark)
+
+      const releaseB = acquireDarkStatusBar()
+      applyTokens(getTheme('codex-night').tokens, 'dark')
+      expect(meta.getAttribute('content')).toBe(getTheme('codex-night').tokens.bgDark)
+
+      releaseA()
+      releaseA()
+      expect(meta.getAttribute('content')).toBe(getTheme('codex-night').tokens.bgDark)
+
+      releaseB()
+      expect(meta.getAttribute('content')).toBe(getTheme('codex-night').tokens.bgBase)
+    } finally {
+      document.head.removeChild(meta)
+    }
   })
 })

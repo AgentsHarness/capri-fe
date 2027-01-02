@@ -380,7 +380,7 @@ export function PlanApproval() {
           </div>
         </header>
 
-        <div className="space-y-2.5 bg-gn-bg-base p-3.5">
+        <div className="space-y-2.5 p-3.5">
           {hasPlan ? (
             <div className="overflow-hidden rounded-md border border-gn-prompt-border/70 bg-gn-bg-code">
               <div

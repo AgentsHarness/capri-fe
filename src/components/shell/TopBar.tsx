@@ -182,7 +182,7 @@ export function TopBar({
   // context on this chrome, absolute z-40 children still lose to later
   // siblings and chat text "shows through" the history panel.
   return (
-    <header className="gn-topbar relative z-40 w-full min-w-0 max-w-[100cqw] select-none border-b border-gn-prompt-border bg-gn-bg-base touch-pan-x overscroll-none [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50">
+    <header className="gn-topbar relative z-40 w-full min-w-0 max-w-[100cqw] select-none border-b border-gn-prompt-border bg-gn-bg-base pt-[env(safe-area-inset-top)] touch-pan-x overscroll-none [&_button:disabled]:cursor-not-allowed [&_button:disabled]:opacity-50">
       {/* Main row: host switcher + subscribers + actions. 始终单行、宽度
           不超过视口：窄屏时由 host 名称截断让位，new/history/更多 永不
           换行。 */}

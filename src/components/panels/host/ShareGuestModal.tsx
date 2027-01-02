@@ -298,7 +298,7 @@ export function ShareGuestModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-8 rounded bg-gn-bg-base px-3 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight"
+                className="min-h-8 rounded px-3 py-1 text-[12px] text-gn-fg2 hover:bg-gn-bg-highlight"
               >
                 取消
               </button>

@@ -446,7 +446,37 @@
 
     @container capri (width < 40rem) {
       padding: 0 0 12px;
-      > button { padding: 7px 11px; gap: 6px; }
+      > button {
+        padding: 7px 11px;
+        gap: 6px;
+        background: var(--codex-surface);
+        backdrop-filter: none;
+      }
+    }
+  }
+
+  .gn-verb-group-header[data-expanded='1'] {
+    padding: 2px 0 6px;
+    background: linear-gradient(var(--color-gn-bg-base) 0 82%, transparent);
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -6px -8px 0;
+      background: inherit;
+      z-index: -1;
+      pointer-events: none;
+    }
+
+    .gn-entry[data-entry-kind='group_header'] {
+      padding: 5px 10px;
+      border: 1px solid var(--color-gn-prompt-border);
+      border-radius: 12px;
+      background: var(--codex-surface);
+
+      &:hover {
+        background: var(--color-gn-bg-hover);
+      }
     }
   }
 

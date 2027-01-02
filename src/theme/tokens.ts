@@ -105,7 +105,30 @@ export function tokensToCssVars(t: ThemeTokens): Record<string, string> {
   }
 }
 
+let currentTokens: ThemeTokens | null = null
+let darkStatusBarClaims = 0
+
+function syncThemeColor(t: ThemeTokens | null = currentTokens) {
+  if (!t) return
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', darkStatusBarClaims > 0 ? t.bgDark : t.bgBase)
+}
+
+/** 顶栏背景为 bgDark 的全屏覆盖层（如设置）挂载期间占用状态栏底色。 */
+export function acquireDarkStatusBar(): () => void {
+  darkStatusBarClaims += 1
+  syncThemeColor()
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    darkStatusBarClaims = Math.max(0, darkStatusBarClaims - 1)
+    syncThemeColor()
+  }
+}
+
 export function applyTokens(t: ThemeTokens, polarity: 'dark' | 'light' = 'dark') {
+  currentTokens = t
   const root = document.documentElement
   const vars = tokensToCssVars(t)
   for (const [k, v] of Object.entries(vars)) {
@@ -114,6 +137,5 @@ export function applyTokens(t: ThemeTokens, polarity: 'dark' | 'light' = 'dark')
   root.style.colorScheme = polarity
   document.body.style.background = t.bgBase
   document.body.style.color = t.fg
-  const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', t.bgDark)
+  syncThemeColor(t)
 }

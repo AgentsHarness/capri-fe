@@ -1327,7 +1327,9 @@ describe('hub 按 host 分流（/ws/fe ?host= + subscribe）', () => {
     expect(socket.sent.map(frame => JSON.parse(frame))).toEqual([
       { v: 1, type: 'subscribe', host: 'B' },
       { v: 1, type: 'viewing', host: 'B', session: 'shared' },
+      { v: 1, type: 'presence', active: expect.any(Boolean) },
     ])
+    transport.disconnect()
   })
 
   it('切 host 在活连接上发 subscribe 帧，不重连', async () => {

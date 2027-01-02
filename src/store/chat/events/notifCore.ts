@@ -167,9 +167,11 @@ export function handleNotifCore(
             const after = fields.tokens_after ?? fields.tokensAfter
             const elapsed = fields.elapsed_ms ?? fields.elapsedMs
             let text = completed ? '压缩完成' : failed ? `压缩失败：${String(fields.error ?? '未知错误')}` : '压缩已取消'
-            if (completed && typeof after === 'number' && after > 0) {
-              const from = typeof before === 'number' && before > 0 ? `${fmtTok(before)} → ` : ''
-              text += `: ${from}${fmtTok(after)} tokens`
+            if (completed) {
+              if (typeof after === 'number' && after > 0) {
+                const from = typeof before === 'number' && before > 0 ? `${fmtTok(before)} → ` : ''
+                text += `: ${from}${fmtTok(after)} tokens`
+              }
               if (typeof elapsed === 'number' && elapsed >= 0) text += ` (${(elapsed / 1000).toFixed(1)}s)`
             }
             appendEntry(set, { kind: 'session_event', text: prefix + text, warning: failed })

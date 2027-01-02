@@ -117,4 +117,59 @@ describe('AnimatedCollapse', () => {
     )
     expect(screen.getByText('second')).toBeInTheDocument()
   })
+
+  it('从 animate=false 同帧切到 open=false+animate=true 时先锁像素高度再收起', () => {
+    const r = render(
+      <AnimatedCollapse open animate={false}>
+        <div>streaming</div>
+      </AnimatedCollapse>,
+    )
+    const box = r.container.querySelector<HTMLElement>('.gn-collapse')!
+    const inner = box.firstElementChild as HTMLElement
+    Object.defineProperty(inner, 'offsetHeight', { configurable: true, value: 96 })
+    expect(box.style.getPropertyValue('--gn-collapse-h')).toBe('')
+
+    r.rerender(
+      <AnimatedCollapse open={false} animate>
+        <div>streaming</div>
+      </AnimatedCollapse>,
+    )
+    expect(box.className).not.toContain('gn-collapse-instant')
+    expect(box.style.getPropertyValue('--gn-collapse-h')).toBe('96px')
+    expect(box.getAttribute('data-open')).toBe('0')
+    expect(screen.getByText('streaming')).toBeInTheDocument()
+
+    fireEvent.transitionEnd(box, { propertyName: 'height' })
+    expect(screen.queryByText('streaming')).not.toBeInTheDocument()
+  })
+
+  it('settleAuto 展开落定后释放为 data-settled=1，收起时解除并锁像素高度', () => {
+    const r = render(
+      <AnimatedCollapse open={false} settleAuto>
+        <div>group body</div>
+      </AnimatedCollapse>,
+    )
+    r.rerender(
+      <AnimatedCollapse open settleAuto>
+        <div>group body</div>
+      </AnimatedCollapse>,
+    )
+    const box = r.container.querySelector<HTMLElement>('.gn-collapse')!
+    expect(box.getAttribute('data-settled')).toBeNull()
+
+    fireEvent.transitionEnd(box, { propertyName: 'height' })
+    // 下一帧 expanded=true 后才带 data-settled=1；测试环境同步 rAF 或无 rAF 需推进
+    const inner = box.firstElementChild as HTMLElement
+    Object.defineProperty(inner, 'offsetHeight', { configurable: true, value: 180 })
+
+    r.rerender(
+      <AnimatedCollapse open={false} settleAuto>
+        <div>group body</div>
+      </AnimatedCollapse>,
+    )
+    expect(box.getAttribute('data-settled')).toBeNull()
+    expect(box.getAttribute('data-open')).toBe('0')
+    fireEvent.transitionEnd(box, { propertyName: 'height' })
+    expect(screen.queryByText('group body')).not.toBeInTheDocument()
+  })
 })

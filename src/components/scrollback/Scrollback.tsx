@@ -103,6 +103,27 @@ export function Scrollback({
   const lastScrollTopRef = useRef(0)
 
   const { wsBarH, wsBarElRef, workspaceRef } = useWorkspaceBar()
+  const wsBarHRef = useRef(wsBarH)
+  const stickyPromptOffsetRef = useRef(0)
+  const syncGroupStickyTop = useCallback(() => {
+    const box = boxRef.current
+    if (!box) return
+    const next = `${Math.round(wsBarHRef.current + stickyPromptOffsetRef.current)}px`
+    if (box.style.getPropertyValue('--gn-group-sticky-top') !== next) {
+      box.style.setProperty('--gn-group-sticky-top', next)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    wsBarHRef.current = wsBarH
+    syncGroupStickyTop()
+  }, [wsBarH, syncGroupStickyTop])
+  const handleStickyPromptOffset = useCallback(
+    (offset: number) => {
+      stickyPromptOffsetRef.current = offset
+      syncGroupStickyTop()
+    },
+    [syncGroupStickyTop],
+  )
   const {
     pendingRevealRef,
     captureScrollPosition,
@@ -149,14 +170,23 @@ export function Scrollback({
     wsBarElRef,
     wsBarH,
     userById,
+    handleStickyPromptOffset,
   )
 
+  // 实时回合里新 append 的块播放半透明淡入（纯呈现，历史整批加载不播）。
+  // 先算 enteringIds 再传给 useDisplayRows，保证入场淡入播完前不会被立刻折进组里。
+  const enteringIds = useEnteringEntries(entries, {
+    enabled: entryFadeIn && liveTurn,
+    historyLoadedAt,
+    historyLoading,
+    historyLoadingMore,
+  })
   const {
     rows: displayRows,
     lastAssistantIndex,
     spans,
     previewIds,
-  } = useDisplayRows(entries, expandedGroups, groupHoldMs)
+  } = useDisplayRows(entries, expandedGroups, groupHoldMs, undefined, enteringIds)
   // 手动展开分组时新露出的成员播入场淡入（收起走 absorbingEntries）。
   const groupEnteringIds = useGroupEnteringEntries(
     entries,
@@ -195,13 +225,6 @@ export function Scrollback({
   }, [entries, displayRows, spans, selectedId, focusMode, selectEntry])
   const now = useFinishFlash(entries)
   const pendingFreeze = pending.length > 0
-  // 实时回合里新 append 的块播放半透明淡入（纯呈现，历史整批加载不播）。
-  const enteringIds = useEnteringEntries(entries, {
-    enabled: entryFadeIn && liveTurn,
-    historyLoadedAt,
-    historyLoading,
-    historyLoadingMore,
-  })
   const codex = useCodexTheme()
 
   useFollowScroll(

@@ -11,6 +11,7 @@ import { goalRpc } from './goal'
 import { assistRpc } from './assist'
 import { guestTokensRpc } from './guestTokens'
 import { usersRpc } from './users'
+import { notificationsRpc } from './notifications'
 
 export const rpcMixins = {
   ...sessionsRpc,
@@ -26,6 +27,7 @@ export const rpcMixins = {
   ...assistRpc,
   ...guestTokensRpc,
   ...usersRpc,
+  ...notificationsRpc,
 }
 
 export type RpcApi = {

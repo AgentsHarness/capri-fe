@@ -47,6 +47,21 @@ describe('sticky prompt handoff', () => {
     expect(el.style.visibility).toBe('')
     expect(el.style.transform).toBe('')
   })
+
+  it('向 onOffset 同步吸顶提问占位高度，供展开分组吸顶头避让', () => {
+    const offsets: number[] = []
+    const { result } = renderHook(() => useStickyBand((px) => offsets.push(px)))
+    const el = document.createElement('div')
+    el.getBoundingClientRect = () => new DOMRect(0, 0, 400, 46)
+    act(() => { result.current.updateBand(rows, 150) })
+    result.current.bandRef(el)
+    expect(offsets.at(-1)).toBe(46)
+    act(() => { result.current.updateBand(rows, 180) })
+    // next.top=200, bandBottom=226 -> overlap=26, 可见占位 46-26=20
+    expect(offsets.at(-1)).toBe(20)
+    act(() => { result.current.updateBand(rows, 200) })
+    expect(offsets.at(-1)).toBe(0)
+  })
 })
 
 function makeBox(scrollTop = 0) {

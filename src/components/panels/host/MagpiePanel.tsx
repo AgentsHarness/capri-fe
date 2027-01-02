@@ -102,10 +102,10 @@ function Usage({ usage }: { usage: MagpieUsage }) {
           <summary className="cursor-pointer text-gn-cyan">用量明细</summary>
           <div className="mt-1 max-h-64 overflow-auto overscroll-contain">
           <table className="w-full text-right text-[11px] tabular-nums">
-            <thead className="sticky top-0 bg-gn-bg-base text-gn-muted">
+            <thead className="sticky top-0 bg-(--codex-surface,var(--color-gn-bg-base)) text-gn-muted">
               <tr>
                 <th className="text-left">
-                  <select aria-label="用量分组" className="bg-gn-bg-base py-1" value={active.key} onChange={e => setGroup(e.target.value)}>
+                  <select aria-label="用量分组" className="bg-(--codex-surface,var(--color-gn-bg-base)) py-1" value={active.key} onChange={e => setGroup(e.target.value)}>
                     {groups.map(group => <option key={group.key} value={group.key}>{group.title}</option>)}
                   </select>
                 </th>
@@ -188,7 +188,7 @@ export function MagpiePanel({ hostId }: { hostId?: string }) {
     <ModalShell icon={Gauge} title="Magpie 额度与用量" onClose={() => close('magpie')}
       refresh={{ loading, disabled: !hostId, onClick: () => setQuery({ period, mode: 'refresh' }) }}>
       <div className="max-h-[min(76cqh,calc(100cqh-120px))] overflow-y-auto overscroll-contain px-4 pb-2 text-[12px] text-gn-fg" aria-busy={loading}>
-        <div className="gn-filters sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-gn-bg-base py-2">
+        <div className="gn-filters sticky top-0 z-10 flex flex-wrap items-center gap-1 bg-(--codex-surface,var(--color-gn-bg-base)) py-2">
           {MagpiePeriodValues.map(p => (
             <button type="button" key={p} aria-pressed={p === period}
               onClick={() => { if (p !== period) setQuery({ period: p, mode: data ? 'read' : 'open' }) }}

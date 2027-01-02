@@ -403,7 +403,7 @@ function QuestionCard({ req }: { req: PendingReq }) {
         </div>
       </header>
 
-      <div className="bg-gn-bg-base p-3.5">
+      <div className="p-3.5">
         {q ? (
           <fieldset className="min-w-0" disabled={submitting !== null || expired}>
             <legend className="mb-2.5 max-w-full text-[13.5px] font-semibold leading-snug text-gn-fg">

@@ -42,7 +42,8 @@ describe('useEnteringEntries', () => {
     expect(result.current.size).toBe(0)
   })
 
-  it('历史批次变化时不把整批新条目当实时块', () => {
+  it('历史批次变化时不把整批新条目当实时块，并清空上一批未到期的动画', () => {
+    vi.useFakeTimers()
     const { result, rerender } = renderHook(
       ({
         entries,
@@ -53,7 +54,31 @@ describe('useEnteringEntries', () => {
       }) => useEnteringEntries(entries, { ...opts, historyLoadedAt }),
       { initialProps: { entries: [a('a1')], historyLoadedAt: 100 } },
     )
-    rerender({ entries: [a('a1'), a('a2')], historyLoadedAt: 200 })
+    rerender({ entries: [a('a1'), a('a2')], historyLoadedAt: 100 })
+    expect([...result.current]).toEqual(['a2'])
+
+    rerender({ entries: [a('a1'), a('a2'), a('a3')], historyLoadedAt: 200 })
+    expect(result.current.size).toBe(0)
+  })
+
+  it('连续追加按条目独立到期，不把先到条目的窗口无限顺延', () => {
+    vi.useFakeTimers()
+    const { result, rerender } = renderHook(
+      ({ entries }: { entries: ScrollEntry[] }) => useEnteringEntries(entries, opts),
+      { initialProps: { entries: [a('a1')] } },
+    )
+
+    rerender({ entries: [a('a1'), a('a2')] })
+    expect([...result.current]).toEqual(['a2'])
+
+    act(() => vi.advanceTimersByTime(100))
+    rerender({ entries: [a('a1'), a('a2'), a('a3')] })
+    expect([...result.current]).toEqual(['a2', 'a3'])
+
+    act(() => vi.advanceTimersByTime(160))
+    expect([...result.current]).toEqual(['a3'])
+
+    act(() => vi.advanceTimersByTime(100))
     expect(result.current.size).toBe(0)
   })
 })

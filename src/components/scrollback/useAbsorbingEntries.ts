@@ -79,7 +79,7 @@ export function useAbsorbingEntries(
   const timersRef = useRef<Map<string, number>>(new Map())
 
   useLayoutEffect(() => {
-    const next = buildAbsorbSnapshot(entries, rows, epoch, previewIds)
+    const next = buildAbsorbSnapshot(entries, rows, epoch, previewIds, spans)
     const prev = prevRef.current
     prevRef.current = next
 

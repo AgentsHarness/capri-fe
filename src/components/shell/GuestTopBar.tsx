@@ -58,7 +58,7 @@ export function GuestTopBar({ onExit }: { onExit: () => void }) {
   }, [sessions])
 
   return (
-    <header className="relative z-40 select-none border-b border-gn-prompt-border bg-gn-bg-base">
+    <header className="relative z-40 select-none border-b border-gn-prompt-border bg-gn-bg-base pt-[env(safe-area-inset-top)]">
       {/* 窄屏布局：第一行只放 host / 只读徽标 / 图标按钮，会话下拉（标题
           动辄二三十个字）整行落到第二行。让下拉留在第一行会被压成几个
           字，什么都读不出来。只有一条会话时没有下拉，标题在第一行截断。 */}

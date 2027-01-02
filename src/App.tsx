@@ -39,6 +39,7 @@ import { ShareGuestHost } from './components/panels/host/ShareGuestHost'
 import { useScrollbackKeys } from './hooks/useScrollbackKeys'
 import { setPromptAccount } from './store/chat/localPrompts'
 import { usePromptQueue } from './store/promptQueue'
+import { captureInitialDeepLink, consumeDeepLink, peekDeepLink } from './lib/deepLink'
 
 function clearAccountView() {
   setPromptAccount('', null)
@@ -141,6 +142,7 @@ export default function App() {
     // 分享链接（#g=<token>）先于一切：把 fragment 里的访客令牌采纳进访客
     // 槽并清掉地址栏的 fragment。
     transport.adoptSharedToken()
+    captureInitialDeepLink()
     const { mode, hubUrl, localHostId, localHostName: name, authRequired } =
       await detectModeOnce()
     if (myGen !== bootGen) return
@@ -524,6 +526,17 @@ type ShellProps = {
 
 function AppShell(props: ShellProps) {
   const init = useChatStore((s) => s.init)
+  const mode = useChatStore((s) => s.mode)
+  const hosts = useChatStore((s) => s.hosts)
+  const selectedHostId = useChatStore((s) => s.selectedHostId)
+  const runtimeHost = useChatStore((s) => s.runtimeHost)
+  const conn = useChatStore((s) => s.conn)
+  const sessionId = useChatStore((s) => s.sessionId)
+  const sessions = useChatStore((s) => s.sessions)
+  const workspaces = useChatStore((s) => s.workspaces)
+  const historyLoading = useChatStore((s) => s.historyLoading)
+  const switchHost = useChatStore((s) => s.switchHost)
+  const continueSession = useChatStore((s) => s.continueSession)
   useEffect(() => {
     const disconnect = init()
     return () => {
@@ -534,6 +547,51 @@ function AppShell(props: ShellProps) {
   useEffect(() => {
     initUiNotifications()
   }, [])
+  // 通知深链直跳（?host=...&session=...）：等目标 host 就绪后切换到指定会话。
+  useEffect(() => {
+    const target = peekDeepLink()
+    if (!target) return
+    if (mode === 'hub' && target.hostId) {
+      if (hosts.length === 0) return
+      if (!hosts.some((h) => h.hostId === target.hostId)) {
+        consumeDeepLink()
+        return
+      }
+      if (selectedHostId !== target.hostId) {
+        void switchHost(target.hostId)
+        return
+      }
+    }
+    if (!target.sessionId) {
+      consumeDeepLink()
+      return
+    }
+    if (conn !== 'ready' && conn !== 'busy') return
+    if (mode === 'hub' && target.hostId && runtimeHost !== target.hostId) return
+    if (sessionId === target.sessionId) {
+      consumeDeepLink()
+      return
+    }
+    if (historyLoading) return
+    const fromRoster = sessions.find((row) => row.sessionId === target.sessionId)
+    const fromWorkspace = !fromRoster
+      ? workspaces.flatMap((g) => g.sessions).find((row) => row.sessionId === target.sessionId)
+      : undefined
+    const matched = fromRoster ?? fromWorkspace
+    if (matched) {
+      consumeDeepLink()
+      void continueSession(target.sessionId, matched.cwd || '')
+      return
+    }
+    // 名册或历史摘要尚未返回时等一小会再兜底直接恢复（无需 cwd 也可由 host 补全）。
+    const timer = window.setTimeout(() => {
+      const latest = peekDeepLink()
+      if (!latest || latest.sessionId !== target.sessionId) return
+      consumeDeepLink()
+      void useChatStore.getState().continueSession(target.sessionId!, '')
+    }, 1200)
+    return () => clearTimeout(timer)
+  }, [mode, hosts, selectedHostId, runtimeHost, conn, sessionId, sessions, workspaces, historyLoading, switchHost, continueSession])
   return (
     <HostOverviewProvider>
       <SplitWorkspace onLogout={props.onLogout}>

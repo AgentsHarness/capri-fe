@@ -35,6 +35,33 @@ describe('handleNotifCore — auto_compact 的相位文案', () => {
     expect(state().phaseText).toBe('Waiting for response…')
     expect(state().statusText).toBe('')
   })
+
+  it('无 tokens_after 时仍展示耗时，有 tokens_after 时展示前后 token 与耗时', () => {
+    const { set, get, state } = makeStore({ conn: 'ready', phaseText: '就绪', statusText: '' })
+    const ev = { type: 'session_notification', sessionId: 's1' } as WireEvent
+    handleNotifCore(set, get, ev, 'auto_compact_completed', {
+      reason: 'manual',
+      tokens_before: 491594,
+      tokens_after: 0,
+      elapsed_ms: 36966,
+    })
+    handleNotifCore(set, get, ev, 'auto_compact_completed', {
+      reason: 'auto',
+      elapsed_ms: 5000,
+    })
+    handleNotifCore(set, get, ev, 'auto_compact_completed', {
+      reason: 'manual',
+      tokens_before: 491594,
+      tokens_after: 19475,
+      elapsed_ms: 36966,
+    })
+    const texts = state().entries.map((e) => ('text' in e ? e.text : ''))
+    expect(texts).toEqual([
+      '压缩完成 (37.0s)',
+      '自动压缩完成 (5.0s)',
+      '压缩完成: 492K → 19K tokens (37.0s)',
+    ])
+  })
 })
 
 describe('handleNotifCore — 后台任务生命周期刷新会话名册', () => {

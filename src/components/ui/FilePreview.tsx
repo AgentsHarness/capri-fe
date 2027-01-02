@@ -34,7 +34,7 @@ function TextPreview({ file }: { file: Blob }) {
   return (
     <>
       {pages > 1 && (
-        <div className="sticky top-0 flex items-center justify-center gap-4 bg-gn-bg-base py-2 text-[13px]">
+        <div className="sticky top-0 flex items-center justify-center gap-4 bg-(--codex-surface,var(--color-gn-bg-base)) py-2 text-[13px]">
           <button disabled={!page} onClick={() => setPage(page - 1)}>上一页</button>
           <span>{page + 1} / {pages}</span>
           <button disabled={page + 1 === pages} onClick={() => setPage(page + 1)}>下一页</button>

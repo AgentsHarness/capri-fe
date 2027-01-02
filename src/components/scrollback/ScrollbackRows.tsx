@@ -11,9 +11,9 @@ import {
 } from '../../scrollback/verbGroup'
 import { AbsorbingEntryRow } from './AbsorbingEntryRow'
 import { EntryView, type EntryViewActions } from './EntryView'
-import { GroupHeaderView } from './GroupHeaderView'
 import { ImageGalleryRow, type ImageGalleryItem } from './ImageGalleryRow'
 import type { AbsorbingEntry } from './useAbsorbingEntries'
+import { VerbGroupSection } from './VerbGroupSection'
 
 type LayoutItem =
   | { kind: 'row'; row: DisplayRow; i: number }
@@ -118,7 +118,7 @@ export const ScrollbackRows = memo(function ScrollbackRows({
     return false
   }
 
-  const renderItem = (item: typeof withGhosts[number]) => {
+  const renderItem = (item: typeof withGhosts[number], inVerbGroupBody = false) => {
     if (item.kind === 'ghost') {
       return (
         <AbsorbingEntryRow
@@ -135,20 +135,7 @@ export const ScrollbackRows = memo(function ScrollbackRows({
       const densePrev = i > 0 && rowDense(displayRows[i - 1])
       const denseNext = i < displayRows.length - 1 && rowDense(displayRows[i + 1])
       if (row.type === 'group_header') {
-        return (
-          <GroupHeaderView
-            key={displayRowKey(row)}
-            row={row}
-            selected={row.id === selectedId && focusInScrollback}
-            pendingFreeze={pendingFreeze}
-            now={now}
-            onToggle={onToggleGroup}
-            dense={dense}
-            densePrev={densePrev}
-            denseNext={denseNext}
-            enter={groupEnter(row.span)}
-          />
-        )
+        return null
       }
       return (
         <EntryView
@@ -168,7 +155,7 @@ export const ScrollbackRows = memo(function ScrollbackRows({
           readonly={guest || occupied}
           enter={
             enteringIds.has(row.entry.id) ||
-            groupEnteringIds.has(row.entry.id)
+            (!inVerbGroupBody && groupEnteringIds.has(row.entry.id))
           }
           isLive={row.entry.id === liveEntryId}
           cwd={sessionCwd}
@@ -198,6 +185,51 @@ export const ScrollbackRows = memo(function ScrollbackRows({
   const rows = []
   for (let i = 0; i < withGhosts.length; i++) {
     const item = withGhosts[i]
+    if (item.kind === 'row' && item.row.type === 'group_header') {
+      const headerRow = item.row
+      const { span } = headerRow
+      const spanEntryIds = new Set<string>()
+      for (let idx = span.range.start; idx < span.range.end; idx++) {
+        if (entries[idx]) spanEntryIds.add(entries[idx].id)
+      }
+      const groupItems: Array<typeof withGhosts[number]> = []
+      while (i + 1 < withGhosts.length) {
+        const cand = withGhosts[i + 1]
+        const belongs =
+          (cand.kind === 'row' &&
+            cand.row.type === 'entry' &&
+            cand.row.index >= span.range.start &&
+            cand.row.index < span.range.end) ||
+          (cand.kind === 'ghost' && spanEntryIds.has(cand.ghost.entry.id))
+        if (!belongs) break
+        groupItems.push(cand)
+        i++
+      }
+      const idx = item.i
+      const dense = rowDense(headerRow)
+      const densePrev = idx > 0 && rowDense(displayRows[idx - 1])
+      const denseNext = idx < displayRows.length - 1 && rowDense(displayRows[idx + 1])
+      const renderedChildren = groupItems.length > 0
+        ? groupItems.map((child) => renderItem(child, span.expanded))
+        : null
+      rows.push(
+        <VerbGroupSection
+          key={displayRowKey(headerRow)}
+          row={headerRow}
+          selected={headerRow.id === selectedId && focusInScrollback}
+          pendingFreeze={pendingFreeze}
+          now={now}
+          onToggle={onToggleGroup}
+          dense={dense}
+          densePrev={densePrev}
+          denseNext={denseNext}
+          enter={groupEnter(span)}
+          expandedBody={span.expanded ? renderedChildren : null}
+          collapsedBody={!span.expanded ? renderedChildren : null}
+        />,
+      )
+      continue
+    }
     const next = withGhosts[i + 1]
     if (codex && item.kind === 'row' && item.row.type === 'entry' && item.row.entry.kind === 'user'
       && next?.kind === 'imgGroup' && next.user) {
