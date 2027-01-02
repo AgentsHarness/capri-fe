@@ -87,7 +87,9 @@ export function AccountPanel() {
             onChange={(e) => setValue(e.target.value)}
             type="password"
             autoComplete="new-password"
-            placeholder="至少 16 个字符"
+            minLength={6}
+            maxLength={16}
+            placeholder="6 到 16 个字符"
             className="mt-1 block w-full rounded border border-gn-prompt-border bg-gn-bg-base px-2 py-1.5 font-mono text-[12px] text-gn-fg outline-none placeholder:text-gn-gray-dim focus:border-gn-cyan"
           />
         </label>
