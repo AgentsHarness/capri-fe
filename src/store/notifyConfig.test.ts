@@ -1,6 +1,20 @@
-import { describe, expect, it, vi, afterEach } from 'vitest'
-import { applyUiSettings } from './settings'
-import { shouldNotify, systemNotify, tabUnfocused } from './notifyConfig'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  applyHubNotifyConfig,
+  browserNotificationPermission,
+  DEFAULT_SHARED_NOTIFY_PREFS,
+  getNotifyPrefs,
+  requestBrowserNotificationPermission,
+  setNotifyPrefs,
+  shouldBrowserNotify,
+  shouldNotify,
+  systemNotify,
+  tabUnfocused,
+} from './notifyConfig'
+
+beforeEach(() => {
+  setNotifyPrefs(DEFAULT_SHARED_NOTIFY_PREFS)
+})
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -21,68 +35,115 @@ describe('tabUnfocused', () => {
   })
 })
 
-describe('shouldNotify', () => {
-  it('never → 恒 false', () => {
-    applyUiSettings({ notifications: { condition: 'never', events: ['turn_complete'] } })
-    expect(shouldNotify('turn_complete')).toBe(false)
+describe('shouldBrowserNotify', () => {
+  it('browserEnabled=false → 恒 false', () => {
+    setNotifyPrefs({ browserEnabled: false })
+    expect(shouldBrowserNotify('turnComplete', { viewingThisSession: false })).toBe(false)
+    expect(shouldNotify('turn_complete', false)).toBe(false)
   })
 
-  it('always + 事件命中 → true；未知/未列事件 → false', () => {
-    applyUiSettings({ notifications: { condition: 'always' } })
-    expect(shouldNotify('turn_complete')).toBe(true)
+  it('事件开关关闭 → 对应类别 false，其余照常 true', () => {
+    setNotifyPrefs({
+      browserEnabled: true,
+      skipWhenViewing: false,
+      events: { approvalRequired: true, turnComplete: false, error: true, taskComplete: false },
+    })
+    expect(shouldBrowserNotify('turnComplete')).toBe(false)
+    expect(shouldBrowserNotify('taskComplete')).toBe(false)
+    expect(shouldBrowserNotify('approvalRequired')).toBe(true)
+    expect(shouldBrowserNotify('error')).toBe(true)
     expect(shouldNotify('turn_stalled')).toBe(true)
     expect(shouldNotify('session_ready')).toBe(false)
-    expect(shouldNotify('unknown_event' as never)).toBe(false)
   })
 
-  it('unfocused（默认）→ 仅失焦时通知', () => {
-    applyUiSettings({ notifications: { condition: 'unfocused', events: ['approval_required'] } })
+  it('skipWhenViewing=true 时：聚焦看当前会话抑制，切走或看其他会话照常通知', () => {
+    setNotifyPrefs({ browserEnabled: true, skipWhenViewing: true })
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
-    expect(shouldNotify('approval_required')).toBe(false)
-    expect(shouldNotify('turn_stalled', true)).toBe(false)
+
+    // 正在聚焦看当前会话 → 免打扰
+    expect(shouldBrowserNotify('turnComplete', { viewingThisSession: true })).toBe(false)
+    // 聚焦在别的会话 → 照常提醒（点击可跳转）
+    expect(shouldBrowserNotify('turnComplete', { viewingThisSession: false })).toBe(true)
+
+    // 标签页失焦/切走 → 即便是当前会话也应提醒
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
-    expect(shouldNotify('approval_required')).toBe(true)
+    expect(shouldBrowserNotify('turnComplete', { viewingThisSession: true })).toBe(true)
   })
 
-  it('events 非法列表 → 回退默认事件集', () => {
-    applyUiSettings({ notifications: { condition: 'always', events: ['bogus', 42] } })
-    expect(shouldNotify('turn_complete')).toBe(true)
-    expect(shouldNotify('approval_required')).toBe(true)
-    expect(shouldNotify('agent_error')).toBe(false)
+  it('skipWhenViewing=false 时：聚焦看当前会话也通知', () => {
+    setNotifyPrefs({ browserEnabled: true, skipWhenViewing: false })
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    expect(shouldBrowserNotify('turnComplete', { viewingThisSession: true })).toBe(true)
   })
 
-  it('events 非数组 → 默认事件集', () => {
-    applyUiSettings({ notifications: { condition: 'always', events: 'turn_complete' } })
-    expect(shouldNotify('turn_complete')).toBe(true)
+  it('applyHubNotifyConfig 同步共享配置到本地状态', () => {
+    applyHubNotifyConfig({
+      browserEnabled: true,
+      skipWhenViewing: false,
+      events: { approvalRequired: false, turnComplete: true, error: true, taskComplete: false },
+    })
+    expect(getNotifyPrefs()).toEqual({
+      browserEnabled: true,
+      skipWhenViewing: false,
+      events: { approvalRequired: false, turnComplete: true, error: true, taskComplete: false },
+    })
   })
 })
 
-describe('systemNotify', () => {
-  it('Notification 不可用 → false', () => {
-    expect(systemNotify('t', 'b')).toBe(false)
+describe('browser permission & systemNotify', () => {
+  it('Notification 不可用 → unsupported / false', async () => {
+    const original = (globalThis as Record<string, unknown>).Notification
+    delete (globalThis as Record<string, unknown>).Notification
+    try {
+      expect(browserNotificationPermission()).toBe('unsupported')
+      expect(await requestBrowserNotificationPermission()).toBe('unsupported')
+      expect(systemNotify('t', 'b')).toBe(false)
+    } finally {
+      if (original !== undefined) (globalThis as Record<string, unknown>).Notification = original
+    }
   })
 
-  it('无权限 → false；granted → 触发并返回 true', () => {
-    const ctor = vi.fn() as ReturnType<typeof vi.fn> & { permission: string }
+  it('无权限 → false；granted → 触发并挂载 onclick；default → 请求权限', async () => {
+    const instance = { close: vi.fn(), onclick: undefined as (() => void) | undefined }
+    const ctor = vi.fn(function (this: unknown) {
+      return instance
+    }) as ReturnType<typeof vi.fn> & {
+      permission: NotificationPermission
+      requestPermission: ReturnType<typeof vi.fn>
+    }
+    ctor.requestPermission = vi.fn(async () => {
+      ctor.permission = 'granted'
+      return 'granted'
+    })
     const original = (globalThis as Record<string, unknown>).Notification
     ;(globalThis as Record<string, unknown>).Notification = ctor
-    ctor.permission = 'denied'
-    expect(systemNotify('t', 'b')).toBe(false)
+    try {
+      ctor.permission = 'default'
+      expect(await requestBrowserNotificationPermission()).toBe('granted')
+      expect(ctor.requestPermission).toHaveBeenCalledTimes(1)
 
-    ctor.permission = 'granted'
-    ctor.mockImplementation(function (this: unknown) {
-      return {}
-    })
-    expect(systemNotify('标题', '正文')).toBe(true)
-    expect(ctor).toHaveBeenCalledWith('标题', { body: '正文' })
+      ctor.permission = 'denied'
+      expect(systemNotify('t', 'b')).toBe(false)
 
-    ctor.mockImplementation(function (this: unknown) {
-      throw new Error('blocked')
-    })
-    expect(systemNotify('t', 'b')).toBe(false)
+      ctor.permission = 'granted'
+      const open = vi.fn()
+      const focusSpy = vi.spyOn(window, 'focus').mockImplementation(() => {})
+      expect(systemNotify('标题', '正文', { tag: 'k1', open })).toBe(true)
+      expect(ctor).toHaveBeenCalledWith('标题', { body: '正文', tag: 'k1' })
+      instance.onclick?.()
+      expect(focusSpy).toHaveBeenCalledTimes(1)
+      expect(instance.close).toHaveBeenCalledTimes(1)
+      expect(open).toHaveBeenCalledTimes(1)
 
-    if (original === undefined) delete (globalThis as Record<string, unknown>).Notification
-    else (globalThis as Record<string, unknown>).Notification = original
+      ctor.mockImplementationOnce(function () {
+        throw new Error('blocked')
+      })
+      expect(systemNotify('t', 'b')).toBe(false)
+    } finally {
+      if (original === undefined) delete (globalThis as Record<string, unknown>).Notification
+      else (globalThis as Record<string, unknown>).Notification = original
+    }
   })
 })

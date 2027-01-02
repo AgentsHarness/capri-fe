@@ -22,6 +22,7 @@ import { setAgentDefaults } from '../agentDefaults'
 import { hostDisconnected, newRuntime, viewRuntime } from './runtimes'
 import { queueAccess } from './queueAccess'
 import { promptTarget, trackPrompt, updateDelivery } from './localPrompts'
+import { blocksPromptSummary, recordLocalTurnPrompt } from '../notifyFormat'
 
 async function applyPendingControls(get: () => ChatState, set: SetState, sessionId: string) {
   const state = get()
@@ -348,6 +349,7 @@ export async function sendPrompt(
       genRate: undefined,
     })
     const sentBlocks = blocks?.length ? blocks : [{ type: 'text', text: t }]
+    recordLocalTurnPrompt(live.hostId, live.sessionId, promptId, blocksPromptSummary(sentBlocks, t))
     const questionTimeoutSecs = opts?.questionTimeoutSecs ?? questionTimeout()
     const target = trackPrompt(live, { promptId, text: t, blocks: sentBlocks, questionTimeoutSecs })
     opts?.onLocalEcho?.('turn', promptId)

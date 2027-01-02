@@ -75,6 +75,7 @@ export type ConfigOptionsUpdateEventPayload = {
 
 export type DoneEventPayload = {
   promptId?: string
+  promptText?: string
   stopReason?: string
   meta?: unknown
   sessionId?: string
@@ -317,6 +318,7 @@ export type TrimmedEventPayload = {
 
 export type TurnCompletedEventPayload = {
   promptId?: string
+  promptText?: string
   sessionId?: string
   predictionTurnId?: string
   msgSeq?: number

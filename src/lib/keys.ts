@@ -20,8 +20,10 @@ export const KEY = {
   draft: 'capri-fe.draft.',
   delivery: 'capri-fe.delivery.',
 
-  // ── 界面偏好 ─────────────────────────────────────────────────
+  /** 界面偏好 */
   theme: 'capri-fe.theme',
+  /** 浏览器与 ntfy 共享的通知偏好缓存。 */
+  notifications: 'capri-fe.notifications',
   /** 会话列表展示模式：'recent' | 'full'。 */
   workspaceMode: 'capri-fe.workspaceMode',
   /** 历史侧边栏视图模式。 */

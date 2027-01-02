@@ -11,6 +11,7 @@ import { queueAccess, queueViewFor, rowActions } from './chat/queueAccess'
 import { workspaceScope } from './chat/workspace'
 import { parseQueueSnapshot, textBlockWithMeta } from './promptQueueSnapshot'
 import { promptTarget, trackPrompt, updateDelivery } from './chat/localPrompts'
+import { blocksPromptSummary, recordLocalTurnPrompt } from './notifyFormat'
 
 // Only an authoritative snapshot can confirm an enqueue or mutation.
 export type QueuedPrompt = {
@@ -269,6 +270,7 @@ export const queueFor = paneService((pane) => {
       set(s => ({ queue: [...s.queue, entry], deletedRows }))
       const current = currentView(get())
       const target = trackPrompt(state, { ...item, promptId, steer, questionTimeoutSecs })
+      recordLocalTurnPrompt(state.hostId, sessionId, promptId, blocksPromptSummary(item.blocks, item.text))
       void transport.prompt(item.blocks, {
         sessionId, promptId, questionTimeoutSecs, ...(steer ? { steer: true } : {}),
       }).then(() => {

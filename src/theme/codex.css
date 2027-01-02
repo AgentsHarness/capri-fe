@@ -409,7 +409,7 @@
 
   /* Keep the gap in the measured band so the next message pushes the whole pin away. */
   [data-sticky-prompt] {
-    padding: 3px 8px 9px;
+    padding: 3px 0 9px;
     pointer-events: none;
     background: linear-gradient(var(--color-gn-bg-base) 0 80%, transparent);
 
@@ -426,7 +426,7 @@
       gap: 9px;
       padding: 9px 14px;
       border: 1px solid var(--color-gn-prompt-border);
-      border-radius: 18px;
+      border-radius: 12px;
       background: color-mix(in srgb, var(--codex-surface) 94%, transparent);
       backdrop-filter: blur(14px);
       color: var(--color-gn-fg2);

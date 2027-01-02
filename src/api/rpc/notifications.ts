@@ -10,6 +10,7 @@ export type NotifyEventsConfig = {
 
 export type NotifyConfigView = {
   enabled: boolean
+  browserEnabled: boolean
   serverUrl: string
   topic: string
   hasToken: boolean
@@ -21,6 +22,7 @@ export type NotifyConfigView = {
 
 export type NotifyConfigUpdate = {
   enabled: boolean
+  browserEnabled?: boolean
   serverUrl: string
   topic: string
   /** Omit to keep persisted token; pass '' to clear. */
@@ -54,6 +56,7 @@ function asConfig(raw: unknown): NotifyConfigView {
   const c = raw as Record<string, unknown>
   return {
     enabled: c.enabled === true,
+    browserEnabled: c.browserEnabled === true,
     serverUrl: typeof c.serverUrl === 'string' ? c.serverUrl : '',
     topic: typeof c.topic === 'string' ? c.topic : '',
     hasToken: c.hasToken === true,

@@ -2,13 +2,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { noticeActions } from './notices'
 import type { ChatState, SetState } from '../types'
-import { pushToast } from '../../toast'
-
-vi.mock('../../toast', () => {
-  const service = { pushToast: vi.fn(), dismissToast: vi.fn() }
-  return { ...service, toastFor: () => service }
-})
-vi.mock('../../notifyConfig', () => ({ shouldNotify: () => true }))
 
 function makeStore(initial: Partial<ChatState> = {}) {
   let state = {
@@ -28,44 +21,34 @@ function makeStore(initial: Partial<ChatState> = {}) {
   return { set: set as unknown as SetState, get: () => state, state: () => state }
 }
 
-const mockToast = vi.mocked(pushToast)
-
-/** jsdom 没有 Notification：走页面 toast 分支，便于断言"有没有提醒"。 */
-vi.stubGlobal('Notification', undefined)
-
 describe('noteSessionCompleted', () => {
-  it('别的会话跑完：记 ✓ 并弹完成 toast', () => {
+  it('别的会话跑完：记录 completedNotices', () => {
     const { set, get, state } = makeStore()
-    mockToast.mockClear()
     noticeActions(set, get).noteSessionCompleted('other')
     expect(typeof state().completedNotices.other).toBe('number')
-    expect(mockToast).toHaveBeenCalledWith('「别的会话」已完成', expect.any(String))
   })
 
-  it('当前会话跑完：不记完成记录，也不弹提醒', () => {
+  it('当前会话跑完：不记完成记录', () => {
     const { set, get, state } = makeStore()
-    mockToast.mockClear()
     noticeActions(set, get).noteSessionCompleted('cur')
     expect(state().completedNotices.cur).toBeUndefined()
-    expect(mockToast).not.toHaveBeenCalled()
   })
 
-  it('silent：记数据但不提醒（任意会话）', () => {
-    const { set, get, state } = makeStore()
-    mockToast.mockClear()
-    noticeActions(set, get).noteSessionCompleted('other', { silent: true })
-    expect(typeof state().completedNotices.other).toBe('number')
-    expect(mockToast).not.toHaveBeenCalled()
+  it('clearCompletedNotice 清除指定会话记录', () => {
+    const { set, get, state } = makeStore({ completedNotices: { other: 123 } })
+    noticeActions(set, get).clearCompletedNotice('other')
+    expect(state().completedNotices.other).toBeUndefined()
   })
 
-  it('去重窗口内重复完成只提醒一次，数据仍刷新', () => {
-    const { set, get, state } = makeStore()
-    mockToast.mockClear()
-    const actions = noticeActions(set, get)
-    actions.noteSessionCompleted('other')
-    const first = state().completedNotices.other
-    actions.noteSessionCompleted('other')
-    expect(state().completedNotices.other).toBeGreaterThanOrEqual(first)
-    expect(mockToast).toHaveBeenCalledTimes(1)
+  it('超过 100 条时按时间戳裁剪最旧 50 条', () => {
+    const initial: Record<string, number> = {}
+    for (let i = 0; i < 100; i++) initial[`s${i}`] = i + 1
+    const { set, get, state } = makeStore({ completedNotices: initial })
+    noticeActions(set, get).noteSessionCompleted('newest')
+    const keys = Object.keys(state().completedNotices)
+    expect(keys).toHaveLength(51)
+    expect(state().completedNotices.newest).toBeDefined()
+    expect(state().completedNotices.s0).toBeUndefined()
+    expect(state().completedNotices.s99).toBe(100)
   })
 })

@@ -50,8 +50,8 @@ const categoryDetails = {
   },
   notify: {
     icon: Bell,
-    description: '配置当前账号的 ntfy 移动端推送通知',
-    keywords: '推送 通知 ntfy 手机 提醒 审批 完成 错误 后台任务 topic token',
+    description: '配置浏览器桌面通知与 ntfy 推送通知',
+    keywords: '推送 通知 浏览器 桌面 ntfy 手机 提醒 审批 完成 错误 后台任务 免打扰 topic token',
   },
   account: {
     icon: UserRound,
@@ -154,7 +154,7 @@ export function SettingsModal({ role = 'admin' }: { role?: 'admin' | 'user' }) {
   ]
   if (agents.length) cats.push({ key: 'agent', label: 'Agent 设置', shortLabel: 'Agent' })
   cats.push({ key: 'capri', label: 'Capri 设置', shortLabel: 'Capri' })
-  if (mode === 'hub') cats.push({ key: 'notify', label: '推送通知', shortLabel: '通知' })
+  cats.push({ key: 'notify', label: '通知设置', shortLabel: '通知' })
   cats.push(role === 'admin'
     ? { key: 'share', label: '访问与分享', shortLabel: '分享' }
     : { key: 'account', label: '账号', shortLabel: '账号' })
